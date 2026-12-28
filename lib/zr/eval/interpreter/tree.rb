@@ -297,15 +297,13 @@ module Zr
 
         # A frozen String literal, as the compiler gives it: the one
         # interned String of its text (`shared` true, nil and :uminus, with
-        # a send of `freeze` or `-@` when the program redefines it), a
-        # frozen String of its own for a text that is not UTF-8 (false), or
-        # under debug_frozen_string_literal one that knows its file and line
-        # (:debug). The last two are one object for the site.
+        # a send of `freeze` or `-@` when the program redefines it), or
+        # under debug_frozen_string_literal the site's own String, which
+        # knows its file and line (:debug).
         #: (Hir::FrozenString node) -> String
         def frozen_string(node)
           case node.shared
           when :debug then frozen_sites[node] ||= World.debug_string(node.value, @file, node.line)
-          when false then frozen_sites[node] ||= World.frozen_string(node.value, 3)
           else World.frozen_string(node.value, { true => 0, nil => 1, uminus: 2 }.fetch(node.shared))
           end
         end

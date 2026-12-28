@@ -44,7 +44,7 @@ module Zr
       # frozen String of its text, with no send of `freeze` (ruby never
       # sends it for this case).
       #: (String text, Integer line) -> FrozenString
-      def frozen_literal_string(text, line) = FrozenString.new(text, line, text.encoding == ::Encoding::UTF_8)
+      def frozen_literal_string(text, line) = FrozenString.new(text, line, true)
 
       # Whether `node` is a String literal with no code in it.
       #: (Prism::node? node) -> bool
@@ -265,7 +265,7 @@ module Zr
           value.high = frozen_literal(node.right, value.high, line) if node.right
         when Prism::StringNode
           text = value.value #: String
-          return FrozenString.new(text, line, text.encoding == ::Encoding::UTF_8)
+          return frozen_literal_string(text, line)
         end
         value
       end

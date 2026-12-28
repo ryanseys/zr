@@ -52,7 +52,7 @@ module Zr
           when Hir::Activations
             kernel("zr_activations_reserve", imm(node.count))
             @qnil
-          when Hir::Stop then checked(kernel("zr_unloadable", string_literal(node.what, "zr_str_literal_freeze")))
+          when Hir::Stop then checked(kernel("zr_unloadable", shared_literal(node.what)))
           when Hir::ExtInit then ext_init(node)
           when Hir::Autoload then autoload_unit(node)
           when Hir::Def then define_method(node)
@@ -79,9 +79,9 @@ module Zr
           when Hir::IvarRead then ivar_read(node)
           when Hir::FrozenString
             if node.shared == :debug && !@l.internal? then debug_literal(node, string_literal(node.value, "zr_str_new"), "zr_str_debug_frozen", site_word)
-            elsif node.shared == :uminus then checked(string_literal(node.value, "zr_str_literal_uminus"))
+            elsif node.shared == :uminus then shared_literal(node.value, "zr_str_literal_uminus", gate: "GATE_STR_UMINUS")
             elsif node.shared then shared_literal(node.value)
-            else checked(string_literal(node.value, node.shared == false ? "zr_str_literal_shared" : "zr_str_literal_freeze"))
+            else shared_literal(node.value, "zr_str_literal_freeze", gate: "GATE_FREEZE")
             end
           when Hir::GvarRead then gvar_read(node)
           when Hir::BackRef then back_ref(node)
@@ -113,22 +113,25 @@ module Zr
           end
         end
 
-        # The one shared frozen String of a UTF-8 literal. The site's first
-        # run makes it (zr_str_literal_shared, which keeps it rooted).
-        # Later runs read it from the site's own word, with no call.
-        #: (String text) -> String
-        def shared_literal(text)
+        # The one shared frozen String of a literal. The site's first run
+        # makes it (`fn`, which keeps it alive). Later runs read it from the
+        # site's own word, with no call. `gate` is for a literal with a
+        # `.freeze` or a `-`: once the program redefines that method, each
+        # run calls `fn`, which sends it.
+        #: (String text, ?String fn, ?gate: String?) -> String
+        def shared_literal(text, fn = "zr_str_literal_cell", gate: nil)
           cell = @f.symbol_value(@f.symbol(@l.cache_cell("lit", 8)))
           hit = @f.label
           miss = @f.label
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           word = @f.fetch("i64", cell)
-          @f.brif(@f.icmp("eq", word, imm(0)), miss, hit)
+          ready = @f.icmp("ne", word, imm(0))
+          @f.brif(gate ? @f.band(ready, gate_clear(gate)) : ready, hit, miss)
           switch(hit)
           @f.jump(merge, [word])
           switch(miss)
-          made = kernel("zr_str_literal_cell", cell, @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize))
-          @f.jump(merge, [made])
+          made = kernel(fn, cell, @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize), imm(ENCODING_INDEX.fetch(text.encoding)))
+          @f.jump(merge, [gate ? checked(made) : made])
           switch(merge)
           result
         end
@@ -362,17 +365,13 @@ module Zr
           end
         end
 
-        # A part of an interpolation: the shared String if it is a UTF-8
-        # literal of this file, else lowered as usual. The shared table
-        # keys only on bytes and cannot distinguish two encodings, so a file
-        # with a different script encoding uses the plain form. The site
-        # keeps the String in its own word, as a frozen literal does.
+        # A part of an interpolation: the shared String if it is a literal,
+        # else lowered as usual. The site keeps the String in its own word,
+        # as a frozen literal does.
         #: (Hir::node node) -> String
         def interp_part(node)
           text = node.is_a?(Hir::Literal) ? node.value : nil
-          return expr(node) unless text.is_a?(String) && text.encoding == ::Encoding::UTF_8
-
-          shared_literal(text)
+          text.is_a?(String) ? shared_literal(text) : expr(node)
         end
 
         # A C extension's require: it runs the extension's Init function,
@@ -382,8 +381,7 @@ module Zr
         #: (Hir::ExtInit node) -> String
         def ext_init(node)
           if node.mode == :dynamic
-            library = string_literal(node.library.to_s, "zr_str_literal_freeze")
-            checked(kernel("zr_ext_load", library, string_literal(node.init, "zr_str_literal_freeze")))
+            checked(kernel("zr_ext_load", shared_literal(node.library.to_s), shared_literal(node.init)))
           else
             names = %w[zr_ext_ zr_ext_inits_ zr_ext_inits_end_ zr_ext_offsets_ zr_ext_offsets_end_ zr_ext_base_]
             checked(kernel("zr_ext_embedded", *names.map { |prefix| symbol_address("#{prefix}#{node.init}") }))

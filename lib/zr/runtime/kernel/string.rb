@@ -351,7 +351,7 @@ module Zr::Kern
   #: (value, ptr, word, word) -> value
   def zr_str_created(s, file, len, line)
     info = zr_ary_new(2)
-    zr_ary_push(info, zr_str_frozen(file, len))
+    zr_ary_push(info, zr_str_fstring(file, len, ENC_UTF8))
     zr_ary_push(info, zr_fix(line))
     zr_state_set(s, zr_sym(Machine.id(:__created__)), info)
     s
@@ -2101,13 +2101,13 @@ module Zr::Kern
     if zr_frozen_p(recv)
       return bare ? zr_str_intern(recv) : recv
     end
-    copy = zr_str_exact_copy(zr_str_new(RString[recv].ptr, RString[recv].len), recv)
     if zr_real_class(recv) != zr_global(G_STRING)
+      copy = zr_str_exact_copy(zr_str_new(RString[recv].ptr, RString[recv].len), recv)
       RBasic[copy].klass = zr_real_class(recv)
       RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
       return copy
     end
-    zr_str_intern(copy)
+    zr_fstring_copy(recv, zr_value_code(recv))
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -2286,12 +2286,6 @@ module Zr::Kern
     zr_buf_take_at(b, ENC_BINARY)
   end
 
-  # A frozen literal: the same String object at every evaluation.
-  #: (ptr, word) -> value
-  def zr_str_frozen(bytes, len)
-    zr_str_intern(zr_str_new(bytes, len))
-  end
-
   # A String that a literal made in a file with no frozen_string_literal
   # setting (STR_CHILLED). It is not frozen, but its first change warns
   # that it will be frozen, and after that it is an ordinary String. The
@@ -2424,193 +2418,43 @@ module Zr::Kern
     end
   end
 
-  # The same three, for a file whose script encoding is not UTF-8: the
-  # literal gets the encoding before any code reads its bytes.
+  # The same, for a file whose script encoding is not UTF-8: the literal
+  # gets the encoding before any code reads its bytes.
   #: (ptr, word, word) -> value
   def zr_str_new_at(bytes, len, index)
     zr_str_set_index(zr_str_new(bytes, len), index)
   end
 
-  #: (ptr, word, word) -> value
-  def zr_str_literal_freeze_at(bytes, len, index)
-    if (Machine.gates & GATE_FREEZE) != 0
-      return zr_send(zr_str_new_at(bytes, len, index), Machine.id(:freeze), 0, 0)
-    end
-    zr_str_literal_shared_at(bytes, len, index)
-  end
-
-  # `"lit".freeze`: the shared frozen String, unless the program redefined
-  # String#freeze, which then runs as any send does.
-  #: (ptr, word) -> value
-  def zr_str_literal_freeze(bytes, len)
-    if (Machine.gates & GATE_FREEZE) != 0
-      return zr_send(zr_str_new(bytes, len), Machine.id(:freeze), 0, 0)
-    end
-    zr_str_literal_shared(bytes, len)
-  end
-
-# `-"lit"`: the shared frozen String, unless the program redefined
-# String#-@, which then runs as any send does.
-#: (ptr, word) -> value
-def zr_str_literal_uminus(bytes, len)
-  if (Machine.gates & GATE_STR_UMINUS) != 0
-    return zr_send(zr_str_new(bytes, len), Machine.id(:-@), 0, 0)
-  end
-  zr_str_literal_shared(bytes, len)
-end
-
-#: (ptr, word, word) -> value
-def zr_str_literal_uminus_at(bytes, len, index)
-  if (Machine.gates & GATE_STR_UMINUS) != 0
-    return zr_send(zr_str_new_at(bytes, len, index), Machine.id(:-@), 0, 0)
-  end
-  zr_str_literal_shared_at(bytes, len, index)
-end
-
-G_FROZEN_LITERALS = 52
-
-  # The one frozen String of a UTF-8 literal, kept under the address of
-  # its bytes.
-  #
-  # `zr_str_frozen` also returns the same object at every evaluation (that
-  # is the purpose of the fstring table), but to find it, it makes a
-  # String, copies the bytes, hashes them and discards the new String.
-  # Under `frozen_string_literal: true` that is an allocation, a malloc, a
-  # copy and a hash of every byte each time a literal runs, which in a
-  # compiler is most of the work.
-  #
-  # The key is the address of the bytes, which the emitter already passes,
-  # so a hit costs one hash of one word. The table is a rooted Hash, so the
-  # collector marks the String in it.
-  #
-  # An address alone does not identify a literal: eval support maps code
-  # at run time, and a freed mapping gives its addresses back. So on a hit,
-  # the code compares the bytes that it found with the requested bytes. It
-  # keeps the entry only when they are equal, and otherwise replaces it.
-  # The check is a compare, not an allocation, and it makes a recycled
-  # address return the literal that is there now.
-  #: (ptr, word) -> value
-  def zr_str_literal_shared(bytes, len)
-    table = zr_frozen_literals()
-    key = zr_fix(Machine.word(bytes))
-    found = zr_hash_lookup(table, key)
-    if found != QUNDEF && zr_bytes_eq(bytes, len, RString[found].ptr, RString[found].len)
-      return found
-    end
-    s = zr_str_fstring(bytes, len, ENC_UTF8)
-    zr_hash_store(table, key, s)
-    s
-  end
-
-  # The same for a literal in a file whose script encoding is not UTF-8
-  # (`# coding: us-ascii`). A hit must also have the literal's encoding.
-  #: (ptr, word, word) -> value
-  def zr_str_literal_shared_at(bytes, len, index)
-    table = zr_frozen_literals()
-    key = zr_fix(Machine.word(bytes))
-    found = zr_hash_lookup(table, key)
-    if found != QUNDEF && zr_str_encoding_index(found) == index && zr_bytes_eq(bytes, len, RString[found].ptr, RString[found].len)
-      return found
-    end
-    s = zr_str_fstring(bytes, len, index)
-    zr_hash_store(table, key, s)
-    s
-  end
-
-  #: () -> value
-  def zr_frozen_literals
-    table = zr_global(G_FROZEN_LITERALS)
-    if zr_special_p(table)
-      table = zr_hash_new()
-      zr_set_global(G_FROZEN_LITERALS, table)
-    end
-    table
-  end
-
-  # The same, kept in `cell`, the word of the literal site, which the site
-  # reads after that with no call. The table above keeps it rooted.
-  #: (ptr, ptr, word) -> value
-  def zr_str_literal_cell(cell, bytes, len)
-    s = zr_str_literal_shared(bytes, len)
+  # The one frozen String of a literal, which stays in `cell`, the word of
+  # the literal's site. After that, the site reads the word with no call.
+  #: (ptr, ptr, word, word) -> value
+  def zr_str_literal_cell(cell, bytes, len, index)
+    s = zr_str_pinned(bytes, len, index)
     Machine.store64(cell, 0, Machine.word(s))
     s
   end
 
+  # `"lit".freeze`, on the first run of its site, and on each run after
+  # the program redefined String#freeze, which then runs as any send does.
+  #: (ptr, ptr, word, word) -> value
+  def zr_str_literal_freeze(cell, bytes, len, index)
+    if (Machine.gates & GATE_FREEZE) != 0
+      return zr_send(zr_str_new_at(bytes, len, index), Machine.id(:freeze), 0, 0)
+    end
+    zr_str_literal_cell(cell, bytes, len, index)
+  end
+
+  # `-"lit"`, the same with String#-@.
+  #: (ptr, ptr, word, word) -> value
+  def zr_str_literal_uminus(cell, bytes, len, index)
+    if (Machine.gates & GATE_STR_UMINUS) != 0
+      return zr_send(zr_str_new_at(bytes, len, index), Machine.id(:-@), 0, 0)
+    end
+    zr_str_literal_cell(cell, bytes, len, index)
+  end
+
   GATE_FREEZE = 32768
   GATE_STR_UMINUS = 1 << 55
-
-  G_FSTRINGS = 44
-
-  # The fstring tables of the encodings other than UTF-8, by encoding
-  # index: a lookup compares Strings with eql?, which takes two ASCII-only
-  # Strings of different encodings as equal, so each encoding has its own.
-  G_FSTRINGS_OTHER = 70
-
-  # CRuby's fstring table: returns the one frozen String of these bytes in
-  # this encoding. A String not yet in the table is frozen and added.
-  #: (value) -> value
-  def zr_str_intern(s)
-    table = zr_fstring_table(s)
-    found = zr_hash_lookup(table, s)
-    if found != QUNDEF
-      return found
-    end
-    # CRuby scans the coderange of each String that it interns.
-    zr_str_valid_p(s)
-    RBasic[s].flags = RBasic[s].flags | FL_FREEZE | FL_FSTR
-    zr_hash_store(table, s, s)
-    s
-  end
-
-  # The fstring table for the encoding of `s`.
-  #: (value) -> value
-  def zr_fstring_table(s)
-    if zr_str_wide_p(s)
-      table = zr_global(G_FSTRINGS)
-      if zr_special_p(table)
-        table = zr_hash_new()
-        zr_set_global(G_FSTRINGS, table)
-      end
-      return table
-    end
-    tables = zr_global(G_FSTRINGS_OTHER)
-    if zr_special_p(tables)
-      tables = zr_hash_new()
-      zr_set_global(G_FSTRINGS_OTHER, tables)
-    end
-    index = zr_fix(zr_str_encoding_index(s))
-    table = zr_hash_lookup(tables, index)
-    if table == QUNDEF
-      table = zr_hash_new()
-      zr_hash_store(tables, index, table)
-    end
-    table
-  end
-
-  # The fstring of `len` bytes at `bytes` in the encoding `index`: the one
-  # in the table, else a new one. As rb_fstring_new does with its fake
-  # String, the lookup uses a String image on the stack, so bytes that the
-  # table has already cost no allocation. A T_STRING key is hashed and
-  # compared in the kernel, so no Ruby code sees the image.
-  #: (ptr, word, word) -> value
-  def zr_str_fstring(bytes, len, index)
-    probe = Machine.value(Machine.slot(RString.size))
-    RBasic[probe].flags = T_STRING | FL_STACK | FL_STR_NOEMBED
-    RBasic[probe].klass = zr_global(G_STRING)
-    RString[probe].len = len
-    RString[probe].capa = len
-    RString[probe].ptr = bytes
-    zr_str_set_index(probe, index)
-    found = zr_hash_lookup(zr_fstring_table(probe), probe)
-    if found != QUNDEF
-      return found
-    end
-    zr_str_intern(zr_str_new_at(bytes, len, index))
-  end
-
-  # A String in the fstring table, which cannot have a singleton class
-  # (CRuby's RSTRING_FSTR).
-  FL_FSTR = 1 << 29
 
   GATE_LTLT = 16384
 

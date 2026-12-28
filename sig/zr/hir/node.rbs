@@ -570,7 +570,7 @@ module Zr
     class FrozenString < Node
       attr_accessor value: String
       attr_accessor line: Integer
-      attr_accessor shared: bool | :debug | nil
+      attr_accessor shared: true | :debug | :uminus | nil
     end
 
     class Begin < Node

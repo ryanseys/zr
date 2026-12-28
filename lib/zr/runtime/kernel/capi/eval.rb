@@ -96,7 +96,7 @@ module Zr::Kern
       return Machine.ptr(0)
     end
     meta = Frame[rec].meta
-    RString[zr_str_fstring(FrameMeta[meta].file, FrameMeta[meta].file_len, ENC_UTF8)].ptr
+    RString[zr_str_pinned(FrameMeta[meta].file, FrameMeta[meta].file_len, ENC_UTF8)].ptr
   end
 
   #: () -> i32

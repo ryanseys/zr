@@ -275,6 +275,7 @@ module Zr::Kern
       zr_mark(zr_global(i))
       i += 1
     end
+    zr_mark_fstrings(0)
     zr_objspace_take(s, from, vm, out)
     zr_mark_ivtab(zr_gvars())
     zr_objspace_take(s, from, globals, out)

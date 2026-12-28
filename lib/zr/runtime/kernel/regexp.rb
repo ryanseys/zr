@@ -380,7 +380,7 @@ module Zr::Kern
       return re
     end
     slot = Machine.slot(24)
-    Machine.store64(slot, 0, Machine.word(zr_str_frozen(bytes, len)))
+    Machine.store64(slot, 0, Machine.word(zr_str_fstring(bytes, len, ENC_UTF8)))
     Machine.store64(slot, 8, Machine.word(zr_fix(options)))
     Machine.store64(slot, 16, Machine.word(pinned < 0 ? Machine.value(QNIL) : zr_fix(pinned)))
     # The compile is the core's own work, which ruby does as it parses:

@@ -251,24 +251,23 @@ module Zr::Kern
   end
 
   # A frozen String literal of walked code, as the compiled literal gives
-  # it (zr_str_literal_freeze and its kin): `kind` 0 is the interned String
-  # of `text`; 1 the same unless the program redefined String#freeze, which
-  # then runs; 2 the same for String#-@; 3 a frozen copy, not interned.
+  # it (zr_str_literal_freeze and its kin): `kind` 0 is the one frozen
+  # String of `text`; 1 the same unless the program redefined
+  # String#freeze, which then runs; 2 the same for String#-@.
   #: (value, value) -> value
   def zr_walk_frozen_m(text, kind)
-    copy = zr_str_exact_copy(zr_str_new(RString[text].ptr, RString[text].len), text)
+    # @type var mid: word
     k = zr_fix2long(kind)
+    mid = 0
     if k == 1 && (Machine.gates & GATE_FREEZE) != 0
-      return zr_send(copy, Machine.id(:freeze), 0, 0)
+      mid = Machine.id(:freeze)
+    elsif k == 2 && (Machine.gates & GATE_STR_UMINUS) != 0
+      mid = Machine.id(:-@)
     end
-    if k == 2 && (Machine.gates & GATE_STR_UMINUS) != 0
-      return zr_send(copy, Machine.id(:-@), 0, 0)
+    if mid != 0
+      return zr_send(zr_str_exact_copy(zr_str_new(RString[text].ptr, RString[text].len), text), mid, 0, 0)
     end
-    if k == 3
-      RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
-      return copy
-    end
-    zr_str_intern(copy)
+    zr_str_pinned(RString[text].ptr, RString[text].len, zr_str_encoding_index(text))
   end
 
   # debug_frozen_string_literal: a frozen copy of `text` that names

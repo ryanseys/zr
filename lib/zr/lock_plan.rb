@@ -76,8 +76,8 @@ module Zr
       [:gvl, :stopped, "the lists of fibers, weak references, finalizers and C roots that each collection reads and prunes",
        %w[fiber_list weak_list finalizer_queue data_frees unprotected c_root_addresses c_root_objects finalizing_at_exit]],
 
-      [:gvl, :vm_lock, "the symbol table and its C names",
-       %w[symtab capi_id_names]],
+      [:gvl, :vm_lock, "the symbol table and its C names, and the table of the shared frozen Strings, which each collection prunes",
+       %w[symtab capi_id_names fstrings]],
       [:gvl, :vm_lock, "global variables, their aliases, guesses, mirrors and trace_var commands",
        %w[gvars gvar_aliases gvar_guesses gvar_mirrors gvar_traced]],
       [:gvl, :vm_lock, "the method cache, the gates and their rows, and Refinement#import_methods' functions",
@@ -146,8 +146,8 @@ module Zr
           G_HASH G_KEY_ERROR G_METHOD G_UNBOUND_METHOD G_SYSTEM_STACK_ERROR G_FIBER G_FLOAT G_FATAL G_REGEXP G_REFINEMENT
           G_BOX G_NIL_TO_S G_TRUE_TO_S G_FALSE_TO_S G_START_DIR G_ARGV0 G_EMPTY_REST G_EMPTY_KWREST G_MATH_META]],
       [:gvl, :vm_lock, "a table that the program's definitions, requires and literals grow",
-       %w[G_COVERAGE_METHODS G_AUTOLOAD_PROVIDED G_REGEXP_LITERALS G_FSTRINGS G_FSTRINGS_OTHER G_FINALIZERS G_ACTIVATIONS
-          G_MASTER_GVARS G_HIDDEN_FEATURES G_RANGE_LITERALS G_FROZEN_LITERALS G_BIG_LITERALS G_REAL_FEATURES G_SYM_PROCS
+       %w[G_COVERAGE_METHODS G_AUTOLOAD_PROVIDED G_REGEXP_LITERALS G_FINALIZERS G_ACTIVATIONS
+          G_MASTER_GVARS G_HIDDEN_FEATURES G_RANGE_LITERALS G_BIG_LITERALS G_REAL_FEATURES G_SYM_PROCS
           G_LOADING_FEATURES G_BLOCK_NAMES G_META_CLASSES G_VIS_COPIES G_AUTOLOADING G_SITE_METAS G_UNUSED_BLOCK_SITES
           G_DEBUG_STRINGS G_USING_TOPLEVEL G_META_OWNERS]],
       [:gvl, :vm_lock, "ARGV and the at_exit list, which the program changes",

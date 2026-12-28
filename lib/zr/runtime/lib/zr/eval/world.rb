@@ -199,8 +199,8 @@ module Zr
 
       def gvar_get(name) = Primitive.zr_gvar_get_m(name)
       # A frozen String literal of the walked code (Tree#frozen_string):
-      # `kind` 0 interns, 1 interns unless String#freeze is redefined, 2
-      # unless String#-@ is, and 3 freezes a copy.
+      # `kind` 0 interns, 1 interns unless String#freeze is redefined, and 2
+      # unless String#-@ is.
       def frozen_string(text, kind) = Primitive.zr_walk_frozen_m(text, kind)
       # A frozen copy of `text` that names `file:line`, where it was made.
       def debug_string(text, file, line) = Primitive.zr_walk_debug_string_m(text, file, line)

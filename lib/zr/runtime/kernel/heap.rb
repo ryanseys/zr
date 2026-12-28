@@ -1769,6 +1769,7 @@ module Zr::Kern
     Machine.store64(zr_marking(), 0, Machine.word(zr_fix(3)))
     zr_mark_kernel_roots()
     zr_mark_finalizer_queue()
+    zr_mark_fstrings(zr_fstrings_unmarked())
     zr_mark_alloc_trace()
     zr_mark_c_roots()
   end
@@ -2092,6 +2093,7 @@ module Zr::Kern
     zr_fiber_prune()
     zr_weak_prune()
     zr_unprotected_prune()
+    zr_fstrings_prune(major)
     # The trace time and the sweep time are kept separately, as CRuby
     # reports them next to the total. They measure different things: a
     # minor traces only objects allocated since the last collection, but the

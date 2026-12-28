@@ -439,14 +439,12 @@ module Zr
             backref: "global-variable", attrasgn: "method", cvar: "class variable",
             const: "constant", method: "method", yield: "yield", super: "super", self: "self", nil: "nil",
             true: "true", false: "false", assignment: "assignment", expression: "expression", list: "expression"
-          }.freeze
+          }.transform_values { |name| name.encode(::Encoding::US_ASCII).freeze }.freeze
           TESTED = %i[ivar gvar backref cvar const method attrasgn yield super list].freeze
           UNGUARDED = %i[ivar gvar backref yield].freeze
 
           def defined(node, s)
-            name = DEFINED_NAMES.fetch(node.kind)
-            ptr = @host.bytes(name)
-            answer = ->(_) { @kern.zr_str_frozen(ptr, name.bytesize) }
+            answer = shared_literal(node, DEFINED_NAMES.fetch(node.kind))
             return answer unless TESTED.include?(node.kind)
 
             test = defined_test(node, s)

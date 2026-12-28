@@ -23,6 +23,15 @@ can change the command line or the environment variables.
   the runtime's object has the functions and the data that a start uses
   first, and the core library does less work before the program runs.
 
+### Fixed
+
+- A String key of a Hash, and a String that `-str` returned, stayed in
+  memory until the program ended. The collector now frees each one that
+  nothing uses.
+- `defined?(x)` returns a US-ASCII String, as in ruby, and `-"text"`
+  returns a String of the literal's own encoding when another String with
+  the same bytes came first.
+
 ## [0.1.0] - 2026-10-20
 
 The first public release.
