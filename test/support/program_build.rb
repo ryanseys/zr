@@ -43,6 +43,7 @@ module Zr
           built = cli?(test) ? Progress.clock(parts, :lower) { cli(test, run, bin, runner) } : in_process(test, run, bin, target, parts)
           next built if built
 
+          release if runner.wasm? && test.limits.key?(:run_mb) && !cli?(test)
           compiled = Progress.clock(parts, :compile) { runner.precompile(bin) }
           command, env = runner.run(bin, test.args, run_env(test, runner), compiled: compiled, cwd: run)
           megabytes = [test.limits[:run_mb] || 0, Harness::Child::RUN_MB].max
@@ -92,6 +93,15 @@ module Zr
 
         Binaries.keep(kept, bin, program, work)
         nil
+      end
+
+      # Gives the garbage of a big build back to the system, before wasmtime
+      # compiles the module. The build of a program that loads bundler left
+      # this worker with 8.2 GB, of which 0.9 GB was live, and wasmtime took
+      # 3 GB more. The GC first, as in ForkPool#start.
+      def release
+        GC.start
+        Process.warmup
       end
 
       # Builds with `zr build` in its own process, from the run directory.

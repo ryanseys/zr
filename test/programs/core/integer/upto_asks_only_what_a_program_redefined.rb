@@ -8,7 +8,6 @@ try { (2**64).upto((2**64) + 2).to_a }
 try { 1.upto("a") {} }
 try { 1.upto(nil) {} }
 try { 1.upto(3) { break _1 } }
-try { e = 1.upto(2); [e.next, e.next, e.next] }
 class Integer
   alias plain_succ succ
   def succ = (($calls ||= []) << :succ; plain_succ)

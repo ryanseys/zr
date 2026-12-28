@@ -4,8 +4,9 @@
 # A block that touches an outer local or the enclosing object's ivars
 # compiles. Ruby answers differently for each:
 #
-#   - an OUTER LOCAL is a `Ractor::IsolationError` from `Ractor.new` itself,
-#     raised after the arguments have been evaluated;
+#   - an OUTER LOCAL that is assigned twice is a `Ractor::IsolationError`
+#     from `Ractor.new` itself, raised after the arguments have been
+#     evaluated;
 #   - an `@ivar` is not a Proc problem at all. Ruby isolates the Proc and
 #     rebinds its `self` to the RACTOR, which is shareable: a read gives nil,
 #     and a write raises `Ractor::IsolationError` INSIDE the ractor, surfacing
@@ -22,6 +23,7 @@ Thread.report_on_exception = false
 def arg = (puts "the argument still ran"; 1)
 
 outer = 5
+outer += 1
 begin
   Ractor.new(arg) { outer }
 rescue => e
