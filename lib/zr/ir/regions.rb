@@ -64,7 +64,7 @@ module Zr
       #: (Inst i) -> Integer
       def write_bits(i)
         region = region_of(i, i.args[1])
-        region ? Effects.bit(region) : Effects::ALL
+        region ? Effects.bit(region) : Effects::REGIONS
       end
 
       # The region bits that the instructions of `b` can write.

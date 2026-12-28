@@ -95,6 +95,11 @@ module Zr
         n = @roots.n
         @roots.count.args[0] = n
         @f.slots[@roots.slot.delete_prefix("ss").to_i].bytes = 16 + (8 * n)
+        # A def that sets the chain itself (a switch of fibers) can leave
+        # it at a frame that is not its own.
+        unless @unit.sees?(@d.name, IR::Effects::ROOTS)
+          @f.record = IR::Record.new(slot: @roots.slot, values: 16, sees: IR::Effects::ROOTS, shared: [], written: [])
+        end
         fill = (0...n).map { |i| IR::Inst.new(:store, args: [@roots.zero, @roots.addr], offset: 16 + (8 * i), flags: "notrap aligned") }
         @f.entry_block.insts.insert(@roots.fill_at, *fill)
       end
@@ -305,7 +310,10 @@ module Zr
           refuse(args[0], "#{layout.name}[p] of a #{pt}") unless %w[Ptr Word Value].include?(pt) || view(pt)
           [ptr, layout.name]
         elsif (receiver = node.receiver).is_a?(Prism::ConstantReadNode) && (layout = @unit.struct_for(receiver.name.to_s))
-          return literal(node, layout.size, want) if node.name == :size && args.empty?
+          if node.name == :size && args.empty?
+            sees(IR::Effects::FRAMES) if layout.name == "Frame"
+            return literal(node, layout.size, want)
+          end
 
           refuse(node, "#{layout.name}.#{node.name}: a field is read through a view, `#{layout.name}[p].field`")
         elsif (receiver = node.receiver) && !OPERATORS.key?(node.name) && args.size <= 1
@@ -339,6 +347,7 @@ module Zr
       #: (Prism::CallNode node, Layout layout, String fname, String ptr, Prism::node? at, Prism::node? value_node, view: bool) -> typed
       def access(node, layout, fname, ptr, at, value_node, view:)
         off, type = layout.fields.fetch(fname) { refuse(node, "#{layout.name} has no field #{fname}") }
+        sees(IR::Effects::FRAMES) if layout.name == "Frame" || FRAME_FIELDS[layout.name] == fname
         if @unit.struct_for(type)
           refuse(node, "#{fname} is a #{type}; set its fields instead") if value_node
           [off.zero? ? ptr : @f.iadd(ptr, @f.iconst("i64", off)), view ? type : "Ptr"]
@@ -353,6 +362,15 @@ module Zr
           [@f.fetch(ir_type(type), ptr, off, region: cell?(layout) ? :heap : :malloc), type]
         end
       end
+
+      # The fields that lead to a call record (`Frame`), by layout: the top
+      # of a task's chain of them, and the record that an Env still lives in.
+      FRAME_FIELDS = { "Task" => "top", "REnv" => "home" }.freeze #: Hash[String, String]
+
+      # Notes that the def being lowered (not the inlined one) sees frames
+      # that it did not make: `bits` are `IR::Effects::FRAMES` or `ROOTS`.
+      #: (Integer bits) -> void
+      def sees(bits) = @unit.sees(@inlining.fetch(0), bits)
 
       # Whether `node` reads a local that only ever holds the address of a
       # slot of this frame (`stack_images`). A cell image there, such as

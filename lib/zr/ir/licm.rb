@@ -192,7 +192,7 @@ module Zr
 
         region = region_of(i, addr)
         return false if region == :volatile || region == :slot
-        return false unless (@written & (region ? Effects.bit(region) : Effects::ALL)).zero?
+        return false unless (@written & (region ? Effects.bit(region) : Effects::REGIONS)).zero?
 
         @placed.key?(addr) || @read.key?([addr, i.offset]) || dominates_exits?(at)
       end

@@ -41,9 +41,10 @@ module Zr
         sadd_overflow: :first, ssub_overflow: :first, smul_overflow: :first
       }.merge((Inst::FBINOPS + Inst::FUNOPS).to_h { |op| [op, :float] }).freeze #: Hash[op, Symbol]
 
-      # `{ "v3" => "i64", ... }`, in block layout order. A value gets its type
-      # before any block that can use it, because its definition dominates
-      # each use.
+      # `{ "v3" => "i64", ... }`, in block layout order. A definition
+      # dominates each use, but its block can be later in the layout. An
+      # instruction that needs the type of such a value gets its own type
+      # after the others.
       #: (Function function) -> Hash[String, String?]
       def self.of(function) = new(function).all
 
@@ -56,15 +57,17 @@ module Zr
       #: () -> Hash[String, String?]
       def all
         @f.blocks.each { |b| b.params.each { |v, t| @type[v] = t } }
+        late = [] #: Array[Inst]
         @f.blocks.each do |b|
           b.insts.each do |i|
             next if i.results.empty?
 
-            @type[i.results[0]] = result_of(i)
+            @type[i.results[0]] = result_of(i) || (late << i && nil)
             # The second result of an overflow pair is the flag.
             @type[i.results[1]] = "i8" if i.results.size > 1
           end
         end
+        settle(late) unless late.empty?
         @type
       end
 
@@ -104,12 +107,26 @@ module Zr
 
       private
 
+      # Gives the instructions `late` their types, in as many rounds as the
+      # longest chain of them takes.
+      #: (Array[Inst] late) -> void
+      def settle(late)
+        until late.empty?
+          rest = late.reject { |i| @type[i.results[0]] = result_of(i) }
+          raise Refused, "#{@f.name}: no type for #{rest[0].results[0]}" if rest.size == late.size
+
+          late = rest
+        end
+      end
+
+      # The type of the first result of `i`, or nil when an operand has no
+      # type yet.
       #: (Inst i) -> String?
       def result_of(i)
         rule = RULE[i.op]
         # Most opcodes have no entry in the table, and `iadd` is the most
         # frequent opcode. So this path comes first, with no compare.
-        return i.type || of(i.args[0]) if rule.nil?
+        return i.type || @type[i.args[0]] if rule.nil?
 
         case rule
         when :own then i.type
@@ -118,8 +135,8 @@ module Zr
         when :float then "f64"
         when :call then sig_of(callee_of(i)).ret
         when :call_indirect then sig_named(callee_of(i)).ret
-        when :second then of(i.args[1])
-        else of(i.args[0])
+        when :second then @type[i.args[1]]
+        else @type[i.args[0]]
         end
       end
 

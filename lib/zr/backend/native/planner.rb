@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+require_relative "regalloc"
+require_relative "split"
 require_relative "../../bytes"
+require_relative "../../ir/frequency"
 require_relative "../../ir/inst"
 require_relative "../../ir/types"
 
@@ -25,6 +28,10 @@ module Zr
       # - `frame_base`: the bytes below the first slot;
       # - `callee_saves(used)`: the callee-saved registers that the
       #   frame saves, in their order, given the registers the function uses;
+      # - `place_saves(bytes, saved)`: sets `@frame`, the size of the frame,
+      #   from the bytes below the saved registers and those registers;
+      # - `symbol_register?`: a symbol's address that is read more than once
+      #   is worth a register;
       # - `wide?(v)`: `v` is 64 bits wide.
       #
       # It also reads `@pinned`, the values that the backend reads from a
@@ -60,7 +67,8 @@ module Zr
         # @rbs @frame: Integer
         # The backend's own registers.
         # @rbs @reg: Hash[String, untyped]
-        # @rbs @saved_at: Hash[untyped, Integer]
+        # @rbs @saves: Hash[IR::Inst, Array[String]]
+        # @rbs @frequency: IR::Frequency
 
         # The bits that an operand of each type gives to an instruction:
         # the width that its load gives it.
@@ -73,6 +81,23 @@ module Zr
         FLAG_SETTERS = %i[sadd_overflow ssub_overflow smul_overflow].to_set.freeze #: Set[IR::op]
 
         private
+
+        # Splits the values that live across calls (`Native::Split`). This
+        # changes the instructions, so it comes before every plan.
+        #: (Pools pools) -> void
+        def split_values(pools)
+          @frequency = IR::Frequency.new(@f)
+          Split.run(@f, pools, @frequency, near: method(:immediate?), short: ->(k) { materialized(k) == 1 }, symbols: symbol_register?)
+        end
+
+        # The register of each value (`@reg`), and the values that a call on
+        # a slow path must save (`@saves`).
+        #: (Pools pools, Hash[String, String?] types) -> void
+        def give_registers(pools, types)
+          plan = Regalloc.of(@f, pools, @frequency, types: types, skip: @silent, via: @via, opened: @enters)
+          @reg = plan.registers
+          @saves = plan.saves
+        end
 
         # The blocks in the order of their code: the others in their own
         # order, then the cold ones (`IR::Block#cold`), so that a common path
@@ -295,9 +320,9 @@ module Zr
         # A symbol's address that is read once is also made at its read.
         # `IR::Function#hoisted` puts it in the entry block, where it
         # otherwise uses a callee-saved register for the whole function. An
-        # address read more than once keeps its register: a send reads its
-        # site's cell five times before the call, and making the address at
-        # each read makes `fib` 6% slower.
+        # address read more than once keeps its register where a read costs an
+        # instruction of its own (`symbol_register?`): a send reads its site's
+        # cell five times before the call.
         #: () -> void
         def plan_constants
           @const = {}
@@ -316,7 +341,7 @@ module Zr
               when :symbol_value
                 g = global_of(i.args[0])
                 @symbol[v] = [g.symbol, g.colocated]
-                @remade << v if @uses[v] <= 1
+                @remade << v if @uses[v] <= 1 || !symbol_register?
               end
             end
           end
@@ -446,25 +471,23 @@ module Zr
           k && k & WIDTH_MASK.fetch(type, 0xFFFF_FFFF_FFFF_FFFF)
         end
 
-        # A frame home for each value with no register and no plan, then a
-        # place for each callee-saved register that the frame saves.
+        # A frame home for each value with no register and no plan, and for
+        # each register that a call on a slow path saves. Then a place for
+        # each callee-saved register that the frame saves.
         #: () -> void
         def assign_homes
           off = @slots_end
+          saved = {} #: Hash[String, bool]
+          @saves.each_value { |vs| vs.each { |v| saved[v] = true } }
           @f.blocks.each do |b|
             (b.params.map(&:first) + b.insts.flat_map(&:results)).each do |v|
-              next if @reg.key?(v) || @silent.include?(v)
+              next if (@reg.key?(v) && !saved.key?(v)) || @silent.include?(v)
 
               @home[v] = off
               off += 8
             end
           end
-          @saved_at = {}
-          callee_saves(@reg.values.uniq).each do |r|
-            @saved_at[r] = off
-            off += 8
-          end
-          @frame = Bytes.align(off, 16)
+          place_saves(off, callee_saves(@reg.values.uniq))
         end
 
         # Every name in a function's instructions is defined in it.

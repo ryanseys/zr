@@ -77,6 +77,7 @@ module Zr
       # @rbs @inline: Hash[String, bool?]
       # @rbs @inlined: Array[String]
       # @rbs @any_thread: Array[String]
+      # @rbs @seen: Hash[String, Integer]
       # @rbs @file: String
 
       include Immediates
@@ -112,6 +113,7 @@ module Zr
         @inline = {}
         @inlined = []
         @any_thread = []
+        @seen = {}
       end
 
       #: () -> [Array[IR::Function], Array[Obj::Datum], Array[String]]
@@ -155,8 +157,19 @@ module Zr
         self
       end
 
+      # Notes that the def `name` sees the frames below it: `bits` are
+      # `IR::Effects::FRAMES` or `ROOTS`.
+      #: (String name, Integer bits) -> void
+      def sees(name, bits)
+        @seen[name] = @seen.fetch(name, 0) | bits
+      end
+
+      #: (String name, Integer bits) -> bool
+      def sees?(name, bits) = @seen.fetch(name, 0).anybits?(bits)
+
       # Sets the effects (`IR::Effects`) of each def: the regions that its
-      # stores write, plus the effects of the defs it calls (a fixpoint).
+      # stores write, the frames that it sees (`sees`), plus the effects of
+      # the defs it calls (a fixpoint).
       # A store's region comes from the lowering or from the origin of its
       # address. An import writes what `Effects.import` returns. A raw
       # function and a call through a pointer write everything.
@@ -261,10 +274,10 @@ module Zr
         bits
       end
 
-      # What `f`'s own instructions write.
+      # What `f`'s own instructions write, and the frames that they see.
       #: (IR::Function f, Hash[String, [untyped, Integer]] placed, Integer escaped) -> Integer
       def local_effects(f, placed, escaped)
-        bits = 0
+        bits = @seen.fetch(f.name, 0)
         by_fn = f.callees.to_h { |c| [c.fn, c] }
         f.blocks.each do |b|
           b.insts.each do |i|

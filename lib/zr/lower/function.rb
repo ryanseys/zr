@@ -522,7 +522,17 @@ module Zr
         @sp = @base
         @record = @f.slot(@frame.size + (8 * @nvalues))
         @rec = @f.stack_addr(@record)
-        @task_addr = @f.fetch("i64", static("current_task"), 0)
+        # A block, a binding or an eval reads and writes the slots of the
+        # Env, and `zr_env_escape` its first slot. The rest of the record
+        # is this function's own, but for two words of the header: the
+        # serial, which the kernel gives a frame, and `$~` with `$_`.
+        env = [] #: Array[Range[Integer]]
+        env << (value_offset(0)...value_offset(stack_env? ? 1 + @locals.size : 1)) if @has_env
+        @f.record = IR::Record.new(slot: @record, values: @frame.size, sees: IR::Effects::FRAMES, shared: env,
+                                   written: [off(@frame, "serial"), off(@frame, "svars")])
+        # The frame belongs to one task, so the task is this one whenever
+        # the function runs.
+        @task_addr = @f.fetch("i64", static("current_task"), 0, region: :fixed)
       end
 
       # The stack check, then the record's link to the task's chain. A

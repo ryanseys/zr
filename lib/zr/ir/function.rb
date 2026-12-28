@@ -30,6 +30,15 @@ module Zr
     # `effects`: the `IR::Effects` bits that a call can write.
     # @rbs skip
     Callee = Struct.new(:fn, :symbol, :sig, :colocated, :from, :effects)
+    # A stack slot that the function links into a chain, where other code
+    # finds it: a call record (`Frame`), or the root frame of a kernel def.
+    # `slot`: the slot. `values`: the offset where its Value slots start.
+    # `sees`: the `IR::Effects` bit of a call that can read the record.
+    # `shared`: the ranges of offsets that other code reads and writes at
+    # any time (the slots of an Env). `written`: the offsets of the words
+    # that a call that sees the record can also write. See `RecordWords`.
+    # @rbs skip
+    Record = Data.define(:slot, :values, :sees, :shared, :written)
 
     # A basic block: its parameters as `[value, type]` pairs, and its
     # instructions in order.
@@ -84,6 +93,8 @@ module Zr
       attr_reader :callees #: Array[Callee]
       attr_reader :blocks #: Array[Block]
       attr_reader :entry_block #: Block
+      # The record that the lowering links into a chain, or nil.
+      attr_accessor :record #: Record?
 
       # `params`/`ret`: IR types. The entry block takes the parameters
       # as v0..vN-1. A `ret` of nil returns nothing.
@@ -443,10 +454,10 @@ module Zr
       # change while the function runs (for example a pooled symbol id of a
       # unit). The load goes in the entry block, which dominates all other
       # blocks, so the value is available at each use.
-      #: (String type, String addr, ?Integer offset, ?region: region?) -> String
-      def hoisted_fetch(type, addr, offset = 0, region: nil)
+      #: (String type, String addr, ?Integer offset) -> String
+      def hoisted_fetch(type, addr, offset = 0)
         hoisted(:hoisted_fetch, [addr, offset]) do
-          Inst.new(:load, type: type, args: [addr], offset: offset, flags: "notrap aligned", region: region)
+          Inst.new(:load, type: type, args: [addr], offset: offset, flags: "notrap aligned", region: :fixed)
         end
       end
 
@@ -637,6 +648,7 @@ module Zr
         @next_value = 0
         @current = nil #: untyped
         @args = []
+        @record = nil
         @analysis = nil
       end
 

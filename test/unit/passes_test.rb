@@ -819,14 +819,14 @@ class PassesTest < Minitest::Test
 def test_inline_expands_small_leaf_and_keeps_calls_in_a_cycle
   plus = function("plus_one", %w[i64], "i64") { |f, x| f.ret(f.iadd(x, f.iconst("i64", 1))) }
   twice = function("twice_plus", %w[i64], "i64") do |f, x|
-    a = f.call_val(f.callee("plus_one", %w[i64], "i64"), [x])
-    f.ret(f.call_val(f.callee("plus_one", %w[i64], "i64"), [f.imul(a, f.iconst("i64", 2))]))
+    a = f.call_val(f.callee("plus_one", %w[i64], "i64", effects: 0), [x])
+    f.ret(f.call_val(f.callee("plus_one", %w[i64], "i64", effects: 0), [f.imul(a, f.iconst("i64", 2))]))
   end
   caller = function("caller", %w[i64], "i64") do |f, x|
-    f.ret(f.call_val(f.callee("twice_plus", %w[i64], "i64"), [x]))
+    f.ret(f.call_val(f.callee("twice_plus", %w[i64], "i64", effects: 0), [x]))
   end
-  loop_a = function("ping", %w[i64], "i64") { |f, x| f.ret(f.call_val(f.callee("pong", %w[i64], "i64"), [x])) }
-  loop_b = function("pong", %w[i64], "i64") { |f, x| f.ret(f.call_val(f.callee("ping", %w[i64], "i64"), [x])) }
+  loop_a = function("ping", %w[i64], "i64") { |f, x| f.ret(f.call_val(f.callee("pong", %w[i64], "i64", effects: 0), [x])) }
+  loop_b = function("pong", %w[i64], "i64") { |f, x| f.ret(f.call_val(f.callee("ping", %w[i64], "i64", effects: 0), [x])) }
   functions = [plus, twice, caller, loop_a, loop_b]
   was = Zr::IR::Interp.new(functions).answer("caller", [20])
   Zr::IR::Passes.inline(functions).each { |f| Zr::IR::Passes.prepare(f, strict: true) }
@@ -851,8 +851,8 @@ end
       f.ret(f.fetch("i64", at))
     end
     caller = function("caller", %w[i64], "i64") do |f, x|
-      a = f.call_val(f.callee("through_slot", %w[i64], "i64"), [x])
-      f.ret(f.iadd(a, f.call_val(f.callee("through_buffer", %w[i64], "i64"), [x])))
+      a = f.call_val(f.callee("through_slot", %w[i64], "i64", effects: 0), [x])
+      f.ret(f.iadd(a, f.call_val(f.callee("through_buffer", %w[i64], "i64", effects: 0), [x])))
     end
     functions = [through, buffer, caller]
     Zr::IR::Passes.inline(functions).each { |f| Zr::IR::Passes.prepare(f, strict: true) }
@@ -860,6 +860,20 @@ end
     assert_equal 1, ops(caller).count(:call)
     assert_equal 1, caller.slots.size
     assert_equal 41, Zr::IR::Interp.new(functions).answer("caller", [20])
+  end
+
+  # A leaf that sees the frames below its own stays a call: in its caller,
+  # its loads and stores would be plain ones, and the passes would not know
+  # that a store into a frame has a reader.
+  def test_inline_keeps_a_leaf_that_sees_the_frames
+    top = function("top_line", %w[i64], "i64") { |f, task| f.ret(f.fetch("i64", f.fetch("i64", task), 16)) }
+    caller = function("caller", %w[i64], "i64") do |f, task|
+      effects = Zr::IR::Effects::FRAMES
+      f.ret(f.call_val(f.callee("top_line", %w[i64], "i64", effects: effects), [task]))
+    end
+    Zr::IR::Passes.inline([top, caller]).each { |f| Zr::IR::Passes.prepare(f, strict: true) }
+
+    assert_equal 1, ops(caller).count(:call)
   end
 
   # A variadic function's va_list holds its own frame's arguments, so a

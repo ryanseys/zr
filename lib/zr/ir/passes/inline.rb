@@ -13,6 +13,11 @@ module Zr
       # calls in a callee first, so a callee can become a leaf (zr_class_of
       # after zr_fixnum_p). A cycle stays as calls. The original function
       # stays in the unit, because the unit exports it.
+      #
+      # A function that reads the frames of its callers, or the chain of the
+      # kernel's root frames, also stays a call. `RecordWords` knows such an
+      # access only by the effects of the call: in a copy, it would be a plain
+      # load of an address that nothing connects with the caller's record.
       class Inline
         # @rbs @by_name: Hash[String, Function]
         # @rbs @outputs: Array[Function]
@@ -24,6 +29,8 @@ module Zr
         # Each call site gets a copy of the callee slots, so a callee with a
         # large buffer stays a call.
         SLOT_BYTES = 128
+        # The effects of a callee that sees the frames below its own.
+        SEES = Effects::FRAMES | Effects::ROOTS
 
         #: (Array[Function] functions) -> Array[Function]
         def self.run(functions) = new(functions).run
@@ -124,7 +131,7 @@ module Zr
               next unless i.op == :call
 
               c = callees[i.callee]
-              next if c.nil? || c.from || !c.colocated
+              next if c.nil? || c.from || !c.colocated || c.effects.anybits?(SEES)
 
               @calls[f.name][c.symbol] = true
 

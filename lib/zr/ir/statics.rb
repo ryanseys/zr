@@ -216,7 +216,7 @@ module Zr
             if symbol
               last[symbol] = i.args[0] if keys.key?(symbol) && at == PROMOTED.fetch(symbol)
             elsif !@known.include?(addr)
-              kill(keys, last, i, i.region ? Effects.bit(i.region) : Effects::ALL)
+              kill(keys, last, i, i.region ? Effects.bit(i.region) : Effects::REGIONS)
             end
           when :call then kill(keys, last, i, @effects.fetch(i.callee).effects)
           when :call_indirect then kill(keys, last, i, Effects::ALL)

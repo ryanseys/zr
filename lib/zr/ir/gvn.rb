@@ -156,7 +156,7 @@ module Zr
             region = region_of(i, i.args[0])
             next if region == :volatile || region == :slot
 
-            take(i, [:load, i.type, i.args[0], i.offset, region], region ? Effects.bit(region) : Effects::ALL)
+            take(i, [:load, i.type, i.args[0], i.offset, region], region ? Effects.bit(region) : Effects::REGIONS)
           when :store
             forget(write_bits(i))
             stored(i)
@@ -187,7 +187,7 @@ module Zr
         return unless (type = types[v])
 
         key = [:load, type, addr, i.offset, region]
-        bit = region ? Effects.bit(region) : Effects::ALL
+        bit = region ? Effects.bit(region) : Effects::REGIONS
         @undo << [key, @by_key[key]]
         @by_key[key] = [v, bit]
         @loaded[bit] << key

@@ -7,7 +7,6 @@ require_relative "../../ir/function"
 require_relative "../../ir/types"
 require_relative "../native/moves"
 require_relative "../native/planner"
-require_relative "../native/regalloc"
 require_relative "../../obj/model"
 require_relative "codegen/layout"
 
@@ -74,6 +73,8 @@ module Zr
         # @rbs @pairs: Hash[IR::Inst, IR::Inst]
         # @rbs @paired: Set[IR::Inst]
         # @rbs @saved_at: Hash[Registers::Register, Integer]
+        # @rbs @saves: Hash[IR::Inst, Array[String]]
+        # @rbs @frequency: IR::Frequency
         # @rbs @frame: Integer
         # @rbs @doubles: Hash[String, Registers::Register]
         # @rbs @double_turn: Integer
@@ -159,13 +160,15 @@ module Zr
           @asm = assembler.new
           @relocs = []
           @reg = {}
+          @saves = {}
           @home = {}
           @labels = {}
         end
 
         #: () -> Obj::Code
         def compile
-          assign_types
+          split_values(POOLS) if @allocate
+          types = assign_types
           count_uses
           plan_pinned
           plan_slots
@@ -174,7 +177,7 @@ module Zr
           plan_bytes
           plan_fusion
           plan_pairs
-          @reg = @allocate ? Native::Regalloc.of(@f, POOLS, skip: @silent, via: @via) : {} #: Hash[String, Registers::Register]
+          give_registers(POOLS, types) if @allocate
           assign_homes
           @f.blocks.each { |b| @labels[b.name] = @asm.make_label(b.name) }
           @epilogue = @asm.make_label("epilogue") if @returns > 1
@@ -214,6 +217,7 @@ module Zr
         def release
           @asm = Assembler.new
           @reg = {}
+          @saves = {}
           @home = {}
           @labels = {}
           @relocs = []
@@ -560,10 +564,10 @@ module Zr
             c = callee_of(i.args[0])
             emit_symbol(i.results[0], c.symbol, @defined.include?(c.symbol))
           when :call
-            emit_call(i)
+            saving(i) { emit_call(i) }
             forget_doubles
           when :call_indirect
-            emit_call_indirect(i)
+            saving(i) { emit_call_indirect(i) }
             forget_doubles
           when :icmp, :fcmp
             # The next branch or select reads the flags, so there is no
@@ -861,6 +865,16 @@ module Zr
             reloc(:got_pageoff12, symbol)
             @asm.ldr reg, [reg, 0]
           end
+        end
+
+        # The registers that a call on a slow path must not lose go to their
+        # frame homes, and come back after its result is in its place.
+        #: (IR::Inst i) { () -> void } -> void
+        def saving(i)
+          values = @saves[i] or return yield
+          values.each { |v| @asm.str @reg.fetch(v), address(@home.fetch(v), 8) }
+          yield
+          values.each { |v| @asm.ldr @reg.fetch(v), address(@home.fetch(v), 8) }
         end
 
         #: (IR::Inst i) -> void

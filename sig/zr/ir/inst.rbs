@@ -18,6 +18,6 @@ module Zr
             | :jump | :brif | :switch | :return
 
     # An `IR::Effects` region (`Effects::BITS`, `Inst#region`).
-    type region = :gates | :stamps | :task | :heap | :malloc | :statics | :volatile | :slot
+    type region = :gates | :stamps | :task | :heap | :malloc | :statics | :volatile | :slot | :fixed
   end
 end

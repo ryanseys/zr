@@ -42,6 +42,17 @@ module Zr
           saved.sort_by(&:to_i) #: Array[Registers::Register]
         end
 
+        # The saved registers are the top of the frame.
+        #: (Integer bytes, Array[Registers::Register] saved) -> void
+        def place_saves(bytes, saved)
+          @saved_at = saved.each_with_index.to_h { |r, n| [r, bytes + (8 * n)] }
+          @frame = Bytes.align(bytes + (8 * saved.size), 16)
+        end
+
+        # The address of a symbol takes two instructions.
+        #: () -> bool
+        def symbol_register? = true
+
         # Two word stores to the same base, the second 8 bytes after the
         # first, with no emitted instruction between them, become one `stp`.
         # The nil fills after every send and in every prologue are runs of

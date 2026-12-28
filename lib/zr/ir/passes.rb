@@ -13,6 +13,7 @@ require_relative "verify"
 require_relative "passes/renaming"
 require_relative "passes/fold"
 require_relative "passes/forward"
+require_relative "passes/locals"
 require_relative "passes/chains"
 require_relative "passes/blocks"
 require_relative "passes/dce"
@@ -51,7 +52,7 @@ module Zr
       #
       # With timing on, each pass adds its seconds to its tally, the two
       # folds to one.
-      PIPELINE = [Fold, Forward, Statics, GVN, LICM, Fold, Chains, Threads, Switches, Blocks, DCE].freeze
+      PIPELINE = [Fold, Locals, Forward, Statics, GVN, LICM, Fold, Chains, Threads, Switches, Blocks, DCE].freeze
 
       #: (Function f) -> Function
       def run(f)
