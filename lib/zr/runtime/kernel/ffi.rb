@@ -265,6 +265,7 @@ module Zr::Kern
   end
 
   # Calls ffi_call and returns errno as it was when the function returned.
+  # What the C raised itself, through the C API, leaves it at once.
   # If a callback raised, threw or broke out while C ran, it left a
   # pending unwind (Task#c_unwind). The unwind continues from here, after
   # C is done. A C call inside that callback keeps its own pending unwind,
@@ -285,20 +286,31 @@ module Zr::Kern
     Machine.store64(words, 24, Machine.word(zr_ffi_ptr(avalues)))
     if blocking == QTRUE && zr_threads_native() && zr_threaded() == QTRUE
       Machine.store64(words, 32, Machine.word(call))
-      out = Machine.slot(8)
-      if !zr_region_run(Machine.addr(:zr_ffi_region_call), words, Machine.ptr(0 - 1), Machine.ptr(0), out, 0)
-        Task[zr_task()].c_unwind = outer
-        return Machine.value(QUNDEF)
-      end
+      argv = Machine.slot(64)
+      Machine.store64(argv, 0, Machine.word(words))
+      returned = zr_call_c_returned(Machine.addr(:zr_ffi_region), argv, 1)
       errno = Machine.sword(Machine.load64(words, 40))
     else
-      zr_call_c(call, words, 4)
+      returned = zr_call_c_returned(call, words, 4)
       errno = zr_errno()
+    end
+    if !returned
+      Task[zr_task()].c_unwind = outer
+      return Machine.value(QUNDEF)
     end
     if zr_ffi_resume(outer)
       return Machine.value(QUNDEF)
     end
     zr_fix(errno)
+  end
+
+  # The C of a blocking call, which gives the GVL away for ffi_call as the
+  # gem's own C does (rb_thread_call_without_gvl).
+  #: (ptr) -> ptr
+  def zr_ffi_region(words)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_region_call(Machine.addr(:zr_ffi_region_call), words, Machine.ptr(0 - 1), Machine.ptr(0))
   end
 
   # ffi_call in a region, on the thread's own OS thread: the four words of
@@ -534,14 +546,17 @@ module Zr::Kern
     words = Machine.slot(64)
     zr_c_words(args, words)
     outer = zr_ffi_unwind_keep()
-    r = zr_call_c(zr_ffi_ptr(fn), words, 8)
+    if !zr_call_c_returned(zr_ffi_ptr(fn), words, 8)
+      Task[zr_task()].c_unwind = outer
+      return Machine.value(QUNDEF)
+    end
     if Machine.word(errno) != 0
       Machine.store64(errno, 0, Machine.word(zr_errno()))
     end
     if zr_ffi_resume(outer)
       return Machine.value(QUNDEF)
     end
-    zr_int_from_word(r)
+    zr_int_from_word(Machine.load64(words, 0))
   end
 
   # Sets the callable that every callback entry runs. Its arguments are

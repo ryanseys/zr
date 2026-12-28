@@ -167,24 +167,20 @@ module FFI
     # started. Green threads have one OS thread, which C holds then.
     def dispatch_foreign_calls
       Primitive.attr! :hidden
-      return if @dispatcher || !Primitive.zr_threads_native_m
+      return unless Primitive.zr_threads_native_m && Primitive.zr_ffi_foreign_init
 
-      Primitive.zr_ffi_foreign_init
-      @dispatcher = Thread.new do
+      dispatcher = Thread.new do
         loop do
           call = Primitive.zr_ffi_foreign_next
           Thread.new { Primitive.zr_ffi_foreign_run(call) }.name = "FFI Callback Runner" if call
         end
       end
-      @dispatcher.name = "FFI Callback Dispatcher"
+      dispatcher.name = "FFI Callback Dispatcher"
     end
 
     # The dispatcher of a forked child, which has only the thread that forked.
     def _async_cb_dispatcher_atfork_child
-      return if @dispatcher.nil?
-
-      @dispatcher = nil
-      dispatch_foreign_calls
+      dispatch_foreign_calls if Primitive.zr_ffi_foreign_forked
       nil
     end
   end

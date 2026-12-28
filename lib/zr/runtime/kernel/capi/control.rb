@@ -77,7 +77,8 @@ module Zr::Kern
   end
 
   # The data words that these functions give the C functions are C's: a
-  # Value, or as often the address of a struct, so none is a root.
+  # Value, or as often the address of a struct, so none is a root. The words
+  # that the C functions return are C's as well (zr_c_word_held).
 
   # rb_protect: calls `fn(data)`, and stops any unwind out of it. `*state`
   # is 0, or the unwind's tag, which rb_jump_tag resumes it with; then the
@@ -88,7 +89,13 @@ module Zr::Kern
     zr_c_entered()
     argv = Machine.slot(64)
     Machine.store64(argv, 0, data)
-    zr_capi_protected(Machine.value(zr_call_c(fn, argv, 1)), state)
+    if !zr_call_c_returned(fn, argv, 1)
+      return zr_capi_protected(Machine.value(QUNDEF), state)
+    end
+    if state != 0
+      Machine.store32(state, 0, Machine.i32(0))
+    end
+    Machine.value(Machine.load64(argv, 0))
   end
 
   # The result `r` of a protected call: undef parks its unwind, whose tag
@@ -124,23 +131,33 @@ module Zr::Kern
     zr_c_entered()
     argv = Machine.slot(64)
     Machine.store64(argv, 0, data1)
-    r = Machine.value(zr_call_c(body, argv, 1))
-    left = Machine.value(QNIL)
-    if r == QUNDEF
-      zr_capi_park()
-      left = Task[zr_task()].parked
-      Task[zr_task()].parked = Machine.value(QNIL)
-    end
+    returned = zr_call_c_returned(body, argv, 1)
+    r = Machine.load64(argv, 0)
+    left = zr_capi_left(returned, r)
     Machine.store64(argv, 0, data2)
     if !zr_call_c_returned(ensure_fn, argv, 1)
       zr_c_unwind()
     end
-    if r == QUNDEF
+    if !returned
       Task[zr_task()].parked = left
       zr_capi_unpark()
       zr_c_unwind()
     end
-    r
+    Machine.value(r)
+  end
+
+  # What a C call leaves for a root of the caller, while code that follows
+  # it in any case runs (an ensure function, an unlock): its unwind, which
+  # this takes out of the task, or the object that it returned in `r`.
+  #: (bool, word) -> value
+  def zr_capi_left(returned, r)
+    if returned
+      return zr_c_word_held(r)
+    end
+    zr_capi_park()
+    left = Task[zr_task()].parked
+    Task[zr_task()].parked = Machine.value(QNIL)
+    left
   end
 
   # rb_rescue: calls `body(data1)`; a StandardError that it raises calls
@@ -179,9 +196,8 @@ module Zr::Kern
   def zr_capi_rescue(body, data1, rescue_fn, data2, classes)
     argv = Machine.slot(64)
     Machine.store64(argv, 0, data1)
-    r = Machine.value(zr_call_c(body, argv, 1))
-    if r != QUNDEF
-      return r
+    if zr_call_c_returned(body, argv, 1)
+      return Machine.value(Machine.load64(argv, 0))
     end
     t = zr_task()
     exc = Task[t].pending
@@ -193,14 +209,17 @@ module Zr::Kern
     before = Task[t].errinfo
     zr_capi_park()
     Task[t].parked = Machine.value(QNIL)
-    rescued = Machine.value(QNIL)
+    rescued = QNIL
     if rescue_fn != 0
       Machine.store64(argv, 0, data2)
       Machine.store64(argv, 8, Machine.word(exc))
-      rescued = zr_c_result(Machine.value(zr_call_c(rescue_fn, argv, 2)))
+      if !zr_call_c_returned(rescue_fn, argv, 2)
+        zr_c_unwind()
+      end
+      rescued = Machine.load64(argv, 0)
     end
     Task[zr_task()].errinfo = before
-    rescued
+    Machine.value(rescued)
   end
 
   # Whether `exc` is a kind of one of the classes in the 0-terminated list.

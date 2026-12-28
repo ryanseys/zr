@@ -61,10 +61,9 @@ module Zr::Kern
   end
 
   # No region: the call runs with the GVL.
-  #: (ptr, ptr, ptr, ptr, ptr, word) -> bool
-  def zr_region_run(fn, data, ubf, ubf_data, out, leaves)
-    Machine.store64(out, 0, zr_gc_call(fn, data, Machine.ptr(0)))
-    true
+  #: (ptr, ptr, ptr, ptr) -> ptr
+  def zr_region_call(fn, data, ubf, ubf_data)
+    Machine.ptr(zr_gc_call(fn, data, Machine.ptr(0)))
   end
 
   #: (ptr, ptr, ptr) -> ptr
@@ -108,7 +107,12 @@ module Zr::Kern
 
   #: () -> value
   def zr_ffi_foreign_init
-    Machine.value(QNIL)
+    Machine.value(QFALSE)
+  end
+
+  #: () -> value
+  def zr_ffi_foreign_forked
+    Machine.value(QFALSE)
   end
 
   #: () -> value

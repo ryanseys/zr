@@ -22,6 +22,31 @@ module Zr::Kern
     v
   end
 
+  # Calls `fn(data)`, which C gave to a C-API def: its result, or no return
+  # at all when it unwound. The result is a word of C's, which can be
+  # undef's, so only zr_call_c_returned tells the two apart.
+  #: (ptr, ptr) -> ptr
+  def zr_c_call_result(fn, data)
+    argv = Machine.slot(64)
+    Machine.store64(argv, 0, Machine.word(data))
+    if !zr_call_c_returned(fn, argv, 1)
+      zr_c_unwind()
+    end
+    Machine.ptr(Machine.load64(argv, 0))
+  end
+
+  # The word `w` that a C function returned, as a Value to keep in this
+  # frame while other code runs: itself when it is a live cell, else nil. A
+  # word that C cast to a VALUE (a count, the address of a struct) is no
+  # root, because the collector reads the object of each one.
+  #: (word) -> value
+  def zr_c_word_held(w)
+    if zr_live_cell_p(w)
+      return Machine.value(w)
+    end
+    Machine.value(QNIL)
+  end
+
   # Raises `klass` with the message `bytes` from a C-API def: it does not
   # return.
   #: (value, ptr, word) -> void

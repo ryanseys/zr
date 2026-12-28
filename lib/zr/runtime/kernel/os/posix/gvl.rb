@@ -52,9 +52,6 @@ module Zr::Kern
     attr_accessor :cur #: word
     attr_accessor :ubf #: ptr
     attr_accessor :ubf_data #: ptr
-    # 1 when an unwind out of a callback of that C leaves the C, as the
-    # longjmp of ruby's rb_thread_call_with_gvl does.
-    attr_accessor :leaves #: word
     # The next thread in the GVL's list of threads back from a region.
     attr_accessor :back #: ptr
     # 1 when the thread ended before its first turn: its OS thread ends.
@@ -158,7 +155,6 @@ module Zr::Kern
     ThreadState[ts].back = Machine.ptr(0)
     ThreadState[ts].cancel = 0
     ThreadState[ts].granted = 0
-    ThreadState[ts].leaves = 0
     RFiber[root].native = ts
     ts
   end
@@ -509,7 +505,7 @@ module Zr::Kern
   #: (ptr, ptr, ptr, ptr) -> ptr
   def zr_region_call(fn, data, ubf, ubf_data)
     out = Machine.slot(8)
-    if !zr_region_run(fn, data, ubf, ubf_data, out, 1)
+    if !zr_region_run(fn, data, ubf, ubf_data, out)
       zr_c_unwind()
     end
     Machine.ptr(Machine.load64(out, 0))
@@ -517,17 +513,15 @@ module Zr::Kern
 
   # `fn(data)` in a region, its result into `out`. False when an
   # interrupt raised, before the call or after it: the task's pending
-  # unwind. `leaves` is 1 when a C call of the task's (CFrame) made the
-  # region, so that an unwind out of a callback can leave the C.
-  #: (ptr, ptr, ptr, ptr, ptr, word) -> bool
-  def zr_region_run(fn, data, ubf, ubf_data, out, leaves)
+  # unwind.
+  #: (ptr, ptr, ptr, ptr, ptr) -> bool
+  def zr_region_run(fn, data, ubf, ubf_data, out)
     thread = zr_core_class(Machine.id(:Thread))
     if zr_send(thread, Machine.id(:blocking_point), 0, Machine.ptr(0)) == QUNDEF
       return false
     end
     cur = zr_fiber_current()
     me = zr_thread_state(RFiber[cur].home, true)
-    ThreadState[me].leaves = leaves
     zr_region_release(me, Machine.word(cur), zr_region_plan(), ubf, ubf_data)
     Machine.store64(out, 0, zr_gc_call(fn, data, Machine.ptr(0)))
     # Only defs with no root frame run until the GVL is back: a root
@@ -677,35 +671,22 @@ module Zr::Kern
     cur = ThreadState[me].cur
     ubf = ThreadState[me].ubf
     ubf_data = ThreadState[me].ubf_data
-    leaves = ThreadState[me].leaves
     took = zr_region_take(me)
     zr_gvl_enter(cur)
     zr_gates_reload()
-    r = zr_region_callback(cur, took, fn, data, leaves)
-    ThreadState[me].leaves = leaves
+    r = zr_region_callback(cur, took, fn, data)
     zr_region_release(me, cur, zr_region_plan(), ubf, ubf_data)
     r
   end
 
   # `fn(data)` with the GVL, inside a region. When it unwinds, the unwind
-  # leaves the C that runs without the GVL too, and the thread keeps the
-  # GVL. A region that no C call made (`leaves`) has nothing to unwind to:
-  # there the error is dropped.
-  #: (word, bool, ptr, ptr, word) -> ptr
-  def zr_region_callback(cur, took, fn, data, leaves)
+  # leaves the C that runs without the GVL too, up to the C call that made
+  # the region (zr_region_call), and the thread keeps the GVL.
+  #: (word, bool, ptr, ptr) -> ptr
+  def zr_region_callback(cur, took, fn, data)
     zr_region_left(Machine.value(cur), took, false)
     zr_c_entered()
-    argv = Machine.slot(64)
-    Machine.store64(argv, 0, Machine.word(data))
-    r = zr_call_c(fn, argv, 1)
-    if r == QUNDEF
-      if leaves != 0
-        zr_c_unwind()
-      end
-      Task[zr_task()].pending = Machine.value(QNIL)
-      r = QNIL
-    end
-    Machine.ptr(r)
+    zr_c_call_result(fn, data)
   end
 
   # The threads that came back from a region, by their root fibers, or nil

@@ -32,7 +32,7 @@ module Zr::Kern
   def zr_ffi_foreign(ret, args, user)
     q = Machine.static(:foreign_calls, ForeignCalls.size)
     if ForeignCalls[q].mutex == 0
-      zr_bug(Machine.bytes("[BUG] rb_thread_call_with_gvl() is called by non-ruby thread\n"), 61)
+      zr_gvl_refused()
     end
     call = Machine.slot(ForeignCall.size)
     ForeignCall[call].ret = ret
@@ -54,11 +54,14 @@ module Zr::Kern
     Libc.pthread_mutex_unlock(ForeignCalls[q].mutex)
   end
 
-  # An empty queue for the dispatcher thread, which starts next. A forked
-  # child makes its own: its parent's threads are not in it.
+  # Makes the queue for the dispatcher thread, which the caller starts
+  # next. False when there is one: another thread's first closure made it.
   #: () -> value
   def zr_ffi_foreign_init
     q = Machine.static(:foreign_calls, ForeignCalls.size)
+    if ForeignCalls[q].mutex != 0
+      return Machine.value(QFALSE)
+    end
     ForeignCalls[q].cond = zr_xmalloc(PTHREAD_OBJECT_BYTES)
     ForeignCalls[q].finished = zr_xmalloc(PTHREAD_OBJECT_BYTES)
     ForeignCalls[q].head = Machine.ptr(0)
@@ -68,7 +71,19 @@ module Zr::Kern
     Libc.pthread_cond_init(ForeignCalls[q].finished, Machine.ptr(0))
     Libc.pthread_mutex_init(mutex, Machine.ptr(0))
     ForeignCalls[q].mutex = mutex
-    Machine.value(QNIL)
+    Machine.value(QTRUE)
+  end
+
+  # Whether this forked child had its parent's queue, which it forgets: the
+  # threads of the parent that hold or wait for its mutex are not here.
+  #: () -> value
+  def zr_ffi_foreign_forked
+    q = Machine.static(:foreign_calls, ForeignCalls.size)
+    if ForeignCalls[q].mutex == 0
+      return Machine.value(QFALSE)
+    end
+    ForeignCalls[q].mutex = Machine.ptr(0)
+    Machine.value(QTRUE)
   end
 
   # async_cb_wait: the address of the next callback from a C thread. The
@@ -79,7 +94,7 @@ module Zr::Kern
     stop = Machine.slot(8)
     Machine.store64(stop, 0, 0)
     out = Machine.slot(8)
-    if !zr_region_run(Machine.addr(:zr_ffi_foreign_wait), stop, Machine.addr(:zr_ffi_foreign_stop), stop, out, 0)
+    if !zr_region_run(Machine.addr(:zr_ffi_foreign_wait), stop, Machine.addr(:zr_ffi_foreign_stop), stop, out)
       return Machine.value(QUNDEF)
     end
     call = Machine.load64(out, 0)

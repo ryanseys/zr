@@ -191,12 +191,22 @@ class CExtThreadTest < Minitest::Test
       return rb_ary_new_from_args(2, INT2FIX(asked[0]), INT2FIX(asked[1]));
     }
 
+    static void *reach(void *out) { return rb_thread_call_with_gvl(ask, out); }
+    static VALUE reach_from_a_c_thread(VALUE self) {
+      pthread_t t;
+      int asked[2];
+      pthread_create(&t, NULL, reach, asked);
+      pthread_join(t, NULL);
+      return Qnil;
+    }
+
     void Init_ends(void) {
       pthread_key_create(&key, drop);
       rb_nativethread_lock_initialize(&lock);
       VALUE m = rb_define_module("Ends");
       rb_define_module_function(m, "nap", nap_and_keep, 1);
       rb_define_module_function(m, "asked", asked_on_a_c_thread, 0);
+      rb_define_module_function(m, "reach", reach_from_a_c_thread, 0);
     }
   C
 
@@ -213,5 +223,21 @@ class CExtThreadTest < Minitest::Test
       p Ends.asked, :ok
     RUBY
     runs.each { |zr| assert_equal [ruby.stdout, ruby.status], [zr.stdout, zr.status], zr.stderr.to_s[0, 2000] }
+  end
+
+  # Ruby gives the GVL only to its own threads: one that C started, and
+  # that asks for it, ends the process with a message and no at_exit block.
+  def test_a_thread_that_c_started_cannot_take_the_gvl
+    @ext = Zr::Test::CExt.build("ends", ENDS)
+    ruby, runs = Zr::Test::CExt.outputs_under(@ext, <<~RUBY, [{}, { "ZR_THREADS" => "green" }])
+      require "ends"
+      $stdout.sync = true
+      at_exit { puts "at_exit" }
+      puts "before"
+      Ends.reach
+      puts "after"
+    RUBY
+    assert_equal ["before\n", 1], [ruby.stdout, ruby.status], ruby.stderr
+    runs.each { |zr| assert_equal ruby, zr }
   end
 end

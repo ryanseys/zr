@@ -32,9 +32,17 @@ can change the command line or the environment variables.
   way, so a program with its C, whose threads ended while other threads
   ran C, crashed in a collection or lost an object.
 - `ruby_native_thread_p` and `ruby_thread_has_gvl_p` give 0 on a thread
-  that C started. Such a thread's ffi callback runs on a Ruby thread, as
+  that C started, and `rb_thread_call_with_gvl` ends the process there with
+  ruby's message. Such a thread's ffi callback runs on a Ruby thread, as
   the ffi gem's dispatcher runs it; it ran at once, beside the thread that
   held the GVL.
+- A C function that `rb_ensure`, `rb_protect`, `rb_rescue2`,
+  `rb_mutex_synchronize`, `rb_thread_call_with_gvl` or
+  `rb_thread_call_without_gvl` calls can return any word, such as a count.
+  zr took 36 for an exception, and a collection in an ensure function
+  crashed on a word that was a multiple of 8.
+- An exception that C raises itself, out of an ffi or Fiddle call or out
+  of a function of an `st_table`'s type, was lost.
 - With zr's port of ffi: an exception in a callback reaches the thread
   whose C call ran it, also when other threads call C meanwhile; the last
   callback of a C call decides whether the call raises; `long_double` has

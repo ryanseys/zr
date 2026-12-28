@@ -99,12 +99,10 @@ module Zr::Kern
     job = pool == 0 ? Machine.ptr(0) : Libc.pthread_getspecific(OffloadPool[pool].key)
     if job == 0
       if !zr_os_thread_marked()
-        zr_bug(Machine.bytes("[BUG] rb_thread_call_with_gvl() is called by non-ruby thread\n"), 61)
+        zr_gvl_refused()
       end
       zr_c_entered()
-      argv = Machine.slot(64)
-      Machine.store64(argv, 0, Machine.word(data))
-      return Machine.ptr(zr_c_result(Machine.value(zr_call_c(fn, argv, 1))))
+      return zr_c_call_result(fn, data)
     end
     Libc.pthread_mutex_lock(OffloadPool[pool].mutex)
     OffloadJob[job].call_fn = fn
@@ -118,6 +116,16 @@ module Zr::Kern
     end
     Libc.pthread_mutex_unlock(OffloadPool[pool].mutex)
     OffloadJob[job].call_result
+  end
+
+  # rb_thread_call_with_gvl on a thread that C started: ruby's message and
+  # its status.
+  any_thread :zr_gvl_refused
+
+  #: () -> void
+  def zr_gvl_refused
+    Libc.write(Machine.i32(2), Machine.bytes("[BUG] rb_thread_call_with_gvl() is called by non-ruby thread\n"), 61)
+    Libc.exit(Machine.i32(1))
   end
 
   # ruby_native_thread_p: 0 on a thread that C started, which cannot
@@ -170,9 +178,7 @@ module Zr::Kern
   #: (ptr, ptr, ptr, ptr) -> ptr
   def zr_offload_call(fn, data, ubf, ubf_data)
     if zr_threaded() == QFALSE
-      argv = Machine.slot(64)
-      Machine.store64(argv, 0, Machine.word(data))
-      return Machine.ptr(zr_c_result(Machine.value(zr_call_c(fn, argv, 1))))
+      return zr_c_call_result(fn, data)
     end
     if zr_threads_native()
       return zr_region_call(fn, data, ubf, ubf_data)
@@ -220,14 +226,13 @@ module Zr::Kern
       argv = Machine.slot(64)
       Machine.store64(argv, 0, Machine.word(OffloadJob[job].call_data))
       # The call's error cannot go through the worker's C; it is dropped.
-      r = zr_call_c(OffloadJob[job].call_fn, argv, 1)
-      if r == QUNDEF
+      if !zr_call_c_returned(OffloadJob[job].call_fn, argv, 1)
         Task[zr_task()].pending = Machine.value(QNIL)
-        r = QNIL
+        Machine.store64(argv, 0, QNIL)
       end
-      zr_ary_push(kept, Machine.value(r))
+      zr_ary_push(kept, zr_c_word_held(Machine.load64(argv, 0)))
       Libc.pthread_mutex_lock(OffloadPool[pool].mutex)
-      OffloadJob[job].call_result = Machine.ptr(r)
+      OffloadJob[job].call_result = Machine.ptr(Machine.load64(argv, 0))
       OffloadJob[job].state = JOB_RUNNING
       Libc.pthread_cond_broadcast(OffloadPool[pool].cond)
       Libc.pthread_mutex_unlock(OffloadPool[pool].mutex)
@@ -773,18 +778,16 @@ module Zr::Kern
     zr_capi_thread_send(mutex, Machine.id(:lock))
     args = Machine.slot(64)
     Machine.store64(args, 0, arg)
-    r = Machine.value(zr_call_c(fn, args, 1))
-    if r == QUNDEF
-      zr_capi_park()
-      left = Task[zr_task()].parked
-      Task[zr_task()].parked = Machine.value(QNIL)
-      zr_capi_thread_send(mutex, Machine.id(:unlock))
+    returned = zr_call_c_returned(fn, args, 1)
+    r = Machine.load64(args, 0)
+    left = zr_capi_left(returned, r)
+    zr_capi_thread_send(mutex, Machine.id(:unlock))
+    if !returned
       Task[zr_task()].parked = left
       zr_capi_unpark()
       zr_c_unwind()
     end
-    zr_capi_thread_send(mutex, Machine.id(:unlock))
-    r
+    Machine.value(r)
   end
 
   # rb_thread_lock_native_thread: keeps the thread that runs on its OS

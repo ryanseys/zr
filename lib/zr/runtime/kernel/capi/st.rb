@@ -233,7 +233,10 @@ module Zr::Kern
     end
     args = Machine.slot(64)
     Machine.store64(args, 0, key)
-    zr_st_hash(zr_call_c(StHashType[type].hash, args, 1))
+    if !zr_call_c_returned(StHashType[type].hash, args, 1)
+      zr_c_unwind()
+    end
+    zr_st_hash(Machine.load64(args, 0))
   end
 
   #: (ptr, word, word) -> bool
@@ -245,7 +248,10 @@ module Zr::Kern
     args = Machine.slot(64)
     Machine.store64(args, 0, a)
     Machine.store64(args, 8, b)
-    Machine.i32(zr_call_c(StHashType[type].compare, args, 2)) == Machine.i32(0)
+    if !zr_call_c_returned(StHashType[type].compare, args, 2)
+      zr_c_unwind()
+    end
+    Machine.i32(Machine.load64(args, 0)) == Machine.i32(0)
   end
 
   # rb_st_copy: a new table with the entries of `old`, and its type.
