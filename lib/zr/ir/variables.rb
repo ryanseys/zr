@@ -190,7 +190,7 @@ module Zr
       def apply
         sides = {} #: Hash[String, Array[Block]]
         @params.each do |name, params|
-          kept = params.each.with_index.reject { |(_, v), _| @unknown.key?(v) || @rename.key?(v) }
+          kept = params.each_with_index.reject { |(_, v), _| @unknown.key?(v) || @rename.key?(v) }
           next if kept.empty?
 
           join = @f.block_named(name)
