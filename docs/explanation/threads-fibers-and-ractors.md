@@ -42,6 +42,14 @@ function with `blocking: true`, a Fiddle call) runs on its thread's
 own OS thread while the others run. When it returns, the thread waits
 for the GVL again.
 
+Such C may call only the parts of the C API that touch no Ruby state,
+such as `xfree` and `errno`. So may C on a thread that C started, and the
+destructors of thread-local keys, which run once a thread has ended and
+given the GVL away. zr marks each OS thread that runs Ruby with a key of
+its own, and `ruby_native_thread_p` reads that mark. An FFI callback from
+a thread without the mark waits in a queue for a Ruby thread that runs
+it.
+
 ### Why a GVL
 
 CRuby also runs one thread at a time, under its GVL. A program that

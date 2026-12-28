@@ -413,33 +413,29 @@ class Integer
         else
           base = base < -1 ? -base : 10
         end
-      elsif len != 1 && flags.anybits?(PARSE_PREFIX) && byte[str] == 0x30 && PREFIX_BASES[base]&.include?(byte[str + 1])
+      elsif !len.between?(0, 1) && flags.anybits?(PARSE_PREFIX) && byte[str] == 0x30 && PREFIX_BASES[base]&.include?(byte[str + 1])
         advance.call(2)
       end
       raise ArgumentError, "invalid radix #{base}" unless base.between?(2, 36)
       throw :bad if len.zero?
 
-      # Leading zeros, with single underscores between them, count.
+      # Leading zeros, with single underscores between them, count. The
+      # last byte before the end, a NUL or a space is left to the digits.
       num_digits = str
       if byte[str] == 0x30 && len != 1
         stop = str + len unless len.negative?
         underscores = 0
-        num_digits += 1
         loop do
-          str += 1
           c = byte[str]
           break unless c == 0x30 || (flags.anybits?(PARSE_UNDERSCORE) && c == 0x5f)
 
-          if c == 0x5f
-            underscores += 1
-            break if underscores >= 2
-          else
-            num_digits += 1
-            underscores = 0
-          end
-          break if str == stop
+          underscores = c == 0x5f ? underscores + 1 : 0
+          following = str + 1
+          break if underscores >= 2 || following == stop || byte[following].zero? || cstr_space?(byte[following])
+
+          num_digits += 1 if c == 0x30
+          str = following
         end
-        str -= 1 if byte[str].zero? || cstr_space?(byte[str])
         len = stop - str if stop
       end
       digit = cstr_digit(byte[str])

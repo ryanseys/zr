@@ -57,6 +57,9 @@ module Zr::Kern
     # 1 when the thread ended before its first turn: its OS thread ends.
     # 2 when that OS thread reads this state no more.
     attr_accessor :cancel #: word
+    # 1 when a thread that gave the GVL up handed it to this one, which
+    # was back from a region and waited (zr_region_release).
+    attr_accessor :granted #: word
   end
 
   # The GVL's state for the threads that run C without it. The GVL
@@ -151,6 +154,7 @@ module Zr::Kern
     ThreadState[ts].region = 0
     ThreadState[ts].back = Machine.ptr(0)
     ThreadState[ts].cancel = 0
+    ThreadState[ts].granted = 0
     RFiber[root].native = ts
     ts
   end
@@ -209,6 +213,41 @@ module Zr::Kern
     if !started && zr_thread_start(ts) != 0
       zr_bug(Machine.bytes("can't create a native thread\n"), 29)
     end
+  end
+
+  # Marks this OS thread as one that runs Ruby, with a thread-local key,
+  # which the boot makes. Each thread that zr starts marks itself.
+  any_thread :zr_os_thread_mark
+
+  #: () -> void
+  def zr_os_thread_mark
+    key = Machine.static(:os_thread_key, 8)
+    Libc.pthread_setspecific(Machine.load64(key, 0), key)
+  end
+
+  # Takes the mark off a thread that ends, before it gives the GVL away:
+  # its destructors of thread-local keys run C after that.
+  any_thread :zr_os_thread_unmark
+
+  #: () -> void
+  def zr_os_thread_unmark
+    Libc.pthread_setspecific(Machine.load64(Machine.static(:os_thread_key, 8), 0), Machine.ptr(0))
+  end
+
+  # The boot's mark, on the main thread.
+  #: () -> void
+  def zr_os_thread_init
+    Libc.pthread_key_create(Machine.static(:os_thread_key, 8), Machine.ptr(0))
+    zr_os_thread_mark()
+  end
+
+  # Whether this OS thread runs Ruby. False on a thread that C started,
+  # and on one that ended.
+  any_thread :zr_os_thread_marked
+
+  #: () -> bool
+  def zr_os_thread_marked
+    Libc.pthread_getspecific(Machine.load64(Machine.static(:os_thread_key, 8), 0)) != 0
   end
 
   # Starts the OS thread of `ts`, which waits for its first turn. Returns
@@ -382,6 +421,7 @@ module Zr::Kern
   #: (ptr) -> ptr
   def zr_thread_entry(ts)
     Machine.gates_enter
+    zr_os_thread_mark()
     altstack = zr_crash_thread_init()
     # Its id, for Thread#native_thread_id, which may wait for it.
     Libc.pthread_mutex_lock(ThreadState[ts].mutex)
@@ -390,6 +430,7 @@ module Zr::Kern
     Libc.pthread_mutex_unlock(ThreadState[ts].mutex)
     zr_gvl_wait(ts)
     if ThreadState[ts].cancel != 0
+      zr_os_thread_unmark()
       # The thread that cancels waits for this (zr_thread_cancel).
       Libc.pthread_mutex_lock(ThreadState[ts].mutex)
       ThreadState[ts].cancel = 2
@@ -403,6 +444,7 @@ module Zr::Kern
     zr_switch(ThreadState[ts].entry, RFiber[Machine.value(ThreadState[ts].fiber)].ctx)
     # A thread that ended with nothing to run frees the GVL, whose mutex
     # it holds (zr_gvl_release_idle); any other gives the GVL to `next`.
+    zr_os_thread_unmark()
     to = ThreadState[ts].next
     if to == GVL_GOES_FREE
       g = Machine.static(:gvl, Gvl.size)
@@ -517,7 +559,10 @@ module Zr::Kern
     zr_thread_state(RFiber[to].home, false)
   end
 
-  # Gives the GVL away as `plan` says, for C that runs in fiber `cur`.
+  # Gives the GVL away as `plan` says, for C that runs in fiber `cur`. A
+  # GVL that goes free goes to the thread that waits longest for it since
+  # it came back from a region, if one does: no switch comes to move that
+  # thread to the run queue.
   # From here until zr_region_take this OS thread touches neither the
   # kernel's state nor the heap.
   any_thread :zr_region_release
@@ -537,11 +582,42 @@ module Zr::Kern
     zr_signals_mask_region()
     if plan == 1
       Libc.pthread_mutex_lock(Gvl[g].mutex)
-      Gvl[g].free = 1
+      waits = zr_gvl_back_take(g)
+      if waits == 0
+        Gvl[g].free = 1
+      end
       Libc.pthread_mutex_unlock(Gvl[g].mutex)
+      if waits != 0
+        ThreadState[waits].granted = 1
+        zr_gvl_give(waits)
+      end
     else
       zr_gvl_give(plan)
     end
+  end
+
+  # Takes the first of the threads that came back out of the GVL's list,
+  # which has the last one at its head. Zero if none waits.
+  any_thread :zr_gvl_back_take
+
+  #: (ptr) -> ptr
+  def zr_gvl_back_take(g)
+    ts = Gvl[g].back
+    if ts == 0
+      return ts
+    end
+    if ThreadState[ts].back == 0
+      Gvl[g].back = Machine.ptr(0)
+      return ts
+    end
+    before = ts
+    ts = ThreadState[ts].back
+    while ThreadState[ts].back != 0
+      before = ts
+      ts = ThreadState[ts].back
+    end
+    ThreadState[before].back = Machine.ptr(0)
+    ts
   end
 
   # The GVL is back after a region: the scheduler hears of it
@@ -557,8 +633,8 @@ module Zr::Kern
   end
 
   # Takes the GVL while it is free, or joins the threads that came back
-  # and waits for the switch that gives it to this one. Whether it was
-  # free.
+  # and waits for the switch that gives it to this one. Whether no switch
+  # did: it was free, or a thread that would have freed it gave it.
   any_thread :zr_region_take
 
   #: (ptr) -> bool
@@ -580,7 +656,9 @@ module Zr::Kern
     Machine.store8(byte, 0, Machine.i8(1))
     Libc.write(Machine.i32(Gvl[g].wake_w), byte, 1)
     zr_gvl_wait(me)
-    false
+    granted = ThreadState[me].granted != 0
+    ThreadState[me].granted = 0
+    granted
   end
 
   # rb_thread_call_with_gvl from C that runs without it: the thread takes
@@ -601,20 +679,14 @@ module Zr::Kern
     r
   end
 
-  # `fn(data)` with the GVL, inside a region. Its error cannot go through
-  # the C that runs without the GVL, so it is dropped.
+  # `fn(data)` with the GVL, inside a region. When it unwinds, the unwind
+  # leaves the C that runs without the GVL too, up to the C call that made
+  # the region (zr_region_call), and the thread keeps the GVL.
   #: (word, bool, ptr, ptr) -> ptr
   def zr_region_callback(cur, took, fn, data)
     zr_region_left(Machine.value(cur), took, false)
     zr_c_entered()
-    argv = Machine.slot(64)
-    Machine.store64(argv, 0, Machine.word(data))
-    r = zr_call_c(fn, argv, 1)
-    if r == QUNDEF
-      Task[zr_task()].pending = Machine.value(QNIL)
-      r = QNIL
-    end
-    Machine.ptr(r)
+    zr_c_call_result(fn, data)
   end
 
   # The threads that came back from a region, by their root fibers, or nil

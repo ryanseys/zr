@@ -34,6 +34,7 @@ module Zr::Kern
 
   # C code can run the collector: it calls back into zr.
   collects :zr_call_c
+  collects :zr_call_c_returned
 
   # Calls the C function `fn` with the `argc` words at `argv`, which holds
   # at least eight words, and returns its result. It returns undef when a

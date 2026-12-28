@@ -17,3 +17,5 @@ DateTime
 #<Date: -0001-12-31 ((1721057j,0s,0n),+0s,2299161j)>
 #<Date::Error: invalid date>
 #<TypeError: invalid year (not numeric)>
+#<Date: 2001-02-03 ((2451944j,43200s,0n),+0s,2299161j)>
+#<Date: 2001-02-03 ((2451944j,0s,0n),+0s,2299161j)>

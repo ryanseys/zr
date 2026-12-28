@@ -109,6 +109,20 @@ module FFI
         Primitive.zr_class_build(Function).__send__(:ffi_init, info, proc)
       end
 
+      # The closure behind a Fiddle::Closure. An exception leaves C at
+      # once there, and a thread that C started may not call it.
+      def leaping(return_type, param_types, &proc)
+        Primitive.attr! :hidden
+        Primitive.zr_class_build(Function).__send__(:ffi_init, FunctionType.new(return_type, param_types), proc, leaps: true)
+      end
+
+      # rbffi_Closure_Free once the collector freed the function, unless
+      # `free` came first and emptied the cell.
+      def closure_finalizer(cell)
+        Primitive.attr! :hidden
+        proc { Primitive.zr_ffi_closure_free(cell.shift) unless cell.empty? }
+      end
+
       # rbffi_Function_ForProc: the one function that a Proc has for a
       # signature, which the Proc keeps.
       def for_proc(info, proc)
@@ -182,7 +196,8 @@ module FFI
       raise RuntimeError, "cannot free function which was not allocated" if @closure.nil?
 
       Function.closures.delete(@closure[1])
-      Primitive.zr_ffi_closure_free(@closure[0])
+      Primitive.zr_ffi_closure_free(@closure[0].shift)
+      ObjectSpace.undefine_finalizer(self) unless frozen?
       @closure = nil
       self
     end
@@ -191,6 +206,10 @@ module FFI
       Primitive.zr_frozen_error(self) if frozen?
 
       @autorelease = autorelease ? true : false
+      unless @closure.nil?
+        ObjectSpace.undefine_finalizer(self)
+        ObjectSpace.define_finalizer(self, Function.closure_finalizer(@closure[0])) if @autorelease
+      end
       self
     end
 
@@ -204,19 +223,22 @@ module FFI
 
     # function_init: a function at a pointer's address, or over a Proc
     # through a closure of its own.
-    def ffi_init(info, proc)
+    def ffi_init(info, proc, leaps: false)
       Primitive.attr! :hidden
       @info = FFI.typed(info, FunctionType)
+      @leaps = leaps
       @flags = MEM_RD
       if proc.is_a?(Pointer)
         @parent = proc
         ffi_memory(proc.ffi_address, proc.ffi_size, proc.ffi_flags, proc.type_size)
       elsif proc.is_a?(Proc) || proc.respond_to?(:call)
+        FFI.dispatch_foreign_calls unless leaps
         id = Function.closure_id
         closure, code = Primitive.zr_ffi_closure(FFI.address_of(@info.ffi_cif[0]), id)
         raise NoMemoryError, "failed to create closure pool" if closure.nil?
 
-        @closure = [closure, id]
+        @closure = [[closure], id]
+        ObjectSpace.define_finalizer(self, Function.closure_finalizer(@closure[0]))
         Function.closures[id] = self
         ffi_memory(code, CLOSURE_SIZE, MEM_RD, type_size)
       else
@@ -229,9 +251,12 @@ module FFI
     # invoke_callback: C called the closure. Each argument reads as its
     # type, the Proc runs, and its return value goes where C reads the
     # result. An error clears the result and raises again after C returns.
+    # A callback after one that left C, as ruby has it, does nothing.
     def ffi_invoke(result, params)
       Primitive.attr! :hidden
       return_type = @info.return_type
+      return Primitive.zr_ffi_fill(result, 0, return_type.ffi_type.size) unless Primitive.zr_ffi_callback_runs(@leaps)
+
       addresses = @info.ffi_params.empty? ? [] : Primitive.zr_ffi_read(params, 8 * @info.ffi_params.size).unpack("Q*")
       args = @info.ffi_params.each_with_index.map do |type, i|
         native = type.ffi_kind == :MAPPED ? type.native_type : type
@@ -252,7 +277,7 @@ module FFI
 
   # How each number reads from the bytes C left it in.
   NATIVE_DIRECTIVES = { INT8: "c", INT16: "s", INT32: "l", INT64: "q", LONG: "q", UINT8: "C", UINT16: "S", UINT32: "L",
-                        UINT64: "Q", ULONG: "Q", FLOAT32: "f", FLOAT64: "d", LONGDOUBLE: "d" }.freeze
+                        UINT64: "Q", ULONG: "Q", FLOAT32: "f", FLOAT64: "d", LONGDOUBLE: nil }.freeze
   private_constant :NATIVE_DIRECTIVES
 
   class << self
@@ -268,10 +293,15 @@ module FFI
     # the program's other threads run.
     def call_prepared(cif, address, return_type, params, values, keep, blocking = false)
       Primitive.attr! :hidden
-      result = storage([return_type.ffi_type.size, 8].max)
-      errno = Primitive.zr_ffi_call(address_of(cif[0]), address, address_of(result), address_of(values), blocking)
+      # C may write a struct with instructions that need 16-byte alignment.
+      result = storage([return_type.ffi_type.size, 8].max + 15)
+      result_address = (address_of(result) + 15) & ~15
+      errno = Primitive.zr_ffi_call(address_of(cif[0]), address, result_address, address_of(values), blocking)
       LastError.save(errno)
-      native_to_ruby(return_type, address_of(result))
+      value = native_to_ruby(return_type, result_address)
+      # The result's bytes live until here.
+      result.clear
+      value
     end
 
     # rbffi_SetupCallParams: every argument in its C form, eight bytes
@@ -310,7 +340,11 @@ module FFI
         when :ULONG then words << ulong_value(enum_value(arg, enums))
         when :FLOAT32 then words << [dbl_value(enum_value(arg, enums))].pack("f").unpack1("L")
         when :FLOAT64 then words << [dbl_value(enum_value(arg, enums))].pack("d").unpack1("Q")
-        when :LONGDOUBLE then words << [longdouble_value(enum_value(arg, enums))].pack("d").unpack1("Q")
+        when :LONGDOUBLE
+          bytes = longdouble_bytes(enum_value(arg, enums))
+          keep << bytes
+          addresses[i] = address_of(bytes)
+          words << 0
         when :BOOL
           raise TypeError, "wrong argument type  (expected a boolean parameter)" unless arg == true || arg == false
 
@@ -385,7 +419,7 @@ module FFI
       case kind
       when :VOID then nil
       when *NATIVE_DIRECTIVES.keys, :BOOL
-        from_native_number(kind, Primitive.zr_ffi_read(address, 8).unpack1(NATIVE_DIRECTIVES.fetch(kind, "C")))
+        from_native_number(kind, Primitive.zr_ffi_read(address, AbstractMemory.op_size(kind)), NATIVE_DIRECTIVES.fetch(kind, "C"))
       when :STRING then string_at(Primitive.zr_ffi_read(address, 8).unpack1("Q"))
       when :POINTER then Pointer.new_instance(Primitive.zr_ffi_read(address, 8).unpack1("Q"))
       when :FUNCTION
@@ -412,7 +446,7 @@ module FFI
       when :FUNCTION, :STRUCT, :STRING, :POINTER then native_to_ruby(type, address)
       when :BOOL then Primitive.zr_ffi_read(address, 1).getbyte(0) != 0
       when *NATIVE_DIRECTIVES.keys
-        from_native_number(kind, Primitive.zr_ffi_read(address, AbstractMemory.op_size(kind)).unpack1(NATIVE_DIRECTIVES.fetch(kind)))
+        from_native_number(kind, Primitive.zr_ffi_read(address, AbstractMemory.op_size(kind)), NATIVE_DIRECTIVES.fetch(kind))
       end
     end
 
@@ -431,7 +465,7 @@ module FFI
               when :ULONG then [ulong_value(value) % 2**64].pack("Q")
               when :FLOAT32 then [dbl_value(value)].pack("f")
               when :FLOAT64 then [dbl_value(value)].pack("d")
-              when :LONGDOUBLE then [longdouble_value(value)].pack("d")
+              when :LONGDOUBLE then longdouble_bytes(value)
               when :POINTER then [value.is_a?(Pointer) ? value.ffi_address : 0].pack("Q")
               when :BOOL then [value == true ? 1 : 0].pack("Q")
               when :FUNCTION

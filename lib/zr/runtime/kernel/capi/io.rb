@@ -88,11 +88,12 @@ module Zr::Kern
   end
 
   # rb_errno_ptr: where this thread's errno is, which C's `errno` reads
-  # through.
+  # through, also in C without the GVL.
+  any_thread :rb_errno_ptr
+
   #: () -> ptr
   def rb_errno_ptr
     Machine.gates_enter
-    zr_c_entered()
     zr_os_errno_ptr()
   end
 

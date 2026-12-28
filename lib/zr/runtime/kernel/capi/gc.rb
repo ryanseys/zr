@@ -150,7 +150,9 @@ module Zr::Kern
   # message when the system has no memory.
   #
   # C calls them without the GVL too: zlib's inflate allocates its state
-  # on a worker of the offload pool, or in a region. There each one calls
+  # on a worker of the offload pool, or in a region, and the ffi gem frees
+  # a thread's errno once that thread gave the GVL away and ends, in the
+  # destructor of a thread-local key. There each one calls
   # libc alone, as CRuby's malloc starts no collection without the GVL.
   # It touches neither the task that holds the GVL (zr_c_entered would
   # set the C frames of that task's C call to this stack), nor the heap's
@@ -252,15 +254,22 @@ module Zr::Kern
     zr_xfree(p)
   end
 
-  # Whether this OS thread runs C without the GVL: in a region, or on a
-  # worker of the offload pool (ruby_thread_has_gvl_p).
+  # Whether this OS thread runs C without the GVL: in a region, on a
+  # worker of the offload pool, or as no thread of Ruby's: one that C
+  # started, or one that ended and runs the destructors of its
+  # thread-local keys (ruby_thread_has_gvl_p).
   any_thread :zr_capi_off_gvl
 
   #: () -> bool
   def zr_capi_off_gvl
-    if zr_region_self() != 0
-      return true
-    end
+    zr_region_self() != 0 || !zr_os_thread_marked()
+  end
+
+  # Whether this OS thread is a worker of the offload pool.
+  any_thread :zr_capi_worker
+
+  #: () -> bool
+  def zr_capi_worker
     pool = Machine.ptr(Machine.load64(Machine.static(:offload_pool, 8), 0))
     pool != 0 && Libc.pthread_getspecific(OffloadPool[pool].key) != 0
   end

@@ -196,13 +196,15 @@ class Date
   private_class_method :civil_day
 
   # Date.new: date_initialize, on the simple date that Date.allocate
-  # makes. A DateTime's allocation is not simple.
+  # makes. A DateTime's allocation is not simple. It returns the date, or
+  # the one that a fraction of its day moves it to.
   def initialize(year = -4712, month = 1, day = 1, start = ITALY)
     raise TypeError, "Date expected" unless parts[5]
 
     jd, start = Date.send(:civil_day, year, month, day, start)
     setup(jd, 0, 0, 0, start, true)
-    check_date_fraction if day % 1 != 0
+    fraction = day % 1
+    fraction.zero? ? self : self + fraction
   end
 
   # d_lite_initialize_copy: a copy takes the other date's parts. A

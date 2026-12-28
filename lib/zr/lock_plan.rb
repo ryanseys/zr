@@ -52,6 +52,8 @@ module Zr
        %w[gvl]],
       [:async, :atomic, "C without the GVL posts its jobs through the pool's own mutex",
        %w[offload_pool]],
+      [:async, :atomic, "a callback from a thread that C started joins the queue, under the queue's own mutex",
+       %w[foreign_calls]],
 
       [:gvl, :per_thread, "a kernel routine's reentry and handoff flags, which hold only while that routine runs on this thread",
        %w[arity_raised builtin_raised raise_jumped backtrace_asking set_backtrace_calling warning_depth marshal_bailed
@@ -104,6 +106,8 @@ module Zr
        %w[poll_started preempt_mid preempt_to]],
       [:gvl, :immutable, "whether threads are native: ZR_THREADS, read at the first switch",
        %w[threads_mode]],
+      [:boot, :immutable, "the thread-local key that marks an OS thread as Ruby's",
+       %w[os_thread_key]],
       [:boot, :immutable, "ZR_GVL_CHECK and ZR_GVL_STRESS, read at boot",
        %w[gvl_debug]],
       [:gvl, :main, "the root fiber of the main thread, and whether the program has begun",
@@ -152,8 +156,8 @@ module Zr
           G_DEBUG_STRINGS G_USING_TOPLEVEL G_META_OWNERS]],
       [:gvl, :vm_lock, "ARGV and the at_exit list, which the program changes",
        %w[G_ARGV G_AT_EXIT]],
-      [:gvl, :per_thread, "the callback and unwind state of a C call in progress",
-       %w[G_FFI_CALLBACK G_FFI_UNWIND G_C_CALLBACK]]
+      [:gvl, :per_thread, "the callables that C's callbacks run",
+       %w[G_FFI_CALLBACK G_C_CALLBACK]]
     ].freeze #: Array[[Symbol, Symbol, String, Array[String]]]
 
     ENTRIES = ROWS.flat_map { |now, free, note, names| names.map { |name| [name, Entry.new(now:, free:, note:)] } }
