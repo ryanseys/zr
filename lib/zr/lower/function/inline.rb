@@ -11,12 +11,11 @@ module Zr
       # receiver kind, an operator result outside the fixnums, a closed
       # gate) jumps to `bail`: the normal call, which runs the def from
       # its start. So the copy can contain only code with no side
-      # effects: reads of parameters, of self's ivars through their
-      # guessed entries, of readers and type checks through the def's
-      # own site cells, fixnum arithmetic, branches and a return. No
-      # call, no store, no allocation. The copy shares the def's cells
-      # (`site_cell`), so a bail that runs the def fills the cells for
-      # the copy's next run.
+      # effects: reads of parameters, of self's ivars, of readers and type
+      # checks, fixnum arithmetic, branches and a return. No call, no
+      # store, no allocation. The copy shares the def's cache entries
+      # (`site_cell`, `ivar_row`), so a bail that runs the def fills them
+      # for the copy's next run.
       #
       # A def whose body is not fully pure can still start with a
       # decision that the copy can make: a pure test with a pure branch
@@ -47,22 +46,23 @@ module Zr
         # The pattern of a reader method's name.
         READER = /\A[a-z_][A-Za-z0-9_]*\z/
 
-        # A copy that runs at a site: the value of each parameter by name,
-        # the block that its `return` goes to (`done`; not `exit`, which is
-        # Kernel's), and the block that each failed guard goes to.
+        # A copy that runs at a site: the def that it copies (`scope`), the
+        # value of each parameter by name, the block that its `return` goes
+        # to (`done`; not `exit`, which is Kernel's), and the block that each
+        # failed guard goes to.
         # @rbs skip -- typed in sig/zr/lower/function/inline.rbs
-        Site = Data.define(:locals, :done, :bail)
+        Site = Data.define(:scope, :locals, :done, :bail)
 
-        # The defs in the unit tree `body` that a site can inline, by name.
-        # Each is the only def of its name in the unit, has only required
-        # positionals (four at most, the direct entry's shape) and no other
-        # local, and has a body that passes `pure?` or `leads?`. A def with
-        # a receiver (`def self.x`) is never a candidate, and it also
-        # disqualifies its name.
-        #: (Hir::node? body) -> Hash[Symbol, Hir::Def]
-        def self.candidates(body)
-          defs = Hash.new { |h, k| h[k] = [] } #: Hash[Symbol, Array[Hir::Def]]
-          each_def(body) { |d| defs[d.name] << d }
+        # The defs of a unit that a site can inline, by name. `all` are the
+        # defs in the unit's tree (`each_def`). Each candidate is the only
+        # def of its name in the unit, has only required positionals (four at
+        # most, the direct entry's shape) and no other local, and has a body
+        # that passes `pure?` or `leads?`. A def with a receiver
+        # (`def self.x`) is never a candidate, and it also disqualifies its
+        # name.
+        #: (Array[Hir::Def] all) -> Hash[Symbol, Hir::Def]
+        def self.candidates(all)
+          defs = all.group_by(&:name)
           out = {} #: Hash[Symbol, Hir::Def]
           defs.each do |name, list|
             d = list.first
@@ -102,29 +102,31 @@ module Zr
           last.is_a?(Hir::Return)
         end
 
-        # Every Def under `node`, at any depth. The walk goes into class
-        # bodies, blocks and defs.
-        #: (Hir::node? node) { (Hir::Def) -> void } -> void
-        def self.each_def(node, &)
+        # Every Def under `node`, at any depth, and whether it is directly in
+        # a `class << self` (`singleton`). The walk goes into class bodies,
+        # blocks and defs.
+        #: (Hir::node? node, ?bool singleton) { (Hir::Def, bool) -> void } -> void
+        def self.each_def(node, singleton = false, &)
           case node
           when Hir::Def
-            yield node
+            yield node, singleton
             each_def(node.body, &)
-          when Hir::Seq then node.stmts.each { |n| each_def(n, &) }
-          when Hir::ClassDef, Hir::ModuleDef, Hir::SingletonClassDef then each_def(node.body, &)
+          when Hir::Seq then node.stmts.each { |n| each_def(n, singleton, &) }
+          when Hir::ClassDef, Hir::ModuleDef then each_def(node.body, &)
+          when Hir::SingletonClassDef then each_def(node.body, true, &)
           when Hir::If
-            each_def(node.cond, &)
-            each_def(node.yes, &) if node.yes
-            each_def(node.no, &) if node.no
+            each_def(node.cond, singleton, &)
+            each_def(node.yes, singleton, &) if node.yes
+            each_def(node.no, singleton, &) if node.no
           when Hir::While
-            each_def(node.cond, &)
-            each_def(node.body, &)
+            each_def(node.cond, singleton, &)
+            each_def(node.body, singleton, &)
           when Hir::Send
-            each_def(node.recv, &) if node.recv
-            node.args.each { |a| each_def(a, &) }
-            each_def(node.block.body, &) if node.block.is_a?(Hir::Block)
+            each_def(node.recv, singleton, &) if node.recv
+            node.args.each { |a| each_def(a, singleton, &) }
+            each_def(node.block.body, singleton, &) if node.block.is_a?(Hir::Block)
           when Hir::Begin
-            each_def(node.body, &) if node.body
+            each_def(node.body, singleton, &) if node.body
           end
         end
 
@@ -209,7 +211,7 @@ module Zr
           saved_self = @self
           saved_site = @inline
           @self = recv
-          @inline = Site.new(d.params.required.zip(given).to_h, exit, bail)
+          @inline = Site.new(d, d.params.required.zip(given).to_h, exit, bail)
           v = spec_leading(d.body)
           @f.jump(exit, [v]) unless @f.terminated?
           @self = saved_self
@@ -363,15 +365,9 @@ module Zr
           @qnil
         end
 
-        # `@name` of the copy's self, through the def's own guessed entry.
+        # `@name` of the copy's self, through the def's own cache entry.
         #: (Hir::IvarRead node) -> String
-        def spec_ivar_read(node)
-          ivar = ivar_name(node.name)
-          ic = site_cache(node, "iv", "IvarCache")
-          row = guessed_ivar_row(ic, ivar, inline_site.bail, writing: false)
-          found = @f.fetch("i64", row, off(@l.layout("IvEntry"), "value"))
-          @f.csel(@f.icmp("eq", found, qundef), @qnil, found)
-        end
+        def spec_ivar_read(node) = ivar_value(ivar_place(node.name), inline_site.bail)
 
         #: (Hir::Send node) -> String
         def spec_send(node)
@@ -406,7 +402,7 @@ module Zr
         end
 
         # A reader through the def's own cell. If the receiver is a cell
-        # whose class the cell has at the site stamp, with the shape of a
+        # whose class the cell has at the site stamp, with the form of a
         # reader or of a struct member's reader, read the ivar or the member
         # inline. All other cases bail.
         #: (Hir::Send node, String recv, String merge) -> void
@@ -415,17 +411,23 @@ module Zr
           cell = @l.layout("CallCache")
           heap = @f.label
           hit = @f.label
-          shaped = @f.label
+          formed = @f.label
           @f.brif(cellp(recv), heap, inline_site.bail)
           switch(heap)
           klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
           @f.brif(cell_hit(cc, klass), hit, inline_site.bail)
           switch(hit)
-          held = @f.fetch("i64", cc, off(cell, "shape"))
-          @f.brif(@f.bor(@f.icmp("eq", held, imm(@l.const("SHAPE_READER"))), struct_member?(:reader, held)), shaped, inline_site.bail)
-          switch(shaped)
+          held = @f.fetch("i64", cc, off(cell, "form"))
+          member = @f.label
+          struct = @f.label
           site = CallSite.new(node: node, cc: cc, recv: recv, entry: @f.fetch("i64", cc, off(cell, "entry")), argv: nil, merge: merge)
-          accessor_in_place(:reader, site, inline_site.bail, struct_member?(:reader, held))
+          @f.brif(@f.icmp("eq", held, imm(@l.const("FORM_READER"))), formed, member)
+          switch(formed)
+          accessor_in_place(:reader, site, inline_site.bail)
+          switch(member)
+          @f.brif(struct_member?(:reader, held), struct, inline_site.bail)
+          switch(struct)
+          member_in_place(:reader, site, inline_site.bail)
         end
 
         # An operator on two fixnums under its gate. `==` and `!=` by
@@ -463,14 +465,14 @@ module Zr
           cell = @l.layout("CallCache")
           heap = @f.label
           hit = @f.label
-          shaped = @f.label
+          formed = @f.label
           @f.brif(cellp(recv), heap, inline_site.bail)
           switch(heap)
           @f.brif(cell_hit(cc, @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))), hit, inline_site.bail)
           switch(hit)
-          held = @f.icmp("eq", @f.fetch("i64", cc, off(cell, "shape")), imm(@l.const("SHAPE_MOD_EQQ")))
-          @f.brif(@f.band(held, ranked?(recv)), shaped, inline_site.bail)
-          switch(shaped)
+          held = @f.icmp("eq", @f.fetch("i64", cc, off(cell, "form")), imm(@l.const("FORM_MOD_EQQ")))
+          @f.brif(@f.band(held, ranked?(recv)), formed, inline_site.bail)
+          switch(formed)
           is_a_in_place(class_of(arg), recv, merge, inline_site.bail)
         end
 
@@ -479,12 +481,12 @@ module Zr
           cc = site_cache(node, "ic", "CallCache")
           cell = @l.layout("CallCache")
           hit = @f.label
-          shaped = @f.label
+          formed = @f.label
           @f.brif(cell_hit(cc, class_of(recv)), hit, inline_site.bail)
           switch(hit)
-          shape = node.name == :== ? "SHAPE_EQ" : "SHAPE_NE"
-          @f.brif(@f.icmp("eq", @f.fetch("i64", cc, off(cell, "shape")), imm(@l.const(shape))), shaped, inline_site.bail)
-          switch(shaped)
+          form = node.name == :== ? "FORM_EQ" : "FORM_NE"
+          @f.brif(@f.icmp("eq", @f.fetch("i64", cc, off(cell, "form")), imm(@l.const(form))), formed, inline_site.bail)
+          switch(formed)
           @f.jump(merge, [ruby_bool(@f.icmp(node.name == :== ? "eq" : "ne", recv, arg))])
         end
 

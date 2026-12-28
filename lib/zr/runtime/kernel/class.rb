@@ -56,7 +56,12 @@ module Zr::Kern
     attr_accessor :rank #: word
     attr_accessor :midx #: ptr
     attr_accessor :mbins #: word
-    attr_accessor :obj_bytes #: word
+    # What the class expects of its next objects: the number of instance
+    # variables, of those that a program can see, and the header that each
+    # object gets (zr_class_expect).
+    attr_accessor :fields #: word
+    attr_accessor :shown #: word
+    attr_accessor :obj_flags #: word
     attr_accessor :autoloads #: value
     # The number of the ractor that created the class or module, 0 for
     # the main ractor (zr_class_owned_p).
@@ -78,9 +83,9 @@ module Zr::Kern
   # continues from there, as with CRuby's alias and zsuper entries. It is
   # nil for a definition. `core` is 1 for an entry that the core library
   # wrote before the program started.
-  # `ivar` is the word that a kind keeps next to its function: the inline
-  # cache hint for an accessor (cache.rb), or the cref of a `define_method`
-  # body, made at the first call (eval.rb, `zr_bmethod_cref`). An entry is
+  # `ivar` is the word that a kind keeps next to its function: the cache
+  # entry of an accessor (cache.rb), or the cref of a `define_method` body,
+  # made at the first call (eval.rb, `zr_bmethod_cref`). An entry is
   # 88 bytes: a Method's cell embeds one after three Values, and a 128-byte
   # cell has no more room.
   # `direct` is the second entry point of a compiled def with only
@@ -183,6 +188,17 @@ module Zr::Kern
   # `method_missing`.
   KIND_MISSING = 9
 
+  # The word that a method entry's kind keeps in `ivar`.
+  #: (ptr) -> word
+  def zr_entry_word(e)
+    Machine.load64(Machine.ptr(MEntry[e].ivar), 0)
+  end
+
+  #: (ptr, word) -> void
+  def zr_entry_word_set(e, w)
+    Machine.store64(Machine.ptr(MEntry[e].ivar), 0, w)
+  end
+
   #: (word, value, value) -> value
   def zr_class_alloc(type, sup, klass)
     c = zr_alloc(type, klass, RClass.size)
@@ -199,7 +215,15 @@ module Zr::Kern
     ClassExt[ext].active = Machine.value(QNIL)
     ClassExt[ext].boxed = Machine.value(QNIL)
     ClassExt[ext].shadow = Machine.value(QNIL)
-    ClassExt[ext].obj_bytes = RObject.size
+    if sup == QNIL
+      zr_class_expect(ext)
+    else
+      # A subclass expects what its superclass does (class_boot).
+      from = RClass[sup].ext
+      ClassExt[ext].fields = ClassExt[from].fields
+      ClassExt[ext].shown = ClassExt[from].shown
+      ClassExt[ext].obj_flags = ClassExt[from].obj_flags
+    end
     ClassExt[ext].autoloads = Machine.value(QFALSE)
     ClassExt[ext].owner = (Machine.gates & GATE_RACTOR) == 0 ? 0 : Task[zr_task()].ractor
     counter = Machine.static(:class_serial, 8)
@@ -2142,7 +2166,7 @@ module Zr::Kern
     MEntry[e].core = core ? 1 : 0
     MEntry[e].cover = 0
     MEntry[e].direct = Machine.ptr(Machine.load64(zr_direct_pending(), 0))
-    MEntry[e].ivar.index = 0
+    zr_entry_word_set(e, 0)
     MEntry[e].concealed = conceal ? 1 : 0
     MEntry[e].body = 0
     MEntry[e].imported = 0
@@ -2251,7 +2275,7 @@ module Zr::Kern
     MEntry[copy].direct = MEntry[e].direct
     MEntry[copy].body = MEntry[e].body
     MEntry[copy].cover = MEntry[e].cover
-    MEntry[copy].ivar.index = 0
+    zr_entry_word_set(copy, 0)
     MEntry[copy].from = from
     zr_write_barrier(holder, MEntry[e].cref)
     zr_write_barrier(holder, from)
@@ -2266,7 +2290,7 @@ module Zr::Kern
     MEntry[copy].kind = KIND_MISSING
     MEntry[copy].direct = 0
     MEntry[copy].body = 0
-    MEntry[copy].ivar.index = 0
+    zr_entry_word_set(copy, 0)
   end
 
   # A definition, an alias or a removal of `mid` in `klass` itself ends
@@ -3531,9 +3555,16 @@ end
   # zr_mark_cell handles those without a queue.
   #: (value) -> void
   def zr_mark_children(v)
-    t = RBasic[v].flags & T_MASK
-    if t == T_OBJECT || t == T_BIGNUM || t == T_RATIONAL || t == T_COMPLEX
-      zr_mark_ivtab(Machine.ptr(RObject[v].iv))
+    flags = RBasic[v].flags
+    t = flags & T_MASK
+    if flags < 0
+      # A plain object: the values in its cell.
+      at = zr_obj_field(v, 0)
+      last = zr_obj_field(v, zr_shape_len(flags))
+      while at < last
+        zr_mark(Machine.value(Machine.load64(at, 0)))
+        at += 8
+      end
     elsif t == T_ARRAY
       zr_mark_ary(v)
     elsif t == T_HASH
@@ -3606,9 +3637,7 @@ end
   #: (value) -> void
   def zr_release(v)
     t = RBasic[v].flags & T_MASK
-    if t == T_OBJECT || t == T_BIGNUM || t == T_RATIONAL || t == T_COMPLEX
-      zr_release_ivtab(Machine.ptr(RObject[v].iv))
-    elsif t == T_STRING
+    if t == T_STRING
       zr_str_buf_free(v)
     elsif t == T_ARRAY
       zr_ary_buf_free(v)

@@ -69,8 +69,15 @@ The heap has cells of four sizes: 32, 64, 128 and 256 bytes. Each size
 has its own arenas of 8,192 cells. Each arena is aligned, so the arena
 of a cell is its address with the low bits cleared. An allocation uses
 the smallest size that contains the object and its contents. Short
-Strings and small Arrays fit in their cell. Larger contents go to a
-malloc block that the sweep frees.
+Strings, small Arrays and the instance variables of an object fit in
+their cell. Larger contents go to a malloc block that the sweep frees.
+
+An object of a program's class has a header of 16 bytes and then one word
+for each instance variable. The names are not in the object: the header
+has the number of their list, the *shape*
+([Runtime layouts](../reference/runtime-layouts.md#instance-variables)).
+So an object with two instance variables has a cell of 32 bytes, and one
+with six has a cell of 64.
 
 Each arena has seven bitmaps before its cells, one bit for each cell:
 the marks, the ages, the remembered set, the allocated cells, and three
@@ -107,13 +114,13 @@ The collector runs only inside an allocation:
 A collection is minor or major. A **major** collection marks from the
 roots: the frame chain of every task, the kernel's root frames, the
 globals, the constant and symbol tables, and the finalizer queue. A
-**minor** collection starts its marks from the ages (what the last
-collection found live), so the trace stops at everything that the last
-collection kept and reaches only what the program allocated since
-then. It reads again the arenas that the write barrier marked, for an
-old object that now refers to a young one. A minor collection keeps
-some garbage and frees no old dead objects. Both wait for the next
-major collection. This is the usual generational trade.
+**minor** collection starts its marks from the ages (the cells that
+lived through three collections), so the trace stops at every old object
+and reaches only what the program allocated since then. It reads again
+the arenas that the write barrier marked, for an old object that now
+refers to a young one. A minor collection keeps some garbage and frees
+no old dead objects. Both wait for the next major collection. This is
+the usual generational trade.
 
 A major collection runs:
 
@@ -178,6 +185,6 @@ build.
 
 zr has no compaction, no parallel marking, and no nursery. A minor
 collection here is the sticky-mark-bit kind: it finds the young
-objects from the marks of the last collection, not from a space of
-their own. Nothing moves, so nothing needs a read barrier. These
-features are possible later, because the roots are precise.
+objects from the ages in the bitmaps, not from a space of their own.
+Nothing moves, so nothing needs a read barrier. These features are
+possible later, because the roots are precise.

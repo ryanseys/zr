@@ -2,7 +2,7 @@
 # which every class gets at birth -- answers `is_a?`, a `case` arm and
 # `nil?` at the site from its header and its table, with no call
 # (FL_RANKED, GATE_NIL_P); `==`, `equal?` and `!=` answer by identity
-# where the cell holds BasicObject's (SHAPE_EQ, SHAPE_NE). A module, a
+# where the cell holds BasicObject's (FORM_EQ, FORM_NE). A module, a
 # BasicObject's class, a class made by Class.allocate, and every
 # definition of one of the names take the road that calls.
 class A; end

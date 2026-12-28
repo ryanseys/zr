@@ -15,6 +15,7 @@ require_relative "function/control"
 require_relative "function/regions"
 require_relative "function/params"
 require_relative "function/targets"
+require_relative "function/ivars"
 require_relative "function/defined"
 require_relative "function/tracing"
 require_relative "function/inline"
@@ -112,6 +113,7 @@ module Zr
       include Regions
       include Params
       include Targets
+      include Ivars
       include Defined
       include Tracing
       include Inline
@@ -181,11 +183,13 @@ module Zr
         @twin = twin
         @twin_of = twin_of
         @locals = locals
-        @body = body
         @def = node
         @kind = kind
         @direct = kind == :def && node.is_a?(Hir::Def) && Function.direct_def?(node, lower)
         @outer = outer
+        @inline = nil
+        runs = kind == :def && node.is_a?(Hir::Def) && node.name == :initialize && self_kind == :object && !lower.traced?
+        @body = runs ? ivar_runs(body) : body
         @frame = lower.layout("Frame")
         @task = lower.layout("Task")
         @cref_layout = lower.layout("RCref")
@@ -223,7 +227,7 @@ module Zr
         @f = IR::Function.new(name, ABI.fetch(abi), "i64")
         # The prologue (`enter`) sets the record's sizes and the IR names
         # of its values. They start here, so every instance has the same
-        # ivar order (lib/zr/runtime/kernel/cache.rb, guessed_ivar_row).
+        # ivar order, and so one shape (lib/zr/runtime/kernel/shape.rb).
         @base = 0
         @nvalues = 0
         @sp = 0
@@ -256,9 +260,6 @@ module Zr
         # block body that runs inline, while it runs.
         @inline_scope = nil
         @line_rec = nil
-        # `Inline#inline_body`: the `Inline::Site` of the copy that runs
-        # at a call site, while it runs.
-        @inline = nil
       end
 
       #: () -> IR::Function
@@ -883,56 +884,6 @@ module Zr
         @f.symbol_value(@f.symbol(@l.site_cell(node, prefix, @l.layout(layout).size * count)))
       end
 
-      # `@name` and `@name = v` at their sites. The site's cell `ic`
-      # guesses the entry in self's ivar table. If the guess contains `id`,
-      # this returns the entry in a new block. Else it branches to `slow`,
-      # the kernel's read or write, which sets the guess
-      # (lib/zr/runtime/kernel/cache.rb). The inline path accepts a plain object,
-      # class or module while no ractor has started (GATE_RACTOR; the
-      # kernel applies the ractor isolation rule), and neither frozen nor
-      # shareable (FL_SHAREABLE) when `writing`.
-      #: (String ic, Symbol ivar, String slow, writing: bool) ?{ (String, String) -> void } -> String
-      def guessed_ivar_row(ic, ivar, slow, writing:)
-        table = @l.layout("IvTab")
-        entry = @l.layout("IvEntry")
-        plain = @f.label
-        indexed = @f.label
-        hit = @f.label
-        pointer = @f.band(@f.icmp("eq", @f.band(@self, imm(7)), imm(0)), @f.icmp("ugt", @self, @qnil))
-        @f.brif(@f.band(pointer, gate_test(["GATE_RACTOR"])), plain, slow)
-        switch(plain)
-        t = own_ivar_table(slow, writing)
-        i = @f.fetch("i64", ic, off(@l.layout("IvarCache"), "index"))
-        len = @f.fetch("i64", t, off(table, "len"))
-        if block_given?
-          # A write whose guess is the entry after the last one of a plain
-          # object's table, with a free entry: the first assignment in an
-          # `initialize`. The block appends it if the table's names show
-          # that no entry contains the name (a site that two classes share
-          # can guess past the end of a table that contains it).
-          past = @f.label
-          room = @f.label
-          append = @f.label
-          @f.brif(@f.icmp("ult", i, len), indexed, past)
-          switch(past)
-          in_cell = @f.icmp("eq", t, @f.iadd(@self, imm(off(@l.layout("RObject"), "iv"))))
-          @f.brif(@f.band(@f.icmp("eq", i, len), in_cell), room, slow)
-          switch(room)
-          spare = @f.icmp("ult", len, @f.fetch("i64", t, off(table, "cap")))
-          unnamed = @f.icmp("eq", @f.band(@f.fetch("i64", t, off(table, "names")), sym_bit(ivar)), imm(0))
-          @f.brif(@f.band(spare, unnamed), append, slow)
-          switch(append)
-          yield t, len
-        else
-          @f.brif(@f.icmp("ult", i, len), indexed, slow)
-        end
-        switch(indexed)
-        row = @f.iadd(@f.fetch("i64", t, off(table, "rows")), @f.ishl(i, imm(Math.log2(entry.size).to_i)))
-        @f.brif(@f.icmp("eq", @f.fetch("i64", row, off(entry, "id")), sym_word(ivar)), hit, slow)
-        switch(hit)
-        row
-      end
-
       # The collector's write barrier, for a site that stored `v` into
       # `owner` without the kernel: a field of self, or an element of an
       # Array.
@@ -944,13 +895,13 @@ module Zr
       #
       # This emits the fast half of `zr_write_barrier`: `owner` is old, a
       # bit of its header (FL_OLD), and `v` is a cell, not an immediate. The
-      # kernel's function does the rest, only when both are true. The site
-      # already read the header, to find what `owner` is.
-      #: (String owner, String v) -> void
-      def cell_barrier(owner, v)
+      # kernel's function does the rest, only when both are true. `flags` is
+      # the header, if the site already read it.
+      #: (String owner, String v, ?String? flags) -> void
+      def cell_barrier(owner, v, flags = nil)
         return if immediate?(v)
 
-        flags = @f.fetch("i64", owner, off(@l.layout("RBasic"), "flags"))
+        flags ||= @f.fetch("i64", owner, off(@l.layout("RBasic"), "flags"), region: :heap)
         old = @f.cold(@f.label)
         remember = @f.cold(@f.label)
         done = @f.label
@@ -963,9 +914,6 @@ module Zr
         switch(done)
       end
 
-      #: (String v) -> void
-      def ivar_barrier(v) = cell_barrier(@self, v)
-
       # Whether the compiler knows that `v` is an immediate, so the
       # barrier's test fails. Most values that a program stores into a
       # local, an ivar or an Array are literals, and every such literal
@@ -975,29 +923,6 @@ module Zr
       def immediate?(v)
         word = @f.iconst_of(v)
         !word.nil? && @l.immediate?(word)
-      end
-
-      # Self's own ivar table: in its cell for a plain object, in its
-      # extension for a class or module. Branches to `slow` for all other
-      # kinds, or for a frozen or shareable object when `writing`.
-      #: (String slow, bool writing) -> String
-      def own_ivar_table(slow, writing)
-        object = @f.label
-        other = @f.label
-        classy = @f.label
-        found, (t,) = @f.block(["i64"]) #: [String, [String]]
-        mask = @l.const("T_MASK") | (writing ? @l.const("FL_FREEZE") | @l.const("FL_SHAREABLE") : 0)
-        kind = @f.band(@f.fetch("i64", @self, off(@l.layout("RBasic"), "flags")), imm(mask))
-        @f.brif(@f.icmp("eq", kind, imm(@l.const("T_OBJECT"))), object, other)
-        switch(object)
-        @f.jump(found, [@f.iadd(@self, imm(off(@l.layout("RObject"), "iv")))])
-        switch(other)
-        @f.brif(@f.bor(@f.icmp("eq", kind, imm(@l.const("T_CLASS"))), @f.icmp("eq", kind, imm(@l.const("T_MODULE")))), classy, slow)
-        switch(classy)
-        ext = @f.fetch("i64", @self, off(@l.layout("RClass"), "ext"))
-        @f.jump(found, [@f.iadd(ext, imm(off(@l.layout("ClassExt"), "iv")))])
-        switch(found)
-        t
       end
 
       # The Env `depth` scopes up: this scope's own, or one from the
@@ -1197,11 +1122,6 @@ module Zr
       # `name` as a Symbol Value.
       #: (Symbol name) -> String
       def sym_value(name) = pooled(:symval, name) { |id| imm(Lower.symbol_value(id, @l.const("SYMBOL_TAG"))) }
-
-      # The bit in an ivar table's `names` for `name`
-      # (lib/zr/runtime/kernel/object.rb, zr_ivtab_name_bit).
-      #: (Symbol name) -> String
-      def sym_bit(name) = pooled(:symbit, name) { |id| imm(Lower.ivar_name_bit(id)) }
 
       # This literal site's slot in the run-time table of literal objects.
       # It is a word that the link numbers, as for a symbol id, so a unit

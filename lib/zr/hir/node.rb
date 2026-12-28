@@ -504,6 +504,10 @@ module Zr
     # Send's: a refined `===` applies in a `when`.
     Case = Node.new(:subject, :clauses, :else_body, :line, :using)
     IvarWrite = Node.new(:name, :value, :line)
+    # Writes of instance variables, one after the other, that the lowering
+    # of an `initialize` does together (`Lower::Function::Ivars#ivar_runs`). The
+    # builder makes none.
+    IvarRun = Node.new(:writes, :line)
     # `[a, b]`. `frozen` if it is the value of a
     # `# shareable_constant_value: literal` constant: built frozen with
     # no send (compile.c freezes it in the compiler).

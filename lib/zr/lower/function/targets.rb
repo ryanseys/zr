@@ -214,44 +214,6 @@ module Zr
           end
         end
 
-        # `@name = v`: an inline store into the guessed ivar entry, else
-        # the kernel's write, which raises for a frozen receiver at this
-        # line.
-        #: (Hir::IvarWrite node, String v) -> String
-        def ivar_write(node, v)
-          at_node(node)
-          ivar = ivar_name(node.name)
-          ic = cache("iv", "IvarCache")
-          slow = @f.label
-          done = @f.label
-          row = guessed_ivar_row(ic, ivar, slow, writing: true) do |t, len|
-            append_ivar_row(t, len, ivar, v)
-            @f.jump(done)
-          end
-          @f.store(v, row, off(@l.layout("IvEntry"), "value"), region: :malloc)
-          ivar_barrier(v)
-          @f.jump(done)
-          switch(slow)
-          checked(kernel("zr_ivar_set_cached", @self, sym_word(ivar), v, ic))
-          @f.jump(done)
-          switch(done)
-          v
-        end
-
-        # Appends an entry for `ivar` with `v` after the last entry of table
-        # `t` (length `len`), and sets the name's bit in the table's names.
-        #: (String t, String len, Symbol ivar, String v) -> void
-        def append_ivar_row(t, len, ivar, v)
-          table = @l.layout("IvTab")
-          entry = @l.layout("IvEntry")
-          row = @f.iadd(@f.fetch("i64", t, off(table, "rows")), @f.ishl(len, imm(Math.log2(entry.size).to_i)))
-          @f.store(sym_word(ivar), row, off(entry, "id"), region: :malloc)
-          @f.store(v, row, off(entry, "value"), region: :malloc)
-          ivar_barrier(v)
-          @f.store(@f.iadd(len, imm(1)), t, off(table, "len"), region: :malloc)
-          @f.store(@f.bor(@f.fetch("i64", t, off(table, "names")), sym_bit(ivar)), t, off(table, "names"), region: :malloc)
-        end
-
         #: (Hir::node target, String v, Hash[Hir::node, Integer] prepared) -> void
         def assign_target(target, v, prepared)
           case target
@@ -290,8 +252,8 @@ module Zr
             argc, argv = imm(target.args.size + 1), @f.iadd(@rec, imm(value_offset(slot + 1)))
           end
           at_node(target)
-          # The site's form counts the value too: the cell's shapes, its
-          # direct entry and the inline Array path read the argument count
+          # The site counts the value too: the cell's forms, its direct
+          # entry and the inline Array path read the argument count
           # from the node, and `a[0, 2], b = ...` writes a range, not the
           # element `a[0]`.
           site = target.dup

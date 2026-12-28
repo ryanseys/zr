@@ -184,7 +184,7 @@ module Zr::Kern
     if zr_float_p(v)
       return zr_float_value(v) < Machine.f64(0)
     end
-    zr_big_p(v) && zr_hidden_get(v, zr_sym(Machine.id(:__neg__))) == QTRUE
+    zr_big_p(v) && zr_big_neg_p(v)
   end
 
   # check_uint's RangeError.
@@ -244,8 +244,8 @@ module Zr::Kern
     if zr_big_to_long(v, out)
       return Machine.load64(out, 0)
     end
-    limbs = zr_hidden_get(v, zr_sym(Machine.id(:__limbs__)))
-    neg = zr_hidden_get(v, zr_sym(Machine.id(:__neg__))) == QTRUE
+    limbs = zr_big_limbs(v)
+    neg = zr_big_neg_p(v)
     n = RArray[limbs].len
     top = n == 3 ? zr_fix2long(zr_ary_at(limbs, 2)) : 0
     if n > 3 || top >= 16

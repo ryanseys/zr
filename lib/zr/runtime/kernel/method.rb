@@ -177,7 +177,7 @@ module Zr::Kern
     MEntry[e].core = 0
     MEntry[e].concealed = 0
     MEntry[e].body = 0
-    MEntry[e].ivar.index = 0
+    zr_entry_word_set(e, 0)
     zr_methods_changed()
     m
   end

@@ -305,8 +305,7 @@ module Zr
         return IR::Effects::UNKNOWN | escaped if root.nil?
         return 0 if root == :slot
 
-        region = IR::Effects.static_region(root, at + i.offset)
-        IR::Effects.bit(region || :statics)
+        IR::Effects.bit(IR::Effects.symbol_region(root, at + i.offset))
       end
 
       # The static word that heads the chain of kernel root frames.

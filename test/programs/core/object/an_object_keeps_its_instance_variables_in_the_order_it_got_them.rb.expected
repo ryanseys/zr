@@ -1,0 +1,30 @@
+in order: [:@a, :@b, :@c] [0, 1, 2]
+in reverse: [:@c, :@b, :@a] [0, 1, 2]
+[0, 2, "instance-variable", nil, nil]
+1
+the middle one gone: [:@a, :@c] [0, 2]
+and back: [:@a, :@c, :@b] [0, 2, :again]
+:again
+the last one gone: [:@a, :@c] [0, 2]
+one more: [:@a, :@c, :@d] [0, 2, 4]
+empty: [] []
+[nil, nil, false]
+nil is a value: [:@z] [nil]
+[nil, "instance-variable", true]
+instance variable @a not defined
+100
+[:@v0, :@v1, :@v29, :@v30, :@v31, :@v61, :@v62, :@v63, :@v98, :@v99]
+true
+0
+20
+40
+60
+80
+50
+[:@v1, :@v3, :@v5, :@v7, :@v9]
+[:@v91, :@v93, :@v95, :@v97, :@v99]
+true
+[:new, "instance-variable", nil, nil]
+true
+[:new, :other, 99, nil]
+[51, 50]

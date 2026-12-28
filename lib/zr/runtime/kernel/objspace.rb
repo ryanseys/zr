@@ -28,7 +28,8 @@ module Zr::Kern
     if Machine.word(klass) == 0 || zr_special_p(klass)
       return false
     end
-    if (RBasic[v].flags & FL_CONCEALED) != 0 || (RBasic[klass].flags & FL_CONCEALED) != 0
+    # A plain object has the number of its shape in place of the flag.
+    if (RBasic[v].flags > 0 && (RBasic[v].flags & FL_CONCEALED) != 0) || (RBasic[klass].flags & FL_CONCEALED) != 0
       return false
     end
     if t == T_CLASS && (RBasic[v].flags & FL_SINGLETON) != 0
@@ -366,8 +367,8 @@ module Zr::Kern
     elsif t == T_HASH
       # A copy can fill a Hash without zr_hash_append, so the size counts too.
       bits = bits | ((RBasic[v].flags & FL_HASH_ST) == 0 && RHash[v].live <= zr_hash_ar_bound(v) ? DUMP_AR_TABLE : 0)
-    elsif t == T_OBJECT || t == T_BIGNUM || t == T_RATIONAL || t == T_COMPLEX
-      bits = bits | (zr_ivtab_embedded_p(Machine.ptr(RObject[v].iv)) ? DUMP_EMBEDDED : 0)
+    elsif RBasic[v].flags < 0
+      bits = bits | (zr_obj_embedded_p(v) ? DUMP_EMBEDDED : 0)
     end
     zr_fix(bits)
   end
@@ -392,8 +393,8 @@ module Zr::Kern
 
   # The bytes that `v` uses: its cell, and the buffer that a String, an
   # Array or a Hash keeps outside the cell. An immediate uses none. The
-  # ivar entries that an object keeps outside its cell do not count: ruby
-  # keeps such fields in an object of their own.
+  # instance variables that an object keeps outside its cell do not count:
+  # ruby keeps such fields in an object of their own.
   #: (value) -> value
   def zr_objspace_memsize(v)
     if zr_special_p(v)
@@ -407,9 +408,6 @@ module Zr::Kern
       n += zr_ary_embedded_p(v) ? 0 : RArray[v].capa * 8
     elsif t == T_HASH
       n += (RHash[v].cap * HEntry.size) + (RHash[v].nbins * 8)
-    elsif t == T_BIGNUM
-      iv = Machine.ptr(RObject[v].iv)
-      n += zr_ivtab_embedded_p(iv) ? 0 : IvTab[iv].cap * IvEntry.size
     end
     zr_fix(n)
   end

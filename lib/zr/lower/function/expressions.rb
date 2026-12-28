@@ -101,6 +101,7 @@ module Zr
           when Hir::AttrOpAssign then attr_op_assign(node)
           when Hir::Slot then @f.fetch("i64", @rec, value_offset(node.index))
           when Hir::IvarWrite then ivar_write(node, expr(node.value))
+          when Hir::IvarRun then ivar_run(node)
           when Hir::If then branch(node)
           when Hir::While then loop_while(node)
           when Hir::And, Hir::Or then logical(node)
@@ -205,23 +206,6 @@ module Zr
             else return nil
             end
           end
-        end
-
-        # `@name`: the guessed ivar entry's value inline (nil for an unset
-        # entry), else the kernel's read.
-        #: (Hir::IvarRead node) -> String
-        def ivar_read(node)
-          ivar = ivar_name(node.name)
-          ic = site_cache(node, "iv", "IvarCache")
-          slow = @f.label
-          merge, (v,) = @f.block(["i64"]) #: [String, [String]]
-          row = guessed_ivar_row(ic, ivar, slow, writing: false)
-          found = @f.fetch("i64", row, off(@l.layout("IvEntry"), "value"))
-          @f.jump(merge, [@f.csel(@f.icmp("eq", found, qundef), @qnil, found)])
-          switch(slow)
-          @f.jump(merge, [checked(kernel("zr_ivar_get_cached", @self, sym_word(ivar), ic))])
-          switch(merge)
-          v
         end
 
         # `{k => v, **h}`: if there is a double splat, the pairs are stored

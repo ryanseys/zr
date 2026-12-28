@@ -50,7 +50,7 @@ module Zr
           case node.kind
           when :ivar
             name = target #: Symbol
-            truth(checked(kernel("zr_ivar_defined", @self, sym_word(ivar_name(name)))))
+            ivar_defined(name)
           when :gvar
             name = target #: Symbol
             at_node(node)

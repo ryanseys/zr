@@ -110,6 +110,7 @@ module Zr
         when Hir::RangeLit then row([node.low, node.high], base)
         when Hir::Interp then row(node.parts, base)
         when Hir::Assign, Hir::IvarWrite, Hir::GvarWrite, Hir::CvarWrite then staging(node.value, base)
+        when Hir::IvarRun then row(node.writes.filter_map { |w| w.value unless Function::Ivars.leaf?(w.value) }, base)
         when Hir::ConstWrite
           held_scope?(node.scope) ? [base + 1, staging(node.scope, base + 1), staging(node.value, base + 1)].max : staging(node.value, base)
         when Hir::Not then gathered([node.value], base)

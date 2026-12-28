@@ -11,7 +11,7 @@ module Zr
     module_function
 
     # The relocation kinds that the link numbers.
-    NUMBERED = %i[symid symval symbit site].freeze
+    NUMBERED = %i[symid symval site].freeze
 
     # The value that the link writes into one of those words. A site is a
     # location, not a name, so it gets the next free slot.
@@ -23,7 +23,6 @@ module Zr
       case reloc.kind
       when :symid then id
       when :symval then Lower.symbol_value(id, tag)
-      when :symbit then Lower.ivar_name_bit(id)
       end
     end
 

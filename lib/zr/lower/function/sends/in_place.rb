@@ -33,9 +33,9 @@ module Zr
           node.args.size <= DIRECT_ARGS && node.kwargs.nil? && node.args.none?(Hir::Splat)
         end
 
-        # The shapes that a site can have, in test order. The site's form
-        # permits them. At run time, the cell tells whether its entry has
-        # the shape (lib/zr/runtime/kernel/cache.rb, `zr_entry_shape`). Each shape
+        # The forms that a site can have, in test order. The site's arguments
+        # permit them. At run time, the cell tells whether its entry has
+        # the form (lib/zr/runtime/kernel/cache.rb, `zr_entry_form`). Each form
         # needs a call with no block, no keywords and no splat, and the
         # exact argument count of the body (none for a reader or a check,
         # one for a writer, `is_a?` or `instance_of?`), because only the
@@ -44,7 +44,7 @@ module Zr
         # and `length` can be Array's or a reader's, so they test both. A
         # traced program keeps the call, as `opt_send` does.
         #: (Hir::Send node) -> Array[Symbol]
-        def site_shapes(node)
+        def site_forms(node)
           return [] if node.block || node.kwargs || node.args.any?(Hir::Splat) || traced?
           # In an `initialize`, no check or accessor is worth a test.
           return [] if node.name == :initialize
@@ -56,15 +56,15 @@ module Zr
           end
         end
 
-        # What a site does if the cell's shape is `shape`, a check (the
+        # What a site does if the cell's form is `form`, a check (the
         # accessors are `Sends#accessor_hits`). A check that the fast path
         # cannot decide goes to `call`, the cell's own function, which the
         # cell already found to be valid.
-        #: (Symbol shape, CallSite site, String klass, String call) -> void
-        def in_place(shape, site, klass, call)
+        #: (Symbol form, CallSite site, String klass, String call) -> void
+        def in_place(form, site, klass, call)
           recv = site.recv
           merge = site.merge
-          case shape
+          case form
           when :nil_p then @f.jump(merge, [ruby_bool(@f.icmp("eq", recv, @qnil))])
           when :frozen_p then frozen_in_place(recv, merge)
           when :ary_length then @f.jump(merge, [@f.bor(@f.ishl(array_len(recv), imm(1)), imm(1))])
@@ -171,75 +171,69 @@ module Zr
         def ruby_bool(cond) = @f.csel(cond, imm(@l.const("QTRUE")), imm(@l.const("QFALSE")))
 
         # An accessor's full body at the site. The cell's entry is an
-        # accessor, and the receiver's class matches the cell, so the
-        # remaining tests are the receiver's kind, GATE_RACTOR, and the
-        # guessed ivar entry (the same tests that `guessed_ivar_row` does
-        # for `@name`). A receiver that is not a plain object, a ractor, a
-        # frozen receiver for the writer, or a wrong guess goes to `slow`,
-        # the kernel's send, which calls the accessor and sets the guess.
-        #
-        # `member` says whether the cell's entry is a struct member's
-        # accessor: nil (it is not), true (it is), or a condition that the
-        # code tests (`struct_member?` of the cell's shape). For a member,
-        # the guessed entry is the struct's values, and the member is the
-        # element at the entry's index (`struct_member_in_place`).
+        # accessor, and the receiver is a cell of the class in the cell, so
+        # what is left is one instance variable of the receiver
+        # (`Ivars`). The site keeps its place in the call cell, and the
+        # kernel finds it for a new shape. For an inlined copy, a new shape
+        # goes to `bail`, because the def's own site finds the place.
         #
         # Clear the keyword word as the accessor call would.
-        #: (Symbol shape, CallSite site, String slow, ?(String | true)? member) -> void
-        def accessor_in_place(shape, site, slow, member = nil)
+        #: (Symbol form, CallSite site, ?String? bail) -> void
+        def accessor_in_place(form, site, bail = nil)
           recv = site.recv
-          entry = site.entry
-          argv = site.argv
           merge = site.merge
-          table = @l.layout("IvTab")
-          row = @l.layout("IvEntry")
-          meta = @l.layout("MEntry")
-          plain = @f.label
-          indexed = @f.label
-          hit = @f.label
+          slow = bail || @f.cold(@f.label)
           @f.store(imm(0), @task_addr, off(@task, "kw"), region: :task)
-          mask = @l.const("T_MASK") | (shape == :writer ? @l.const("FL_FREEZE") : 0)
-          kind = @f.band(@f.fetch("i64", recv, off(@l.layout("RBasic"), "flags")), imm(mask))
-          @f.brif(@f.band(@f.icmp("eq", kind, imm(@l.const("T_OBJECT"))), gate_test(["GATE_RACTOR"])), plain, slow)
-          switch(plain)
-          t = @f.iadd(recv, imm(off(@l.layout("RObject"), "iv")))
-          i = @f.fetch("i64", @f.iadd(entry, imm(off(meta, "ivar"))), off(@l.layout("IvarCache"), "index"))
-          @f.brif(@f.icmp("ult", i, @f.fetch("i64", t, off(table, "len"))), indexed, slow)
-          switch(indexed)
-          at = @f.iadd(@f.fetch("i64", t, off(table, "rows")), @f.ishl(i, imm(Math.log2(row.size).to_i)))
-          fn = @f.fetch("i64", entry, off(meta, "fn"))
-          id = if member.is_a?(String) then @f.csel(member, sym_word(:__values__), fn)
-               elsif member then sym_word(:__values__)
-               else fn
-               end
-          @f.brif(@f.icmp("eq", @f.fetch("i64", at, off(row, "id")), id), hit, slow)
-          switch(hit)
-          return struct_member_in_place(shape, @f.fetch("i64", at, off(row, "value")), fn, argv, merge, slow) if member == true
-
-          if member.is_a?(String)
-            ivar = @f.label
-            element = @f.label
-            @f.brif(member, element, ivar)
-            switch(element)
-            struct_member_in_place(shape, @f.fetch("i64", at, off(row, "value")), fn, argv, merge, slow)
-            switch(ivar)
-          end
-          if shape == :writer
-            v = @f.fetch("i64", argv, 0)
-            @f.store(v, at, off(row, "value"), region: :malloc)
-            cell_barrier(recv, v)
+          # The slow path uses the value too, so it is read before the first
+          # branch there.
+          v = form == :writer ? @f.fetch("i64", site.argv, 0) : nil
+          place = place_of(site, recv, slow)
+          if v
+            field_write(recv, place, v, slow)
             @f.jump(merge, [v])
           else
-            value = @f.fetch("i64", at, off(row, "value"))
-            @f.jump(merge, [@f.csel(@f.icmp("eq", value, qundef), @qnil, value)])
+            @f.jump(merge, [field_value(recv, place, slow)])
           end
+          return if bail
+
+          switch(slow)
+          @f.jump(merge, [v ? kernel("zr_site_writer", site.cc, recv, v) : kernel("zr_site_reader", site.cc, recv)])
         end
 
-        # Whether the cell's shape `held` is a struct member's reader or
-        # writer, for an accessor `shape`.
-        #: (Symbol shape, String held) -> String
-        def struct_member?(shape, held)
-          @f.icmp("eq", held, imm(@l.const(shape == :writer ? "SHAPE_STRUCT_WRITER" : "SHAPE_STRUCT_READER")))
+        # The same for a struct member: the site keeps the place of the
+        # struct's values, and the member is the element at the entry's
+        # index.
+        #: (Symbol form, CallSite site, ?String? bail) -> void
+        def member_in_place(form, site, bail = nil)
+          recv = site.recv
+          argv = site.argv
+          slow = bail || @f.cold(@f.label)
+          @f.store(imm(0), @task_addr, off(@task, "kw"), region: :task)
+          writable(recv, slow) if form == :writer
+          values = field_value(recv, place_of(site, recv, slow), slow)
+          index = @f.fetch("i64", site.entry, off(@l.layout("MEntry"), "fn"))
+          struct_member_in_place(form, values, index, argv, site.merge, slow)
+          return if bail
+
+          switch(slow)
+          answer = form == :writer ? kernel("zr_site_member_set", site.cc, recv, @f.fetch("i64", argv, 0)) : kernel("zr_site_member", site.cc, recv)
+          @f.jump(site.merge, [answer])
+        end
+
+        # The place that the call cell of `site` has for an instance
+        # variable of `recv`. A receiver of another shape goes to `slow`.
+        #: (CallSite site, String recv, String slow) -> String
+        def place_of(site, recv, slow)
+          at = @f.iadd(site.cc, imm(off(@l.layout("CallCache"), "place")))
+          same_shape(recv, at, slow)
+          @f.fetch("i32", at, off(@l.layout("IvarCache"), "offset"), region: :sites)
+        end
+
+        # Whether the cell's form `held` is a struct member's reader or
+        # writer, for an accessor `form`.
+        #: (Symbol form, String held) -> String
+        def struct_member?(form, held)
+          @f.icmp("eq", held, imm(@l.const(form == :writer ? "FORM_STRUCT_WRITER" : "FORM_STRUCT_READER")))
         end
 
         # A struct member's reader or writer at the site, as the kernel's
@@ -247,8 +241,8 @@ module Zr
         # of `values`, the struct's values Array. Values that are not an
         # Array yet (nil until the first read of a struct from `allocate`)
         # or an index past their end go to `slow`.
-        #: (Symbol shape, String values, String index, String argv, String merge, String slow) -> void
-        def struct_member_in_place(shape, values, index, argv, merge, slow)
+        #: (Symbol form, String values, String index, String argv, String merge, String slow) -> void
+        def struct_member_in_place(form, values, index, argv, merge, slow)
           array = @f.label
           inside = @f.label
           cell = @f.band(@f.icmp("eq", @f.band(values, imm(7)), imm(0)), @f.icmp("ugt", values, @qnil))
@@ -258,7 +252,7 @@ module Zr
           @f.brif(@f.band(@f.icmp("eq", kind, imm(@l.const("T_ARRAY"))), @f.icmp("ult", index, array_len(values))), inside, slow)
           switch(inside)
           slot = @f.iadd(array_ptr(values), @f.ishl(index, imm(3)))
-          if shape == :writer
+          if form == :writer
             v = @f.fetch("i64", argv, 0)
             @f.store(v, slot, 0, region: :malloc)
             cell_barrier(values, v)

@@ -477,8 +477,8 @@ module Zr::Kern
   # limb below 8, or exactly -2^63.
   #: (value, ptr) -> bool
   def zr_big_to_long(v, out)
-    limbs = zr_hidden_get(v, zr_sym(Machine.id(:__limbs__)))
-    neg = zr_hidden_get(v, zr_sym(Machine.id(:__neg__))) == QTRUE
+    limbs = zr_big_limbs(v)
+    neg = zr_big_neg_p(v)
     n = RArray[limbs].len
     if n > 3
       return false
@@ -572,8 +572,8 @@ module Zr::Kern
   # Returns false when the start is out of range.
   #: (value, word, ptr) -> value
   def zr_range_beg_len(range, n, out)
-    low = zr_ivar_get(range, Machine.id(:begin))
-    high = zr_ivar_get(range, Machine.id(:end))
+    low = zr_range_begin(range)
+    high = zr_range_end(range)
     slot = Machine.slot(8)
     if low == QNIL
       beg = 0
@@ -599,7 +599,7 @@ module Zr::Kern
       stop += n
     end
     # The largest end has no next one, so it stays as it is.
-    if high != QNIL && zr_ivar_get(range, Machine.id(:excl)) != QTRUE && stop != 0x7fff_ffff_ffff_ffff
+    if high != QNIL && zr_range_excl(range) != QTRUE && stop != 0x7fff_ffff_ffff_ffff
       stop += 1
     end
     len = stop - beg

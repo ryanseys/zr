@@ -643,35 +643,18 @@ module Zr::Kern
     home == 0 ? Machine.value(QNIL) : zr_svar_get(home, 0)
   end
 
-  # The hidden ivar `id` of a MatchData. `MatchData#matched` sets its
-  # fields in order, so the ivar is at `row` of the table unless a copy
-  # or a subclass put it elsewhere. Then it is found by name.
-  #: (value, word, word) -> value
-  def zr_match_field(m, id, row)
-    if !zr_special_p(m) && (RBasic[m].flags & T_MASK) == T_OBJECT
-      t = Machine.ptr(RObject[m].iv)
-      if t != 0 && row < IvTab[t].len
-        e = IvTab[t].rows + (row * IvEntry.size)
-        if IvEntry[e].id == id && IvEntry[e].value != QUNDEF
-          return IvEntry[e].value
-        end
-      end
-    end
-    zr_ivar_get(m, id)
-  end
-
-  inline :zr_match_field
-
+  # The String and the offsets of a MatchData, hidden instance variables
+  # that `MatchData#matched` sets.
   #: (value) -> value
   def zr_match_string(m)
-    zr_match_field(m, Machine.id(:string), 1)
+    zr_field_get(m, Machine.id(:string), Machine.static(:match_string, IvarCache.size))
   end
 
   inline :zr_match_string
 
   #: (value) -> value
   def zr_match_offsets(m)
-    zr_match_field(m, Machine.id(:offsets), 2)
+    zr_field_get(m, Machine.id(:offsets), Machine.static(:match_offsets, IvarCache.size))
   end
 
   inline :zr_match_offsets

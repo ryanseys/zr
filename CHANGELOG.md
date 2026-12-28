@@ -22,6 +22,10 @@ can change the command line or the environment variables.
 - A program starts in about half the time and with about half the memory:
   the runtime's object has the functions and the data that a start uses
   first, and the core library does less work before the program runs.
+- An object keeps up to 30 instance variables in its own cell, and its
+  header has the number of its shape, as in ruby. A program with many
+  objects uses less memory, and reads and writes instance variables
+  faster.
 
 ### Fixed
 

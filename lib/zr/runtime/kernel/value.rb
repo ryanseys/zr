@@ -95,9 +95,9 @@ module Zr::Kern
   T_MODULE = 3
   T_STRING = 5
   T_ARRAY = 7
-  # A bignum is an RObject whose limbs and sign are hidden ivars, with
-  # CRuby's tag, so a C extension's RB_TYPE_P(v, T_BIGNUM) knows it.
-  # Each reader of an RObject's ivar table takes both tags.
+  # A bignum has the layout of a plain object (RObject), and its limbs and
+  # sign are hidden instance variables. It has CRuby's tag, so a C
+  # extension's RB_TYPE_P(v, T_BIGNUM) knows it.
   T_BIGNUM = 10
   T_NIL = 17
   T_TRUE = 18

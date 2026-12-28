@@ -42,6 +42,7 @@ end
 | 13 | `FL_SINGLETON` |
 | 22-28 | the encoding index of a String (CRuby's ENCODING_SHIFT) |
 | 62 | `FL_ALLOCATED` |
+| 63 | `SHAPED`: a plain object. Its other bits are in [Instance variables](#instance-variables) |
 
 | Type | Number | Type | Number |
 |---|---|---|---|
@@ -74,7 +75,6 @@ end
 
 class RObject < Layout
   attr_reader :basic #: RBasic
-  attr_reader :iv #: IvTab
 end
 
 class RProc < Layout
@@ -109,10 +109,44 @@ end
 - A String's bytes and an Array's elements stay in the object's cell
   while they fit, and move to a malloc block when they grow. `ptr`
   points to them in both cases.
-- An object's instance variables are a table of `(id, value)` entries.
-  The first entries are in the cell; the others are in a malloc block.
+- The values of a plain object's instance variables follow its header.
 - A Hash keeps its entries in insertion order, and adds an
   open-addressed index when it has more than eight.
+
+## Instance variables
+
+A plain object has only the values in its cell, one word for each. The
+upper half of its header has the number of its *shape*: the list of its
+names, in the order in which the object got them
+(`lib/zr/runtime/kernel/shape.rb`). Value `i` is at byte `16 + 8 * i`.
+
+| Bits of a plain object's `flags` | Meaning |
+|---|---|
+| 0-20 | the type and the flags, as in the table above |
+| 24-27 | the slot size that ruby gives the object, which selects the size of the cell |
+| 32-53 | the number of the shape |
+| 54-60 | the number of values in the cell |
+| 61 | `FL_BESIDE`: the object has a table too |
+| 62 | `FL_ALLOCATED` |
+| 63 | `SHAPED` |
+
+```ruby
+class Shape < Layout
+  attr_accessor :names #: word
+  attr_accessor :name #: i32
+  attr_accessor :parent #: i32
+  attr_accessor :shown #: i32
+  attr_accessor :link #: i32
+end
+```
+
+A shape is its parent and one more name. It says nothing about the class
+or the cell, so objects of different classes can have the same shape. A
+class remembers how many instance variables its objects had, and gives
+the next object a cell with room for as many. A value for which the cell
+has no room goes into a table of `(id, value)` entries outside the heap.
+Every other type of object keeps all its instance variables in such a
+table, except a class and a module, which have it in their `ClassExt`.
 
 ## Cell sizes
 
@@ -185,9 +219,25 @@ class CallCache < Layout
   attr_accessor :entry #: ptr
   attr_accessor :found #: value
   attr_accessor :fn #: ptr
-  attr_accessor :shape #: word
-  attr_accessor :direct #: ptr
+  attr_accessor :form #: word
+  attr_reader :place #: IvarCache
   attr_accessor :more #: ptr
+end
+
+class SelfCache < Layout
+  attr_accessor :shape #: i32
+  attr_accessor :used #: i32
+end
+
+class SelfIvar < Layout
+  attr_accessor :offset #: i32
+  attr_accessor :id #: i32
+end
+
+class IvarStore < Layout
+  attr_accessor :flags #: word
+  attr_accessor :delta #: word
+  attr_accessor :offset #: word
 end
 ```
 
@@ -195,3 +245,10 @@ A compiled method takes `(recv, argc, argv, entry, blk, found)`. A
 builtin takes `(recv, argc, argv, cref, blk)`. Each send site owns one
 `CallCache` entry: its inline cache. `more` points to three more, which
 the kernel makes when a second class comes to the site.
+
+A function has one `SelfCache` for the instance variables of its self,
+with one `SelfIvar` for each name. `shape` is the upper half of the
+header of the last self, and `offset` the place of the value in an
+object of that shape. A run of writes in an `initialize` has an
+`IvarStore`: the header before the writes, and what the writes add to
+it.

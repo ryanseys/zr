@@ -68,6 +68,8 @@ module Zr
 
       [:gvl, :atomic, "a stamp that every inline cache compares; writers bump it",
        %w[const_stamp mcache_stamp site_stamp mcache_mode class_serial master_serial]],
+      [:gvl, :atomic, "the last shape and place of one field, for each kernel routine that reads or sets it",
+       %w[big_limbs big_neg match_offsets match_string range_begin range_end range_excl range_store]],
       [:gvl, :atomic, "a counter that hands out ids",
        %w[object_id_counter box_slots]],
 
@@ -78,6 +80,8 @@ module Zr
 
       [:gvl, :vm_lock, "the symbol table and its C names, and the table of the shared frozen Strings, which each collection prunes",
        %w[symtab capi_id_names fstrings]],
+      [:gvl, :vm_lock, "the shapes of plain objects, which only grow",
+       %w[shapes]],
       [:gvl, :vm_lock, "global variables, their aliases, guesses, mirrors and trace_var commands",
        %w[gvars gvar_aliases gvar_guesses gvar_mirrors gvar_traced]],
       [:gvl, :vm_lock, "the method cache, the gates and their rows, and Refinement#import_methods' functions",

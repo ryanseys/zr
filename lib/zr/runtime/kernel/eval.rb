@@ -453,7 +453,7 @@ module Zr::Kern
     definee = outer == QNIL ? FrameMeta[MEntry[e].meta].owner : zr_cref_klass(outer)
     c = zr_cref_push_eval(definee, outer)
     RCref[c].entry = e
-    MEntry[e].ivar.index = Machine.word(c)
+    zr_entry_word_set(e, Machine.word(c))
     # The cref goes into the entry's `ivar` word. The kernel subset
     # types it as a Word, so the compiler adds no write barrier as it does
     # for a Value field. The entry is in the owner's method table
@@ -468,7 +468,7 @@ module Zr::Kern
   # first call.
   #: (ptr) -> value
   def zr_bmethod_cref_kept(e)
-    kept = MEntry[e].ivar.index
+    kept = zr_entry_word(e)
     kept == 0 ? Machine.value(QNIL) : Machine.value(kept)
   end
 

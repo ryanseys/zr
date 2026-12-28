@@ -48,21 +48,16 @@ module Zr::Kern
   end
 
   # Runs a reader entry that a compiled site finds. The common case runs
-  # here with no call: a plain object outside a ractor, whose ivar entry at
-  # the cached index contains the values, an Array that contains the
-  # member's index. All other cases (a ractor, a struct with no values, a
-  # stale cached index) go to `zr_struct_get`. Through that path a member
-  # read takes five calls (the entry, `zr_struct_get`, `zr_ivar_get_cached`,
-  # `zr_ivar_row_guessed`, `zr_ary_at`), which made `bm_structaref` a third
-  # slower than ruby.
+  # here with no call: a struct of the shape that the entry saw last, whose
+  # values are an Array that contains the member's index. All other cases (a
+  # struct with no values, another shape) go to `zr_struct_get`.
   #: (value, word, ptr, ptr, value, value) -> value
   def zr_struct_aref_fn(recv, argc, argv, e, blk, found)
     if argc != 0
       return zr_wrong_arity(argc, 0)
     end
-    t = zr_task()
-    Task[t].kw = 0
-    values = zr_struct_values_guessed(recv, e, t)
+    Task[zr_task()].kw = 0
+    values = zr_struct_values_guessed(recv, e)
     if values != QUNDEF
       i = Machine.word(MEntry[e].fn)
       if i < RArray[values].len
@@ -81,10 +76,9 @@ module Zr::Kern
     if argc != 1
       return zr_wrong_arity(argc, 1)
     end
-    t = zr_task()
-    Task[t].kw = 0
+    Task[zr_task()].kw = 0
     v = Machine.value(Machine.load64(argv, 0))
-    values = zr_struct_values_guessed(recv, e, t)
+    values = zr_struct_values_guessed(recv, e)
     if values != QUNDEF && (RBasic[recv].flags & FL_FREEZE) == 0
       i = Machine.word(MEntry[e].fn)
       if i < RArray[values].len
@@ -96,28 +90,17 @@ module Zr::Kern
     zr_struct_set(recv, e, v)
   end
 
-  # Returns the values Array of a struct through the cached index, or
-  # QUNDEF when the fast path does not apply. The fast path needs three
-  # things: `recv` is a plain object outside a ractor, the ivar entry at
-  # the cached index is `__values__`, and it contains an Array (it is nil
-  # until `zr_struct_values` runs). The lookup is a copy of
-  # `zr_ivar_guess_row`, inline so that the entry makes no calls.
-  #: (value, ptr, ptr) -> value
-  def zr_struct_values_guessed(recv, e, t)
-    if zr_special_p(recv) || (RBasic[recv].flags & T_MASK) != T_OBJECT || Task[t].ractor != 0
-      return Machine.value(QUNDEF)
-    end
-    tab = Machine.ptr(RObject[recv].iv)
+  # Returns the values Array of a struct through the entry's cache, or
+  # QUNDEF when the fast path does not apply. The fast path needs two
+  # things: `recv` has the cached shape, and `__values__` is an Array (it is
+  # nil until `zr_struct_values` runs).
+  #: (value, ptr) -> value
+  def zr_struct_values_guessed(recv, e)
     ic = Machine.ptr(MEntry[e].ivar)
-    i = IvarCache[ic].index
-    if i >= IvTab[tab].len
+    if zr_special_p(recv) || RBasic[recv].flags >> SHAPE_ROW_SHIFT != Machine.sword(IvarCache[ic].shape)
       return Machine.value(QUNDEF)
     end
-    row = IvTab[tab].rows + (i * IvEntry.size)
-    if IvEntry[row].id != Machine.id(:__values__)
-      return Machine.value(QUNDEF)
-    end
-    values = IvEntry[row].value
+    values = Machine.value(Machine.load64(Machine.ptr(recv) + Machine.u32(IvarCache[ic].offset), 0))
     if zr_special_p(values) || (RBasic[values].flags & T_MASK) != T_ARRAY
       return Machine.value(QUNDEF)
     end

@@ -342,7 +342,7 @@ module Zr
 
       # A read or a write of the field `fname` of `layout` at `ptr`. A
       # field of a layout type is read as its address, which is a view of
-      # that layout when `view` is set (`RObject[o].iv` is an IvTab).
+      # that layout when `view` is set (`ClassExt[e].iv` is an IvTab).
       # `at` is the node of the address, for the write barrier.
       #: (Prism::CallNode node, Layout layout, String fname, String ptr, Prism::node? at, Prism::node? value_node, view: bool) -> typed
       def access(node, layout, fname, ptr, at, value_node, view:)
@@ -354,12 +354,11 @@ module Zr
         elsif value_node
           value, vt = expr(value_node, type)
           refuse(value_node, "#{layout.name}.#{fname} is a #{type}, not a #{vt}") unless ir_type(vt) == ir_type(type)
-          region = cell?(layout) ? :heap : :malloc
-          @f.store(value, ptr, off, region: region)
+          @f.store(value, ptr, off, region: region(layout))
           barrier(ptr, value) if type == "Value" && cell?(layout) && !stack_image?(at)
           [nil, "Void"]
         else
-          [@f.fetch(ir_type(type), ptr, off, region: cell?(layout) ? :heap : :malloc), type]
+          [@f.fetch(ir_type(type), ptr, off, region: region(layout)), type]
         end
       end
 
@@ -423,6 +422,22 @@ module Zr
         args = node.arguments&.arguments || []
         %i[value ptr].include?(node.name) && args.size == 1 && args[0].is_a?(Prism::LocalVariableReadNode) &&
           names.include?(args[0].name)
+      end
+
+      # The layouts whose words are not a payload from the allocator: the
+      # cache entries and the metadata of a unit's functions, which the
+      # unit's code reads by their symbols, and the head and the maps of an
+      # arena.
+      LAYOUT_REGIONS = {
+        "IvarCache" => :sites, "SelfCache" => :sites, "SelfIvar" => :sites, "IvarStore" => :sites, "CallCache" => :sites,
+        "ConstCache" => :sites, "SuperCache" => :sites, "CaseCache" => :sites, "FrameMeta" => :sites,
+        "ArenaHead" => :marks, "MapWord" => :marks
+      }.freeze #: Hash[String, IR::region]
+
+      # The region (`IR::Effects`) of a field of `layout`.
+      #: (Layout layout) -> IR::region
+      def region(layout)
+        LAYOUT_REGIONS.fetch(layout.name) { cell?(layout) ? :heap : :malloc }
       end
 
       # Whether a store into a field of `layout` is a store into a cell.

@@ -65,7 +65,7 @@ Some operations do not send while nobody changed them:
   gives its event.
 - A cache entry for an attribute reader or writer, `nil?`, `frozen?`,
   `Array#size`, BasicObject's `==`/`!=` or one of the type checks has a
-  *shape*. The site then does the body in place, with the entry's own
+  *form*. The site then does the body in place, with the entry's own
   guards.
 
 ## A small def inlined at its site
@@ -108,11 +108,32 @@ the caller's frame back on top before it continues. Only a block with
 at most one parameter, no block of its own inside, no binding, no
 `super` and no `def` runs this way (`Lower::Scope#iterator_template?`).
 
-Constants and instance variables have cache entries too. The entry of
-a constant has two keys: the scope, and a constant stamp. The entry of
-an instance variable contains a guess: the slot where the name was
-last time. Every use checks the guess, so the guess can be wrong, but
-never stale.
+## Constants and instance variables
+
+These have cache entries too. The entry of a constant has two keys: the
+scope, and a constant stamp.
+
+A function has one entry for all the instance variables of its self. Its
+key is the *shape* of the last self: the list of the names that the
+object has, in the order in which it got them. The number of the shape is
+in the object's header
+([Runtime layouts](../reference/runtime-layouts.md#instance-variables)).
+So the function compares one word of self with one word of the entry, and
+then each `@name` in it is one load of the place and one load of the
+value. A shape never changes, so the entry is never stale. When self has
+another shape, the kernel does the read or the write and gives the entry
+the new shape.
+
+Each write in an `initialize` gives a new object one more name, so the
+shape changes at each. zr puts writes that follow each other into one
+run (`Zr::Lower::Function::Ivars`): one comparison of the whole header
+proves that the object is new, that it is not frozen, and that its cell
+has room, and then the run stores the values and the new header. An old
+object never passes the comparison, so the run needs no write barrier.
+
+A class and a module have no shape. There the entry contains a guess:
+the index where the name was last time. Every use checks the guess, so
+the guess can be wrong, but never stale.
 
 ## Testing the caches
 

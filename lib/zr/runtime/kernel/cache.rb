@@ -29,15 +29,52 @@ module Zr::Kern
   #   row only when the class alone decides the result: each arm that the
   #   chain tested read its constant from its cache entry and has
   #   Module#===, and the class has no box shadow (`zr_case_fill`).
-  # - An instance variable's cache entry contains only a cached index: the
-  #   ivar entry where the name was last time. Each use checks the name at
-  #   that index, so the cache is never stale, only wrong. A wrong cached
-  #   index costs one scan.
+  # - An instance variable's cache entry contains the last shape that the
+  #   site saw and the place of the value in an object of that shape
+  #   (shape.rb). A shape never changes, so the entry is never stale. For a
+  #   class, it contains the index of the entry where the name was last
+  #   time. Each use checks the name at that index, so the entry is never
+  #   stale, only wrong. A wrong index costs one scan.
   #
   # `ZR_MCACHE=0` fills no cache entry. `ZR_MCACHE=verify` checks each hit
   # of a send or constant cache entry against a fresh lookup.
+  #
+  # The cache entry for one instance variable: of an accessor's site, and
+  # of a place in the kernel that reads a field of a core object. For a
+  # plain object, `shape` is the upper half of its header, and `offset` its
+  # value's place (zr_ivar_place). For any other, `shape` is 0, which no
+  # header has there, and `offset` is an index into the ivar table.
   class IvarCache < Layout
-    attr_accessor :index #: word
+    attr_accessor :shape #: i32
+    attr_accessor :offset #: i32
+  end
+  # The cache entry of a compiled function for the instance variables of
+  # its self: a def, a block or a body has one for all its reads and
+  # writes of `@name`, so its code compares the shape of self one time.
+  # A row for each name comes after it (SelfIvar). `used` is the number of
+  # rows up to the last one that the code ran.
+  class SelfCache < Layout
+    attr_accessor :shape #: i32
+    attr_accessor :used #: i32
+  end
+  # `offset` is the place of the value in an object of the entry's shape
+  # (zr_ivar_place), or an index as in IvarCache. `id` is the name, set
+  # when the code first runs: 0 before. The compiled code reads only the
+  # offset.
+  class SelfIvar < Layout
+    attr_accessor :offset #: i32
+    attr_accessor :id #: i32
+  end
+  # The cache entry of the writes of one or more instance variables in an
+  # `initialize`, one after the other. `flags` is the header of the last
+  # object before the writes, but with the first slot that has room for the
+  # values (zr_slot_for). `delta` is what the writes add to the header: 0
+  # when the object already had the names. The first value goes to `offset`
+  # bytes after the object, and each other one to the word after it.
+  class IvarStore < Layout
+    attr_accessor :flags #: word
+    attr_accessor :delta #: word
+    attr_accessor :offset #: word
   end
   # `found` is the ancestor list node that contains the method entry. A call
   # gives it to the frame, as a lookup does. `fn` is the function that a hit
@@ -48,48 +85,54 @@ module Zr::Kern
   # when a second class comes to the site. It checks them when the first
   # entry misses, so a site with receivers from a few classes gets a hit
   # for each.
-  # `shape` tells what a site can do in place of the call. SHAPE_READER and
-  # SHAPE_WRITER: the site reads or writes an accessor's ivar itself
+  # `form` tells what a site can do in place of the call. FORM_READER and
+  # FORM_WRITER: the site reads or writes an accessor's ivar itself
   # (`Zr::Lower::Function::Sends#accessor_in_place`), and so for a struct
-  # member with SHAPE_STRUCT_READER and SHAPE_STRUCT_WRITER. The other shapes: the
-  # site does one of the core's type checks itself (`#in_place`).
-  # SHAPE_NONE is for all other kinds, and for a cache entry not yet filled.
+  # member with FORM_STRUCT_READER and FORM_STRUCT_WRITER. FORM_DIRECT: the
+  # site calls the def's direct entry. The other forms: the site does one
+  # of the core's type checks itself (`#in_place`). FORM_NONE is for all
+  # other kinds, and for a cache entry not yet filled.
+  # `place` belongs to the form: for an accessor the cache entry of its
+  # instance variable, and for FORM_DIRECT the address of the direct entry.
   class CallCache < Layout
     attr_accessor :klass #: value
     attr_accessor :stamp #: word
     attr_accessor :entry #: ptr
     attr_accessor :found #: value
     attr_accessor :fn #: ptr
-    attr_accessor :shape #: word
-    attr_accessor :direct #: ptr
+    attr_accessor :form #: word
+    attr_reader :place #: IvarCache
     attr_accessor :more #: ptr
   end
 
   CALL_WAYS = 4
-  SHAPE_NONE = 0
-  SHAPE_READER = 1
-  SHAPE_WRITER = 2
-  SHAPE_IS_A = 3
-  SHAPE_INSTANCE_OF = 4
-  SHAPE_NIL_P = 5
-  SHAPE_FROZEN_P = 6
-  SHAPE_ARY_LENGTH = 7
-  SHAPE_MOD_EQQ = 8
+  FORM_NONE = 0
+  FORM_READER = 1
+  FORM_WRITER = 2
+  FORM_IS_A = 3
+  FORM_INSTANCE_OF = 4
+  FORM_NIL_P = 5
+  FORM_FROZEN_P = 6
+  FORM_ARY_LENGTH = 7
+  FORM_MOD_EQQ = 8
   # BasicObject's `==` (and `equal?`), and its `!=` when the class also
   # uses BasicObject's `==`. The site compares identity itself.
-  SHAPE_EQ = 9
-  SHAPE_NE = 10
+  FORM_EQ = 9
+  FORM_NE = 10
   # Object's `===` when the class uses BasicObject's `==`. This is an
   # identity check, as in a `case` branch for a symbol, nil, true or false.
-  SHAPE_EQQ = 11
+  FORM_EQQ = 11
   # The builtin Class#new. A `new` site allocates the object and sends
   # `initialize` itself (`Zr::Lower::Function::Sends#new_send`).
-  SHAPE_NEW = 12
+  FORM_NEW = 12
   # A struct member's reader and writer (lib/zr/runtime/kernel/struct.rb). The
-  # site reads or writes the member in the values Array itself, through
-  # the same guessed ivar entry as for an accessor.
-  SHAPE_STRUCT_READER = 13
-  SHAPE_STRUCT_WRITER = 14
+  # site reads or writes the member in the values Array itself, which it
+  # finds as an accessor's instance variable.
+  FORM_STRUCT_READER = 13
+  FORM_STRUCT_WRITER = 14
+  # A def with a direct entry (MEntry.direct) and the number of parameters
+  # that the site gives.
+  FORM_DIRECT = 15
   class ConstCache < Layout
     attr_accessor :key #: value
     attr_accessor :stamp #: word
@@ -198,15 +241,17 @@ module Zr::Kern
     CallCache[cc].entry = e
     CallCache[cc].found = zr_entry_found(e)
     CallCache[cc].fn = zr_entry_fn(e)
-    CallCache[cc].shape = zr_entry_shape(klass, e)
     # The direct entry is for a site that gives the def exactly the
     # arguments that it declares. This does the checks of zr_direct_fn
     # one time, here.
     direct = 0
-    if MEntry[e].kind == KIND_DEF && MEntry[e].arity == argc
-      direct = MEntry[e].direct
+    form = zr_entry_form(klass, e)
+    if MEntry[e].kind == KIND_DEF && MEntry[e].arity == argc && MEntry[e].direct != 0
+      direct = Machine.word(MEntry[e].direct)
+      form = FORM_DIRECT
     end
-    CallCache[cc].direct = direct
+    CallCache[cc].form = form
+    Machine.store64(Machine.ptr(CallCache[cc].place), 0, direct)
   end
 
   # The generic entry of a def that has a direct entry. It checks the
@@ -275,61 +320,61 @@ module Zr::Kern
   # accessor, the site does the full body: one ivar read or write at the
   # cached index, which is all that `zr_attr_reader_fn` and
   # `zr_attr_writer_fn` do. For some core type checks, the builtin function
-  # identifies the shape. The check is on the builtin, not the name: a
+  # identifies the form. The check is on the builtin, not the name: a
   # class that defines its own `is_a?` finds a different entry, and gets
-  # SHAPE_NONE. `!=` is an identity check only when `klass` also uses
+  # FORM_NONE. `!=` is an identity check only when `klass` also uses
   # identity for `==`, because BasicObject's `!=` calls `==`.
   #: (value, ptr) -> word
-  def zr_entry_shape(klass, e)
+  def zr_entry_form(klass, e)
     kind = MEntry[e].kind
     if kind == KIND_ATTR_READER
-      return SHAPE_READER
+      return FORM_READER
     end
     if kind == KIND_ATTR_WRITER
-      return SHAPE_WRITER
+      return FORM_WRITER
     end
     if kind == KIND_STRUCT_AREF
-      return SHAPE_STRUCT_READER
+      return FORM_STRUCT_READER
     end
     if kind == KIND_STRUCT_ASET
-      return SHAPE_STRUCT_WRITER
+      return FORM_STRUCT_WRITER
     end
     if kind != KIND_BUILTIN
-      return SHAPE_NONE
+      return FORM_NONE
     end
     fn = MEntry[e].fn
     if fn == Machine.addr(:zr_obj_is_a)
-      return SHAPE_IS_A
+      return FORM_IS_A
     end
     if fn == Machine.addr(:zr_obj_instance_of)
-      return SHAPE_INSTANCE_OF
+      return FORM_INSTANCE_OF
     end
     if fn == Machine.addr(:zr_obj_nil_p)
-      return SHAPE_NIL_P
+      return FORM_NIL_P
     end
     if fn == Machine.addr(:zr_obj_frozen_p)
-      return SHAPE_FROZEN_P
+      return FORM_FROZEN_P
     end
     if fn == Machine.addr(:zr_ary_length)
-      return SHAPE_ARY_LENGTH
+      return FORM_ARY_LENGTH
     end
     if fn == Machine.addr(:zr_mod_eqq)
-      return SHAPE_MOD_EQQ
+      return FORM_MOD_EQQ
     end
     if fn == Machine.addr(:zr_obj_eq)
-      return SHAPE_EQ
+      return FORM_EQ
     end
     # A refined Class#new is a send at every site (zr_class_new_refined_p).
     if (fn == Machine.addr(:zr_class_new_instance) && !zr_class_new_refined_p()) || zr_class_new_estimate_p(fn)
-      return SHAPE_NEW
+      return FORM_NEW
     end
     if fn == Machine.addr(:zr_obj_ne) || fn == Machine.addr(:zr_obj_eqq)
       eq = zr_search_method(klass, Machine.id(:==))
       if eq != 0 && MEntry[eq].kind == KIND_BUILTIN && MEntry[eq].fn == Machine.addr(:zr_obj_eq)
-        return fn == Machine.addr(:zr_obj_ne) ? SHAPE_NE : SHAPE_EQQ
+        return fn == Machine.addr(:zr_obj_ne) ? FORM_NE : FORM_EQQ
       end
     end
-    SHAPE_NONE
+    FORM_NONE
   end
 
   # `is_a?` at a site whose cache entry contains Kernel#is_a?, for a
@@ -589,74 +634,24 @@ module Zr::Kern
 
   # An accessor has no frame, so its arity error comes from the caller.
   # The entry's `fn` contains the ivar's id, and the entry has its own
-  # cached index.
-  #
-  # This reads the ivar entry at the cached index directly, and does not
-  # call `zr_ivar_get_cached` (which calls `zr_ivar_row_guessed`). A site
-  # that reads its own `@name` checks the cached index inline (the
-  # lowering's `guessed_ivar_row`). Through a reader call, a site pays for
-  # the same three loads plus two calls. A profile of bm_attr_accessor had
-  # 261 of 389 samples in these three frames, 131 in `zr_ivar_row_guessed`
-  # alone. Only a receiver that the cached index does not resolve (a class,
-  # a module, a special constant, a ractor's object, a wrong cached index)
-  # goes on to the kernel's read, which updates the cached index.
+  # cache entry. A compiled site does all this itself, with a cache entry of
+  # its own (`Zr::Lower::Function::Sends#accessor_in_place`).
   #: (value, word, ptr, ptr, value, value) -> value
   def zr_attr_reader_fn(recv, argc, argv, e, blk, found)
     if argc != 0
       return zr_wrong_arity(argc, 0)
     end
-    t = zr_task()
-    Task[t].kw = 0
-    id = Machine.word(MEntry[e].fn)
-    ic = Machine.ptr(MEntry[e].ivar)
-    w = Machine.word(recv)
-    if (w & 7) == 0 && w > QNIL && (RBasic[recv].flags & T_MASK) == T_OBJECT && Task[t].ractor == 0
-      row = zr_ivar_guess_row(Machine.ptr(RObject[recv].iv), id, ic)
-      if row != 0
-        v = IvEntry[row].value
-        return v == QUNDEF ? Machine.value(QNIL) : v
-      end
-    end
-    zr_ivar_get_cached(recv, id, ic)
+    Task[zr_task()].kw = 0
+    zr_field_get(recv, Machine.word(MEntry[e].fn), Machine.ptr(MEntry[e].ivar))
   end
 
-  # The type check also checks the frozen bit, as in `zr_ivar_set_cached`.
-  # A frozen receiver is not a plain unfrozen object, so it goes to the
-  # kernel's write, which raises at the caller's line.
   #: (value, word, ptr, ptr, value, value) -> value
   def zr_attr_writer_fn(recv, argc, argv, e, blk, found)
     if argc != 1
       return zr_wrong_arity(argc, 1)
     end
-    t = zr_task()
-    Task[t].kw = 0
-    id = Machine.word(MEntry[e].fn)
-    ic = Machine.ptr(MEntry[e].ivar)
-    v = Machine.value(Machine.load64(argv, 0))
-    w = Machine.word(recv)
-    if (w & 7) == 0 && w > QNIL && (RBasic[recv].flags & (T_MASK | FL_FREEZE)) == T_OBJECT && Task[t].ractor == 0
-      row = zr_ivar_guess_row(Machine.ptr(RObject[recv].iv), id, ic)
-      if row != 0
-        IvEntry[row].value = v
-        zr_write_barrier(recv, v)
-        return v
-      end
-    end
-    zr_ivar_set_cached(recv, id, v, ic)
-  end
-
-  # Returns the ivar entry of table `t` at the cached index in `ic`, when
-  # the table is long enough and that entry contains `id`. Otherwise it
-  # returns 0. This is the part of `zr_ivar_row_guessed` after it finds the
-  # table. It is small, so an accessor contains a copy in place of a call.
-  #: (ptr, word, ptr) -> ptr
-  def zr_ivar_guess_row(t, id, ic)
-    i = IvarCache[ic].index
-    if i >= IvTab[t].len
-      return 0
-    end
-    e = IvTab[t].rows + (i * IvEntry.size)
-    IvEntry[e].id == id ? e : 0
+    Task[zr_task()].kw = 0
+    zr_ivar_set_cached(recv, Machine.word(MEntry[e].fn), Machine.value(Machine.load64(argv, 0)), Machine.ptr(MEntry[e].ivar))
   end
 
   # A send through the site's cache entries, when the site's own check
@@ -952,48 +947,259 @@ module Zr::Kern
     zr_const_get_at(scope, id)
   end
 
-  # Reads `@name` at a site with the cached index `ic`. Returns the same
-  # value as `zr_ivar_get`.
+  # Reads the instance variable `id` of `obj` with the cache entry `ic`.
+  # Returns the same value as `zr_ivar_get`. A place in the kernel calls
+  # this when its entry does not have the shape of `obj`. The entry gets
+  # only a name that `obj` has.
   #: (value, word, ptr) -> value
   def zr_ivar_get_cached(obj, id, ic)
-    e = zr_ivar_row_guessed(obj, id, ic)
-    if e != 0
-      v = IvEntry[e].value
-      return v == QUNDEF ? Machine.value(QNIL) : v
+    if zr_special_p(obj)
+      return Machine.value(QNIL)
+    end
+    flags = RBasic[obj].flags
+    if flags < 0
+      i = zr_shape_index(flags, id)
+      if i >= 0
+        IvarCache[ic].shape = Machine.i32(flags >> SHAPE_ROW_SHIFT)
+        IvarCache[ic].offset = Machine.i32(RObject.size + (i * 8))
+        return Machine.value(Machine.load64(zr_obj_field(obj, i), 0))
+      end
     end
     t = zr_ivtab(obj)
     if t == 0
       return Machine.value(QNIL)
     end
-    e = zr_ivtab_guess(t, id, ic)
-    if e == 0 || IvEntry[e].value == QUNDEF
+    IvarCache[ic].shape = Machine.i32(0)
+    zr_ivtab_read(obj, t, id, ic + 4)
+  end
+
+  # Writes `v` to the instance variable `id` of `obj` with the cache entry
+  # `ic`. Does the same as `zr_ivar_set`.
+  #: (value, word, value, ptr) -> value
+  def zr_ivar_set_cached(obj, id, v, ic)
+    if !zr_special_p(obj) && RBasic[obj].flags < 0 && (RBasic[obj].flags & (FL_FREEZE | FL_SHAREABLE)) == 0
+      flags = RBasic[obj].flags
+      i = zr_shape_index(flags, id)
+      if i < 0
+        zr_ivar_put(obj, id, v)
+        return v
+      end
+      IvarCache[ic].shape = Machine.i32(flags >> SHAPE_ROW_SHIFT)
+      IvarCache[ic].offset = Machine.i32(RObject.size + (i * 8))
+      Machine.store64(zr_obj_field(obj, i), 0, Machine.word(v))
+      zr_write_barrier(obj, v)
+      return v
+    end
+    IvarCache[ic].shape = Machine.i32(0)
+    zr_ivtab_write(obj, id, v, ic + 4)
+  end
+
+  # Reads `@name` of the self `obj` of a compiled function, whose cache
+  # entry `sc` does not have the place of the name `id`, its row `i`. The
+  # entry gets the shape of `obj`, and the place of each name that the
+  # function used until now.
+  #: (value, word, ptr, word) -> value
+  def zr_self_ivar_get(obj, id, sc, i)
+    if zr_special_p(obj)
+      return Machine.value(QNIL)
+    end
+    flags = RBasic[obj].flags
+    if flags >= 0
+      t = zr_ivtab(obj)
+      return t == 0 ? Machine.value(QNIL) : zr_ivtab_read(obj, t, id, zr_self_table_row(id, sc, i))
+    end
+    zr_self_learn(flags, id, sc, i)
+    offset = Machine.u32(SelfIvar[zr_self_row(sc, i)].offset)
+    if offset > IVAR_UNSET
+      return Machine.value(Machine.load64(Machine.ptr(obj) + offset, 0))
+    end
+    # Not in the cell. It is unset, or in the table.
+    offset == IVAR_UNSET ? Machine.value(QNIL) : zr_ivar_get(obj, id)
+  end
+
+  # Whether the self `obj` of a compiled function has `@name`, as
+  # `zr_self_ivar_get` reads it.
+  #: (value, word, ptr, word) -> value
+  def zr_self_ivar_defined(obj, id, sc, i)
+    if !zr_special_p(obj) && RBasic[obj].flags < 0
+      zr_self_learn(RBasic[obj].flags, id, sc, i)
+    end
+    zr_ivar_defined(obj, id)
+  end
+
+  # Writes `v` to `@name` of the self `obj` of a compiled function, as
+  # `zr_self_ivar_get` reads it. A new name changes the shape of `obj`, so
+  # the entry gets nothing.
+  #: (value, word, value, ptr, word) -> value
+  def zr_self_ivar_set(obj, id, v, sc, i)
+    if zr_special_p(obj) || RBasic[obj].flags >= 0
+      return zr_ivtab_write(obj, id, v, zr_self_table_row(id, sc, i))
+    end
+    flags = RBasic[obj].flags
+    if (flags & (FL_FREEZE | FL_SHAREABLE)) != 0
+      return zr_ivar_set(obj, id, v)
+    end
+    if zr_shape_index(flags, id) < 0
+      zr_ivar_put(obj, id, v)
+      return v
+    end
+    zr_self_learn(flags, id, sc, i)
+    Machine.store64(Machine.ptr(obj) + Machine.u32(SelfIvar[zr_self_row(sc, i)].offset), 0, Machine.word(v))
+    zr_write_barrier(obj, v)
+    v
+  end
+
+  # The row `i` of the entry `sc`.
+  #: (ptr, word) -> ptr
+  def zr_self_row(sc, i)
+    sc + SelfCache.size + (i * SelfIvar.size)
+  end
+  inline :zr_self_row
+
+  # Gives the row `i` of the entry `sc` the name `id`. Returns the row.
+  #: (word, ptr, word) -> ptr
+  def zr_self_name(id, sc, i)
+    row = zr_self_row(sc, i)
+    SelfIvar[row].id = Machine.i32(id + 1)
+    if Machine.u32(SelfCache[sc].used) <= i
+      SelfCache[sc].used = Machine.i32(i + 1)
+    end
+    row
+  end
+
+  # The same for a self that has its instance variables in a table. The row
+  # then has an index into the table, not a place in a cell, so the entry
+  # has no shape until the next plain object.
+  #: (word, ptr, word) -> ptr
+  def zr_self_table_row(id, sc, i)
+    SelfCache[sc].shape = Machine.i32(0)
+    zr_self_name(id, sc, i)
+  end
+
+  # Gives the row `i` of the entry `sc` the name `id`, and the entry the
+  # shape in the header `flags`, with the place of each of its names.
+  #: (word, word, ptr, word) -> void
+  def zr_self_learn(flags, id, sc, i)
+    row = zr_self_name(id, sc, i)
+    if Machine.sword(SelfCache[sc].shape) == flags >> SHAPE_ROW_SHIFT
+      SelfIvar[row].offset = Machine.i32(zr_ivar_place(flags, id))
+      return
+    end
+    SelfCache[sc].shape = Machine.i32(flags >> SHAPE_ROW_SHIFT)
+    n = Machine.u32(SelfCache[sc].used)
+    i = 0
+    while i < n
+      row = zr_self_row(sc, i)
+      name = Machine.u32(SelfIvar[row].id)
+      SelfIvar[row].offset = Machine.i32(name == 0 ? 0 : zr_ivar_place(flags, name - 1))
+      i += 1
+    end
+  end
+
+  # Reads an accessor's instance variable of `recv` at a site that does it
+  # itself (FORM_READER). The site's entry `cc` has the accessor, but not
+  # the shape of `recv`.
+  #: (ptr, value) -> value
+  def zr_site_reader(cc, recv)
+    zr_site_ivar(cc, recv, Machine.word(MEntry[CallCache[cc].entry].fn))
+  end
+
+  # The same for an accessor's write (FORM_WRITER).
+  #: (ptr, value, value) -> value
+  def zr_site_writer(cc, recv, v)
+    zr_ivar_set_cached(recv, Machine.word(MEntry[CallCache[cc].entry].fn), v, Machine.ptr(CallCache[cc].place))
+  end
+
+  # The same for a struct member's read and write (FORM_STRUCT_READER,
+  # FORM_STRUCT_WRITER). The site keeps the place of the values.
+  #: (ptr, value) -> value
+  def zr_site_member(cc, recv)
+    zr_site_ivar(cc, recv, Machine.id(:__values__))
+    zr_struct_get(recv, CallCache[cc].entry)
+  end
+
+  #: (ptr, value, value) -> value
+  def zr_site_member_set(cc, recv, v)
+    zr_site_ivar(cc, recv, Machine.id(:__values__))
+    zr_struct_set(recv, CallCache[cc].entry, v)
+  end
+
+  # Reads the instance variable `id` of `recv`. The site's entry `cc` gets
+  # its place, also when `recv` does not have it.
+  #: (ptr, value, word) -> value
+  def zr_site_ivar(cc, recv, id)
+    ic = Machine.ptr(CallCache[cc].place)
+    if !zr_special_p(recv) && RBasic[recv].flags < 0 && zr_ivar_place(RBasic[recv].flags, id) == IVAR_UNSET
+      IvarCache[ic].shape = Machine.i32(RBasic[recv].flags >> SHAPE_ROW_SHIFT)
+      IvarCache[ic].offset = Machine.i32(IVAR_UNSET)
+      return Machine.value(QNIL)
+    end
+    zr_ivar_get_cached(recv, id, ic)
+  end
+
+  # Writes the instance variables `ids`, a count and then the names, of
+  # `obj` in an `initialize`, one after the other, with the cache entry
+  # `store`. `argv` has their values. Most such writes give a new object
+  # more names, which changes its header in the same way each time.
+  #: (value, ptr, ptr, ptr) -> value
+  def zr_ivars_init(obj, argv, ids, store)
+    n = Machine.load64(ids, 0)
+    flags = zr_special_p(obj) ? 0 : RBasic[obj].flags
+    i = 0
+    while i < n
+      r = zr_ivar_set(obj, Machine.load64(ids + (i * 8), 8), Machine.value(Machine.load64(argv + (i * 8), 0)))
+      return r if r == QUNDEF
+      i += 1
+    end
+    if flags < 0 && (flags & FL_OLD) == 0
+      zr_ivar_store_learn(obj, flags, ids, store)
+    end
+    Machine.value(QNIL)
+  end
+
+  # Gives the entry `store` what the writes of `ids` changed in the header
+  # of `obj`, which was `flags` before them. They must all have given `obj` a
+  # new name, in its cell, or none, with the values side by side. Else the
+  # entry stays as it is.
+  #: (value, word, ptr, ptr) -> void
+  def zr_ivar_store_learn(obj, flags, ids, store)
+    n = Machine.load64(ids, 0)
+    after = RBasic[obj].flags
+    len = zr_shape_len(flags)
+    if after == flags
+      first = zr_shape_index(flags, Machine.load64(ids, 8))
+      i = 0
+      while i < n
+        if first < 0 || zr_shape_index(flags, Machine.load64(ids + (i * 8), 8)) != first + i
+          return
+        end
+        i += 1
+      end
+      IvarStore[store].flags = flags & (0 - 1 - OBJ_SLOT_MASK)
+      IvarStore[store].delta = 0
+      IvarStore[store].offset = RObject.size + (first * 8)
+    elsif zr_shape_len(after) == len + n && (after & FL_EXIVAR) == 0
+      IvarStore[store].flags = (flags & (0 - 1 - OBJ_SLOT_MASK)) | (zr_slot_for(len + n, zr_obj_shown(obj)) << OBJ_SLOT_SHIFT)
+      IvarStore[store].delta = after - flags
+      IvarStore[store].offset = RObject.size + (len * 8)
+    end
+  end
+
+  # Reads the instance variable `id` of `obj` from its table `t`. The word
+  # at `guess` has the index of its entry the last time.
+  #: (value, ptr, word, ptr) -> value
+  def zr_ivtab_read(obj, t, id, guess)
+    e = zr_ivtab_guess(t, id, guess)
+    if e == 0
       return Machine.value(QNIL)
     end
     zr_class_ivar_read(obj, id, IvEntry[e].value)
   end
 
-  # Writes `@name = v` at a site with the cached index `ic`. Does the same
-  # as `zr_ivar_set`.
+  # Writes `v` to the instance variable `id` of `obj`, with each check of
+  # `zr_ivar_set`. The word at `guess` is as for `zr_ivtab_read`.
   #: (value, word, value, ptr) -> value
-  def zr_ivar_set_cached(obj, id, v, ic)
-    e = zr_ivar_row_guessed(obj, id, ic)
-    if e != 0 && (RBasic[obj].flags & FL_FREEZE) == 0
-      IvEntry[e].value = v
-      zr_write_barrier(obj, v)
-      return v
-    end
-    # A plain object outside a ractor, not frozen, whose cached index is
-    # one past its last ivar entry. This is the first assignment in an
-    # `initialize`. When no entry contains `id`, the new entry goes at the
-    # end, with no more kernel calls.
-    if !zr_special_p(obj) && (RBasic[obj].flags & (T_MASK | FL_FREEZE | FL_SHAREABLE)) == T_OBJECT && Task[zr_task()].ractor == 0
-      t = Machine.ptr(RObject[obj].iv)
-      if IvarCache[ic].index == IvTab[t].len && zr_ivtab_row(t, id) == 0
-        zr_ivtab_append(t, id, v, obj)
-        zr_write_barrier(obj, v)
-        return v
-      end
-    end
+  def zr_ivtab_write(obj, id, v, guess)
     if zr_modify_frozen_p(obj)
       return zr_frozen_error(obj)
     end
@@ -1002,12 +1208,16 @@ module Zr::Kern
     end
     owned = zr_class_ivar_write_check(obj, id)
     return owned if owned == QUNDEF
-    t = zr_ivtab_for_write(obj)
-    e = zr_ivtab_guess(t, id, ic)
+    t = zr_ivtab(obj)
+    if t == 0 || RBasic[obj].flags < 0
+      zr_ivar_put(obj, id, v)
+      return v
+    end
+    e = zr_ivtab_guess(t, id, guess)
     if e == 0
-      # A new ivar entry goes at the end, where the next cached index finds it.
-      IvarCache[ic].index = IvTab[t].len
-      zr_ivtab_set_in(t, id, v, zr_ivtab_owner(obj))
+      # A new entry goes at the end, where the next guess finds it.
+      SelfIvar[guess].offset = Machine.i32(IvTab[t].len)
+      zr_ivtab_append(t, id, v)
     else
       IvEntry[e].value = v
     end
@@ -1015,33 +1225,12 @@ module Zr::Kern
     v
   end
 
-  # Returns the ivar entry at the cached index in the table of an object,
-  # class or module, when that entry contains `id` and the read is outside
-  # a ractor. Otherwise it returns 0. A site does this check inline before it calls
-  # here (the lowering's `guessed_ivar_row`). An accessor entry calls here
-  # directly.
-  #: (value, word, ptr) -> ptr
-  def zr_ivar_row_guessed(obj, id, ic)
-    if zr_special_p(obj) || Task[zr_task()].ractor != 0
-      return 0
-    end
-    kind = RBasic[obj].flags & T_MASK
-    if kind == T_OBJECT
-      t = Machine.ptr(RObject[obj].iv)
-    elsif (kind == T_CLASS || kind == T_MODULE) && zr_class_owned_p(obj)
-      t = Machine.ptr(ClassExt[RClass[obj].ext].iv)
-    else
-      return 0
-    end
-    zr_ivar_guess_row(t, id, ic)
-  end
-
   # Returns the ivar entry for `id` in the table `t`, or 0. It first tries
-  # the cached index. Otherwise a scan finds the entry, and its index
-  # becomes the new cached index.
+  # the index at `guess`. Otherwise a scan finds the entry, and its index
+  # becomes the new guess.
   #: (ptr, word, ptr) -> ptr
-  def zr_ivtab_guess(t, id, ic)
-    i = IvarCache[ic].index
+  def zr_ivtab_guess(t, id, guess)
+    i = Machine.u32(SelfIvar[guess].offset)
     if i < IvTab[t].len
       e = IvTab[t].rows + (i * IvEntry.size)
       if IvEntry[e].id == id
@@ -1050,7 +1239,7 @@ module Zr::Kern
     end
     e = zr_ivtab_row(t, id)
     if e != 0
-      IvarCache[ic].index = (Machine.word(e) - Machine.word(IvTab[t].rows)) / IvEntry.size
+      SelfIvar[guess].offset = Machine.i32((Machine.word(e) - Machine.word(IvTab[t].rows)) / IvEntry.size)
     end
     e
   end

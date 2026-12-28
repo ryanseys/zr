@@ -43,16 +43,16 @@ module Zr
         RELATIONS = { :< => "slt", :<= => "sle", :> => "sgt", :>= => "sge", :== => "eq", :!= => "ne" }.freeze #: Hash[Symbol, String]
 
         # What a site can do in place of a call, by the kernel's name for the
-        # cell's shape (lib/zr/runtime/kernel/cache.rb): an accessor's body, or one of
+        # cell's form (lib/zr/runtime/kernel/cache.rb): an accessor's body, or one of
         # the core's type checks. The two accessors read and write a cell's
         # table, so their receiver must be a cell. The type checks accept any
         # receiver.
-        SHAPES = {
-          reader: "SHAPE_READER", writer: "SHAPE_WRITER", is_a: "SHAPE_IS_A", instance_of: "SHAPE_INSTANCE_OF",
-          nil_p: "SHAPE_NIL_P", frozen_p: "SHAPE_FROZEN_P", ary_length: "SHAPE_ARY_LENGTH", mod_eqq: "SHAPE_MOD_EQQ",
-          eq: "SHAPE_EQ", ne: "SHAPE_NE", eqq: "SHAPE_EQQ"
+        FORMS = {
+          reader: "FORM_READER", writer: "FORM_WRITER", is_a: "FORM_IS_A", instance_of: "FORM_INSTANCE_OF",
+          nil_p: "FORM_NIL_P", frozen_p: "FORM_FROZEN_P", ary_length: "FORM_ARY_LENGTH", mod_eqq: "FORM_MOD_EQQ",
+          eq: "FORM_EQ", ne: "FORM_NE", eqq: "FORM_EQQ"
         }.freeze #: Hash[Symbol, String]
-        ACCESSOR_SHAPES = %i[reader writer].freeze #: Array[Symbol]
+        ACCESSOR_FORMS = %i[reader writer].freeze #: Array[Symbol]
         # The zero-argument checks that a site handles by name. `nil?` and
         # `frozen?` cannot be attribute names, so the site does not test for
         # a reader.
@@ -918,17 +918,17 @@ module Zr
           return slow.call if owner_using?(node)
 
           cell = @l.layout("CallCache")
-          shapes = site_shapes(node)
+          forms = site_forms(node)
           # The labels are made in this order, before any code, so that a
           # build numbers them as it always has.
           fixnum = @f.label
           other = @f.label
           heap = @f.label
-          # A site that can have an accessor shape gets a second word at the
+          # A site that can have an accessor form gets a second word at the
           # join: whether the receiver is a cell. A fixnum and a flonum also
           # get here, and an accessor of Integer or Float would read through
           # a receiver that is not an address.
-          own = shapes.intersect?(ACCESSOR_SHAPES)
+          own = forms.intersect?(ACCESSOR_FORMS)
           # `cellular` is nil unless `own`, and only then read.
           have, (klass, cellular) = @f.block(own ? %w[i64 i8] : %w[i64]) #: [String, [String, String]]
           reach = ->(k, cell_p) { @f.jump(have, own ? [k, @f.iconst("i8", cell_p)] : [k]) }
@@ -947,7 +947,7 @@ module Zr
           switch(direct)
           entry = @f.fetch("i64", cc, off(cell, "entry"))
           site = CallSite.new(node: node, cc: cc, recv: recv, entry: entry, argv: argv, merge: merge)
-          shape_hits(shapes, site, klass, cellular, miss) unless shapes.empty?
+          form_hits(forms, site, klass, cellular) unless forms.empty?
           found = @f.fetch("i64", cc, off(cell, "found"))
           direct_entry(site, blk, found) if direct_site?(node)
           fn = @f.fetch("i64", cc, off(cell, "fn"))
@@ -1039,43 +1039,41 @@ module Zr
           switch(cell_path)
         end
 
-        # A hit whose cell holds one of the site's shapes (an accessor, a
-        # struct member, ...) runs the shape in place.
-        #: (Array[Symbol] shapes, CallSite site, String klass, String cellular, String miss) -> void
-        def shape_hits(shapes, site, klass, cellular, miss)
+        # A hit whose cell holds one of the site's forms (an accessor, a
+        # struct member, ...) runs the form in place.
+        #: (Array[Symbol] forms, CallSite site, String klass, String cellular) -> void
+        def form_hits(forms, site, klass, cellular)
           call = @f.label
-          held = @f.fetch("i64", site.cc, off(@l.layout("CallCache"), "shape"))
-          shapes.each_with_index do |shape, i|
-            onward = i == shapes.size - 1 ? call : @f.label
-            wanted = @f.icmp("eq", held, imm(@l.const(SHAPES.fetch(shape))))
-            if ACCESSOR_SHAPES.include?(shape)
-              accessor_hits(shape, site, cellular, wanted, held, miss, onward)
+          held = @f.fetch("i64", site.cc, off(@l.layout("CallCache"), "form"))
+          forms.each_with_index do |form, i|
+            onward = i == forms.size - 1 ? call : @f.label
+            wanted = @f.icmp("eq", held, imm(@l.const(FORMS.fetch(form))))
+            if ACCESSOR_FORMS.include?(form)
+              accessor_hits(form, site, cellular, wanted, held, onward)
             else
               here = @f.label
               @f.brif(wanted, here, onward)
               switch(here)
-              in_place(shape, site, klass, call)
+              in_place(form, site, klass, call)
             end
             switch(onward)
           end
         end
 
-        # An accessor's two shapes, each with its own body at the site: an
-        # attr_reader's or attr_writer's first, then a struct member's. A
-        # failed guard in either goes to `miss`, the kernel's send, which
-        # sets the guess.
-        #: (Symbol shape, CallSite site, String cellular, String wanted, String held, String miss, String onward) -> void
-        def accessor_hits(shape, site, cellular, wanted, held, miss, onward)
+        # An accessor's two forms, each with its own body at the site: an
+        # attr_reader's or attr_writer's first, then a struct member's.
+        #: (Symbol form, CallSite site, String cellular, String wanted, String held, String onward) -> void
+        def accessor_hits(form, site, cellular, wanted, held, onward)
           plain = @f.label
           member = @f.label
           struct = @f.label
           @f.brif(@f.band(cellular, wanted), plain, member)
           switch(plain)
-          accessor_in_place(shape, site, miss)
+          accessor_in_place(form, site)
           switch(member)
-          @f.brif(@f.band(cellular, struct_member?(shape, held)), struct, onward)
+          @f.brif(@f.band(cellular, struct_member?(form, held)), struct, onward)
           switch(struct)
-          accessor_in_place(shape, site, miss, true)
+          member_in_place(form, site)
         end
 
         # The def's direct entry, if the cell has one for this site's
@@ -1083,11 +1081,13 @@ module Zr
         # no keyword word for the def to check.
         #: (CallSite site, String blk, String found) -> void
         def direct_entry(site, blk, found)
+          cell = @l.layout("CallCache")
           fast = @f.label
           generic = @f.label
-          direct = @f.fetch("i64", site.cc, off(@l.layout("CallCache"), "direct"))
-          @f.brif(@f.icmp("ne", direct, imm(0)), fast, generic)
+          held = @f.fetch("i64", site.cc, off(cell, "form"))
+          @f.brif(@f.icmp("eq", held, imm(@l.const("FORM_DIRECT"))), fast, generic)
           switch(fast)
+          direct = @f.fetch("i64", site.cc, off(cell, "place"))
           n = site.node.args.size
           given = Array.new(n) { |i| @f.fetch("i64", site.argv, 8 * i) }
           # The unit's def with this name, if the direct entry is its body:
@@ -1139,7 +1139,7 @@ module Zr
         # opt_new, with a cell for `new` and one for `initialize`.
         #
         # A program's `Klass.new(...)` with no block does opt_new's work
-        # inline while the cell has Class#new (SHAPE_NEW). It gets the
+        # inline while the cell has Class#new (FORM_NEW). It gets the
         # object from the class's allocator, then sends `initialize` as a
         # normal call, through the site's own cell. So a def's direct entry
         # gets the arguments in place. Class#new has no frame on this path,
@@ -1161,7 +1161,7 @@ module Zr
           klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
           same = @f.band(@f.icmp("eq", klass, @f.fetch("i64", cc, off(cell, "klass"))),
                          @f.icmp("eq", @f.fetch("i64", cc, off(cell, "stamp")), @f.fetch("i64", static("site_stamp"))))
-          @f.brif(@f.band(same, @f.icmp("eq", @f.fetch("i64", cc, off(cell, "shape")), imm(@l.const("SHAPE_NEW")))), hit, miss)
+          @f.brif(@f.band(same, @f.icmp("eq", @f.fetch("i64", cc, off(cell, "form")), imm(@l.const("FORM_NEW")))), hit, miss)
           switch(hit)
           made = staged([checked(kernel("zr_class_new_object", recv))], evaluate: ->(value) { value }) do |slot|
             checked(cached_send(initializer(node), @f.fetch("i64", slot), argc, argv, @qnil,

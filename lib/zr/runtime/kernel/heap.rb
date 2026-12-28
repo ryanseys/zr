@@ -70,6 +70,13 @@ module Zr::Kern
     attr_accessor :gone_high #: word
   end
 
+  # A word of one of an arena's maps, for a def that writes nothing but the
+  # head and the maps (`IR::Effects`, `marks`): compiled code keeps what it
+  # knows of an object across a write barrier.
+  class MapWord < Layout
+    attr_accessor :bits #: word
+  end
+
   # One cell size. `cursor` is the allocated-map word that gives the next
   # cell (`zr_full` while the cursor is in no arena). `origin` and `shift`
   # (the cell size as a shift) convert a cursor word's address and bit into
@@ -746,9 +753,9 @@ module Zr::Kern
     i = zr_cell_index_in(a, v)
     bit = zr_marks_bit(i)
     at = zr_remembered_word(a, i)
-    Machine.store64(at, 0, Machine.load64(at, 0) | bit)
+    MapWord[at].bits = MapWord[at].bits | bit
     at = zr_arena_stored(a) + ((i >> 6) * 8)
-    Machine.store64(at, 0, Machine.load64(at, 0) | bit)
+    MapWord[at].bits = MapWord[at].bits | bit
     ArenaHead[a].remembered = 1
   end
 
@@ -1466,7 +1473,7 @@ module Zr::Kern
       t = zr_xmalloc(IvTab.size)
       zr_ivtab_init(t)
       Machine.store64(zr_exivar_slot_for_write(v), 0, Machine.word(t))
-      RBasic[v].flags = RBasic[v].flags | FL_EXIVAR
+      RBasic[v].flags = RBasic[v].flags | FL_EXIVAR | (RBasic[v].flags < 0 ? FL_BESIDE : 0)
     end
     t
   end
@@ -1850,8 +1857,11 @@ module Zr::Kern
       zr_trace_internal(TRACE_FREEOBJ, Machine.value(cell))
     end
     flags = Machine.load64(cell, 0)
-    if (flags & FL_ALLOCATED) != 0 && ((flags & (T_MASK | FL_EXIVAR)) != T_OBJECT || !zr_ivtab_embedded_p(Machine.ptr(RObject[Machine.value(cell)].iv)))
-      zr_release(Machine.value(cell))
+    if (flags & FL_ALLOCATED) != 0
+      # A plain object owns nothing: its values are in its cell.
+      if flags > 0
+        zr_release(Machine.value(cell))
+      end
       if (flags & FL_EXIVAR) != 0
         zr_exivar_free(Machine.value(cell))
       end
@@ -2804,16 +2814,23 @@ module Zr::Kern
   # there is one and `Heap.slow` is clear, else `zr_alloc_slow`.
   #: (word, value, word) -> value
   def zr_alloc(type, klass, bytes)
-    sc = zr_size_class(zr_size_class_for(bytes))
+    zr_alloc_in(type | FL_ALLOCATED, klass, zr_size_class_for(bytes))
+  end
+
+  # The same with the whole header `flags`, in a cell of size class `c`.
+  #: (word, value, word) -> value
+  def zr_alloc_in(flags, klass, c)
+    sc = zr_size_class(c)
     bits = Machine.load64(SizeClass[sc].cursor, 0)
     if bits == ALL_MARKED || Heap[zr_heap()].slow != 0
-      zr_alloc_slow(type, klass, bytes)
+      zr_alloc_slow(flags, klass, c)
     else
-      zr_cell_take(sc, bits, type, klass)
+      zr_cell_take(sc, bits, flags, klass)
     end
   end
 
   inline :zr_alloc
+  inline :zr_alloc_in
 
   # The cell of the first clear bit of `bits`, the word at size class
   # `sc`'s cursor. It sets the bit and writes the header. The word's
@@ -2821,13 +2838,13 @@ module Zr::Kern
   # by its shift. It is small enough that the IR inliner copies it into
   # each constructor (Passes::Inline::LIMIT).
   #: (ptr, word, word, value) -> value
-  def zr_cell_take(sc, bits, type, klass)
+  def zr_cell_take(sc, bits, flags, klass)
     at = SizeClass[sc].cursor
     i = Machine.ctz(0 - 1 - bits)
     Machine.store64(at, 0, bits | Machine.shl_wrap(1, i))
     SizeClass[sc].allocated = SizeClass[sc].allocated + 1
     cell = Machine.uadd_wrap(SizeClass[sc].origin, ((Machine.word(at) << 3) + i) << SizeClass[sc].shift)
-    Machine.store64(cell, 0, type | FL_ALLOCATED)
+    Machine.store64(cell, 0, flags)
     Machine.store64(cell, 8, Machine.word(klass))
     Machine.value(cell)
   end
@@ -2848,12 +2865,11 @@ module Zr::Kern
   # over its limit or stress asks. It also writes the stress poison and
   # the allocation trace's record.
   #: (word, value, word) -> value
-  def zr_alloc_slow(type, klass, bytes)
+  def zr_alloc_slow(flags, klass, c)
     h = zr_heap()
     if Heap[h].collecting != 0
       zr_bug(Machine.bytes("[BUG] object allocation during garbage collection phase\n"), 56)
     end
-    c = zr_size_class_for(bytes)
     sc = zr_size_class(c)
     # A stress collection runs at each allocation, whatever the room, so
     # it asks only for the normal growth. More room only makes the next
@@ -2872,7 +2888,7 @@ module Zr::Kern
       zr_arena_add(c)
       zr_cursor_advance(sc)
     end
-    v = zr_cell_take(sc, Machine.load64(SizeClass[sc].cursor, 0), type, klass)
+    v = zr_cell_take(sc, Machine.load64(SizeClass[sc].cursor, 0), flags, klass)
     cell = Machine.ptr(v)
     if Heap[h].stress != 0
       zr_poison_payload(cell, CELL_MIN << c)

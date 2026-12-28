@@ -99,14 +99,6 @@ module Zr
     #: (Integer id, Integer tag) -> Integer
     def self.symbol_value(id, tag) = (id << 8) | tag
 
-    # The bit in an ivar table's `names` for the name `id`
-    # (lib/zr/runtime/kernel/object.rb, zr_ivtab_name_bit), as a signed word.
-    #: (Integer id) -> Integer
-    def self.ivar_name_bit(id)
-      bit = 1 << (id & 63)
-      bit < 1 << 63 ? bit : bit - (1 << 64)
-    end
-
     # `fixed`: the ids that this lowering's code has as immediates (the
     # kernel's), or nil when the lowering owns the table.
     attr_reader :program #: Hir::Program
@@ -254,6 +246,7 @@ module Zr
       # `Function::Inline`), the function name of each def, and the cells
       # that a site and its inlined copies share.
       @unit_body = body
+      @unit_defs = nil
       @inline_defs = nil
       @def_names = {} #: Hash[Hir::Def, String]
       @def_names.compare_by_identity
@@ -265,6 +258,8 @@ module Zr
       @site_cells.compare_by_identity
       @path_cells = {} #: Hash[untyped, Hash[Array[Symbol], String]]
       @path_cells.compare_by_identity
+      @self_cells = {} #: Hash[untyped, SelfCells]
+      @self_cells.compare_by_identity
     end
 
     # The def in this unit that a send of `name` can inline, or nil. It
@@ -273,9 +268,27 @@ module Zr
     # the site's cell decides at run time.
     #: (Symbol name) -> Hir::Def?
     def inline_def(name)
-      defs = @inline_defs ||= Function::Inline.candidates(@unit_body)
+      defs = @inline_defs ||= Function::Inline.candidates(unit_defs.keys)
       defs[name]
     end
+
+    # Whether the def `node` is directly in a `class << self`, so its self is
+    # a class or a module.
+    #: (Hir::Def node) -> bool
+    def singleton_def?(node) = unit_defs[node] || false
+
+    # The defs in this unit's tree, each with whether it is a
+    # `singleton_def?`.
+    #: () -> Hash[Hir::Def, bool]
+    def unit_defs
+      @unit_defs ||= begin
+        defs = {} #: Hash[Hir::Def, bool]
+        defs.compare_by_identity
+        Function::Inline.each_def(@unit_body) { |d, singleton| defs[d] = singleton }
+        defs
+      end
+    end
+    private :unit_defs
 
     # The function name of the def `node`. It is made once, whether the
     # def or a site that inlines it needs it first.
@@ -291,6 +304,39 @@ module Zr
     def site_cell(node, prefix, bytes)
       @site_cells[node] ||= cache_cell(prefix, bytes)
     end
+
+    # The names of the instance variables that the code of a scope reads and
+    # writes, each with its row, and the scope's cache entries
+    # (`Function::Ivars`).
+    # @rbs skip -- typed in sig/zr/lower/nested.rbs
+    SelfCells = Struct.new(:rows, :cells)
+
+    # The cache entry with the instance variable `name` of the self of
+    # `scope`, a def, a block or a file, and its row there. All code of the
+    # scope shares the entry, and so does each inlined copy.
+    #: (untyped scope, Symbol name) -> [String, Integer]
+    def ivar_row(scope, name)
+      cells = @self_cells[scope] ||= SelfCells.new({}, [])
+      k, row = (cells.rows[name] ||= cells.rows.size).divmod(Function::Ivars::ROWS)
+      cells.cells[k] ||= "#{@prefix}_cell_self_#{number}"
+      [cells.cells[k], row]
+    end
+
+    # The cache entries of `ivar_row` as data. A scope's names are known only
+    # after all code of the unit is lowered.
+    #: () -> void
+    def close_self_cells
+      head = layout("SelfCache").size
+      row = layout("SelfIvar").size
+      @self_cells&.each_value do |cells|
+        cells.cells.each_with_index do |name, k|
+          rows = [cells.rows.size - (k * Function::Ivars::ROWS), Function::Ivars::ROWS].min #: Integer
+          @data << Obj::Datum.new(name, :bss, head + (rows * row), align: 8)
+        end
+      end
+      @self_cells&.clear
+    end
+    private :close_self_cells
 
     # The cell of the constant `path` for every read of it in `scope`.
     #: (untyped scope, Array[Symbol] path, Integer bytes) -> String
@@ -323,9 +369,11 @@ module Zr
     end
 
     # The pool as data: one zero word per entry, each with the relocation
-    # that tells the link what to write there.
+    # that tells the link what to write there. The unit's other data that
+    # is complete only now goes with it.
     #: () -> void
     def close_pool
+      close_self_cells
       return if @pool.nil? || @pool.empty?
 
       relocs = @pool.each_with_index.map { |(kind, name), i| Obj::Reloc.new(i * 8, kind, name) }
