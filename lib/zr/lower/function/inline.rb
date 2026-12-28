@@ -414,7 +414,7 @@ module Zr
           formed = @f.label
           @f.brif(cellp(recv), heap, inline_site.bail)
           switch(heap)
-          klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
+          klass = class_word(recv)
           @f.brif(cell_hit(cc, klass), hit, inline_site.bail)
           switch(hit)
           held = @f.fetch("i64", cc, off(cell, "form"))
@@ -468,7 +468,7 @@ module Zr
           formed = @f.label
           @f.brif(cellp(recv), heap, inline_site.bail)
           switch(heap)
-          @f.brif(cell_hit(cc, @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))), hit, inline_site.bail)
+          @f.brif(cell_hit(cc, class_word(recv)), hit, inline_site.bail)
           switch(hit)
           held = @f.icmp("eq", @f.fetch("i64", cc, off(cell, "form")), imm(@l.const("FORM_MOD_EQQ")))
           @f.brif(@f.band(held, ranked?(recv)), formed, inline_site.bail)

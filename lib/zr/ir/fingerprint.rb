@@ -19,8 +19,8 @@ module Zr
     # a new field cannot be left out of the key.
     module Fingerprint
       FIELDS = {
-        Function => %i[@name @params @ret_type @args @slots @globals @sigs @callees @blocks @entry_block @record],
-        Block => %i[@name @params @insts @cold],
+        Function => %i[@name @params @ret_type @args @slots @globals @sigs @callees @blocks @entry_block @record @tagged],
+        Block => %i[@name @params @insts @cold @aside @rejoined],
         Inst => %i[@op @type @args @results @cond @offset @targets @callee @flags @region]
       }.freeze
 
@@ -44,13 +44,13 @@ module Zr
         function.callees.each do |c|
           out << "c#{c.fn},#{c.symbol},#{c.sig},#{c.colocated},#{c.from},#{c.effects},#{defined.include?(c.symbol)};"
         end
-        out << "\n#{function.entry_block.name}\n"
+        out << "\n#{function.entry_block.name}#{" t" if function.tagged}\n"
         if (r = function.record)
           out << "r#{r.slot},#{r.values},#{r.live},#{r.sees},#{r.shared.join("/")},#{r.written.join("/")},#{r.held.join("/")}," \
                  "#{r.named},#{r.relinks.join("/")}\n"
         end
         function.blocks.each do |b|
-          out << "b#{b.name}(#{b.params.map { |v, t| "#{v}:#{t}" }.join(",")})#{"c" if b.cold}\n"
+          out << "b#{b.name}(#{b.params.map { |v, t| "#{v}:#{t}" }.join(",")})#{"c" if b.cold}#{"a" if b.aside}#{"r" if b.rejoined}\n"
           b.insts.each do |i|
             t = i.targets
             out << "#{i.op} #{i.type} #{i.args.join(",")} #{i.results.join(",")} #{i.cond} #{i.offset} #{i.callee} " \

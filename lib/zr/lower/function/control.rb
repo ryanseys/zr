@@ -253,7 +253,7 @@ module Zr
           subject = expr(node.subject)
           @f.store(subject, @rec, subject_at)
           fast = @f.label
-          chain = @f.label
+          chain = @f.aside(@f.label)
           bodies = node.clauses.map { @f.label }
           other = @f.label
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
@@ -346,7 +346,7 @@ module Zr
           other = @f.label
           probe = @f.label
           found = @f.label
-          chain = @f.label
+          chain = @f.aside(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           valid = @f.band(@f.band(@f.icmp("eq", @f.fetch("i64", cc, off(cell, "mstamp")), ms),
                                   @f.icmp("eq", @f.fetch("i64", cc, off(cell, "cstamp")), cs)),

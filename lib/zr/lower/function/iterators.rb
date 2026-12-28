@@ -37,6 +37,7 @@ module Zr
         # @rbs @raw_block: Symbol?
         # @rbs @rec: String
         # @rbs @regions: Array[Regions::Region]
+        # @rbs @sp: Integer
         # @rbs @task: Machine::Layout
         # @rbs @task_addr: String
 
@@ -75,7 +76,7 @@ module Zr
         #: (Hir::Send node, String recv, String argv, String argc) -> String
         def iterate(node, recv, argv, argc)
           fast = @f.label
-          slow = @f.label
+          slow = @f.aside(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           case node.name
           when :each
@@ -85,7 +86,7 @@ module Zr
             ranged = @f.label
             @f.brif(@f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil)), cell, slow)
             switch(cell)
-            klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
+            klass = class_word(recv)
             @f.brif(@f.band(@f.icmp("eq", klass, global("G_ARRAY")), each_gate_clear("GATE_EACH")), array, other)
             switch(array)
             # An empty Array runs no body, so it needs no frames.
@@ -108,7 +109,7 @@ module Zr
             cell = @f.label
             @f.brif(@f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil)), cell, slow)
             switch(cell)
-            klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
+            klass = class_word(recv)
             gate = node.name == :map ? "GATE_MAP" : "GATE_SELECT"
             @f.brif(@f.band(@f.icmp("eq", klass, global("G_ARRAY")), gates_clear(gate)), fast, slow)
             switch(fast)

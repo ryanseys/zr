@@ -134,6 +134,19 @@ module Zr
           ** -@ +@ <=> to_i to_f to_s to_r round floor ceil truncate abs divmod fdiv quo
           nan? finite? infinite? zero? positive? negative? coerce
         ]).to_set.freeze #: Set[Symbol]
+        # The public methods of an Integer. The site of any other name tests
+        # first for a cell, and lets the kernel read a small Integer's class,
+        # as it does for nil.
+        INTEGER_NAMES = (OPS.keys + ARGUED.keys + %i[
+          ! !~ ** +@ -@ << <=> [] ~ __id__ __send__ abs abs2 allbits? angle anybits? arg between? bit_count bit_length ceil ceildiv chr clamp
+          class clone coerce conj conjugate define_singleton_method denominator digits display div divmod downto dup enum_for eql? even? extend
+          fdiv finite? floor freeze frozen? gcd gcdlcm hash i imag imaginary infinite? inspect instance_eval instance_exec instance_variable_defined?
+          instance_variable_get instance_variable_set instance_variables integer? itself lcm magnitude method methods modulo negative? next nil?
+          nobits? nonzero? numerator object_id odd? ord phase polar positive? pow pred private_methods protected_methods public_method
+          public_methods public_send quo rationalize real real? rect rectangular remainder remove_instance_variable respond_to? round send
+          singleton_class singleton_method singleton_method_added singleton_methods size step succ tap then times to_c to_enum to_f to_i to_int to_r
+          to_s truncate upto yield_self zero?
+        ]).to_set.freeze #: Set[Symbol]
 
         private
 
@@ -355,7 +368,7 @@ module Zr
           arg = b.value
           fast = @f.label
           slow = @f.cold(@f.label)
-          floating = @f.label if float_path?(node)
+          floating = @f.aside(@f.label) if float_path?(node)
           @f.brif(@f.band(fixnums?(recv, arg), gate_clear(OPS.fetch(node.name))), fast, floating || slow)
           switch(fast)
           @f.brif(@f.icmp(RELATIONS.fetch(node.name), recv, arg), yes, no)
@@ -379,7 +392,7 @@ module Zr
         def fused_relation_jump(node, a, b, yes, no)
           fast = @f.label
           slow = @f.cold(@f.label)
-          floating = @f.label
+          floating = @f.aside(@f.label)
           @f.brif(@f.band(fixnums?(a.value, b.value), gate_clear(OPS.fetch(node.name))), fast, floating)
           switch(fast)
           @f.brif(@f.icmp(RELATIONS.fetch(node.name), a.value, b.value), yes, no)
@@ -615,12 +628,12 @@ module Zr
 
         #: (String ary) -> String
         def array_ptr(ary)
-          @f.fetch("i64", ary, off(@l.layout("RArray"), "ptr"))
+          @f.fetch("i64", ary, off(@l.layout("RArray"), "ptr"), region: :heap)
         end
 
         #: (String ary) -> String
         def array_len(ary)
-          @f.fetch("i64", ary, off(@l.layout("RArray"), "len"))
+          @f.fetch("i64", ary, off(@l.layout("RArray"), "len"), region: :heap)
         end
 
         # A call's keywords as arguments. `k: v` pairs with plain Symbol
@@ -753,7 +766,7 @@ module Zr
           pointer = @f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil))
           @f.brif(pointer, heap, slow)
           switch(heap)
-          klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
+          klass = class_word(recv)
           @f.brif(@f.band(@f.icmp("eq", klass, global("G_MATH_META")), gates_clear("GATE_MATH")), fast, slow)
           switch(fast)
           x = @f.fetch("i64", argv)
@@ -783,17 +796,19 @@ module Zr
         #: (Hir::Send node, String recv, String argc, String argv) -> String
         def opt_send(node, recv, argc, argv)
           entry, classes = OPT_ENTRIES.fetch(node.name)
+          owner = in_place_class(node)
           heap = @f.label
           core = @f.label
-          other = @f.label
+          other = @f.aside(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           pointer = @f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil))
           @f.brif(pointer, heap, other)
           switch(heap)
-          klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
-          if (owner = in_place_class(node))
+          klass = class_word(recv)
+          if owner
             here = @f.label
-            rest = @f.label
+            rest = @f.aside(@f.label)
+            @f.aside(core)
             @f.brif(@f.icmp("eq", klass, global(owner)), here, rest)
             switch(here)
             site = CallSite.new(node: node, recv: recv, argv: argv, merge: merge)
@@ -844,18 +859,16 @@ module Zr
           fast = @f.label
           index = @f.fetch("i64", site.argv)
           i = @f.sshr(index, imm(1))
-          len = @f.fetch("i64", site.recv, off(@l.layout("RArray"), "len"))
-          ok = @f.band(@f.icmp("ne", @f.band(index, imm(1)), imm(0)), @f.icmp("ult", i, len))
+          ok = @f.band(@f.icmp("ne", @f.band(index, imm(1)), imm(0)), @f.icmp("ult", i, array_len(site.recv)))
           ok = @f.band(ok, gate_clear(site.node.name == :[] ? "GATE_AREF" : "GATE_ASET"))
           if site.node.name == :[]=
-            flags = @f.fetch("i64", site.recv, off(@l.layout("RBasic"), "flags"))
-            ok = @f.band(ok, @f.icmp("eq", @f.band(flags, imm(@l.const("FL_FREEZE"))), imm(0)))
+            ok = @f.band(ok, @f.icmp("eq", @f.band(header(site.recv), imm(@l.const("FL_FREEZE"))), imm(0)))
           end
           @f.brif(ok, fast, slow)
           switch(fast)
-          at = @f.iadd(@f.fetch("i64", site.recv, off(@l.layout("RArray"), "ptr")), @f.ishl(i, imm(3)))
+          at = @f.iadd(array_ptr(site.recv), @f.ishl(i, imm(3)))
           if site.node.name == :[]
-            @f.jump(site.merge, [@f.fetch("i64", at)])
+            @f.jump(site.merge, [@f.fetch("i64", at, region: :malloc)])
           else
             value = @f.fetch("i64", site.argv, 8)
             @f.store(value, at, region: :malloc)
@@ -879,23 +892,23 @@ module Zr
           fast = @f.label
           index = @f.fetch("i64", argv)
           i = @f.sshr(index, imm(1))
-          ok = @f.band(@f.icmp("ne", @f.band(index, imm(1)), imm(0)), @f.icmp("ult", i, @f.fetch("i64", recv, off(string, "len"))))
+          ok = @f.band(@f.icmp("ne", @f.band(index, imm(1)), imm(0)), @f.icmp("ult", i, @f.fetch("i64", recv, off(string, "len"), region: :heap)))
           if node.name == :getbyte
             @f.brif(@f.band(ok, gate_clear("GATE_GETBYTE")), fast, slow)
             switch(fast)
-            byte = @f.uextend("i64", @f.fetch("i8", @f.iadd(@f.fetch("i64", recv, off(string, "ptr")), i)))
+            byte = @f.uextend("i64", @f.fetch("i8", @f.iadd(@f.fetch("i64", recv, off(string, "ptr"), region: :heap), i), region: :malloc))
             @f.jump(merge, [@f.bor(@f.ishl(byte, imm(1)), imm(1))])
           else
             byte = @f.fetch("i64", argv, 8)
-            flags = @f.fetch("i64", recv, off(@l.layout("RBasic"), "flags"))
+            flags = header(recv)
             sealed = @l.const("FL_FREEZE") | @l.const("FL_CHILLED")
             ok = @f.band(ok, @f.icmp("ne", @f.band(byte, imm(1)), imm(0)))
             ok = @f.band(ok, @f.icmp("eq", @f.band(flags, imm(sealed)), imm(0)))
             @f.brif(@f.band(ok, gate_clear("GATE_SETBYTE")), fast, slow)
             switch(fast)
-            at = @f.iadd(@f.fetch("i64", recv, off(string, "ptr")), i)
+            at = @f.iadd(@f.fetch("i64", recv, off(string, "ptr"), region: :heap), i)
             @f.store(@f.ireduce("i8", @f.sshr(byte, imm(1))), at, region: :malloc)
-            @f.store(@f.band(flags, imm(@l.const("FL_SCANS_CLEAR"))), recv, off(@l.layout("RBasic"), "flags"))
+            @f.store(@f.band(flags, imm(@l.const("FL_SCANS_CLEAR"))), recv, off(@l.layout("RBasic"), "flags"), region: :heap)
             @f.jump(merge, [byte])
           end
         end
@@ -967,7 +980,7 @@ module Zr
         #: (String klass, String merge) -> void
         def nil_after_class(klass, merge)
           not_nil = @f.label
-          cell_path = @f.label
+          cell_path = @f.aside(@f.label)
           @f.brif(@f.band(gate_clear("GATE_NIL_P"), ranked?(klass)), not_nil, cell_path)
           switch(not_nil)
           @f.jump(merge, [imm(@l.const("QFALSE"))])
@@ -983,12 +996,14 @@ module Zr
           known = literal_class(node.recv)
           return reach.call(global(known)) if known
 
-          @f.brif(@f.icmp("ne", @f.band(recv, imm(1)), imm(0)), fixnum, other)
-          switch(fixnum)
-          reach.call(global("G_INTEGER"))
-          switch(other)
+          if INTEGER_NAMES.include?(node.name) || @l.hints.numeric?(node.name)
+            @f.brif(@f.icmp("ne", @f.band(recv, imm(1)), imm(0)), fixnum, other)
+            switch(fixnum)
+            reach.call(global("G_INTEGER"))
+            switch(other)
+          end
           if FLONUM_NAMES.include?(node.name)
-            flonum = @f.label
+            flonum = @f.aside(@f.label)
             rest = @f.label
             @f.brif(@f.icmp("eq", @f.band(recv, imm(3)), imm(2)), flonum, rest)
             switch(flonum)
@@ -999,7 +1014,7 @@ module Zr
           pointer = @f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil))
           @f.brif(pointer, heap, special)
           switch(heap)
-          reach.call(@f.fetch("i64", recv, off(@l.layout("RBasic"), "klass")))
+          reach.call(class_word(recv))
           # nil, true, false, a symbol and a flonum each have a class, as a
           # fixnum does. A site that sends to one (`x.nil?` on nil, a
           # symbol's `to_proc`, `respond_to?` on a flag) hits its cell as
@@ -1019,7 +1034,7 @@ module Zr
           return unless gate && node.args.size == 1 && node.block.nil? && node.kwargs.nil? && !node.args[0].is_a?(Hir::Splat) && !traced?
 
           gated = @f.label
-          cell_path = @f.label
+          cell_path = @f.aside(@f.label)
           @f.brif(gate_clear(gate), gated, cell_path)
           switch(gated)
           if node.name == :instance_of?
@@ -1038,6 +1053,7 @@ module Zr
           held = @f.fetch("i64", site.cc, off(@l.layout("CallCache"), "form"))
           forms.each_with_index do |form, i|
             onward = i == forms.size - 1 ? call : @f.label
+            @f.aside(onward) if likely_form?(form, site.node.name)
             wanted = @f.icmp("eq", held, imm(@l.const(FORMS.fetch(form))))
             if ACCESSOR_FORMS.include?(form)
               accessor_hits(form, site, wanted, held, onward)
@@ -1048,6 +1064,17 @@ module Zr
               in_place(form, site, klass, call)
             end
             switch(onward)
+          end
+        end
+
+        # Whether a site finds `form` most of the time. The names of the
+        # unit tell it of an accessor.
+        #: (Symbol form, Symbol name) -> bool
+        def likely_form?(form, name)
+          case form
+          when :reader, :writer then @l.hints.callee(name) == :accessor
+          when :nil_p, :frozen_p, :ary_length then true
+          else false
           end
         end
 
@@ -1087,6 +1114,9 @@ module Zr
           if (d = inline_candidate(site.node))
             copy = @f.label
             plain = @f.label
+            # A whole body needs the call for uncommon values only. A copy
+            # that only starts the body leaves the rest to the call.
+            @f.aside(plain) if Inline.pure?(d.body, [n + 1])
             @f.brif(@f.icmp("eq", direct, @f.func_addr(@f.callee(@l.def_name(d), ABI.fetch(Function.direct_abi(n)), "i64"))), copy, plain)
             switch(copy)
             @f.jump(site.merge, [inline_body(d, site.recv, given, plain)])
@@ -1168,7 +1198,7 @@ module Zr
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           @f.brif(cellp(recv), heap, miss)
           switch(heap)
-          @f.brif(cell_hit(cc, @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))), same, miss)
+          @f.brif(cell_hit(cc, class_word(recv)), same, miss)
           switch(same)
           form = @f.fetch("i64", cc, off(cell, "form"))
           @f.brif(@f.icmp("eq", form, imm(@l.const("FORM_NEW"))), hit, other)

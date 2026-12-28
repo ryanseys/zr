@@ -46,12 +46,15 @@ module Zr
     # @rbs @file_bytes: Hash[String, String]
     # @rbs @keyword_tables: Hash[Array[Integer | String | Symbol | nil], String]
     # @rbs @unit_body: Hir::node?
+    # @rbs @unit_defs: Hash[Hir::Def, bool]?
     # @rbs @inline_defs: Hash[Symbol, Hir::Def]?
+    # @rbs @hints: Hir::Hints?
     # @rbs @def_names: Hash[Hir::Def, String]
     # @rbs @defined: Hash[Hir::Def, bool]
     # @rbs @block_names: Hash[Hir::Block, String]
     # @rbs @site_cells: Hash[untyped, String]
     # @rbs @path_cells: Hash[untyped, Hash[Array[Symbol], String]]
+    # @rbs @self_cells: Hash[untyped, SelfCells]
 
     # A scope that an eval runs inside: the names of its locals in Env
     # order, and the enclosing scope. It is used in place of a block's
@@ -248,6 +251,7 @@ module Zr
       @unit_body = body
       @unit_defs = nil
       @inline_defs = nil
+      @hints = nil
       @def_names = {} #: Hash[Hir::Def, String]
       @def_names.compare_by_identity
       @defined = {} #: Hash[Hir::Def, bool]
@@ -271,6 +275,10 @@ module Zr
       defs = @inline_defs ||= Function::Inline.candidates(unit_defs.keys)
       defs[name]
     end
+
+    # What the names in this unit tell of the methods that its calls find.
+    #: () -> Hir::Hints
+    def hints = @hints ||= Hir::Hints.new(@unit_body)
 
     # Whether the def `node` is directly in a `class << self`, so its self is
     # a class or a module.

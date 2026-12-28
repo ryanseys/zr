@@ -10,9 +10,15 @@ module Zr
     # nothing.
     #
     # The entry runs one time. A loop runs its body LOOP times. A branch
-    # sends half of its runs to each side, with two exceptions: a cold
-    # block (`Block#cold`) gets nearly none, and the way out of a loop gets
-    # the one run in LOOP that ends it.
+    # sends half of its runs to each side, with three exceptions: a cold
+    # block (`Block#cold`) gets nearly none, a block for less common operands
+    # (`Block#aside`) gets few, and the way out of a loop gets the one run in
+    # LOOP that ends it.
+    #
+    # Where a slow path comes back to a copy of the common path
+    # (`Block#rejoined`), the copy counts more than the slow path: a program
+    # that takes a slow path once often takes it each time, and then the copy
+    # is what runs.
     class Frequency
       # @rbs @f: Function
       # @rbs @runs: Hash[String, Float]
@@ -20,9 +26,11 @@ module Zr
       # @rbs @inner: Hash[String, Analysis::Loop]
 
       LOOP = 8.0
-      COLD = 1.0 / 256
+      COLD = 1.0 / 256 #: Float
+      ASIDE = 1.0 / 8 #: Float
+      REJOINED = 8.0
       # A deeper loop counts no more than this.
-      MOST = LOOP**6
+      MOST = LOOP**6 #: Float
 
       #: (Function f) -> void
       def initialize(f)
@@ -38,13 +46,32 @@ module Zr
       def of(name) = @runs[name]
 
       # Whether the block `name` is a slow path: it is marked, or only slow
-      # paths lead to it.
+      # paths lead to it and it is no copy of a common path.
       #: (String name) -> bool
       def cold?(name) = @cold.fetch(name, true)
 
       # The innermost loop that contains the block `name`, or nil.
       #: (String name) -> Analysis::Loop?
       def loop_of(name) = @inner[name]
+
+      # The part of the runs of the block `b` that goes to each target of its
+      # last instruction.
+      #: (Block b) -> Array[Float]
+      def shares(b)
+        targets = b.insts.last&.targets || []
+        return [1.0] if targets.size == 1
+
+        inside = @inner[b.name]
+        weights = targets.map do |to, _|
+          block = @f.block_named(to)
+          if block.cold then COLD
+          elsif inside && !inside.include?(to) then 1.0 / LOOP
+          else block.aside ? ASIDE : 1.0
+          end
+        end #: Array[Float]
+        total = weights.sum #: Float
+        weights.map { |w| w / total }
+      end
 
       private
 
@@ -70,30 +97,15 @@ module Zr
           runs = @runs[name]
           runs = @runs[name] = [runs * LOOP, MOST].min if heads.key?(name)
           targets = b.insts.last&.targets or next
-          shares(b, targets).each_with_index do |share, k|
+          shares(b).each_with_index do |share, k|
             to = targets[k][0]
             next if done.key?(to)
 
-            @runs[to] += runs * share
-            warm[to] = true unless cold
+            back = cold && @f.block_named(to).rejoined
+            @runs[to] += runs * share * (back ? REJOINED : 1.0)
+            warm[to] = true if back || !cold
           end
         end
-      end
-
-      # The part of the runs of `b` that each of its targets gets.
-      #: (Block b, Array[[String, Array[String]]] targets) -> Array[Float]
-      def shares(b, targets)
-        return [1.0] if targets.size == 1
-
-        inside = @inner[b.name]
-        weights = targets.map do |to, _|
-          if @f.block_named(to).cold then COLD
-          elsif inside && !inside.include?(to) then 1.0 / LOOP
-          else 1.0
-          end
-        end
-        total = weights.sum
-        weights.map { |w| w / total }
       end
     end
   end

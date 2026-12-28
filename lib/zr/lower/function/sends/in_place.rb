@@ -50,11 +50,16 @@ module Zr
           return [] if node.name == :initialize
 
           case node.args.size
-          when 0 then QUESTIONS.fetch(node.name) { [:reader] }
-          when 1 then ARGUED.fetch(node.name) { node.name.end_with?("=") ? [:writer] : [] }
+          when 0 then QUESTIONS.fetch(node.name) { accessor_form(node.name, :reader) }
+          when 1 then ARGUED.fetch(node.name) { node.name.end_with?("=") ? accessor_form(node.name, :writer) : [] }
           else []
           end
         end
+
+        # An accessor's form, unless the unit has a method of this name that
+        # is no accessor: that one takes a call.
+        #: (Symbol name, Symbol form) -> Array[Symbol]
+        def accessor_form(name, form) = @l.hints.callee(name) == :def ? [] : [form]
 
         # What a site does if the cell's form is `form`, a check (the
         # accessors are `Sends#accessor_hits`). A check that the fast path
@@ -83,7 +88,7 @@ module Zr
         #: (String recv, String obj, String merge, String call) -> void
         def mod_eqq_in_place(recv, obj, merge, call)
           classed = @f.label
-          asked = @f.label
+          asked = @f.aside(@f.label)
           @f.brif(ranked?(recv), classed, asked)
           switch(classed)
           is_a_in_place(class_of(obj), recv, merge, call)
@@ -95,7 +100,7 @@ module Zr
         # with its rank table built, and in no box.
         #: (String klass) -> String
         def ranked?(klass)
-          @f.icmp("ne", @f.band(@f.fetch("i64", klass, off(@l.layout("RBasic"), "flags")), imm(@l.const("FL_RANKED"))), imm(0))
+          @f.icmp("ne", @f.band(header(klass), imm(@l.const("FL_RANKED"))), imm(0))
         end
 
         # The class of any value: a cell's from its header, the rest from
@@ -103,11 +108,11 @@ module Zr
         #: (String v) -> String
         def class_of(v)
           cell = @f.label
-          special = @f.label
+          special = @f.aside(@f.label)
           have, (klass,) = @f.block(["i64"]) #: [String, [String]]
           @f.brif(@f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil)), cell, special)
           switch(cell)
-          @f.jump(have, [@f.fetch("i64", v, off(@l.layout("RBasic"), "klass"))])
+          @f.jump(have, [class_word(v)])
           switch(special)
           @f.jump(have, [kernel("zr_class_of", v)])
           switch(have)
@@ -154,7 +159,7 @@ module Zr
           switch(special)
           @f.jump(merge, [imm(@l.const("QTRUE"))])
           switch(cell)
-          flags = @f.fetch("i64", recv, off(@l.layout("RBasic"), "flags"))
+          flags = header(recv)
           @f.jump(merge, [ruby_bool(@f.icmp("ne", @f.band(flags, imm(@l.const("FL_FREEZE"))), imm(0)))])
         end
 

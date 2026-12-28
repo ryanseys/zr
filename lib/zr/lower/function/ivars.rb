@@ -331,6 +331,10 @@ module Zr
         #: (String obj) -> String
         def header(obj) = @f.fetch("i64", obj, off(@l.layout("RBasic"), "flags"), region: :heap)
 
+        # The class of the cell `obj`: its singleton class, if it has one.
+        #: (String obj) -> String
+        def class_word(obj) = @f.fetch("i64", obj, off(@l.layout("RBasic"), "klass"), region: :heap)
+
         # The place of `@name` of this scope's self. An inlined copy of a def
         # (`Inline`) has the def's.
         #: (Symbol name) -> Place

@@ -56,6 +56,13 @@ module Zr
       # poll that fired). The backend puts it after the other blocks, so
       # the common path falls through and fetches no taken branch.
       attr_accessor :cold #: bool
+      # A path that does the same job as the one beside it for other
+      # operands, which are less common (the flonums of a `+`). The code
+      # after the two is made for the other one (`Passes::Versions`).
+      attr_accessor :aside #: bool
+      # A copy of a common path for the runs that come from a slow path
+      # (`Passes::Versions`).
+      attr_accessor :rejoined #: bool
 
       #: (String name, Array[[String, String]] params) -> void
       def initialize(name, params)
@@ -63,6 +70,8 @@ module Zr
         @params = params
         @insts = []
         @cold = false
+        @aside = false
+        @rejoined = false
       end
 
       #: () -> bool
@@ -102,6 +111,9 @@ module Zr
       attr_reader :entry_block #: Block
       # The record that the lowering links into a chain, or nil.
       attr_accessor :record #: Record?
+      # Whether this is the code of Ruby, whose operators test the tag and the
+      # class of each operand. A function of the kernel has words and pointers.
+      attr_accessor :tagged #: bool
 
       # `params`/`ret`: IR types. The entry block takes the parameters
       # as v0..vN-1. A `ret` of nil returns nothing.
@@ -163,6 +175,13 @@ module Zr
       #: (String label) -> String
       def cold(label)
         @block_of.fetch(label).cold = true
+        label
+      end
+
+      # Marks the block `label` as a less common path (`Block#aside`).
+      #: (String label) -> String
+      def aside(label)
+        @block_of.fetch(label).aside = true
         label
       end
 
@@ -675,6 +694,7 @@ module Zr
         @current = nil #: untyped
         @args = []
         @record = nil
+        @tagged = false
         @analysis = nil
       end
 

@@ -8,6 +8,7 @@ require_relative "hir/spots"
 require_relative "hir/build"
 require_relative "hir/build/patterns"
 require_relative "hir/escape"
+require_relative "hir/hints"
 require_relative "hir/locals"
 
 module Zr

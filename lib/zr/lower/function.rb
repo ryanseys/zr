@@ -225,6 +225,7 @@ module Zr
               else kind
               end
         @f = IR::Function.new(name, ABI.fetch(abi), "i64")
+        @f.tagged = true
         # The prologue (`enter`) sets the record's sizes and the IR names
         # of its values. They start here, so every instance has the same
         # ivar order, and so one shape (lib/zr/runtime/kernel/shape.rb).
@@ -1231,9 +1232,12 @@ module Zr
         layout.fields.fetch(field).first
       end
 
+      # The kernel's word for a core object. The boot sets each one before a
+      # program function runs, but for the row of the activations of
+      # refinements (`zr_activation_rows`).
       #: (String name) -> String
       def global(name)
-        @f.fetch("i64", static("globals"), 8 * @l.const(name))
+        @f.fetch("i64", static("globals"), 8 * @l.const(name), region: name == "G_ACTIVATIONS" ? nil : :fixed)
       end
 
       # The innermost class of the cref: where a def or a constant goes.

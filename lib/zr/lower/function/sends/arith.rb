@@ -23,7 +23,7 @@ module Zr
           ok = @f.band(fixnums?(recv, arg), gate_clear(OPS.fetch(node.name)))
           fast = @f.label
           slow = @f.cold(@f.label)
-          floating = @f.label if float_path?(node)
+          floating = @f.aside(@f.label) if float_path?(node)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           @f.brif(ok, fast, floating || slow)
           switch(fast)
@@ -96,7 +96,7 @@ module Zr
           ok = @f.band(fix, gate_clear(UNARY.fetch(node.name)))
           fast = @f.label
           slow = @f.cold(@f.label)
-          floating = @f.label if FLOAT_UNARY.key?(node.name)
+          floating = @f.aside(@f.label) if FLOAT_UNARY.key?(node.name)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           @f.brif(ok, fast, floating || slow)
           switch(fast)
@@ -258,7 +258,7 @@ module Zr
           fop = FLOAT_OPS.fetch(op).first
           fast = @f.label
           slow = @f.cold(@f.label)
-          floating = @f.label
+          floating = @f.aside(@f.label)
           # `bits` is set and read only when `unboxed`.
           merge, (result, bits) = @f.block(unboxed ? %w[i64 i64] : ["i64"]) #: [String, [String, String]]
           tail = unboxed ? [imm(0)] : [] #: Array[String]
@@ -323,7 +323,7 @@ module Zr
           rotate = @f.label
           other = @f.label
           zero = @f.label
-          heap = @f.label
+          heap = @f.aside(@f.label)
           merge, (v,) = @f.block(["i64"]) #: [String, [String]]
           @f.brif(fits, rotate, other)
           switch(rotate)
@@ -513,7 +513,7 @@ module Zr
             next @f.csel(truthy(v), imm(@l.const("QFALSE")), imm(@l.const("QTRUE"))) if c_stand_in?
 
             fast = @f.label
-            slow = @f.label
+            slow = @f.aside(@f.label)
             merge, (result,) = @f.block(["i64"]) #: [String, [String]]
             boolean = @f.icmp("eq", @f.bor(v, imm(28)), imm(28))
             @f.brif(@f.band(boolean, gate_clear("GATE_NOT")), fast, slow)
