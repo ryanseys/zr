@@ -74,12 +74,12 @@ class ParseTreeTest < Minitest::Test
     assert_includes tree("\"é\"; 1"), "+-- @ IntegerNode (location: (1,6)-(1,7))\n"
   end
 
-  # An integer of any size and sign, and a float as printf's "%f".
+  # An integer of any size and sign, and a float as Float#inspect.
   def test_numbers
     assert_includes tree("-(2**70)"), "+-- value: 2\n"
     assert_includes tree("-18446744073709551616"), "+-- value: -18446744073709551616\n"
-    assert_includes tree("1.5"), "+-- value: 1.500000\n"
-    assert_includes tree("1e400"), "+-- value: inf\n"
+    assert_includes tree("1.5"), "+-- value: 1.5\n"
+    assert_includes tree("1e400"), "+-- value: Infinity\n"
   end
 
   # A symbol's name keeps its bytes.
