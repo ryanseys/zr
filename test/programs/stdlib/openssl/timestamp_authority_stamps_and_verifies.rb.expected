@@ -29,7 +29,7 @@ true
 TimestampError true
 -- refusals --
 TimestampError Certificate does not contain the timestamping extension: invalid signer certificate purpose
-TimestampError @serial_number must be set.
+TimestampError @serial_number must be set
 2
 :BAD_ALG
 ["Message digest algorithm is not supported."]

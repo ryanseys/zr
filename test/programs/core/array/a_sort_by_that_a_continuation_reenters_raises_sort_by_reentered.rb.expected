@@ -1,0 +1,6 @@
+[NilClass, nil, [1, 2, 3]]
+[RuntimeError, "sort_by reentered", [1, 2, 3]]
+[RuntimeError, "sort_by reentered", [1, 2, 3]]
+[RuntimeError, "no order", nil]
+[RuntimeError, "no order", nil]
+[-100, -99]

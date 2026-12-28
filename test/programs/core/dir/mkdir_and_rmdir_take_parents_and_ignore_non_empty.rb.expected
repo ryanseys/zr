@@ -1,0 +1,21 @@
+Errno::ENOENT: No such file or directory @ dir_s_mkdir - a/b/c
+0
+0
+0
+Errno::ENOTDIR: Not a directory @ dir_s_mkdir - f/g
+Errno::EEXIST: File exists @ dir_s_mkdir - f
+Errno::ENOENT: No such file or directory @ dir_s_mkdir - 
+ArgumentError: path name contains null byte
+ArgumentError: expected true or false as parents: nil
+true
+Errno::ENOTEMPTY: Directory not empty @ dir_s_rmdir - a
+0
+Errno::ENOTEMPTY: Directory not empty @ dir_s_rmdir - a/b/c
+["x"]
+0
+false
+0
+0
+["z"]
+ArgumentError: expected true, false or :parents as ignore_non_empty: :foo
+Errno::ENOENT: No such file or directory @ dir_s_rmdir - nope

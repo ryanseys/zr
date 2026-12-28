@@ -4,7 +4,9 @@
 :nested_block
 ensure ran
 :ens
-:deep
 [:after, :h]
-#<LocalJumpError: unexpected return>
 ["unexpected return", :return, 2]
+"Invalid return in class/module body"
+"Invalid return in class/module body"
+"Invalid return in class/module body"
+3

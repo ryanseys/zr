@@ -1,10 +1,10 @@
-259
-["nop", "getlocal", "setlocal", "getblockparam", "setblockparam"]
+260
+["getlocal_WC_0", "getlocal_WC_1", "setlocal_WC_0", "setlocal_WC_1", "putobject_INT2FIX_0_"]
 ["zjit_opt_succ", "zjit_opt_not", "zjit_opt_regexpmatch2"]
 true
 true
 true
-true
+false
 true
 true
 ["direct threaded code", "operands unification", "inline method cache"]

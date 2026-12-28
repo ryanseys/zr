@@ -1,6 +1,6 @@
 [:no_keep, [nil, nil]]
 [:m, :def_node]
-[:pr, :call_node]
+[:pr, :block_node]
 [:m_range, #<Ruby::SourceRange (eval-ksl):(1,0)-(1,13)>]
 [:hash, [Integer, 8, true, false]]
 [:to_a, true]
@@ -8,8 +8,8 @@
 [:changed, nil]
 [:broken, nil]
 [:gone, nil]
-1250624983865211538
+5810372625588362854
 [:arg_size, :local_size, :stack_max, :node_id, :source_hash]
 true
-14695981039346656037
+3244421341483603138
 [:line, [:def_node, 3]]

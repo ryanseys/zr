@@ -69,7 +69,7 @@ class LibraryRootsTest < Minitest::Test
   end
 
   # zr's own code comes first, then the port gems, then ruby's own
-  # library: `require "json"` finds json 3.0.2, not ruby's 2.18.0.
+  # library: `require "json"` finds the json port's gem, not another copy.
   def test_ports_come_before_rubys_own_library
     roots = Library::Roots.stdlib(Zr::Target.default)
 

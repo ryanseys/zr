@@ -1,5 +1,5 @@
 # ruby 4.1's MatchData#integer_at (Feature #21932) reads a group as
-# rb_int_parse_cstr does: its leading number in a base, or nil where
+# rb_int_parse_cstr does: its leading number in a base, or 0 where
 # it has none. A missing group, or one that did not take part, is nil.
 m2 = /(\d+)-(\w+)(z)?/.match("abc 42-ff")
 p m2.integer_at(0), m2.integer_at(1), m2.integer_at(2, 16), m2.integer_at(3), m2.integer_at(-2, 16), m2.integer_at(-3)

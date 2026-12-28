@@ -1,4 +1,4 @@
 inner ensure
 method ensure
 outer ensure
-[:at_exit, 2]
+[:at_exit, nil]

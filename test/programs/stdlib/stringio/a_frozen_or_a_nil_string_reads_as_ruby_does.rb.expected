@@ -1,0 +1,14 @@
+[nil, nil, nil, true, nil]
+nil
+0
+1
+FrozenError: can't modify frozen StringIO: #<StringIO:0x>
+FrozenError: can't modify frozen StringIO: #<StringIO:0x>
+FrozenError: can't modify frozen StringIO: #<StringIO:0x>
+"bc"
+""
+EOFError: end of file reached
+0
+[#<Encoding:UTF-8>, 3, "ab"]
+["a", "b"]
+"hé"

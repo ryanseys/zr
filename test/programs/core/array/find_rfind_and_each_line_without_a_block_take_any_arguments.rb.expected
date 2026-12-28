@@ -1,14 +1,14 @@
-find(2 args): #<Enumerator: [3, 8, 5, 10]:find("%d", 1.5)>
-detect(2 args): #<Enumerator: [3, 8, 5, 10]:detect(nil, [1, 2])>
-rfind(2 args): #<Enumerator: [3, 8, 5, 10]:rfind("%d", 2)>
+find(2 args): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+detect(2 args): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+rfind(2 args): ArgumentError: wrong number of arguments (given 2, expected 0..1)
 find(nil): #<Enumerator: [3, 8, 5, 10]:find(nil)>
 find(): #<Enumerator: [3, 8, 5, 10]:find>
 rfind(proc): Enumerator
-public_send(:rfind, 2 args): #<Enumerator: [3, 8, 5, 10]:rfind("%d", 1.5)>
+public_send(:rfind, 2 args): ArgumentError: wrong number of arguments (given 2, expected 0..1)
 find(2 args) {}: ArgumentError: wrong number of arguments (given 2, expected 0..1)
 detect(2 args) {}: ArgumentError: wrong number of arguments (given 2, expected 0..1)
 enumerator with 2 args, each: ArgumentError: wrong number of arguments (given 2, expected 0..1)
-enumerator with 2 args, size: nil
+enumerator with 2 args, size: ArgumentError: wrong number of arguments (given 2, expected 0..1)
 find {}: 8
 detect {}: 8
 rfind {}: 5

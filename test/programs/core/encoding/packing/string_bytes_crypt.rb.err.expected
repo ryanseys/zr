@@ -1,0 +1,5 @@
+core/encoding/packing/string_bytes_crypt.rb:30: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/encoding/packing/string_bytes_crypt.rb:31: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/encoding/packing/string_bytes_crypt.rb:34: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/encoding/packing/string_bytes_crypt.rb:35: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/encoding/packing/string_bytes_crypt.rb:36: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead

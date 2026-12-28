@@ -1,6 +1,6 @@
 # Thread::Backtrace (Init_vm_backtrace): the allocator stays, for
 # Marshal, and raises; `new` is undefined; `clone` and `dup` are its own
-# methods, and `initialize_copy` a private one.
+# methods.
 def t(label)
   print label, ": "
   p yield

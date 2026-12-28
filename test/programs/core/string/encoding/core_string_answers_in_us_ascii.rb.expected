@@ -27,4 +27,4 @@ format('%d', 1)	UTF-8
 [].join	US-ASCII
 Integer.name	US-ASCII
 Comparable.to_s	US-ASCII
-joined	ASCII-8BIT ASCII-8BIT UTF-8 ASCII-8BIT
+joined	UTF-8 UTF-8 UTF-8 ASCII-8BIT

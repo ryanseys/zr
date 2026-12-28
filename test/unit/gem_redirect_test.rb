@@ -16,8 +16,8 @@ require_relative "../../lib/zr/library/ports"
 # eval, which requires its copy of json the same way.
 class GemRedirectTest < Minitest::Test
   EXE = File.join(ROOT, "exe/zr")
-  # Newer than the json port's 3.0.2, and in its range.
-  NEWER = "3.0.99"
+  # Newer than the json port's 3.3.2, and in its range.
+  NEWER = "3.3.99"
 
   def test_the_ports_require_runs_the_gems_file
     out, err = run_with_gem(<<~RUBY)

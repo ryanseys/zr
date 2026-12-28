@@ -1,6 +1,6 @@
 # An `ensure` body whose statements compile to nothing (plain values)
 # leaves its :line event to the next instruction. CRuby compiles the
-# body once per path: on a raise the event goes to the `ensure` line; on
+# body once per path: on a raise the event goes to the body's first line; on
 # the normal exit to what follows, which is the next statement, the
 # write of `x = begin`, or the `end` of a method, block or class body. A
 # jump that throws (a block's `break` or `return`) takes the raise path.

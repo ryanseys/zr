@@ -24,7 +24,7 @@
  [["block in <compiled>@9",
    :block,
    [[9, :b_call], [10, :line], [11, :b_return]]]],
- [["singleton class@3", :class, [[4, :line]]]]]
+ [["singleton class@3", :class, [[3, :class], [4, :line], [5, :end]]]]]
 [[4, :line], [16, :line], [19, :line], [20, :line], [21, :line], [22, :line]]
 [["<compiled>@1", :top, [[1, :line], [5, :line]]],
  [["block in <compiled>@5",

@@ -12,5 +12,5 @@ nil
 false
 [["main", :require, "rq_second.rb"]]
 false
-[["nil", :require, "rq_first.rb"]]
+nil
 [LoadError, "rq_missing"]

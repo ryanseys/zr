@@ -43,8 +43,16 @@ show { null.set_string("a", 0, 0) }
 show { null.set_string("a", 0, 1) }
 
 hello = %w[Hello World].join(" ")
-moved = IO::Buffer.for(hello, &:transfer)
-moved.set_string("Ciao!")
+show { IO::Buffer.for(hello, &:transfer) }
+IO::Buffer.for(hello) do |window|
+  window.set_string("Ciao!")
+  show { window.free }
+  show { hello.freeze }
+end
 p hello
-hello.freeze
-show { moved.set_string("Hola") }
+show { IO::Buffer.for(hello).transfer.set_string("Hola") }
+
+# A value that is no buffer is only different.
+show { IO::Buffer.for("ab") == IO::Buffer.for("ab") }
+show { IO::Buffer.for("ab") == "ab" }
+show { IO::Buffer.for("ab") <=> "ab" }

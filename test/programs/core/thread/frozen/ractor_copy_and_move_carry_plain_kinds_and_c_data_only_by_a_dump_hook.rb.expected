@@ -50,7 +50,7 @@ move mutex: Ractor::Error: can not move a Thread::Mutex object
 move enumerator: Ractor::Error: can not move a Enumerator object
 move matchdata: "b"
 move range: "a".."b"
-move singleton: 1
+move singleton: NoMethodError: undefined method 'x' for an instance of Object
 bt: [true, true, nil]
 cause: ["b", "a"]
 stat: Ractor::Error: can not copy File::Stat object.
@@ -59,7 +59,7 @@ ivar on string: [1]
 frozen dup: [true, false]
 default value: [1]
 regexp sub: [true, false, "a"]
-singleton ext move: true
+singleton ext move: false
 time in an array on move: Ractor::Error: can not move a Time object
 struct with proc: Ractor::Error: can not copy Pt object.
 move hash dproc: Ractor::Error: can not move a Proc object

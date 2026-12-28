@@ -4,7 +4,7 @@
 "b"
 [ArgumentError, "recursive array join"]
 "12345"
-[FrozenError, "can't modify frozen Array: [1, 2]"]
+[TypeError, "no implicit conversion of Integer into Array"]
 [TypeError, "no implicit conversion of Integer into Array"]
 [FrozenError, "array frozen during sort"]
 [1, 2, 3, 4, 5]

@@ -32,7 +32,7 @@
 [33, "Kernel.format"]
 [34, "Kernel.sprintf"]
 [35, "Enumerable#each_with_object"]
-Array#detect: ok
+Array#detect: ArgumentError Array#detect
 Complex.rect: ArgumentError Complex.rect
 Complex#imag: ArgumentError Complex#imag
 Complex#rect: ArgumentError Complex#rect

@@ -80,6 +80,7 @@
         (seq
           (send self puts
             (interp
+              (str "")
               (seq
                 (send inspect
                   (local k)))

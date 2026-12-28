@@ -4,7 +4,7 @@
 "ab"
 ["frozen, no parts", FrozenError, "can't modify frozen String: \"fr\""]
 ["frozen, a part", FrozenError, "can't modify frozen String: \"fr\""]
-["frozen, a bad part", TypeError, "wrong argument type Symbol (expected String or Integer)"]
+["frozen, a bad part", FrozenError, "can't modify frozen String: \"fr\""]
 ["self", "abab"]
 ["self twice", 12]
 ["integers", [65, 66, 255, 67]]

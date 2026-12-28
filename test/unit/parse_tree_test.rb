@@ -15,6 +15,7 @@ class ParseTreeTest < Minitest::Test
       +-- locals: []
       +-- statements:
           @ StatementsNode (location: (1,0)-(1,1))
+          +-- StatementsFlags: nil
           +-- body: (length: 1)
               +-- @ IntegerNode (location: (1,0)-(1,1))
                   +-- IntegerBaseFlags: decimal

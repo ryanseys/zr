@@ -15,7 +15,7 @@ value after join: :ok
 by reference: true
 other takes: :a
 then main: Ractor::Error: Only the successor ractor can take a value
-#<Ractor::Port to:#1 id:17>
+#<Ractor::Port to:#1 id:3>
 monitor token: [Array, 2, true, :exited]
 monitor abort token: [true, :aborted]
 monitor after end: [false, [true, :aborted]]
@@ -34,4 +34,4 @@ receive str timeout: TypeError: can't convert String into time interval
 receive nil timeout: 5
 waiting message beats timeout: :here
 inner ports: ["#<Ractor::Port to:#N id:0>", "#<Ractor::Port to:#N id:1>"]
-#<Ractor::Port to:#1 id:31>
+#<Ractor::Port to:#1 id:10>

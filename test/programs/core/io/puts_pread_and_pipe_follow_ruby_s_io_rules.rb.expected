@@ -1,10 +1,10 @@
 ""
-"keep"
+""
 "ob"
 "foo"
 [TypeError, "no implicit conversion of Object into Integer"]
 [TypeError, "no implicit conversion of Object into Integer"]
-[ArgumentError, "negative string size (or size too big)"]
+[ArgumentError, "negative length -1 given"]
 [Errno::EINVAL, "Invalid argument"]
 [EOFError, "end of file reached"]
 [TypeError, "no implicit conversion of Object into String"]

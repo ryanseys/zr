@@ -1,0 +1,12 @@
+{lead_num: 2, post_num: 1, rest: true, block_start: 8, kwbits: 6, keyword: [:g, [:h, 2]], kwrest: 7, use_block: true}
+{lead_num: 2, use_block: true}
+{rest: true}
+{use_block: true}
+{rest: true, block_start: 2, kwrest: 1, use_block: true}
+{lead_num: 1, ambiguous_param0: true}
+{lead_num: 1}
+{lead_num: 2}
+{lead_num: 1, ambiguous_param0: true}
+{lead_num: 2}
+{lead_num: 1, ambiguous_param0: true}
+{lead_num: 1, kwbits: 2, keyword: [[:k, 1]]}

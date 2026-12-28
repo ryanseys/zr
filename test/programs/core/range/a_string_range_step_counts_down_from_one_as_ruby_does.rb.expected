@@ -1,15 +1,16 @@
 [["a", "c", "e"], true]
 [["a", "d"], true]
 [["a", "b", "c", "d", "e"], true]
-[["a"], true]
-[[], true]
-[["a"], true]
+[[], "step can't be 0"]
+[[], "step can't be negative"]
+[[], "step can't be negative"]
 [[:a, :c, :e], true]
-[[:a], true]
+[[], "step can't be 0"]
 [[], true]
 [["az", "bb"], true]
 [["8", "10", "12"], true]
 ["a", "d", "g", "j"]
-1
+#<ArgumentError: step can't be 0>
+0
 ["a", "c", "e"]
-["a"]
+#<ArgumentError: step can't be 0>

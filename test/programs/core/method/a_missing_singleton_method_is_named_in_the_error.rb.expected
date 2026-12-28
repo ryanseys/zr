@@ -1,0 +1,8 @@
+:no_such_name
+Symbol
+true
+Refinement
+"A!"
+TypeError: bind argument must be a subclass of String
+[:says, [:says, :none]]
+[:says, [:says, :none]]

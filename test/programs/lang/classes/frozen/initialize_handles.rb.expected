@@ -2,7 +2,8 @@
 "/c"
 pathname frozen: FrozenError: can't modify frozen Pathname: #<Pathname:/a>
 pathname nul: ArgumentError: path name contains null byte
-"/"
+dir reinit: TypeError: already initialized Dir
+"."
 true
 true
 [5]

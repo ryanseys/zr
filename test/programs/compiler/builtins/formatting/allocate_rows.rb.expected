@@ -1,13 +1,9 @@
-[:allocate]
-class: Class
-is_a: [true, true]
-name: nil
-ancestors: true
-instance_methods: []
-superclass: [TypeError, "uninitialized class"]
-new: [TypeError, "can't instantiate uninitialized class"]
-allocate: [TypeError, "can't instantiate uninitialized class"]
-distinct: false
+[:allocate, :new]
+Class: [TypeError, "allocator undefined for Class"]
+Module: [NoMethodError, "undefined method 'allocate' for class Module"]
+Class subclass: [TypeError, "can't make subclass of Class"]
+Class initialize: nil
+Class instance_method: #<UnboundMethod: Module#initialize()>
 String: ""
 Array: []
 Hash: {}

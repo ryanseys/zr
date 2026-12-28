@@ -23,13 +23,13 @@ lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:8: wa
 lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:8: warning: method redefined; discarding old unpack1
 <internal:pack>:37: warning: previous definition of unpack1 was here
 lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:9: warning: method redefined; discarding old to_f
-<internal:numeric>:360: warning: previous definition of to_f was here
+<internal:numeric>:399: warning: previous definition of to_f was here
 lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:10: warning: method redefined; discarding old to_i
 <internal:nilclass>:36: warning: previous definition of to_i was here
 lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:11: warning: method redefined; discarding old now
-<internal:timev>:270: warning: previous definition of now was here
+<internal:timev>:432: warning: previous definition of now was here
 lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:11: warning: method redefined; discarding old at
-<internal:timev>:329: warning: previous definition of at was here
+<internal:timev>:491: warning: previous definition of at was here
 lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:12: warning: method redefined; discarding old each
 lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:16: warning: method redefined; discarding old new
 lang/methods/a_redefined_builtin_warns_as_ruby_s_table_of_its_core_says.rb:17: warning: method redefined; discarding old call

@@ -37,7 +37,14 @@ show("ancestry") { [HPKE::HPKEError.superclass, HPKE::Context::Sender.superclass
      sender.export(16, "l") == receiver.export(16, "l"), sender.export(1, "").bytesize]
   end
 end
-show("seal empty") { sender = HPKE::Context::Sender.new(p256); sender.encap(HPKE.keygen(p256).public_key.to_bn.to_s(2), ""); sender.seal("", "") }
+# A newer OpenSSL seals an empty text, and an older one refuses it.
+show("seal empty") do
+  sender = HPKE::Context::Sender.new(p256)
+  sender.encap(HPKE.keygen(p256).public_key.to_bn.to_s(2), "")
+  sender.seal("", "").bytesize == 16
+rescue HPKE::HPKEError => e
+  e.message == "could not seal: passed invalid argument"
+end
 show("export none") { HPKE::Context::Sender.new(p256).export(0, "l") }
 show("export negative") { HPKE::Context::Sender.new(p256).export(-1, "l") }
 show("seal before encap") { HPKE::Context::Sender.new(p256).seal("", "x") }

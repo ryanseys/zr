@@ -5,7 +5,7 @@
 # follows the width of its type.
 require "rbconfig/sizeof"
 p RbConfig::SIZEOF.keys == %w[int short long long\ long __int128 off_t void* float double time_t clock_t
-                              size_t ptrdiff_t dev_t int8_t uint8_t int16_t uint16_t int32_t uint32_t
+                              rb_pid_t rb_uid_t rb_gid_t dev_t rb_mode_t size_t ptrdiff_t int8_t uint8_t int16_t uint16_t int32_t uint32_t
                               int64_t uint64_t int128_t uint128_t intptr_t uintptr_t ssize_t
                               int_least8_t int_least16_t int_least32_t int_least64_t
                               int_fast8_t int_fast16_t int_fast32_t int_fast64_t intmax_t sig_atomic_t

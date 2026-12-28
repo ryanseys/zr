@@ -250,10 +250,11 @@ class RubyModeTest < Minitest::Test
     same_as_ruby("-x", stdin: "junk\n#!ruby -w\r\np 2\r\n")
   end
 
-  # A first line of `#!` alone is a comment; with anything after it that
-  # does not name ruby, it is a launcher, and the script runs from the
-  # first `#!ruby` line (test_rubyoptions.rb's test_shebang).
-  def test_a_bare_shebang_line_is_a_comment
+  # A script of `#!` alone is a comment. Any other first `#!` line that
+  # does not name ruby, also one with nothing after the `#!`, is a
+  # launcher, and the script runs from the first `#!ruby` line
+  # (test_rubyoptions.rb's test_shebang).
+  def test_a_bare_shebang_line_is_a_launcher
     same_as_ruby(stdin: "#!")
     same_as_ruby("-c", stdin: "#!")
     same_as_ruby(stdin: "#!\np 1\n")

@@ -1,0 +1,6 @@
+core/string/slicing/crypt_answers_libc_s_13_character_des_hash_keeping_the_salt.rb:4: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/string/slicing/crypt_answers_libc_s_13_character_des_hash_keeping_the_salt.rb:10: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/string/slicing/crypt_answers_libc_s_13_character_des_hash_keeping_the_salt.rb:10: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/string/slicing/crypt_answers_libc_s_13_character_des_hash_keeping_the_salt.rb:13: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/string/slicing/crypt_answers_libc_s_13_character_des_hash_keeping_the_salt.rb:14: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/string/slicing/crypt_answers_libc_s_13_character_des_hash_keeping_the_salt.rb:21: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead

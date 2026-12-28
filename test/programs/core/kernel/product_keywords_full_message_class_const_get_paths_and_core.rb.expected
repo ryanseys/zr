@@ -7,4 +7,4 @@ NameError: wrong constant name String::Nope::
 NameError: uninitialized constant Nope
 ["<internal:kernel>", 151]
 "#<Method: Integer#times() <internal:numeric>:255>"
-"#<Method: Kernel.Integer(arg, base=..., exception: ...) <internal:kernel>:277>"
+"#<Method: Kernel.Integer(arg, base=..., exception: ...) <internal:kernel>:279>"

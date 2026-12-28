@@ -1,0 +1,1 @@
+core/io/a_rewind_goes_back_to_after_the_byte_order_mark.rb:17: warning: BOM with non-UTF encoding euc-jp is nonsense

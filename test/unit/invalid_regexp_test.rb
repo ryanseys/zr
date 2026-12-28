@@ -6,26 +6,39 @@ require "stringio"
 
 # Tests a pattern that the regexp engine does not compile.
 #
-# ruby reads a regexp literal when it compiles the code around it, so an
-# invalid pattern is a syntax error, not a run-time error. zr checks the
-# pattern with the host's engine and raises `Hir::Invalid`. A build
-# reports it as a refusal with the line. A program that compiles the
-# pattern while it runs gets the SyntaxError that ruby raises.
+# Prism reads each regexp literal as it parses the file, and most invalid
+# patterns are its syntax errors, wherever they are. What it lets pass
+# (an unknown property, a look-behind with no fixed length) ruby reads
+# when it compiles the code around the literal. zr checks those patterns
+# with the host's engine and raises `Hir::Invalid`. A build reports it as
+# a refusal with the line. A program that compiles the pattern while it
+# runs gets the SyntaxError that ruby raises.
 #
 # Each message is the one that the host ruby gives for the same pattern.
 class InvalidRegexpTest < Minitest::Test
   Hir = Zr::Hir
 
   def test_invalid_pattern_error_gives_its_line
-    error = assert_raises(Hir::Invalid) { build("p 1\np(/[z-a]/)\n") }
+    error = assert_raises(Hir::Invalid) { build("p 1\np(/(?<=a+)/)\n") }
 
-    assert_equal "pattern.rb:2: #{ruby_message("[z-a]")}", error.message
+    assert_equal "pattern.rb:2: #{ruby_message("(?<=a+)")}", error.message
   end
 
-  def test_backwards_repeat_range_gives_ruby_message
-    error = assert_raises(Hir::Invalid) { build("p(/a{2,1}/)\n") }
+  def test_an_unknown_property_gives_ruby_message
+    error = assert_raises(Hir::Invalid) { build("p(/\\p{Nope}/)\n") }
 
-    assert_equal "pattern.rb:1: #{ruby_message("a{2,1}")}", error.message
+    assert_equal "pattern.rb:1: #{ruby_message("\\p{Nope}")}", error.message
+  end
+
+  # The parser reads a pattern whether or not anything takes its value,
+  # so this is no program at all, and zr gives ruby's own report.
+  def test_a_pattern_that_the_parser_refuses_is_a_syntax_error_everywhere
+    ["p(/a{2,1}/)\n", "/a{2,1}/\nputs 1\n", "if false then /a{2,1}/ end\n"].each do |source|
+      ours = assert_raises(SyntaxError) { build(source) }
+      rubys = assert_raises(SyntaxError) { RubyVM::InstructionSequence.compile(source, "pattern.rb", "pattern.rb") }
+
+      assert_equal rubys.message.b, ours.message.b
+    end
   end
 
   # `Hir::Invalid` is a refusal, so a build gives the refusal exit status
@@ -52,20 +65,20 @@ class InvalidRegexpTest < Minitest::Test
   # checked against ruby, and each one runs.
   def test_a_pattern_nothing_takes_the_value_of_is_never_read
     [
-      "puts 1\n/[z-a]/\nputs 2\n",                   # before the last statement
-      "def m\n  /[z-a]/\n  1\nend\n",                # of a method's body
-      "[1].each { /[z-a]/; 1 }\n",                   # of a block's
-      "class K\n  /[z-a]/\n  1\nend\n",              # of a class body's
-      "while false do /[z-a]/ end\n",                # a loop returns nil
-      "true && /[z-a]/\nputs 1\n",                   # the right of a pair
-      "if true then /[z-a]/ end\nputs 1\n",          # a branch, where the if is
-      "puts 1\n(/[z-a]/)\nputs 2\n",                 # inside parentheses
-      "puts 1\nbegin\n  /[z-a]/\nend\nputs 2\n",     # a protected region's body
-      "puts 1\nbegin\n 2\nrescue\n 3\nelse\n /[z-a]/\nend\nputs 2\n",
-      "puts 1\ncase 1\nwhen 1 then /[z-a]/\nend\nputs 2\n",
-      "puts 1\ncase 9\nwhen 1 then 2\nelse /[z-a]/\nend\nputs 2\n",
-      "puts 1\ncase [1]\nin [x] then /[z-a]/\nend\nputs 2\n",
-      "begin\n 2\nensure\n /[z-a]/\nend\n"           # an ensure returns no value
+      "puts 1\n/(?<=a+)/\nputs 2\n",                   # before the last statement
+      "def m\n  /(?<=a+)/\n  1\nend\n",                # of a method's body
+      "[1].each { /(?<=a+)/; 1 }\n",                   # of a block's
+      "class K\n  /(?<=a+)/\n  1\nend\n",              # of a class body's
+      "while false do /(?<=a+)/ end\n",                # a loop returns nil
+      "true && /(?<=a+)/\nputs 1\n",                   # the right of a pair
+      "if true then /(?<=a+)/ end\nputs 1\n",          # a branch, where the if is
+      "puts 1\n(/(?<=a+)/)\nputs 2\n",                 # inside parentheses
+      "puts 1\nbegin\n  /(?<=a+)/\nend\nputs 2\n",     # a protected region's body
+      "puts 1\nbegin\n 2\nrescue\n 3\nelse\n /(?<=a+)/\nend\nputs 2\n",
+      "puts 1\ncase 1\nwhen 1 then /(?<=a+)/\nend\nputs 2\n",
+      "puts 1\ncase 9\nwhen 1 then 2\nelse /(?<=a+)/\nend\nputs 2\n",
+      "puts 1\ncase [1]\nin [x] then /(?<=a+)/\nend\nputs 2\n",
+      "begin\n 2\nensure\n /(?<=a+)/\nend\n"           # an ensure returns no value
     ].each { |source| build(source) }
   end
 
@@ -73,20 +86,20 @@ class InvalidRegexpTest < Minitest::Test
   # A `rescue` body gives the value of the region. A `for` body is a
   # block, and its last expression is the value of the block.
   def test_a_pattern_ruby_still_reads_is_still_refused
-    assert_raises(Hir::Invalid) { build("puts 1\nbegin\n raise 1\nrescue\n /[z-a]/\nend\nputs 2\n") }
-    assert_raises(Hir::Invalid) { build("for i in [1] do /[z-a]/ end\nputs 1\n") }
-    assert_raises(Hir::Invalid) { build("p(case 1\nwhen 1 then /[z-a]/\nend)\n") }
+    assert_raises(Hir::Invalid) { build("puts 1\nbegin\n raise 1\nrescue\n /(?<=a+)/\nend\nputs 2\n") }
+    assert_raises(Hir::Invalid) { build("for i in [1] do /(?<=a+)/ end\nputs 1\n") }
+    assert_raises(Hir::Invalid) { build("p(case 1\nwhen 1 then /(?<=a+)/\nend)\n") }
   end
 
   # A literal condition selects its branch at build time, and ruby writes
   # no code for the other branch. If the program computes the condition,
   # ruby reads both branches.
   def test_pattern_in_unchosen_literal_branch_is_not_read
-    ["if false then /[z-a]/ end\n", "if nil then /[z-a]/ end\n", "unless true then /[z-a]/ end\n",
-     "if true then 1 else /[z-a]/ end\n"].each { |source| build(source) }
+    ["if false then /(?<=a+)/ end\n", "if nil then /(?<=a+)/ end\n", "unless true then /(?<=a+)/ end\n",
+     "if true then 1 else /(?<=a+)/ end\n"].each { |source| build(source) }
 
-    assert_raises(Hir::Invalid) { build("if 1 == 2 then /[z-a]/ end\n") }
-    assert_raises(Hir::Invalid) { build("unless false then /[z-a]/ end\n") }
+    assert_raises(Hir::Invalid) { build("if 1 == 2 then /(?<=a+)/ end\n") }
+    assert_raises(Hir::Invalid) { build("unless false then /(?<=a+)/ end\n") }
   end
 
   private

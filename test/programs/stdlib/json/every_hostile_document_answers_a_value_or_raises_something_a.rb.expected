@@ -92,7 +92,7 @@ deep but legal	0
 one past the default	[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
 max_nesting 0	Array
 max_nesting nil	Array
-max_nesting negative	JSON::NestingError: nesting of 1 is too deep
+max_nesting negative	ArgumentError: max_nesting must be >= 0 (got -1)
 symbolize deep	{a: {b: 1}}
 freeze deep	[true, true, true, true]
 object_class refusing	NoMethodError: undefined method 'new' for class Integer

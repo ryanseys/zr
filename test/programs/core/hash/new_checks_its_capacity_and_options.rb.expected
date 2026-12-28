@@ -1,0 +1,11 @@
+1
+TypeError: no implicit conversion of nil into Integer
+TypeError: no implicit conversion of String into Integer
+ArgumentError: wrong number of arguments (given 2, expected 0..1)
+ArgumentError: unknown keyword: :foo
+{foo: 1}
+ArgumentError: wrong number of arguments (given 1, expected 0)
+3
+[[:opt, :ifnone], [:key, :capacity]]
+RuntimeError: rehash during iteration
+RuntimeError: can't replace hash during iteration

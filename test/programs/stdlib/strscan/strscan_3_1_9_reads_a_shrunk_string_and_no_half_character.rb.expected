@@ -1,13 +1,13 @@
 nil
 false
 [:Error, :Version]
-"3.1.9.dev"
+"3.2.1"
 [1, []]
 [1, []]
 [1, []]
-[nil, nil, nil, nil, nil, nil]
 [Encoding::CompatibilityError, "incompatible encoding regexp match (US-ASCII regexp with UTF-16BE string)"]
-[nil, 2, 2]
+[Encoding::CompatibilityError, "incompatible encoding regexp match (US-ASCII regexp with UTF-16BE string)"]
+["\xA9", 3, 2]
 [2, true, 2, "", 6]
 [12, nil]
 nil

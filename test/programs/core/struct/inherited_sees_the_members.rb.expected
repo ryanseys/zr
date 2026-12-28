@@ -1,0 +1,6 @@
+["Base", Base, [:x, :y]]
+[:x, :y]
+["Fact", Fact, [:x]]
+[:x]
+[:a]
+[1]

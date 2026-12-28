@@ -1,5 +1,5 @@
 # The main fiber's kill of itself is no exception: no rescue stops it,
-# each ensure runs, at_exit handlers see `$!` as the Integer 2, and the
+# each ensure runs, at_exit handlers see `$!` as nil, and the
 # program reports the main file and Integer, then exits 1.
 $stdout.sync = true
 at_exit { p [:at_exit, $!] }

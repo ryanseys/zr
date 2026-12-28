@@ -15,7 +15,7 @@ read shareable const: "f"
 read unshareable const: Ractor::IsolationError: can not access non-shareable objects in constant Main::NAMES of a class/module created by another Ractor.
 const_get unshareable: Ractor::IsolationError: can not access non-shareable objects in constant Main::NAMES of a class/module created by another Ractor.
 class ivar read: Ractor::IsolationError: can not get unshareable values from instance variables of classes/modules created by another Ractor (@list from Main)
-class ivar write: Ractor::IsolationError: can not set instance variables of classes/modules created by another Ractor
+class ivar write: Ractor::IsolationError: can not set instance variables of classes/modules created by another Ractor (@list from Main)
 cvar read unshareable: Ractor::IsolationError: can not read non-shareable class variable @@count of Main, which was created by another Ractor
 cvar read shareable: 1
 cvar write: Ractor::IsolationError: can not set class variable @@shared of Main, which was created by another Ractor

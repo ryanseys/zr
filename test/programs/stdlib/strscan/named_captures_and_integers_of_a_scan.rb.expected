@@ -1,0 +1,10 @@
+"key: "
+["key", nil, {"name" => "key", "none" => nil}, ["key", nil], ["key: ", "key", nil]]
+IndexError: undefined group name reference: other
+42
+1
+-31
+ArgumentError: Unsupported integer base: 8, expected 10 or 16
+" é"
+["key: 42 -0x1F ", "é", 15, 16, true]
+nil

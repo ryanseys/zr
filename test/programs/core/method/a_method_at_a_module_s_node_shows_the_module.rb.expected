@@ -1,7 +1,7 @@
 "#<Method: C#foo()>"
 "#<Method: N#foo()>"
 "#<Method: M#foo()>"
-"#<Method: P#foo()>"
+"#<Method: C(P)#foo()>"
 "#<Method: C(M)#bar()>"
 "#<UnboundMethod: M#bar()>"
 "#<Method: M#bar()>"
@@ -9,7 +9,7 @@
 "#<Method: M#bar()>"
 "Integer"
 2
-"#<Method: P#foo()>"
+"#<Method: C(P)#foo()>"
 "#<UnboundMethod: M#bar()>"
 "#<Method: M#bar()>"
 "#<Method: N#foo()>"

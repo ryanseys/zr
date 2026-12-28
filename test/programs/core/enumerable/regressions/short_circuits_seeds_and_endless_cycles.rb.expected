@@ -6,10 +6,10 @@
 [ArgumentError, "wrong number of arguments (given 0, expected 1..2)"]
 [TypeError, "2 is not a symbol nor a string"]
 [ArgumentError, "wrong number of arguments (given 3, expected 1..2)"]
-6.5
-7.5
-[ArgumentError, "invalid value for Float(): \"x\""]
-[TypeError, "can't convert nil into Float"]
+(13/2)
+[TypeError, "no implicit conversion of Integer into String"]
+[TypeError, "no implicit conversion of Integer into String"]
+[NoMethodError, "undefined method '+' for nil"]
 Integer
 true
 false

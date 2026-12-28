@@ -4,8 +4,8 @@ regexp reinit: FrozenError: can't modify frozen Regexp: /x/
 regexp icopy: FrozenError: can't modify frozen Regexp: /x/
 time reinit: TypeError: already initialized Time
 time icopy: TypeError: already initialized Time
-class reinit: TypeError: already initialized class
-class anon: TypeError: already initialized class
+class reinit: no error
+class anon: no error
 conv reinit: TypeError: already initialized
 fiber reinit: RuntimeError: cannot initialize twice
 md icopy type: TypeError: initialize_copy should take same class object
@@ -20,9 +20,10 @@ nil
 Module
 nil
 nil
-5
+#<RuntimeError: cannot initialize twice>
+3
 nil
 true
-[Range, Regexp, Time, Class, Module]
+[Range, Regexp, Time, Module, Module]
 [Range, Regexp, Time, MatchData, Struct, Data]
 Module

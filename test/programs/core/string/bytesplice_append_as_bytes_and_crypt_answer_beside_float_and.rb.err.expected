@@ -1,0 +1,2 @@
+core/string/bytesplice_append_as_bytes_and_crypt_answer_beside_float_and.rb:19: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/string/bytesplice_append_as_bytes_and_crypt_answer_beside_float_and.rb:20: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead

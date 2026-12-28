@@ -1,15 +1,16 @@
 [[:key, :full_mark], [:key, :immediate_mark], [:key, :immediate_sweep], [:key, :global]]
-[[:opt, :hash_or_key], [:key, :scope]]
-[:count, :time, :marking_time, :sweeping_time, :minor_gc_count, :major_gc_count, :global_gc_count]
+[[:opt, :hash_or_key], [:key, :process]]
+[:count, :time, :marking_time, :sweeping_time, :minor_gc_count, :major_gc_count, :global_gc_count, :page_pool_arenas, :page_pool_arenas_freed, :page_pool_total_pages, :page_pool_discarded_pages]
 true
 true
-[ArgumentError, "unknown scope: :all"]
+[ArgumentError, "unknown keyword: :scope"]
 true
 [ArgumentError, "unknown key: heap_live_slots"]
-[true, true, true, true, true, true, true, true]
+[true, true, true, true]
+[true, true, true, true]
 false
-true
-true
+[ArgumentError, "unknown key: total_malloc_bytes"]
+[ArgumentError, "unknown key: page_pool_arenas"]
 [:slot_size, :heap_live_slots, :heap_free_slots, :heap_final_slots, :heap_eden_pages, :heap_eden_slots, :heap_allocatable_slots, :total_allocated_pages, :force_major_gc_count, :force_incremental_marking_finish_count, :total_allocated_objects, :total_freed_objects]
 [:major_by, :need_major_by, :gc_by, :have_finalizer, :immediate_sweep, :state, :weak_references_count]
 [ArgumentError, "unknown key: retained_weak_references_count"]

@@ -1,6 +1,4 @@
 the argument still ran
-Ractor::IsolationError
-"can not isolate a Proc because it accesses outer variables (outer)."
 "no raise"
 ["Ractor::IsolationError", "can't modify instance variables of a shareable Ractor"]
 "no raise"

@@ -89,7 +89,7 @@ class PathsTest < Minitest::Test
     Zr::Paths.root = nil
     root = Zr::Paths::ROOT
     assert_equal "/zr/lib/zr/runtime/core/string.rb", Zr::Paths.shown(File.join(root, "lib/zr/runtime/core/string.rb"))
-    assert_equal "/zr/vendor/ruby/lib/ruby/4.1.0+5/set.rb", Zr::Paths.shown(File.join(root, "vendor/ruby/lib/ruby/4.1.0+5/set.rb"))
+    assert_equal "/zr/vendor/ruby/lib/ruby/4.1.0/set.rb", Zr::Paths.shown(File.join(root, "vendor/ruby/lib/ruby/4.1.0/set.rb"))
     test = File.join(root, "test/programs/a.rb")
     assert_same test, Zr::Paths.shown(test)
     assert_equal "#{root}/libx/a.rb", Zr::Paths.shown("#{root}/libx/a.rb")
@@ -97,7 +97,7 @@ class PathsTest < Minitest::Test
   end
 
   def test_local_is_the_inverse_of_portable
-    path = File.join(Zr::Paths::ROOT, "vendor/ruby/lib/ruby/4.1.0+5/set.rb")
+    path = File.join(Zr::Paths::ROOT, "vendor/ruby/lib/ruby/4.1.0/set.rb")
     assert_equal path, Zr::Paths.local(Zr::Paths.portable(path))
     assert_equal "/zr/test/a.rb", Zr::Paths.local("/zr/test/a.rb"), "only the install's own directories map back"
     assert_equal "/elsewhere/a.rb", Zr::Paths.local("/elsewhere/a.rb")

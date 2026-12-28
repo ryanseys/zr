@@ -1,7 +1,7 @@
 allocate: NotImplementedError: allocate() function is unimplemented on this machine
 new: NoMethodError: undefined method 'new' for class Thread::Backtrace
 instance_methods: [:clone, :dup]
-private: [:initialize_copy]
+private: []
 singleton: [:limit]
 superclass: Object
 limit: -1

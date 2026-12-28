@@ -108,7 +108,7 @@ class GemCompatTest < Minitest::Test
     subject, deps = resolver.resolve(Gems::Request.parse("tiny"))
 
     assert_equal "tiny 1.0.0", subject.to_s
-    assert_equal ["helper 1.2.0"], deps.map(&:to_s), "zr's json 3.0.2 port satisfies json >= 2"
+    assert_equal ["helper 1.2.0"], deps.map(&:to_s), "zr's json 3.3.2 port satisfies json >= 2"
   end
 
   def test_a_dependency_that_nothing_satisfies_fails_to_resolve

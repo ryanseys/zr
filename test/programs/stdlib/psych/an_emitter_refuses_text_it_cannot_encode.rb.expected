@@ -1,0 +1,28 @@
+TypeError: wrong argument type nil (expected String)
+"v\n"
+RuntimeError: neither tag nor implicit flags are specified
+"[]\n"
+"\n"
+RuntimeError: anchor value must not be empty
+RuntimeError: tag value must not be empty
+RuntimeError: anchor value must not be empty
+"a b\n"
+RuntimeError: anchor value must contain alphanumerical characters only
+"!<a%20b> v\n"
+RuntimeError: anchor value must contain alphanumerical characters only
+"é\n"
+RuntimeError: anchor value must contain alphanumerical characters only
+"!<%C3%A9> v\n"
+RuntimeError: anchor value must contain alphanumerical characters only
+"é\n"
+RuntimeError: anchor value must contain alphanumerical characters only
+"!<%C3%A9> v\n"
+RuntimeError: anchor value must contain alphanumerical characters only
+RuntimeError: failed to initialize scalar event
+RuntimeError: failed to initialize scalar event
+RuntimeError: failed to initialize scalar event
+RuntimeError: failed to initialize sequence start event
+TypeError: wrong argument type Integer (expected String)
+TypeError: wrong argument type Integer (expected String)
+TypeError: wrong argument type Integer (expected String)
+TypeError: wrong argument type Integer (expected String)

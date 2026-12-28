@@ -1,0 +1,17 @@
+line continuation: false false
+empty braces: false false
+two empty parts: false false
+adjacent empty literal: false false
+alone: false false
+empty text first: false false
+text after: false false
+two values: false false
+"ab"
+false
+false
+"sym"
+"12"
+false
+true
+false
+false

@@ -66,7 +66,7 @@ st2 = Set[1]
 st2.send(:initialize, [1, 2]) { |x| x * 10 }
 p st2
 fr = Set[1].freeze
-fr.send(:initialize, [2])
+begin; fr.send(:initialize, [2]); rescue FrozenError => e; p e.message; end
 p fr
 st3 = Set[1]
 st3.send(:initialize_copy, Set[9])

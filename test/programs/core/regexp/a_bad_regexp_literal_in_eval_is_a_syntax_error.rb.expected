@@ -2,12 +2,12 @@ no-encoding unicode: SyntaxError: (eval):1: syntax error found
 euc unicode: SyntaxError: (eval):1: syntax error found
 sjis unicode: SyntaxError: (eval):1: syntax error found
 utf-8 unicode: "\\u{6666}"
-short tail: SyntaxError: (eval):1: too short escaped multibyte character: /\xc2/
-short head: SyntaxError: (eval):1: too short escaped multibyte character: /\xc2/
-split escape: SyntaxError: (eval):1: too short escaped multibyte character: /\xc2/
+short tail: SyntaxError: (eval):1: syntax error found
+short head: SyntaxError: (eval):1: syntax error found
+split escape: SyntaxError: (eval):1: syntax error found
 whole escape: "\\xc2\\xa1"
-sjis short: SyntaxError: (eval):1: too short escaped multibyte character: /\x81/
-euc short: SyntaxError: (eval):1: too short escaped multibyte character: /\xc2/
-string literal piece: SyntaxError: (eval):1: invalid multibyte character: /\xCD/
+sjis short: SyntaxError: (eval):1: syntax error found
+euc short: SyntaxError: (eval):1: syntax error found
+string literal piece: SyntaxError: (eval):1: syntax error found
 open group: "(1)"
 runtime pieces: ArgumentError: invalid multibyte character

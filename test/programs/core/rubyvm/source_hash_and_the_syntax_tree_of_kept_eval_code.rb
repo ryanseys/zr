@@ -1,4 +1,4 @@
-# ISeq#source_hash is the 64-bit FNV-1a hash of the source up to its
+# ISeq#source_hash is prism's hash (XXH3) of the source up to its
 # __END__ line, also in to_a's misc, and the same for every iseq of one
 # file. With RubyVM.keep_script_lines, code that an eval compiled gives its
 # syntax_tree; without it, nil. A file that changed or broke gives nil.

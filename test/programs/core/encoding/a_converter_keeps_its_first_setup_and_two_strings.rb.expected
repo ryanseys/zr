@@ -1,0 +1,5 @@
+TypeError: already initialized
+ArgumentError: cannot convert into the source string
+[[:undefined_conversion, nil, :finished], "a?b"]
+[[:undefined_conversion, nil, :finished], "a\e$B$\"\e(B?c"]
+[[:undefined_conversion, nil, :finished], "a\e$B$$\e(Bc"]

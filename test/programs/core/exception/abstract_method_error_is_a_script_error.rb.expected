@@ -1,0 +1,4 @@
+[AbstractMethodError, ScriptError, Exception]
+AbstractMethodError
+"AbstractMethodError"
+#<AbstractMethodError: no area>

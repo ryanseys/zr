@@ -1,6 +1,7 @@
 # super raises TypeError when an instance_eval in the method made self
 # an object that is not a kind of the method's class; the message names
-# a module's method by the class that includes it.
+# the class that the method is of, and for a module's method the class
+# of the method that super found.
 class Sup; def foo = [:sup, self.class]; end
 module Mod; def foo; Object.new.instance_eval { super() }; end; end
 class Sub < Sup; def foo; Object.new.instance_eval { super() }; end; end

@@ -1,9 +1,9 @@
-Hash#to_proc: RuntimeError: not supported yet
-frozen Hash#to_proc: RuntimeError: not supported yet
-Method#to_proc: RuntimeError: not supported yet
-Kernel#method to_proc: RuntimeError: not supported yet
-curry: RuntimeError: not supported yet
-lambda curry: RuntimeError: not supported yet
+Hash#to_proc: Ractor::IsolationError: can not make a shareable Proc from #<Proc:0xX (lambda)>
+frozen Hash#to_proc: Ractor::IsolationError: can not make a shareable Proc from #<Proc:0xX (lambda)>
+Method#to_proc: true
+Kernel#method to_proc: Ractor::IsolationError: can not make a shareable Proc because the receiver of #<Method: Object(Kernel)#puts(*)> is not shareable
+curry: Ractor::IsolationError: can not make a shareable Proc from #<Proc:0xX>
+lambda curry: Ractor::IsolationError: can not make a shareable Proc from #<Proc:0xX (lambda)>
 Symbol#to_proc: true
 proc with an unshareable self: Ractor::IsolationError: Proc's self is not shareable: #<Proc:0xX core/thread/make_shareable_refuses_c_data_and_core_procs.rb:20>
 nil self proc: true

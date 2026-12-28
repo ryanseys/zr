@@ -23,7 +23,8 @@ str frozen: FrozenError: can't modify frozen String: "abc"
 "zz"
 Set[1, 2, 7, 8]
 Set[1, 10, 20]
-Set[1, 2]
+"can't modify frozen Set: Set[1]"
+Set[1]
 Set[9]
 Array Array
 Hash Hash

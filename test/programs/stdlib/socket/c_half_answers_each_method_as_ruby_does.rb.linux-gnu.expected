@@ -17,7 +17,7 @@ ai unix_path: "/tmp/x"
 ai ivars: []
 ai getnameinfo: ["127.0.0.1", "80"]
 ai family_addrinfo: #<Addrinfo: 127.0.0.1:81 TCP>
-sock getaddrinfo bad: Socket::ResolutionError: getaddrinfo: Name or service not known
+sock getaddrinfo bad: Socket::ResolutionError: getaddrinfo: Name or service not known "no such host.invalid"
 resolution error code: [Socket::ResolutionError, -2]
 newline: SocketError: newline at the end of hostname
 pack un: 110

@@ -1,0 +1,11 @@
+[RuntimeError, "cannot initialize twice"]
+[1, 1]
+[RuntimeError, "cannot initialize twice"]
+[TypeError, "can't convert Integer into Array"]
+[3, 1]
+[RuntimeError, "cannot initialize twice"]
+[ArgumentError, "queue size must be positive"]
+[1, 3, :a]
+:initialized
+[RuntimeError, "cannot initialize twice"]
+4
