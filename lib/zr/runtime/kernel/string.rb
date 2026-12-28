@@ -1345,7 +1345,14 @@ module Zr::Kern
     if zr_special_p(other) || zr_type(other) != T_STRING
       return Machine.value(QFALSE)
     end
-    zr_bool(zr_bytes_eq(RString[recv].ptr, RString[recv].len, RString[other].ptr, RString[other].len) && zr_str_comparable(recv, other))
+    zr_str_same(recv, other)
+  end
+
+  # Whether the Strings `a` and `b` are equal, as `==` and `eql?` compare
+  # them (rb_str_hash_cmp).
+  #: (value, value) -> value
+  def zr_str_same(a, b)
+    zr_bool(zr_bytes_eq(RString[a].ptr, RString[a].len, RString[b].ptr, RString[b].len) && zr_str_comparable(a, b))
   end
 
   # Whether two Strings hold the same bytes, with no send: the core's bang

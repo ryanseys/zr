@@ -477,8 +477,8 @@ class Ractor
       when Array then array_stopped?(obj)
       when Hash then hash_stopped?(obj)
       when Range then members_stopped?(obj, %i[begin end], [obj.begin, obj.end], "")
-      when Struct then members_stopped?(obj, STRUCT_MEMBERS.bind_call(obj), Ractor.__send__(:struct_values, obj), " (a Struct)")
-      when Data then members_stopped?(obj, DATA_MEMBERS.bind_call(obj), Ractor.__send__(:struct_values, obj), "")
+      when Struct then members_stopped?(obj, STRUCT_MEMBERS.bind_call(obj), Primitive.zr_struct_values(obj), " (a Struct)")
+      when Data then members_stopped?(obj, DATA_MEMBERS.bind_call(obj), Primitive.zr_struct_values(obj), "")
       # A Set's members are in its hidden table, as set.c's are in its struct.
       when Set
         obj.send(:table).each_key { |member| return true if stop?(member) }
@@ -1129,14 +1129,6 @@ class Ractor
     copy
   end
   private_class_method :hooked
-
-  # The values of a Struct or a Data, as the object stores them: none
-  # yet for one that was only allocated.
-  def self.struct_values(obj)
-    Primitive.attr! :hidden
-    Primitive.zr_hidden_get(obj, :__values__) || []
-  end
-  private_class_method :struct_values
 
   # A value that the sender gives up to `receiver`: the receiver gets the
   # graph, with no singleton class in it, and every node that the sender

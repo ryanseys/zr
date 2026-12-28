@@ -26,10 +26,11 @@ module Zr::Kern
   # cell, so an object that has such a table gets no more values in its
   # cell.
   #
-  # Four types have this layout: T_OBJECT, and the T_BIGNUM, T_RATIONAL and
-  # T_COMPLEX that the core makes of a plain object. The header of each has
-  # SHAPED, the sign of the word, and no other type has it. From its highest
-  # bit, the header of such an object is:
+  # Five types have this layout: T_OBJECT, T_STRUCT, whose first values are
+  # its members (struct.rb), and the T_BIGNUM, T_RATIONAL and T_COMPLEX that
+  # the core makes of a plain object. The header of each has SHAPED, the
+  # sign of the word, and no other type has it. From its highest bit, the
+  # header of such an object is:
   #
   #   63      SHAPED
   #   62      FL_ALLOCATED, as in each cell
@@ -305,12 +306,21 @@ module Zr::Kern
     obj
   end
 
-  # Sets the header that `ext`'s next objects get, from the number of
+  # Gives the header of `ext`'s next objects the slot for the number of
   # instance variables that the class expects.
   #: (ptr) -> void
   def zr_class_expect(ext)
     slot = zr_slot_for(ClassExt[ext].fields, ClassExt[ext].shown)
-    ClassExt[ext].obj_flags = T_OBJECT | FL_ALLOCATED | SHAPED | (slot << OBJ_SLOT_SHIFT)
+    ClassExt[ext].obj_flags = (ClassExt[ext].obj_flags & (0 - OBJ_SLOT_MASK - 1)) | (slot << OBJ_SLOT_SHIFT)
+  end
+
+  # Gives the class of `ext` the same objects as the class of `from` has.
+  #: (ptr, ptr) -> void
+  def zr_class_expect_as(ext, from)
+    ClassExt[ext].fields = ClassExt[from].fields
+    ClassExt[ext].shown = ClassExt[from].shown
+    ClassExt[ext].obj_flags = ClassExt[from].obj_flags
+    ClassExt[ext].nmembers = ClassExt[from].nmembers
   end
 
   # `o` now has `fields` instance variables, `shown` of them a program's.
@@ -340,17 +350,22 @@ module Zr::Kern
   # module, Object, and a class whose objects are not plain keep theirs.
   #: (value, word) -> value
   def zr_class_estimate_ivars(klass, n)
-    if zr_type(klass) != T_CLASS || klass == zr_global(G_OBJECT) || zr_alloc_kind(klass) != ALLOC_OBJECT
+    if zr_type(klass) != T_CLASS || klass == zr_global(G_OBJECT)
       return Machine.value(QNIL)
     end
-    fields = n
+    kind = zr_alloc_kind(klass)
+    if kind != ALLOC_OBJECT && kind != ALLOC_STRUCT
+      return Machine.value(QNIL)
+    end
+    ext = RClass[klass].ext
+    fields = n + ClassExt[ext].nmembers
     shown = n
     sup = zr_real_superclass(klass)
     if sup != QNIL
-      fields += ClassExt[RClass[sup].ext].fields
-      shown += ClassExt[RClass[sup].ext].shown
+      from = RClass[sup].ext
+      fields += ClassExt[from].fields - ClassExt[from].nmembers
+      shown += ClassExt[from].shown
     end
-    ext = RClass[klass].ext
     ClassExt[ext].fields = fields
     ClassExt[ext].shown = shown
     zr_class_expect(ext)
@@ -513,14 +528,17 @@ module Zr::Kern
   end
 
   # Gives the new object `copy` the instance variables of `orig`, which has
-  # the same layout. The object id, and the mark that a core class puts on
-  # an object that it built, stay with the original.
+  # the same layout. The object id, the members of a struct, and the mark
+  # that a core class puts on an object that it built, stay with the
+  # original.
   #: (value, value) -> void
   def zr_obj_ivars_copy(copy, orig)
     flags = RBasic[orig].flags
     n = zr_shape_len(flags)
-    if n <= zr_slot_room(zr_obj_slot(RBasic[copy].flags)) && zr_shape_index(flags, Machine.id(:__object_id__)) < 0 &&
-       zr_shape_index(flags, Machine.id(:__built__)) < 0
+    # A new struct has its members, and nothing else.
+    first = zr_shape_len(RBasic[copy].flags)
+    if first == 0 && n <= zr_slot_room(zr_obj_slot(RBasic[copy].flags)) &&
+       zr_shape_index(flags, Machine.id(:__object_id__)) < 0 && zr_shape_index(flags, Machine.id(:__built__)) < 0
       zr_memcpy(zr_obj_field(copy, 0), zr_obj_field(orig, 0), n * 8)
       shape = flags & ((SHAPE_LEN_MASK << SHAPE_LEN_SHIFT) | (SHAPE_ROW_MASK << SHAPE_ROW_SHIFT))
       RBasic[copy].flags = RBasic[copy].flags | shape
@@ -528,7 +546,7 @@ module Zr::Kern
     else
       ids = Machine.slot(1016)
       zr_shape_ids(flags, ids)
-      i = 0
+      i = first
       while i < n
         zr_ivar_copy(copy, Machine.load64(ids + (i * 8), 0), Machine.value(Machine.load64(zr_obj_field(orig, i), 0)))
         i += 1
@@ -536,7 +554,7 @@ module Zr::Kern
     end
     if (flags & FL_EXIVAR) != 0
       t = zr_exivar_tab(orig)
-      i = 0
+      i = (RBasic[copy].flags & FL_EXIVAR) == 0 ? 0 : IvTab[zr_exivar_tab(copy)].len
       while i < IvTab[t].len
         e = IvTab[t].rows + (i * IvEntry.size)
         zr_ivar_copy(copy, IvEntry[e].id, IvEntry[e].value)

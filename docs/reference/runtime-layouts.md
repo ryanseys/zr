@@ -148,6 +148,15 @@ has no room goes into a table of `(id, value)` entries outside the heap.
 Every other type of object keeps all its instance variables in such a
 table, except a class and a module, which have it in their `ClassExt`.
 
+An instance of a Struct or Data class (`T_STRUCT`) has the same layout,
+and its members are its first values (`lib/zr/runtime/kernel/struct.rb`).
+A new instance has all of them, nil until something sets one. They have
+their positions as names (`"0"`, `"1"`), which no program can read, so
+all struct classes share the same shapes. The class has the header for
+its next instances (`ClassExt.obj_flags`) and the number of the members
+(`ClassExt.nmembers`). The members after the 30th are the first entries
+of the table.
+
 ## Cell sizes
 
 The heap has cells of 32, 64, 128 and 256 bytes. Each size has its own

@@ -1276,13 +1276,13 @@ module Zr::Kern
       if argc != 0
         return zr_wrong_arity(argc, 0)
       end
-      return zr_struct_get(recv, e)
+      return zr_struct_get(recv, Machine.word(MEntry[e].fn))
     end
     if MEntry[e].kind == KIND_STRUCT_ASET
       if argc != 1
         return zr_wrong_arity(argc, 1)
       end
-      return zr_struct_set(recv, e, Machine.value(Machine.load64(argv, 0)))
+      return zr_struct_set(recv, Machine.word(MEntry[e].fn), Machine.value(Machine.load64(argv, 0)))
     end
     if MEntry[e].kind == KIND_FRAMELESS
       Task[zr_task()].kw = kw

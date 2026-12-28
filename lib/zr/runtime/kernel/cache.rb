@@ -93,7 +93,9 @@ module Zr::Kern
   # of the core's type checks itself (`#in_place`). FORM_NONE is for all
   # other kinds, and for a cache entry not yet filled.
   # `place` belongs to the form: for an accessor the cache entry of its
-  # instance variable, and for FORM_DIRECT the address of the direct entry.
+  # instance variable, for a struct member its offset in the object, for
+  # FORM_DIRECT the address of the direct entry, and for FORM_MADE the
+  # address of the maker.
   class CallCache < Layout
     attr_accessor :klass #: value
     attr_accessor :stamp #: word
@@ -125,14 +127,17 @@ module Zr::Kern
   # The builtin Class#new. A `new` site allocates the object and sends
   # `initialize` itself (`Zr::Lower::Function::Sends#new_send`).
   FORM_NEW = 12
-  # A struct member's reader and writer (lib/zr/runtime/kernel/struct.rb). The
-  # site reads or writes the member in the values Array itself, which it
-  # finds as an accessor's instance variable.
+  # A struct member's reader and writer (lib/zr/runtime/kernel/struct.rb). All
+  # instances of the class have the member at the same place in their cell,
+  # and the site reads or writes it there.
   FORM_STRUCT_READER = 13
   FORM_STRUCT_WRITER = 14
   # A def with a direct entry (MEntry.direct) and the number of parameters
   # that the site gives.
   FORM_DIRECT = 15
+  # A `new` that has only to make the object: the class's `initialize` is
+  # the core's. The site calls the class's maker (zr_maker).
+  FORM_MADE = 16
   class ConstCache < Layout
     attr_accessor :key #: value
     attr_accessor :stamp #: word
@@ -248,14 +253,21 @@ module Zr::Kern
     # The direct entry is for a site that gives the def exactly the
     # arguments that it declares. This does the checks of zr_direct_fn
     # one time, here.
-    direct = 0
+    place = 0
     form = zr_entry_form(klass, e)
     if MEntry[e].kind == KIND_DEF && MEntry[e].arity == argc && MEntry[e].direct != 0
-      direct = Machine.word(MEntry[e].direct)
+      place = Machine.word(MEntry[e].direct)
       form = FORM_DIRECT
+    elsif form == FORM_STRUCT_READER || form == FORM_STRUCT_WRITER
+      place = RObject.size + (Machine.word(MEntry[e].fn) * 8)
+    elsif mid == Machine.id(:new) && (form == FORM_NEW || MEntry[e].fn == Machine.addr(:zr_data_new))
+      place = Machine.word(zr_maker(klass, e))
+      if place != 0
+        form = FORM_MADE
+      end
     end
     CallCache[cc].form = form
-    Machine.store64(Machine.ptr(CallCache[cc].place), 0, direct)
+    Machine.store64(Machine.ptr(CallCache[cc].place), 0, place)
   end
 
   # The generic entry of a def that has a direct entry. It checks the
@@ -337,11 +349,12 @@ module Zr::Kern
     if kind == KIND_ATTR_WRITER
       return FORM_WRITER
     end
-    if kind == KIND_STRUCT_AREF
-      return FORM_STRUCT_READER
-    end
-    if kind == KIND_STRUCT_ASET
-      return FORM_STRUCT_WRITER
+    if kind == KIND_STRUCT_AREF || kind == KIND_STRUCT_ASET
+      # A member past the last place of a cell is in the object's table.
+      if zr_alloc_kind(klass) != ALLOC_STRUCT || Machine.word(MEntry[e].fn) >= zr_shape_len(ClassExt[RClass[klass].ext].obj_flags)
+        return FORM_NONE
+      end
+      return kind == KIND_STRUCT_AREF ? FORM_STRUCT_READER : FORM_STRUCT_WRITER
     end
     if kind != KIND_BUILTIN
       return FORM_NONE
@@ -379,6 +392,48 @@ module Zr::Kern
       end
     end
     FORM_NONE
+  end
+
+  # The function that does all of `new`, the entry `e`, for the class with
+  # the singleton class `meta`, or 0. It takes the class and the arguments,
+  # raises nothing, and returns false for a call that it leaves to `new`.
+  # The class's `initialize` is the core's: BasicObject's, Struct's or
+  # Data's, so `new` runs no code of the program. A class in a box can have
+  # another `initialize` there.
+  #: (value, ptr) -> ptr
+  def zr_maker(meta, e)
+    klass = RClass[meta].attached
+    if (RBasic[meta].flags & FL_SINGLETON) == 0 || zr_special_p(klass) || zr_type(klass) != T_CLASS
+      return 0
+    end
+    if (RBasic[klass].flags & FL_SINGLETON) != 0 || ClassExt[RClass[klass].ext].boxed != QNIL || zr_box_origin(klass) != QNIL
+      return 0
+    end
+    kind = zr_alloc_kind(klass)
+    if kind != ALLOC_OBJECT && kind != ALLOC_STRUCT
+      return 0
+    end
+    found = Task[zr_task()].found
+    init = zr_search_method(klass, Machine.id(:initialize))
+    Task[zr_task()].found = found
+    if init == 0 || MEntry[init].kind != KIND_BUILTIN
+      return 0
+    end
+    fn = MEntry[init].fn
+    if MEntry[e].fn == Machine.addr(:zr_data_new)
+      return fn == Machine.addr(:zr_data_initialize) ? Machine.addr(:zr_data_make) : Machine.ptr(0)
+    end
+    if fn == Machine.addr(:zr_obj_initialize) && kind == ALLOC_OBJECT
+      return Machine.addr(:zr_obj_make)
+    end
+    if fn != Machine.addr(:zr_struct_initialize) || kind != ALLOC_STRUCT
+      return 0
+    end
+    by_name = zr_struct_keyword_init(klass)
+    if by_name == QFALSE
+      return 0
+    end
+    by_name == QTRUE ? Machine.addr(:zr_struct_make_named) : Machine.addr(:zr_struct_make)
   end
 
   # `is_a?` at a site whose cache entry contains Kernel#is_a?, for a
@@ -1159,18 +1214,11 @@ module Zr::Kern
     zr_ivar_set_cached(recv, Machine.word(MEntry[CallCache[cc].entry].fn), v, Machine.ptr(CallCache[cc].place))
   end
 
-  # The same for a struct member's read and write (FORM_STRUCT_READER,
-  # FORM_STRUCT_WRITER). The site keeps the place of the values.
-  #: (ptr, value) -> value
-  def zr_site_member(cc, recv)
-    zr_site_ivar(cc, recv, Machine.id(:__values__))
-    zr_struct_get(recv, CallCache[cc].entry)
-  end
-
+  # The same for a struct member's write (FORM_STRUCT_WRITER) that the site
+  # does not do itself: `recv` is frozen.
   #: (ptr, value, value) -> value
   def zr_site_member_set(cc, recv, v)
-    zr_site_ivar(cc, recv, Machine.id(:__values__))
-    zr_struct_set(recv, CallCache[cc].entry, v)
+    zr_struct_set(recv, Machine.word(MEntry[CallCache[cc].entry].fn), v)
   end
 
   # Reads the instance variable `id` of `recv`. The site's entry `cc` gets

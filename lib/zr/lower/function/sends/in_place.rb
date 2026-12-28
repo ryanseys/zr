@@ -200,24 +200,24 @@ module Zr
           @f.jump(merge, [v ? kernel("zr_site_writer", site.cc, recv, v) : kernel("zr_site_reader", site.cc, recv)])
         end
 
-        # The same for a struct member: the site keeps the place of the
-        # struct's values, and the member is the element at the entry's
-        # index.
-        #: (Symbol form, CallSite site, ?String? bail) -> void
-        def member_in_place(form, site, bail = nil)
+        # The same for a struct member. All instances of a struct class have
+        # it at the same offset, which the call cell has, so only a write has
+        # a slow path: the kernel raises for a frozen struct.
+        #: (Symbol form, CallSite site) -> void
+        def member_in_place(form, site)
           recv = site.recv
-          argv = site.argv
-          slow = bail || @f.cold(@f.label)
           @f.store(imm(0), @task_addr, off(@task, "kw"), region: :task)
-          writable(recv, slow) if form == :writer
-          values = field_value(recv, place_of(site, recv, slow), slow)
-          index = @f.fetch("i64", site.entry, off(@l.layout("MEntry"), "fn"))
-          struct_member_in_place(form, values, index, argv, site.merge, slow)
-          return if bail
+          at = @f.iadd(recv, @f.fetch("i64", site.cc, off(@l.layout("CallCache"), "place"), region: :sites))
+          return @f.jump(site.merge, [@f.fetch("i64", at, 0, region: :fields)]) if form == :reader
 
+          v = @f.fetch("i64", site.argv, 0)
+          slow = @f.cold(@f.label)
+          flags = writable(recv, slow)
+          @f.store(v, at, 0, region: :fields)
+          cell_barrier(recv, v, flags)
+          @f.jump(site.merge, [v])
           switch(slow)
-          answer = form == :writer ? kernel("zr_site_member_set", site.cc, recv, @f.fetch("i64", argv, 0)) : kernel("zr_site_member", site.cc, recv)
-          @f.jump(site.merge, [answer])
+          @f.jump(site.merge, [kernel("zr_site_member_set", site.cc, recv, v)])
         end
 
         # The place that the call cell of `site` has for an instance
@@ -230,36 +230,11 @@ module Zr
         end
 
         # Whether the cell's form `held` is a struct member's reader or
-        # writer, for an accessor `form`.
+        # writer, for an accessor `form`. Only the class of a struct has it,
+        # so the receiver is then a cell.
         #: (Symbol form, String held) -> String
         def struct_member?(form, held)
           @f.icmp("eq", held, imm(@l.const(form == :writer ? "FORM_STRUCT_WRITER" : "FORM_STRUCT_READER")))
-        end
-
-        # A struct member's reader or writer at the site, as the kernel's
-        # `zr_struct_aref_fn` and `zr_struct_aset_fn` do: element `index`
-        # of `values`, the struct's values Array. Values that are not an
-        # Array yet (nil until the first read of a struct from `allocate`)
-        # or an index past their end go to `slow`.
-        #: (Symbol form, String values, String index, String argv, String merge, String slow) -> void
-        def struct_member_in_place(form, values, index, argv, merge, slow)
-          array = @f.label
-          inside = @f.label
-          cell = @f.band(@f.icmp("eq", @f.band(values, imm(7)), imm(0)), @f.icmp("ugt", values, @qnil))
-          @f.brif(cell, array, slow)
-          switch(array)
-          kind = @f.band(@f.fetch("i64", values, off(@l.layout("RBasic"), "flags")), imm(@l.const("T_MASK")))
-          @f.brif(@f.band(@f.icmp("eq", kind, imm(@l.const("T_ARRAY"))), @f.icmp("ult", index, array_len(values))), inside, slow)
-          switch(inside)
-          slot = @f.iadd(array_ptr(values), @f.ishl(index, imm(3)))
-          if form == :writer
-            v = @f.fetch("i64", argv, 0)
-            @f.store(v, slot, 0, region: :malloc)
-            cell_barrier(values, v)
-            @f.jump(merge, [v])
-          else
-            @f.jump(merge, [@f.fetch("i64", slot)])
-          end
         end
       end
     end

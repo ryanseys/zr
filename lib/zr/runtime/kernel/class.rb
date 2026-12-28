@@ -62,6 +62,9 @@ module Zr::Kern
     attr_accessor :fields #: word
     attr_accessor :shown #: word
     attr_accessor :obj_flags #: word
+    # The number of members of a Struct or Data class (zr_struct_define),
+    # which `fields` counts too. 0 for any other class.
+    attr_accessor :nmembers #: word
     attr_accessor :autoloads #: value
     # The number of the ractor that created the class or module, 0 for
     # the main ractor (zr_class_owned_p).
@@ -216,13 +219,10 @@ module Zr::Kern
     ClassExt[ext].boxed = Machine.value(QNIL)
     ClassExt[ext].shadow = Machine.value(QNIL)
     if sup == QNIL
-      zr_class_expect(ext)
+      ClassExt[ext].obj_flags = T_OBJECT | FL_ALLOCATED | SHAPED
     else
       # A subclass expects what its superclass does (class_boot).
-      from = RClass[sup].ext
-      ClassExt[ext].fields = ClassExt[from].fields
-      ClassExt[ext].shown = ClassExt[from].shown
-      ClassExt[ext].obj_flags = ClassExt[from].obj_flags
+      zr_class_expect_as(ext, RClass[sup].ext)
     end
     ClassExt[ext].autoloads = Machine.value(QFALSE)
     ClassExt[ext].owner = (Machine.gates & GATE_RACTOR) == 0 ? 0 : Task[zr_task()].ractor

@@ -1052,6 +1052,18 @@ module Zr::Kern
     if type == T_OBJECT || type == T_CLASS || type == T_MODULE || type == T_ICLASS
       return
     end
+    if type == T_STRUCT
+      # The members come first, and they are the object's own.
+      names = zr_ary_new(4)
+      zr_ivar_names(obj, names, true)
+      i = zr_struct_size(obj)
+      while i < RArray[names].len
+        id = zr_sym2id(zr_ary_at(names, i))
+        zr_c_result(zr_ivar_set(dest, id, zr_ivar_get(obj, id)))
+        i += 1
+      end
+      return
+    end
     t = zr_ivtab(obj)
     if t == 0
       return

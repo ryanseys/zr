@@ -947,30 +947,33 @@ module Zr::Kern
       return Machine.value(QTRUE)
     end
     # A comparison of the same two Arrays inside their own comparison is a
-    # recursion, and it returns equal (rb_exec_recursive_paired).
-    if zr_guard_enter_paired(recv, other, Machine.id(:==))
-      return Machine.value(QTRUE)
-    end
+    # recursion, and it returns equal (rb_exec_recursive_paired). Only an
+    # element that needs a call of its `==` can lead there, so the guard
+    # starts at the first one.
+    guarded = false
+    r = Machine.value(QTRUE)
     i = 0
-    while i < RArray[recv].len
-      # The same object is equal without a call to ==, as in rb_equal.
-      if zr_ary_at(recv, i) != zr_ary_at(other, i)
-        slot = Machine.slot(8)
-        Machine.store64(slot, 0, Machine.word(zr_ary_at(other, i)))
-        r = zr_send(zr_ary_at(recv, i), Machine.id(:==), 1, slot)
-        if r == QUNDEF
-          zr_guard_leave(recv, Machine.id(:==))
-          return r
+    while r == QTRUE && i < RArray[recv].len
+      a = zr_ary_at(recv, i)
+      b = zr_ary_at(other, i)
+      r = zr_equal_leaf(a, b, Machine.id(:==))
+      if r == QUNDEF
+        if !guarded && zr_guard_enter_paired(recv, other, Machine.id(:==))
+          return Machine.value(QTRUE)
         end
-        if r == QNIL || r == QFALSE
-          zr_guard_leave(recv, Machine.id(:==))
-          return Machine.value(QFALSE)
+        guarded = true
+        r = zr_equal_send(a, b, Machine.id(:==))
+        # recursive_equal: the call can change either length.
+        if r == QTRUE && RArray[recv].len != RArray[other].len
+          r = Machine.value(QFALSE)
         end
       end
       i += 1
     end
-    zr_guard_leave(recv, Machine.id(:==))
-    Machine.value(QTRUE)
+    if guarded
+      zr_guard_leave(recv, Machine.id(:==))
+    end
+    r
   end
 
   # `recv[i]` as CRuby's opt_aref instruction runs it. An Array or a Hash

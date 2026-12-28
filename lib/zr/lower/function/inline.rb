@@ -427,7 +427,7 @@ module Zr
           switch(member)
           @f.brif(struct_member?(:reader, held), struct, inline_site.bail)
           switch(struct)
-          member_in_place(:reader, site, inline_site.bail)
+          member_in_place(:reader, site)
         end
 
         # An operator on two fixnums under its gate. `==` and `!=` by

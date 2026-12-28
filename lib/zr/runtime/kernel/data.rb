@@ -14,32 +14,30 @@ module Zr::Kern
       kwargs = Machine.value(Machine.load64(argv + ((argc - 1) * 8), 0))
       argc -= 1
     end
-    members = zr_struct_members(recv)
-    if members == QNIL
-      members = zr_send(recv, Machine.id(:members), 0, 0)
-      return members if members == QUNDEF
-    end
+    n = ClassExt[RClass[recv].ext].nmembers
     if argc > 0
       if kwargs != QNIL
         return zr_wrong_arity(argc + 1, 0)
       end
-      if argc > RArray[members].len
-        return zr_wrong_arity_range(argc, 0, RArray[members].len)
+      if argc > n
+        return zr_wrong_arity_range(argc, 0, n)
       end
     end
-    core = zr_data_core_init_p(recv)
-    # A Data with no members still checks the keywords it is given.
-    if core && argc == RArray[members].len && kwargs == QNIL
-      return zr_data_made(recv, zr_struct_values_of(argc, argc, argv))
-    end
-    if core && argc == 0 && kwargs != QNIL
-      values = zr_data_values_from(members, kwargs)
-      return values if values == QUNDEF
-      if values != QNIL
-        return zr_data_made(recv, values)
+    if zr_data_core_init_p(recv)
+      # A Data with no members still checks the keywords it is given.
+      if argc == n && kwargs == QNIL
+        return zr_struct_made(recv, argc, argv, FL_FREEZE)
+      end
+      if argc == 0 && kwargs != QNIL
+        o = zr_struct_made(recv, 0, Machine.ptr(0), 0)
+        done = zr_data_fill(o, kwargs)
+        if done != QFALSE
+          return done == QUNDEF ? done : o
+        end
       end
     end
     if argc > 0
+      members = zr_struct_members(recv)
       kwargs = zr_hash_new()
       i = 0
       while i < argc
@@ -50,11 +48,10 @@ module Zr::Kern
     if kwargs == QNIL
       kwargs = zr_hash_new()
     end
-    o = zr_class_allocate(recv)
-    return o if o == QUNDEF
     # Each member is nil until `initialize` sets it. This is what a read
     # returns when a subclass's initialize does not call super.
-    zr_ivar_set(o, Machine.id(:__values__), zr_struct_values_of(RArray[members].len, 0, Machine.ptr(0)))
+    o = zr_class_allocate(recv)
+    return o if o == QUNDEF
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(kwargs))
     Task[zr_task()].kw = 1
@@ -63,74 +60,50 @@ module Zr::Kern
     o
   end
 
-  # Whether the instances of `klass` run the core's `Data#initialize`, so
-  # that `new` can make their values itself.
+  # Whether `new` can make the instances of `klass` itself: they run the
+  # core's `Data#initialize`, and `klass` is not a singleton class, nor used
+  # inside a box.
   #: (value) -> bool
   def zr_data_core_init_p(klass)
+    if (RBasic[klass].flags & FL_SINGLETON) != 0 || zr_box_current() != QNIL
+      return false
+    end
     e = zr_find_method(klass, Machine.id(:initialize))
     e != 0 && MEntry[e].kind == KIND_BUILTIN && MEntry[e].fn == Machine.addr(:zr_data_initialize)
   end
 
-  # A new instance of `klass` with `values`, frozen, as `Data#initialize`
-  # leaves it.
+  # Gives `o`, a Data value that a program can still write, the members that
+  # the keywords Hash `h` names, and freezes it, as rb_data_initialize_m
+  # does. Returns true. Returns false when `h` does not name each member
+  # once and nothing else, and undef when a key's own `eql?` raised.
   #: (value, value) -> value
-  def zr_data_made(klass, values)
-    o = zr_class_allocate(klass)
-    return o if o == QUNDEF
-    zr_data_fill(o, values)
-    o
-  end
-
-  # Sets the values of `o` and freezes both, as rb_data_initialize_m does.
-  #: (value, value) -> value
-  def zr_data_fill(o, values)
-    zr_obj_freeze(values, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
-    r = zr_ivar_set(o, Machine.id(:__values__), values)
-    return r if r == QUNDEF
-    zr_obj_freeze(o, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
-  end
-
-  # The values that the keywords Hash `h` gives, in the order of
-  # `members`, when it names each member once and nothing else. Returns nil
-  # when it does not (`Data#initialize` then raises), and undef when a key's
-  # own `eql?` raised.
-  #: (value, value) -> value
-  def zr_data_values_from(members, h)
-    n = RArray[members].len
-    if RHash[h].live != n
-      return Machine.value(QNIL)
+  def zr_data_fill(o, h)
+    if RHash[h].live != zr_struct_size(o)
+      return Machine.value(QFALSE)
     end
-    values = zr_ary_new(n)
-    i = 0
-    while i < n
-      e = zr_hash_entry(h, zr_ary_at(members, i))
-      if e == HASH_RAISED
-        return Machine.value(QUNDEF)
-      end
-      if e == 0
-        return Machine.value(QNIL)
-      end
-      Machine.store64(RArray[values].ptr + (i * 8), 0, Machine.word(HEntry[e].value))
-      i += 1
+    done = zr_struct_fill_named(o, zr_struct_members(zr_real_class(o)), h)
+    if done == QTRUE
+      RBasic[o].flags = RBasic[o].flags | FL_FREEZE
     end
-    RArray[values].len = n
-    values
+    done
   end
 
   # `Data#initialize`, as rb_data_initialize_m: the keywords name each
-  # member once. That call fills the values here. All others (a missing or
-  # an unknown keyword, a value by position) go to the core's
-  # `initialize_members` (lib/zr/runtime/core/data.rb), which raises.
+  # member once. That call fills the members here. All others (a missing or
+  # an unknown keyword, a value by position, a frozen object) go to the
+  # core's `initialize_members` (lib/zr/runtime/core/data.rb), which raises.
   #: (value, word, ptr, value, value) -> value
   def zr_data_initialize(recv, argc, argv, cref, blk)
     kw = zr_kw_take()
-    members = zr_struct_members(zr_real_class(recv))
-    if members != QNIL && argc == kw && (argc == 1 || RArray[members].len == 0)
-      values = argc == 0 ? zr_ary_new(0) : zr_data_values_from(members, Machine.value(Machine.load64(argv, 0)))
-      return values if values == QUNDEF
-      if values != QNIL
-        r = zr_data_fill(recv, values)
-        return r == QUNDEF ? r : Machine.value(QNIL)
+    if argc == kw && !zr_modify_frozen_p(recv)
+      if argc == 1
+        done = zr_data_fill(recv, Machine.value(Machine.load64(argv, 0)))
+        if done != QFALSE
+          return done == QUNDEF ? done : Machine.value(QNIL)
+        end
+      elsif zr_struct_size(recv) == 0
+        RBasic[recv].flags = RBasic[recv].flags | FL_FREEZE
+        return Machine.value(QNIL)
       end
     end
     Task[zr_task()].kw = kw
@@ -145,10 +118,10 @@ module Zr::Kern
     klass
   end
 
-  # Defines `Data#initialize` on `klass`, which is Data.
+  # Defines the kernel's entries of Data on `klass`, which is Data.
   #: (value) -> value
   def zr_data_builtins(klass)
     zr_builtin(klass, Machine.id(:initialize), Machine.addr(:zr_data_initialize), 0 - 1)
-    klass
+    zr_struct_equalities(klass)
   end
 end

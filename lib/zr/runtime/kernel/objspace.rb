@@ -10,7 +10,6 @@
 module Zr::Kern
   # CRuby's type tags of the objects that zr keeps as plain ones, which a
   # census counts under them (zr_class_census).
-  T_STRUCT = 9
   T_MATCH = 13
   T_COMPLEX = 14
   T_RATIONAL = 15
@@ -158,9 +157,9 @@ module Zr::Kern
   end
 
   # The CRuby type of the instances of `klass` that zr keeps as plain
-  # objects: T_STRUCT for a Struct, a Range or a Data, T_FILE for an IO,
-  # and T_MATCH, T_COMPLEX or T_RATIONAL; T_NONE for any other class. A
-  # subclass has its superclass's, and the class keeps it.
+  # objects: T_STRUCT for a Range, T_FILE for an IO, and T_MATCH, T_COMPLEX
+  # or T_RATIONAL; T_NONE for any other class. A subclass has its
+  # superclass's, and the class keeps it.
   #: (value) -> word
   def zr_class_census(klass)
     ext = RClass[klass].ext
@@ -181,7 +180,7 @@ module Zr::Kern
   # The CRuby type of the core class `k` itself, or T_NONE.
   #: (value) -> word
   def zr_census_root(k)
-    if k == zr_core_class(Machine.id(:Struct)) || k == zr_core_class(Machine.id(:Range)) || k == zr_core_class(Machine.id(:Data))
+    if k == zr_core_class(Machine.id(:Range))
       return T_STRUCT
     end
     if k == zr_core_class(Machine.id(:IO))

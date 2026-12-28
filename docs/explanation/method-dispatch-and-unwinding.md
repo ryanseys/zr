@@ -63,10 +63,18 @@ Some operations do not send while nobody changed them:
   `def Foo.===`, a changed Module#===, a Range constant or a box thus
   keeps the chain. A traced program keeps the chain too, so each `===`
   gives its event.
-- A cache entry for an attribute reader or writer, `nil?`, `frozen?`,
-  `Array#size`, BasicObject's `==`/`!=` or one of the type checks has a
-  *form*. The site then does the body in place, with the entry's own
-  guards.
+- A cache entry for an attribute reader or writer, a struct member,
+  `nil?`, `frozen?`, `Array#size`, BasicObject's `==`/`!=` or one of the
+  type checks has a *form*. The site then does the body in place, with
+  the entry's own guards.
+- `Klass.new(...)` with no block has a cache entry for `new` and one for
+  `initialize`. While `new` is Class#new, the site makes the object and
+  sends `initialize` itself, with no frame between them, as ruby's
+  `opt_new` does. When `initialize` is the core's (a class with none of
+  its own, a Struct or a Data class), the first entry has the address of
+  a *maker*, one kernel function that makes the whole object from the
+  arguments (`zr_maker`, `lib/zr/runtime/kernel/cache.rb`). A maker that
+  gets anything else than plain arguments leaves the call to `new`.
 
 ## A small def inlined at its site
 

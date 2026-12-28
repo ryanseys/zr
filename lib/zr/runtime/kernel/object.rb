@@ -558,6 +558,9 @@ module Zr::Kern
     if kind == ALLOC_OBJECT
       return zr_obj_alloc(recv)
     end
+    if kind == ALLOC_STRUCT
+      return zr_struct_made(recv, 0, Machine.ptr(0), 0)
+    end
     # A subclass of Module allocates the same type as its ancestor, never
     # a plain object.
     if kind == ALLOC_MODULE
@@ -609,6 +612,8 @@ module Zr::Kern
   # An allocator that raises NotImplementedError, as backtrace_no_allocator
   # does: Marshal needs the class to have one.
   ALLOC_NOTIMPLEMENT = 12
+  # A class that Struct.new or Data.define made (zr_struct_define).
+  ALLOC_STRUCT = 13
   # A kind at or above this is the address of a C extension's allocation
   # function (rb_define_alloc_func), which a subclass inherits as it
   # inherits the others.
@@ -705,7 +710,7 @@ module Zr::Kern
   end
 
   # rb_define_alloc_func with a plain object, for a class that core makes
-  # under a class whose allocator is undefined (Struct.new, Data.define).
+  # under a class whose allocator is undefined.
   #: (value) -> value
   def zr_define_alloc(klass)
     ClassExt[RClass[klass].ext].alloc = ALLOC_OBJECT
@@ -721,10 +726,16 @@ module Zr::Kern
   # Raises NoMethodError for a class whose allocator is undefined.
   #: (value) -> value
   def zr_class_new_object(recv)
-    # A class that recorded plain objects, outside a box and not a
-    # singleton, passes each check below: allocate directly.
-    if ClassExt[RClass[recv].ext].alloc == ALLOC_OBJECT && (RBasic[recv].flags & FL_SINGLETON) == 0 && zr_box_current() == QNIL
-      return zr_obj_alloc(recv)
+    # A class that recorded plain objects or structs, outside a box and not
+    # a singleton, passes each check below: allocate directly.
+    if (RBasic[recv].flags & FL_SINGLETON) == 0 && zr_box_current() == QNIL
+      kind = ClassExt[RClass[recv].ext].alloc
+      if kind == ALLOC_OBJECT
+        return zr_obj_alloc(recv)
+      end
+      if kind == ALLOC_STRUCT
+        return zr_struct_made(recv, 0, Machine.ptr(0), 0)
+      end
     end
     if zr_alloc_kind(recv) == ALLOC_UNDEF
       b = Machine.slot(Buf.size)
@@ -784,6 +795,12 @@ module Zr::Kern
     r = zr_send_for_caller(o, Machine.id(:zr_init), argc, argv, blk)
     return r if r == QUNDEF
     o
+  end
+
+  # The maker (zr_maker) of a class with no `initialize` of its own.
+  #: (value, word, ptr) -> value
+  def zr_obj_make(klass, argc, argv)
+    argc == 0 && Task[zr_task()].kw == 0 ? zr_obj_alloc(klass) : Machine.value(QFALSE)
   end
 
   # Whether `fn` is a `new` that opt_new also runs in place: those of
@@ -2216,11 +2233,14 @@ module Zr::Kern
     Machine.value(QFALSE)
   end
 
-  # CRuby's rb_eql, which Array#-, Array#& and Array#eql? compare with:
-  # identity, then the answer without a send where rb_eql_opt has one (the
-  # same rule as for `==`, which rb_eql_opt reads), then `eql?`.
-  #: (value, value) -> value
-  def zr_rb_eql(a, b)
+  # Whether `a` equals `b` by the method `mid`, `==` or `eql?`, when no code
+  # of a program can run to answer it: the same object, two Integers, two
+  # Floats, two Strings, or an `a` that uses BasicObject's `==` or Kernel's
+  # `eql?` (a Symbol, an Object). Else undef: the method must answer. This
+  # is CRuby's opt_equality_specialized, for the methods that no class
+  # redefines.
+  #: (value, value, word) -> value
+  def zr_equal_leaf(a, b, mid)
     if a == b
       return Machine.value(QTRUE)
     end
@@ -2230,14 +2250,39 @@ module Zr::Kern
     if zr_flonum_p(a) && zr_flonum_p(b) && (Machine.gates & GATE_FLO_EQ) == 0
       return Machine.value(QFALSE)
     end
-    if zr_key_builtin_p(a, Machine.id(:eql?), Machine.addr(:zr_obj_eql_p))
+    e = zr_find_method(zr_class_of(a), mid)
+    if e == 0
+      return Machine.value(QUNDEF)
+    end
+    fn = MEntry[e].fn
+    if fn == Machine.addr(:zr_obj_eq) || fn == Machine.addr(:zr_obj_eql_p)
       return Machine.value(QFALSE)
     end
+    # A TracePoint hears the call for a String of a subclass.
+    if (fn == Machine.addr(:zr_str_equal) || fn == Machine.addr(:zr_str_eq)) && !zr_special_p(b) && zr_type(b) == T_STRING &&
+       (RBasic[a].klass == zr_global(G_STRING) || !zr_trace_sends_p())
+      return zr_str_same(a, b)
+    end
+    Machine.value(QUNDEF)
+  end
+
+  # `a.mid(b)` as true or false, or undef when it raised.
+  #: (value, value, word) -> value
+  def zr_equal_send(a, b, mid)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(b))
-    r = zr_send(a, Machine.id(:eql?), 1, slot)
+    r = zr_send(a, mid, 1, slot)
     return r if r == QUNDEF
-    (r == QNIL || r == QFALSE) ? Machine.value(QFALSE) : Machine.value(QTRUE)
+    zr_bool(r != QNIL && r != QFALSE)
+  end
+
+  # CRuby's rb_eql, which Array#-, Array#& and Array#eql? compare with:
+  # identity, then the answer without a send where rb_eql_opt has one (the
+  # same rule as for `==`, which rb_eql_opt reads), then `eql?`.
+  #: (value, value) -> value
+  def zr_rb_eql(a, b)
+    r = zr_equal_leaf(a, b, Machine.id(:eql?))
+    r == QUNDEF ? zr_equal_send(a, b, Machine.id(:eql?)) : r
   end
 
   # CRuby's rb_equal: an object is equal to itself, with no call of `==`.
@@ -2245,25 +2290,7 @@ module Zr::Kern
   # `[nan].include?(nan)` is true while `nan == nan` is false.
   #: (value, value) -> value
   def zr_rb_equal(a, b)
-    if a == b
-      return Machine.value(QTRUE)
-    end
-    # Two different fixnums or flonums while their class's `==` is ruby's
-    # own, or a receiver that uses BasicObject's `==` (a Symbol, an
-    # Object), are not equal, with no send (opt_equality_specialized).
-    if zr_fixnum_p(a) && zr_fixnum_p(b) && (Machine.gates & GATE_EQ) == 0
-      return Machine.value(QFALSE)
-    end
-    if zr_flonum_p(a) && zr_flonum_p(b) && (Machine.gates & GATE_FLO_EQ) == 0
-      return Machine.value(QFALSE)
-    end
-    if zr_key_builtin_p(a, Machine.id(:==), Machine.addr(:zr_obj_eq))
-      return Machine.value(QFALSE)
-    end
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(b))
-    r = zr_send(a, Machine.id(:==), 1, slot)
-    return r if r == QUNDEF
-    (r == QNIL || r == QFALSE) ? Machine.value(QFALSE) : Machine.value(QTRUE)
+    r = zr_equal_leaf(a, b, Machine.id(:==))
+    r == QUNDEF ? zr_equal_send(a, b, Machine.id(:==)) : r
   end
 end

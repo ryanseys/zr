@@ -100,7 +100,10 @@ module Zr::Kern
       return zr_copy_data(orig)
     end
     if RBasic[orig].flags < 0 && zr_type(orig) != T_BIGNUM
-      copy = zr_obj_alloc_as(zr_type(orig), zr_real_class(orig))
+      klass = zr_real_class(orig)
+      # The copy of a struct has nil for each member, as a new one has, until
+      # `initialize_copy` sets them.
+      copy = zr_type(orig) == T_STRUCT ? zr_struct_made(klass, 0, Machine.ptr(0), 0) : zr_obj_alloc_as(zr_type(orig), klass)
       zr_obj_ivars_copy(copy, orig)
       return copy
     end
@@ -275,9 +278,7 @@ module Zr::Kern
     end
     zr_ivtab_copy(Machine.ptr(ClassExt[ext].iv), Machine.ptr(ClassExt[from].iv))
     zr_ivtab_copy(Machine.ptr(ClassExt[ext].cv), Machine.ptr(ClassExt[from].cv))
-    ClassExt[ext].fields = ClassExt[from].fields
-    ClassExt[ext].shown = ClassExt[from].shown
-    ClassExt[ext].obj_flags = ClassExt[from].obj_flags
+    zr_class_expect_as(ext, from)
     if RClass[orig].origin != QNIL
       zr_class_copy_prepends(copy, orig)
     end

@@ -95,6 +95,8 @@ module Zr::Kern
   T_MODULE = 3
   T_STRING = 5
   T_ARRAY = 7
+  # An instance of a Struct or Data class (struct.rb).
+  T_STRUCT = 9
   # A bignum has the layout of a plain object (RObject), and its limbs and
   # sign are hidden instance variables. It has CRuby's tag, so a C
   # extension's RB_TYPE_P(v, T_BIGNUM) knows it.

@@ -1071,7 +1071,7 @@ module Zr
           switch(plain)
           accessor_in_place(form, site)
           switch(member)
-          @f.brif(@f.band(cellular, struct_member?(form, held)), struct, onward)
+          @f.brif(struct_member?(form, held), struct, onward)
           switch(struct)
           member_in_place(form, site)
         end
@@ -1143,8 +1143,10 @@ module Zr
         # object from the class's allocator, then sends `initialize` as a
         # normal call, through the site's own cell. So a def's direct entry
         # gets the arguments in place. Class#new has no frame on this path,
-        # as in the kernel. Any other receiver or `new`, or a stale cell,
-        # uses the kernel's path, which fills the cell.
+        # as in the kernel. When `initialize` is the core's, the cell has the
+        # function that makes the whole object (FORM_MADE). Any other
+        # receiver or `new`, or a stale cell, uses the kernel's path, which
+        # fills the cell.
         #: (Hir::Send node, String recv, String argc, String argv, String blk) -> String
         def new_send(node, recv, argc, argv, blk)
           cc = cache("ic", "CallCache", 2)
@@ -1153,15 +1155,19 @@ module Zr
 
           cell = @l.layout("CallCache")
           heap = @f.label
+          same = @f.label
           hit = @f.label
-          miss = @f.label
+          other = @f.label
+          whole = @f.label
+          kept = @f.label
+          miss = @f.cold(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
-          @f.brif(@f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil)), heap, miss)
+          @f.brif(cellp(recv), heap, miss)
           switch(heap)
-          klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
-          same = @f.band(@f.icmp("eq", klass, @f.fetch("i64", cc, off(cell, "klass"))),
-                         @f.icmp("eq", @f.fetch("i64", cc, off(cell, "stamp")), @f.fetch("i64", static("site_stamp"))))
-          @f.brif(@f.band(same, @f.icmp("eq", @f.fetch("i64", cc, off(cell, "form")), imm(@l.const("FORM_NEW")))), hit, miss)
+          @f.brif(cell_hit(cc, @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))), same, miss)
+          switch(same)
+          form = @f.fetch("i64", cc, off(cell, "form"))
+          @f.brif(@f.icmp("eq", form, imm(@l.const("FORM_NEW"))), hit, other)
           switch(hit)
           made = staged([checked(kernel("zr_class_new_object", recv))], evaluate: ->(value) { value }) do |slot|
             checked(cached_send(initializer(node), @f.fetch("i64", slot), argc, argv, @qnil,
@@ -1169,6 +1175,16 @@ module Zr
             @f.fetch("i64", slot)
           end
           @f.jump(merge, [made])
+          switch(other)
+          @f.brif(@f.icmp("eq", form, imm(@l.const("FORM_MADE"))), whole, miss)
+          switch(whole)
+          maker = @f.fetch("i64", cc, off(cell, "place"))
+          # A maker raises nothing. False means that it left the call to
+          # Class#new.
+          v = @f.call_indirect_val(@f.sig(%w[i64 i64 i64], "i64"), maker, [recv, argc, argv])
+          @f.brif(@f.icmp("eq", v, imm(@l.const("QFALSE"))), miss, kept)
+          switch(kept)
+          @f.jump(merge, [v])
           switch(miss)
           @f.jump(merge, [slow.call])
           switch(merge)
