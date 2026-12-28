@@ -31,7 +31,7 @@ module FFI
       INT64: ["q", "q>", :ll_value], UINT64: ["Q", "Q>", :ull_value],
       LONG: ["q", "q>", :long_value], ULONG: ["Q", "Q>", :ulong_value],
       FLOAT32: ["f", "f", :dbl_value], FLOAT64: ["d", "d", :dbl_value],
-      LONGDOUBLE: ["d", "d", :longdouble_value], POINTER: ["Q", "Q", :pointer_value], BOOL: ["C", "C", :bool_value]
+      LONGDOUBLE: [nil, nil, :longdouble_bytes], POINTER: ["Q", "Q", :pointer_value], BOOL: ["C", "C", :bool_value]
     }.freeze
     private_constant :NUMBERS
 
@@ -44,7 +44,11 @@ module FFI
 
       def op_size(kind)
         Primitive.attr! :hidden
-        kind == :STRING ? 8 : [0].pack(NUMBERS.fetch(kind)[0]).bytesize
+        case kind
+        when :STRING then 8
+        when :LONGDOUBLE then LongDouble::SIZE
+        else [0].pack(NUMBERS.fetch(kind)[0]).bytesize
+        end
       end
     end
 
@@ -275,7 +279,7 @@ module FFI
       size = AbstractMemory.op_size(kind)
       ffi_check_read
       ffi_check_bounds(offset, size)
-      FFI.from_native_number(kind, Primitive.zr_ffi_read(ffi_address + offset, size).unpack1(ffi_swapped? ? swapped : directive))
+      FFI.from_native_number(kind, Primitive.zr_ffi_read(ffi_address + offset, size), ffi_swapped? ? swapped : directive)
     end
 
     # The memory op for `kind` writing `value` at `offset`.
@@ -293,7 +297,8 @@ module FFI
     def ffi_pack(kind, value)
       Primitive.attr! :hidden
       directive, swapped, to_native = NUMBERS.fetch(kind)
-      [FFI.__send__(to_native, value)].pack(ffi_swapped? ? swapped : directive)
+      native = FFI.__send__(to_native, value)
+      directive ? [native].pack(ffi_swapped? ? swapped : directive) : native
     end
 
     def ffi_get_array(kind, offset, length)
@@ -355,13 +360,16 @@ module FFI
       value ? 1 : 0
     end
 
-    # A number that a memory op read, as the ruby value it represents.
-    def from_native_number(kind, raw)
+    # The bytes that a memory op read, as the ruby value they represent.
+    # `directive` unpacks them, except a long double.
+    def from_native_number(kind, bytes, directive)
       Primitive.attr! :hidden
+      return longdouble_new(bytes) if kind == :LONGDOUBLE
+
+      raw = bytes.unpack1(directive)
       case kind
       when :POINTER then Pointer.new_instance(raw)
       when :BOOL then raw.anybits?(1)
-      when :LONGDOUBLE then longdouble_new(raw)
       else raw
       end
     end

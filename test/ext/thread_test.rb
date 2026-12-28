@@ -128,4 +128,90 @@ class CExtThreadTest < Minitest::Test
       other.join
     RUBY
   end
+
+  # An exception or a throw of rb_thread_call_with_gvl's function leaves
+  # the C that runs without the GVL, and the thread goes on with the GVL.
+  def test_an_unwind_out_of_the_callback_leaves_the_c
+    ruby, runs = Zr::Test::CExt.outputs_under(@ext, <<~RUBY, [{}, { "ZR_GC_STRESS" => "1" }, { "ZR_GVL_CHECK" => "1" }])
+      require "nap"
+      other = Thread.new { 5.times { Nap.sleep(10) } }
+      p catch(:out) { Nap.call_back(-> { throw :out, 1 }) }
+      begin
+        Nap.call_back(-> { raise "out of the C" })
+      rescue RuntimeError => e
+        p e.message
+      end
+      p Nap.call_back(-> { catch(:out) { Nap.call_back(-> { throw :out, 2 }) } })
+      other.join
+      p Nap.sleep(1)
+    RUBY
+    runs.each { |zr| assert_equal [ruby.stdout, ruby.status], [zr.stdout, zr.status], zr.stderr.to_s[0, 2000] }
+  end
+
+  # What the ffi gem's C does: it keeps a struct of each thread under a
+  # thread-local key, whose destructor frees it as the OS thread ends,
+  # after the thread gave the GVL away.
+  ENDS = <<~C
+    #include <ruby.h>
+    #include <ruby/thread.h>
+    #include <ruby/thread_native.h>
+    #include <pthread.h>
+    #include <stdint.h>
+    #include <unistd.h>
+
+    static pthread_key_t key;
+    static rb_nativethread_lock_t lock;
+    static void drop(void *p) { xfree(p); }
+    static void *nap(void *us) {
+      rb_nativethread_lock_lock(&lock);
+      errno = 0;
+      rb_nativethread_lock_unlock(&lock);
+      usleep((useconds_t)(intptr_t)us);
+      return NULL;
+    }
+    static VALUE nap_and_keep(VALUE self, VALUE us) {
+      if (!pthread_getspecific(key)) pthread_setspecific(key, xcalloc(1, 64));
+      VALUE held = rb_ary_new_from_args(1, rb_str_new_cstr("held by C alone"));
+      rb_thread_call_without_gvl(nap, (void *)(intptr_t)NUM2INT(us), RUBY_UBF_IO, NULL);
+      return held;
+    }
+
+    int ruby_thread_has_gvl_p(void);
+    static void *ask(void *out) {
+      int *asked = out;
+      asked[0] = ruby_native_thread_p();
+      asked[1] = ruby_thread_has_gvl_p();
+      return NULL;
+    }
+    static VALUE asked_on_a_c_thread(VALUE self) {
+      pthread_t t;
+      int asked[2] = {-1, -1};
+      pthread_create(&t, NULL, ask, asked);
+      pthread_join(t, NULL);
+      return rb_ary_new_from_args(2, INT2FIX(asked[0]), INT2FIX(asked[1]));
+    }
+
+    void Init_ends(void) {
+      pthread_key_create(&key, drop);
+      rb_nativethread_lock_initialize(&lock);
+      VALUE m = rb_define_module("Ends");
+      rb_define_module_function(m, "nap", nap_and_keep, 1);
+      rb_define_module_function(m, "asked", asked_on_a_c_thread, 0);
+    }
+  C
+
+  def test_a_thread_that_ended_frees_what_c_kept_for_it
+    @ext = Zr::Test::CExt.build("ends", ENDS)
+    ruby, runs = Zr::Test::CExt.outputs_under(@ext, <<~RUBY, [{}, { "ZR_GVL_CHECK" => "1" }, { "ZR_GVL_STRESS" => "1" }, { "ZR_THREADS" => "green" }])
+      require "ends"
+      p Ends.asked
+      20.times do
+        ended = 0
+        16.times { |i| Thread.new { Ends.nap(50 + (i * 37 % 400)) == ["held by C alone"] or abort("lost"); GC.start; ended += 1 } }
+        Ends.nap(1_000) until ended == 16
+      end
+      p Ends.asked, :ok
+    RUBY
+    runs.each { |zr| assert_equal [ruby.stdout, ruby.status], [zr.stdout, zr.status], zr.stderr.to_s[0, 2000] }
+  end
 end

@@ -98,6 +98,9 @@ module Zr::Kern
     pool = Machine.ptr(Machine.load64(Machine.static(:offload_pool, 8), 0))
     job = pool == 0 ? Machine.ptr(0) : Libc.pthread_getspecific(OffloadPool[pool].key)
     if job == 0
+      if !zr_os_thread_marked()
+        zr_bug(Machine.bytes("[BUG] rb_thread_call_with_gvl() is called by non-ruby thread\n"), 61)
+      end
       zr_c_entered()
       argv = Machine.slot(64)
       Machine.store64(argv, 0, Machine.word(data))
@@ -117,17 +120,22 @@ module Zr::Kern
     OffloadJob[job].call_result
   end
 
-  # ruby_native_thread_p: 1. In ruby, C without the GVL runs on its Ruby
-  # thread; here it runs on a worker, which can reach Ruby too, through
+  # ruby_native_thread_p: 0 on a thread that C started, which cannot
+  # reach Ruby, else 1. In ruby, C without the GVL runs on its Ruby
+  # thread; a worker of the pool can reach Ruby too, through
   # rb_thread_call_with_gvl.
+  any_thread :ruby_native_thread_p
+
   #: () -> i32
   def ruby_native_thread_p
     Machine.gates_enter
-    Machine.i32(1)
+    zr_os_thread_marked() || zr_capi_worker() ? Machine.i32(1) : Machine.i32(0)
   end
 
-  # ruby_thread_has_gvl_p: 0 in a region or on a worker of the pool,
-  # which run C without the GVL, else 1.
+  # ruby_thread_has_gvl_p: 0 in a region, on a worker of the pool, and on
+  # a thread that C started, which run C without the GVL, else 1.
+  any_thread :ruby_thread_has_gvl_p
+
   #: () -> i32
   def ruby_thread_has_gvl_p
     Machine.gates_enter
@@ -524,31 +532,36 @@ module Zr::Kern
   end
 
   # rb_nativethread_lock_*: rb_nativethread_lock_t is a pthread mutex.
+  # C without the GVL takes these locks too.
+  any_thread :rb_nativethread_lock_initialize
+
   #: (ptr) -> void
   def rb_nativethread_lock_initialize(lock)
     Machine.gates_enter
-    zr_c_entered()
     Libc.pthread_mutex_init(lock, Machine.ptr(0))
   end
+
+  any_thread :rb_nativethread_lock_destroy
 
   #: (ptr) -> void
   def rb_nativethread_lock_destroy(lock)
     Machine.gates_enter
-    zr_c_entered()
     Libc.pthread_mutex_destroy(lock)
   end
+
+  any_thread :rb_nativethread_lock_lock
 
   #: (ptr) -> void
   def rb_nativethread_lock_lock(lock)
     Machine.gates_enter
-    zr_c_entered()
     Libc.pthread_mutex_lock(lock)
   end
+
+  any_thread :rb_nativethread_lock_unlock
 
   #: (ptr) -> void
   def rb_nativethread_lock_unlock(lock)
     Machine.gates_enter
-    zr_c_entered()
     Libc.pthread_mutex_unlock(lock)
   end
 

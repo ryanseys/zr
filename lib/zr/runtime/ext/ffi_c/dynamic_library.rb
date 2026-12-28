@@ -25,7 +25,9 @@ module FFI
         @parent = library
         @name = name.frozen? ? name : name.dup.freeze
         ffi_memory(address, 2**63 - 1, 0x3, 1)
-        freeze
+        # rb_obj_freeze, not #freeze: a program writes a C variable
+        # through its symbol.
+        Kernel.instance_method(:freeze).bind_call(self)
       end
     end
 

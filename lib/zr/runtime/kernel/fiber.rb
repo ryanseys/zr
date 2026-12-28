@@ -196,6 +196,7 @@ module Zr::Kern
     Task[t].spread_top = 0
     Task[t].cframe = 0
     Task[t].parked = Machine.value(QNIL)
+    Task[t].c_unwind = Machine.value(QNIL)
     Task[t].c_keywords = 0
   end
 

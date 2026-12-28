@@ -61,8 +61,8 @@ module Zr::Kern
   end
 
   # No region: the call runs with the GVL.
-  #: (ptr, ptr, ptr, ptr, ptr) -> bool
-  def zr_region_run(fn, data, ubf, ubf_data, out)
+  #: (ptr, ptr, ptr, ptr, ptr, word) -> bool
+  def zr_region_run(fn, data, ubf, ubf_data, out, leaves)
     Machine.store64(out, 0, zr_gc_call(fn, data, Machine.ptr(0)))
     true
   end
@@ -89,6 +89,35 @@ module Zr::Kern
 
   #: (value) -> value
   def zr_thread_cancel(root)
+    Machine.value(QNIL)
+  end
+
+  # C starts no thread.
+  #: () -> void
+  def zr_os_thread_init
+  end
+
+  #: () -> bool
+  def zr_os_thread_marked
+    true
+  end
+
+  #: (ptr, ptr, ptr) -> void
+  def zr_ffi_foreign(ret, args, user)
+  end
+
+  #: () -> value
+  def zr_ffi_foreign_init
+    Machine.value(QNIL)
+  end
+
+  #: () -> value
+  def zr_ffi_foreign_next
+    Machine.value(QNIL)
+  end
+
+  #: (value) -> value
+  def zr_ffi_foreign_run(at)
     Machine.value(QNIL)
   end
 

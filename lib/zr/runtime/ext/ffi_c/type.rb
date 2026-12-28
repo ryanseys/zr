@@ -82,10 +82,10 @@ module FFI
       [:VOID, "void", 0, 1], [:INT8, "sint8", 6, 1], [:UINT8, "uint8", 5, 1], [:INT16, "sint16", 8, 2], [:UINT16, "uint16", 7, 2],
       [:INT32, "sint32", 10, 4], [:UINT32, "uint32", 9, 4], [:INT64, "sint64", 12, 8], [:UINT64, "uint64", 11, 8],
       [:LONG, "sint64", 12, 8], [:ULONG, "uint64", 11, 8], [:FLOAT32, "float", 2, 4], [:FLOAT64, "double", 3, 8],
-      [:LONGDOUBLE, "double", 3, 8], [:POINTER, "pointer", 14, 8], [:STRING, "pointer", 14, 8], [:BUFFER_IN, "pointer", 14, 8],
+      [:POINTER, "pointer", 14, 8], [:STRING, "pointer", 14, 8], [:BUFFER_IN, "pointer", 14, 8],
       [:BUFFER_OUT, "pointer", 14, 8], [:BUFFER_INOUT, "pointer", 14, 8], [:BOOL, "uint8", 5, 1], [:VARARGS, "void", 0, 1]
-    ].each do |name, ffi_name, code, size|
-      type = Primitive.zr_class_build(Builtin).__send__(:assign, name, FFIType.builtin(ffi_name, code, size))
+    ].map { |name, *ffi| [name, FFIType.builtin(*ffi)] }.push([:LONGDOUBLE, FFIType.long_double]).each do |name, ffi|
+      type = Primitive.zr_class_build(Builtin).__send__(:assign, name, ffi)
       const_set(name, type)
       NativeType.const_set(name, type)
       FFI.const_set(:"TYPE_#{name}", type)

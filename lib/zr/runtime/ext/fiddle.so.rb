@@ -806,13 +806,18 @@ module Fiddle
 
       address = state.address
       blocking = !state.need_gvl
-      result =
-        if variadic
-          invoker = Native.variadic(address, ffi_params.first(fixed), ffi_result, blocking)
-          invoker.invoke(ffi_params.map { |type| FFI.find_type(type) }, native_values)
-        else
-          Native.function(address, ffi_params, ffi_result, blocking).call(*native_values)
-        end
+      outer = Native.enter_call if Native::GEM_FFI
+      begin
+        result =
+          if variadic
+            invoker = Native.variadic(address, ffi_params.first(fixed), ffi_result, blocking)
+            invoker.invoke(ffi_params.map { |type| FFI.find_type(type) }, native_values)
+          else
+            Native.function(address, ffi_params, ffi_result, blocking).call(*native_values)
+          end
+      ensure
+        Native.leave_call(outer) if Native::GEM_FFI
+      end
       Thread.current[:__FIDDLE_LAST_ERROR__] = FFI.errno
       mirrors.each(&:flush)
 
@@ -867,7 +872,10 @@ module Fiddle
       ffi_result = Native.ffi_type(Native.num2int(ret))
       ffi_params.delete(:void)
       closure = self
-      state.function = FFI::Function.new(ffi_result, ffi_params) { |*raw| Native::ClosureState.invoke(closure, state, raw) }
+      state.function =
+        if Native::GEM_FFI then FFI::Function.new(ffi_result, ffi_params) { |*raw| Native::ClosureState.invoke_first(closure, state, raw) }
+        else FFI::Function.leaping(ffi_result, ffi_params) { |*raw| Native::ClosureState.invoke(closure, state, raw) }
+        end
       nil
     rescue Exception
       state.freed = true
@@ -904,12 +912,46 @@ module Fiddle
   end
 
   module Native
+    # Whether FFI is the ffi gem's own C, not zr's port of it. There the
+    # last callback of a C call decides which exception the call raises,
+    # so a closure raises the first one again (ClosureState.invoke_first).
+    GEM_FFI = !FFI::Function.const_defined?(:CLOSURE_SIZE, false)
+
+    # The exception that left a closure in the innermost C call of this
+    # fiber: an Array, empty until then. Gives the one of the call around it.
+    def self.enter_call
+      Primitive.attr! :hidden
+      fiber = Fiber.current
+      outer = Primitive.zr_hidden_get(fiber, :__fiddle_call__)
+      Primitive.zr_hidden_set(fiber, :__fiddle_call__, [])
+      outer
+    end
+
+    def self.leave_call(outer)
+      Primitive.attr! :hidden
+      Primitive.zr_hidden_set(Fiber.current, :__fiddle_call__, outer)
+    end
+
     # The C struct behind a Closure: its ffi function.
     class ClosureState
       attr_accessor :function, :freed, :result
 
       def initialize
         @freed = false
+      end
+
+      # `invoke`, unless a closure raised in this C call before.
+      def self.invoke_first(closure, state, raw)
+        Primitive.attr! :hidden
+        left = Primitive.zr_hidden_get(Fiber.current, :__fiddle_call__)
+        raise left.first if left && !left.empty?
+
+        begin
+          invoke(closure, state, raw)
+        rescue Exception => e
+          left&.push(e)
+          raise
+        end
       end
 
       # with_gvl_callback: converts what C passed, calls the closure, and
