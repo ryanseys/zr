@@ -3,7 +3,7 @@
 
 # Derived from prism's C (MIT); see THIRD_PARTY_NOTICES.md.
 #
-# prism's parser in Ruby: a port of prism 1.9.0's C (src/prism.c and its
+# prism's parser in Ruby: a port of prism 2.3.0's C (src/prism.c and its
 # helpers), which lib/zr/runtime/ext/prism/prism.so.rb uses in place of the C extension.
 # prism is MIT licensed; see the LICENSE.md of the vendored prism gem (vendor/ruby).
 require_relative "ruby/parser"
@@ -25,6 +25,8 @@ require_relative "ruby/parser/strings"
 require_relative "ruby/parser/patterns"
 require_relative "ruby/parser/prefix"
 require_relative "ruby/parser/infix"
+require_relative "ruby/comments"
+require_relative "ruby/xxh3"
 require_relative "ruby/ast"
 require_relative "ruby/extension"
 require_relative "ruby/string_query"

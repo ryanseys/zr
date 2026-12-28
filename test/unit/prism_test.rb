@@ -72,7 +72,7 @@ class PrismTest < Minitest::Test
     failures, unsupported = PrismDiff.lex(cases)
     assert_empty failures.select { |_, why| why.include?("Error") }.first(5)
     assert_equal 0, unsupported
-    assert_operator cases.size - failures.size, :>=, 4744
+    assert_operator cases.size - failures.size, :>=, 5172
   end
 
   # The Ruby parser: Prism::Ruby.dump is equal to Prism.dump byte for byte,

@@ -17,13 +17,18 @@ module Prism
       NUMBERED_INNER = 0x20
       NUMBERED_FOUND = 0x40
 
-      attr_reader :previous, :locals, :implicit_parameters
+      # `locals_start` is where the scope's locals start in Locals, `level`
+      # counts scopes from 1, and `floor` is where the first local that the
+      # scope can see is.
+      attr_reader :previous, :locals_start, :level, :floor, :implicit_parameters
       attr_accessor :parameters, :shareable_constant
 
-      def initialize(previous, closed)
+      def initialize(previous, closed, locals_start)
         @previous = previous
         @closed = closed
-        @locals = Locals.new
+        @locals_start = locals_start
+        @level = previous ? previous.level + 1 : 1
+        @floor = closed || previous.nil? ? locals_start : previous.floor
         @implicit_parameters = []
         @parameters = 0
         @shareable_constant = previous ? previous.shareable_constant : 0
@@ -32,131 +37,57 @@ module Prism
       def closed? = @closed
     end
 
-    # pm_locals_t: a scope's locals, a list up to eight slots and an open
-    # addressed table after that. The table's layout decides the order
-    # pm_locals_order warns about unused locals in, so it is kept as C
-    # keeps it.
+    # The parser's locals stack and its bindings: the locals of every open
+    # scope in the order they were declared, and the innermost local of each
+    # name. Index 0 has no local, so that it means "not bound".
     class Locals
-      # PM_LOCALS_HASH_THRESHOLD
-      HASH_THRESHOLD = 5
-      NOT_FOUND = 0xFFFF_FFFF
-
       # pm_local_t
-      Local = Struct.new(:name, :start, :end, :index, :reads, :hash)
-
-      attr_reader :size, :capacity
+      Local = Struct.new(:name, :start, :end, :reads, :level, :shadowed)
 
       def initialize
-        @size = 0
-        @capacity = 0
-        @slots = []
+        @stack = [nil]
+        @bindings = Hash.new(0)
       end
 
-      # pm_locals_hash
-      def self.hash_of(name)
-        name = (((name >> 16) ^ name) * 0x45d9f3b) & 0xFFFF_FFFF
-        name = (((name >> 16) ^ name) * 0x45d9f3b) & 0xFFFF_FFFF
-        (name >> 16) ^ name
+      def size = @stack.size
+
+      # Whether the scope itself declares the name.
+      def declared?(scope, name) = @bindings[name] >= scope.locals_start
+
+      # pm_parser_local_depth_constant_id: how many scopes out the name's
+      # local is, or -1.
+      def depth(scope, name)
+        index = @bindings[name]
+        index < scope.floor ? -1 : scope.level - @stack[index].level
       end
 
-      # pm_locals_write: true when the name is new to the scope.
-      def write(name, start, finish, reads)
-        resize if @size >= @capacity / 4 * 3
+      # pm_locals_write
+      def write(scope, name, start, finish, reads)
+        shadowed = @bindings[name]
+        return if shadowed >= scope.locals_start
 
-        if @capacity < HASH_THRESHOLD
-          @capacity.times do |index|
-            local = @slots[index]
-            if local.nil?
-              @slots[index] = Local.new(name, start, finish, @size, reads, 0)
-              @size += 1
-              return true
-            elsif local.name == name
-              return false
-            end
-          end
-        else
-          mask = @capacity - 1
-          hash = initial = Locals.hash_of(name)
-          loop do
-            local = @slots[hash & mask]
-            if local.nil?
-              @slots[hash & mask] = Local.new(name, start, finish, @size, reads, initial)
-              @size += 1
-              return true
-            elsif local.name == name
-              return false
-            end
-            hash += 1
-            break if (hash & mask) == initial
-          end
-        end
-        raise "unreachable"
+        @bindings[name] = @stack.size
+        @stack << Local.new(name, start, finish, reads, scope.level, shadowed)
       end
-
-      # pm_locals_find: the slot of the name, or NOT_FOUND.
-      def find(name)
-        if @capacity < HASH_THRESHOLD
-          @size.times { |index| return index if @slots[index]&.name == name }
-        else
-          mask = @capacity - 1
-          hash = Locals.hash_of(name)
-          initial = hash & mask
-          loop do
-            local = @slots[hash & mask]
-            return NOT_FOUND if local.nil?
-            return hash & mask if local.name == name
-
-            hash += 1
-            break if (hash & mask) == initial
-          end
-        end
-        NOT_FOUND
-      end
-
-      def include?(name) = find(name) != NOT_FOUND
 
       # pm_locals_read
-      def read(name) = @slots[find(name)].reads += 1
+      def read(name) = @stack[@bindings[name]].reads += 1
 
       # pm_locals_unread
-      def unread(name) = @slots[find(name)].reads -= 1
+      def unread(name) = @stack[@bindings[name]].reads -= 1
 
       # pm_locals_reads
-      def reads(name) = @slots[find(name)].reads
+      def reads(name) = @stack[@bindings[name]].reads
 
-      # The occupied slots in slot order, which is the order pm_locals_order
-      # visits them in.
-      def each_slot
-        limit = @capacity < HASH_THRESHOLD ? @size : @capacity
-        limit.times do |index|
-          local = @slots[index]
-          yield local unless local.nil?
+      # The locals of the scope, which is the innermost one.
+      def scope_locals(scope) = @stack[scope.locals_start..]
+
+      # pm_parser_scope_pop's part: the scope's locals no longer bind.
+      def pop(scope)
+        while @stack.size > scope.locals_start
+          local = @stack.pop
+          @bindings[local.name] = local.shadowed
         end
-      end
-
-      private
-
-      # pm_locals_resize
-      def resize
-        next_capacity = @capacity.zero? ? 4 : @capacity * 2
-        if next_capacity < HASH_THRESHOLD
-          @slots = @slots.first(@size) + Array.new(next_capacity - @size)
-        else
-          hash_needed = @capacity <= HASH_THRESHOLD
-          mask = next_capacity - 1
-          grown = Array.new(next_capacity)
-          @capacity.times do |index|
-            local = @slots[index]
-            next if local.nil?
-
-            local.hash = Locals.hash_of(local.name) if hash_needed
-            hash = local.hash
-            hash += 1 until grown[hash & mask].nil?
-            grown[hash & mask] = local
-          end
-          @slots = grown
-        end
-        @capacity = next_capacity
       end
     end
   end

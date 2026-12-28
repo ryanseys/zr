@@ -11,6 +11,7 @@ require_relative "tokens"
 require_relative "scope"
 require_relative "options"
 require_relative "strpbrk"
+require_relative "source_line"
 
 module Prism
   module Ruby
@@ -37,7 +38,7 @@ module Prism
     # pm_lex_mode_t: the mode and whichever of its fields that mode reads.
     LexMode = Struct.new(:mode, :nesting, :interpolation, :label_allowed, :incrementor, :terminator, :breakpoints,
                          :ident_start, :ident_length, :quote, :indent, :next_start, :common_whitespace, :line_continuation,
-                         :started, :separated)
+                         :started, :separated, :joined_at_eof)
 
     # pm_parser_t and prism.c's functions over it. The class is reopened by
     # one file per part of prism.c (lexer.rb, escapes.rb, and the parser's
@@ -83,18 +84,18 @@ module Prism
       FATAL_ERRORS = %i[
         array_expression_after_star begin_upcase_brace class_variable_bare end_upcase_brace
         escape_invalid_hexadecimal escape_invalid_unicode_list escape_invalid_unicode_short
-        expression_not_writable expression_not_writable_self float_parse global_variable_bare hash_key
+        expression_not_writable expression_not_writable_self global_variable_bare hash_key
         heredoc_identifier instance_variable_bare invalid_block_exit invalid_encoding_magic_comment
         invalid_float_exponent invalid_number_binary invalid_number_decimal invalid_number_hexadecimal
         invalid_number_octal invalid_number_underscore_trailing no_local_variable parameter_order
-        statement_undef void_expression
+        stack_exhausted statement_undef void_expression
       ].to_h { |id| [id, true] }.freeze
 
       # The errors of a token that does not belong where it is.
       STRAY_ERRORS = { unexpected_token_ignore: true, unexpected_token_close_context: true }.freeze
 
       attr_reader :source, :errors, :warnings, :comments, :magic_comments, :data_loc, :newlines,
-                  :constant_pool, :encoding, :start_line, :options, :shared_strings, :negative_zeros, :filepath
+                  :constant_pool, :encoding, :start_line, :options, :shared_strings, :negative_zeros, :filepath, :comment_attachments
 
       # The Source that each node refers to.
       attr_accessor :node_source
@@ -111,6 +112,8 @@ module Prism
       def initialize(source, options)
         @source = source.b.freeze
         @end = @source.bytesize
+        # Where the source ends as far as errors go: at an __END__ line.
+        @source_end = @end
         @options = options
 
         @node_id = 0
@@ -118,8 +121,8 @@ module Prism
         @enclosure_nesting = 0
         @lambda_enclosure_nesting = -1
         @brace_nesting = 0
-        @do_loop_stack = 0
-        @accepts_block_stack = 0
+        @do_loop_stack = []
+        @accepts_block_stack = []
         @lex_modes = [LexMode.new(:default)]
         @breakpoints = {}
         @lex_mode = @lex_modes.last
@@ -138,18 +141,22 @@ module Prism
         @warnings = []
         @errors = []
         @current_scope = nil
+        @locals = Locals.new
+        @current_regexp_offsets = nil
         @contexts = []
+        @scope_only_contexts = []
         @encoding = Encodings::UTF_8
         @encoding_comment_start = 0
         @lex_callback = nil
         @encoding_changed_callback = nil
         @filepath = (options.filepath || "").b
-        @constant_pool = ConstantPool.new(@source, [@end / 120, 4].max)
+        @constant_pool = ConstantPool.new(@source, [Integer.sqrt(@end) * 2, 4].max)
         @constant_cache_start = @constant_cache_end = @constant_cache_id = nil
         # pm_newline_list_t: the offset each line starts at.
         @newlines = [0]
         @integer_base = 0
-        @integer_lexed = false
+        # Where the last integer whose value the lexer worked out starts.
+        @integer_start = nil
         @integer_value = 0
         @current_string = nil
         @start_line = 1
@@ -164,10 +171,16 @@ module Prism
         @recovering = false
         @encoding_locked = false
         @encoding_changed = false
-        @pattern_matching_newlines = false
         @in_keyword_arg = false
         @semantic_token_seen = false
         @warn_mismatched_indentation = true
+
+        @regexp_match = nil
+        @continuable = true
+        @comment_attachments = nil
+
+        # The kind of the last reduction (see core.rb).
+        @kind = :default
 
         @node_source = nil
         # The Symbol of each constant id, made on first use.
@@ -178,13 +191,34 @@ module Prism
         read_options(options)
         @version = Options::VERSION_LATEST if @version == 0
         accepts_block_stack_push(true)
-        skip_bom
         find_shebang(options)
-        @encoding_comment_start += strspn_inline_whitespace(@encoding_comment_start, @end)
+        find_encoding_comment_start if @version <= Options::VERSION_CRUBY_3_3
       end
 
       def current_token = Token.new(@current_type, @current_start, @current_end)
       def previous_token = Token.new(@previous_type, @previous_start, @previous_end)
+
+      # pm_parse: the tree of the source.
+      def parse
+        node = parse_program
+        parse_continuable
+        @comment_attachments = CommentAttachments.new(@source, @comments, node) if @options.attach_comments?
+        node
+      end
+
+      # pm_parse_continuable's answer: whether more input could make the
+      # source valid.
+      def continuable? = @continuable
+
+      # pm_parser_checksum: the hash of the source up to its __END__ line.
+      def checksum
+        finish = @end
+        if @source_end != @end
+          newline = next_newline(@source_end)
+          finish = newline + 1 if newline
+        end
+        XXH3.hash(@source.byteslice(0, finish))
+      end
 
       # The Encoding the source's strings take.
       def ruby_encoding = ::Encoding.find(@encoding.name)
@@ -193,7 +227,7 @@ module Prism
 
       def read_options(options)
         @start_line = options.line
-        magic_comment_encoding_value(options.encoding.b) if options.encoding
+        encoding_set(options.encoding.b) if options.encoding
         @encoding_locked = options.encoding_locked?
         @frozen_string_literal = options.frozen_string_literal
         @command_line = options.command_line
@@ -210,68 +244,56 @@ module Prism
         end
       end
 
-      def skip_bom
-        return unless @end >= 3 && @source.getbyte(0) == 0xEF && @source.getbyte(1) == 0xBB && @source.getbyte(2) == 0xBF
-
-        @current_end += 3
-        @encoding_comment_start += 3
-        @encoding = Encodings::UTF_8
-      end
-
-      # The shebang handling of pm_parser_init: a first line that names ruby
-      # moves where an encoding comment may be; with -x, or with a main
-      # script whose shebang does not name ruby, parsing starts at the first
-      # shebang line that does.
+      # The first lines of pm_parser_init's source: a shebang moves where an
+      # encoding comment may be, and when parsing starts at the shebang that
+      # names ruby, the lines before it are not parsed.
       def find_shebang(options)
-        search = command_line?(Options::COMMAND_LINE["x"])
-        newline = @source.byteindex("\n", @current_end)
-        length = (newline || @end) - @current_end
+        shebang = 0
+        newline = next_newline(0)
+        length = (newline ? newline + 1 : @end)
+        line = SourceLine.scan(@source.byteslice(0, length), true)
+        @bom = line.bom
 
-        if length > 2 && @source.getbyte(@current_end) == 0x23 && @source.getbyte(@current_end + 1) == 0x21
-          # pm_strnstr looks from the start of the source, not past a BOM.
-          if strnstr(0, "ruby", length)
-            if newline
-              @encoding_comment_start = newline + 1
-              warn_shebang_carriage_return(0, length + 1) if options.main_script?
-            end
-            search = false
-          elsif options.main_script? && !@parsing_eval
-            search = true
+        if @bom
+          @current_end += 3
+          @encoding = Encodings::UTF_8
+        end
+
+        @encoding_comment_start = newline && newline + 1 if line.shebang != :none
+
+        if options.shebang_search?(line.shebang)
+          while line.shebang != :ruby && newline
+            newline_append(newline)
+            shebang = newline + 1
+            newline = next_newline(shebang)
+            length = (newline ? newline + 1 : @end) - shebang
+            line = SourceLine.scan(@source.byteslice(shebang, length), false)
+          end
+
+          if line.shebang == :ruby
+            @encoding_comment_start = newline && newline + 1
+            @previous_type = @current_type = :EOF
+            @previous_start = @previous_end = @current_start = @current_end = shebang
+          else
+            err(0, 0, :script_not_found)
+            @newlines = [0]
           end
         end
-        return unless search
 
-        cursor = 0
-        newline = @source.byteindex("\n", cursor)
-        found = false
-        until newline.nil?
-          newline_append(newline)
-          cursor = newline + 1
-          newline = @source.byteindex("\n", cursor)
-          length = (newline || @end) - cursor
-          next unless length > 2 && @source.getbyte(cursor) == 0x23 && @source.getbyte(cursor + 1) == 0x21 && strnstr(cursor, "ruby", length)
+        return unless line.shebang == :ruby && (shebang != 0 || options.main_script?)
 
-          found = true
-          if newline
-            warn_shebang_carriage_return(cursor, length + 1)
-            @encoding_comment_start = newline + 1
-          end
-          break
-        end
-
-        if found
-          @previous_type = @current_type = :EOF
-          @previous_start = @previous_end = @current_start = @current_end = cursor
-        else
-          err(0, 0, :script_not_found)
-          @newlines = [0]
-        end
+        warn_shebang_carriage_return(shebang, length) if newline
       end
 
-      # pm_strnstr: whether `little` lies within `length` bytes of `from`.
-      def strnstr(from, little, length)
-        at = @source.byteindex(little, from)
-        !at.nil? && at + little.bytesize <= from + length
+      # Ruby 3.3 takes an encoding comment only as the first thing on its
+      # line.
+      def find_encoding_comment_start
+        return if @encoding_comment_start.nil?
+
+        cursor = @encoding_comment_start
+        cursor += 3 if @bom
+        cursor += strspn_inline_whitespace(cursor, @end)
+        @encoding_comment_start = nil if peek_at(cursor) != 0x23
       end
 
       # pm_parser_warn_shebang_carriage_return
@@ -286,9 +308,11 @@ module Prism
       # -- diagnostics ------------------------------------------------------
 
       # pm_diagnostic_list_append and its _format twin: the message filled
-      # from the C format with `arguments`.
+      # from the C format with `arguments`, each of which ends at its first NUL
+      # (pm_diagnostic_slice).
       def diagnostic(list, table, start, finish, id, arguments)
         template, level = table.fetch(id)
+        arguments = arguments.map { |argument| argument.is_a?(String) && (nul = argument.b.index("\0")) ? argument.byteslice(0, nul) : argument }
         message = arguments.empty? ? template.b : Diagnostics.format(template, arguments)
         list << Diagnostic.new(id, start, finish, message, level)
       end
@@ -384,12 +408,12 @@ module Prism
 
       def lex_state?(state) = @lex_state.anybits?(state)
 
-      # lex_state_ignored_p: :none, :all or :pattern.
+      # lex_state_ignored_p: :none, :all or :labeled.
       def lex_state_ignored
         if lex_state?(STATE_BEG | STATE_CLASS | STATE_FNAME | STATE_DOT) && !lex_state?(STATE_LABELED)
           :all
         elsif (@lex_state & ~STATE_LABEL) == (STATE_ARG | STATE_LABELED)
-          :pattern
+          :labeled
         else
           :none
         end
@@ -401,11 +425,9 @@ module Prism
       # lex_state_arg_p
       def lex_state_arg? = lex_state?(STATE_ARG_ANY)
 
-      # lex_state_spcarg_p
+      # lex_state_spcarg_p: the end of the source is no space.
       def lex_state_spcarg?(space_seen)
-        return false if @current_end >= @end
-
-        lex_state_arg? && space_seen && !whitespace?(@source.getbyte(@current_end))
+        lex_state_arg? && space_seen && (@current_end >= @end || !whitespace?(@source.getbyte(@current_end)))
       end
 
       # lex_state_end_p
@@ -416,14 +438,13 @@ module Prism
 
       # -- stacks ---------------------------------------------------------------
 
-      # pm_accepts_block_stack_push, which pushes the negation.
-      def accepts_block_stack_push(value) = @accepts_block_stack = ((@accepts_block_stack << 1) | (value ? 0 : 1)) & 0xFFFF_FFFF
-      def accepts_block_stack_pop = @accepts_block_stack >>= 1
-      def accepts_block_stack? = @accepts_block_stack.nobits?(1)
+      def accepts_block_stack_push(value) = @accepts_block_stack << value
+      def accepts_block_stack_pop = @accepts_block_stack.pop
+      def accepts_block_stack? = @accepts_block_stack.empty? || @accepts_block_stack.last
 
-      def do_loop_stack_push(value) = @do_loop_stack = ((@do_loop_stack << 1) | (value ? 1 : 0)) & 0xFFFF_FFFF
-      def do_loop_stack_pop = @do_loop_stack >>= 1
-      def do_loop_stack? = @do_loop_stack.anybits?(1)
+      def do_loop_stack_push(value) = @do_loop_stack << value
+      def do_loop_stack_pop = @do_loop_stack.pop
+      def do_loop_stack? = !@do_loop_stack.empty? && @do_loop_stack.last
 
       # pm_enclosure_frame_push: an opening delimiter (`(`, `[`, `{` or `#{`)
       # makes a `do` inside it neither a loop's `do` nor one that binds to
@@ -444,11 +465,12 @@ module Prism
 
       # pm_parser_scope_push
       def scope_push(closed)
-        @current_scope = Scope.new(@current_scope, closed)
+        @current_scope = Scope.new(@current_scope, closed, @locals.size)
       end
 
       # pm_parser_scope_pop
       def scope_pop
+        @locals.pop(@current_scope)
         @current_scope = @current_scope.previous
       end
 
@@ -471,24 +493,13 @@ module Prism
 
       # pm_parser_local_depth_constant_id: how many scopes out the local is,
       # or -1.
-      def local_depth_constant_id(constant_id)
-        scope = @current_scope
-        depth = 0
-        until scope.nil?
-          return depth if scope.locals.include?(constant_id)
-          break if scope.closed?
-
-          scope = scope.previous
-          depth += 1
-        end
-        -1
-      end
+      def local_depth_constant_id(constant_id) = @locals.depth(@current_scope, constant_id)
 
       # pm_parser_local_depth, which interns the token's name.
       def local_depth(start, finish) = local_depth_constant_id(constant_id_location(start, finish))
 
       # pm_parser_local_add
-      def local_add(constant_id, start, finish, reads) = @current_scope.locals.write(constant_id, start, finish, reads)
+      def local_add(constant_id, start, finish, reads) = @locals.write(@current_scope, constant_id, start, finish, reads)
 
       # pm_parser_local_add_owned
       def local_add_owned(bytes)

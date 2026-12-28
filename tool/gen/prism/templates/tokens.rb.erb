@@ -1,21 +1,3 @@
-<%-
-  # The human names are C (templates/src/tokens.c.erb's
-  # pm_token_str), where one return may follow several cases.
-  source = File.read(File.join(upstream, "src/tokens.c.erb"))
-  body = source[/pm_token_str\(.*\z/m]
-  human = {}
-  pending = []
-  body.scan(/case PM_TOKEN_(\w+):|return "((?:[^"\\]|\\.)*)";/) do |name, text|
-    if name
-      pending << name
-    else
-      pending.each { |pending_name| human[pending_name] = text.gsub(/\\(.)/, "\\1") }
-      pending.clear
-    end
-  end
-  human.delete("MAXIMUM")
-  raise "tokens.c.erb and config.yml disagree" unless human.keys.sort == tokens.map(&:name).sort
--%>
 module Prism
   module Ruby
     # pm_token_type_t and token_type.c: the type of each token, as
@@ -29,10 +11,10 @@ module Prism
         <%- end -%>
       ]
 
-      # pm_token_type_human
+      # pm_token_str
       HUMAN = {
         <%- tokens.each do |token| -%>
-        <%= token.name.to_sym.inspect %> => <%= human.fetch(token.name).inspect %>,
+        <%= token.name.to_sym.inspect %> => <%= token.diagnostic_name.inspect %>,
         <%- end -%>
       }
     end

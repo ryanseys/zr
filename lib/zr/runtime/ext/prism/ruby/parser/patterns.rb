@@ -20,7 +20,7 @@ module Prism
       # parse_pattern_capture: a local a pattern binds, which may not repeat
       # unless it starts with `_`.
       def parse_pattern_capture(captures, capture, location)
-        return if peek_at(loc_start(location)) == 0x5F
+        return if constant_symbol(capture).start_with?("_")
 
         if captures.include?(capture)
           err(loc_start(location), loc_end(location), :pattern_capture_duplicate)
@@ -77,7 +77,7 @@ module Prism
         closing = previous_token
 
         # Foo() and Foo[]
-        return array_pattern_node_constant(node, opening, closing) if inner.nil?
+        return array_pattern_node_constant(node, opening, nil, closing) if inner.nil?
 
         # The constant joins an array, find or hash pattern that has none.
         if (inner.is_a?(ArrayPatternNode) || inner.is_a?(FindPatternNode) || inner.is_a?(HashPatternNode)) &&
@@ -89,9 +89,7 @@ module Prism
           return inner
         end
 
-        pattern_node = array_pattern_node_constant(node, opening, closing)
-        pattern_node.requireds << inner
-        pattern_node
+        array_pattern_node_constant(node, opening, inner, closing)
       end
 
       # parse_pattern_rest: `*` or `*name` after the star.
@@ -112,58 +110,53 @@ module Prism
         assoc_splat_node(value, operator)
       end
 
-      # pm_slice_is_valid_local
-      def slice_valid_local?(start, finish)
-        return false if finish == start
+      # pm_slice_is_valid_local: whether the bytes name a local variable.
+      def slice_valid_local?(name)
+        encoding = @encoding_changed ? @encoding : Encodings::UTF_8
+        size = name.bytesize
+        return false if size == 0
 
-        width = identifier_start_width(start)
-        return false if width == 0
+        first = name.getbyte(0)
+        return false if first < 0x80 && first != 0x5F && !Encodings.ascii_alpha?(first)
+        return false if encoding.isupper_char(name, 0, size, @version)
 
-        upper = @encoding_changed ? @encoding.isupper_char(@source, start, finish - start) : Encodings::UTF_8.isupper_char(@source, start, finish - start)
-        return false if upper
+        cursor = 0
+        while cursor < size
+          byte = name.getbyte(cursor)
+          width = byte < 0x80 && byte != 0x5F && !Encodings.ascii_alnum?(byte) ? 0 : encoding.char_width(name, cursor, size - cursor)
+          return false if width == 0
 
-        cursor = start + width
-        cursor += width while (width = identifier_width(cursor)) != 0
-        cursor == finish
+          cursor += width
+        end
+        true
       end
 
       # parse_pattern_hash_implicit_value: `{ name: }` binds `name`.
       def parse_pattern_hash_implicit_value(captures, key)
         value_loc = key.content_loc
-        value_start = loc_start(value_loc)
-        value_end = loc_end(value_loc)
+        name = key.unescaped
 
-        constant_id = constant_id_location(value_start, value_end)
-        depth = -1
+        if (key.flag?(SymbolFlags::FORCED_UTF8_ENCODING) && @encoding != Encodings::UTF_8) || !slice_valid_local?(name)
+          err_node(key, :pattern_hash_key_locals)
 
-        if slice_valid_local?(value_start, value_end)
-          depth = local_depth_constant_id(constant_id)
-        else
-          err(key.start_offset, key.end_offset, :pattern_hash_key_locals)
-
-          last = @source.getbyte(value_end - 1)
-          if value_end > value_start && (last == 0x21 || last == 0x3F)
-            err(value_start, value_end, :invalid_local_variable_write, @source.byteslice(value_start, value_end - value_start))
+          if name.end_with?("!", "?")
+            err(loc_start(value_loc), loc_end(value_loc), :invalid_local_variable_write, name)
           end
+
+          return error_recovery_node(loc_start(value_loc), loc_end(value_loc))
         end
 
-        local_add(constant_id, value_start, value_end, 0) if depth == -1
+        constant_id = constant_id_constant(name)
+        depth = local_depth_constant_id(constant_id)
+        local_add(constant_id, loc_start(value_loc), loc_end(value_loc), 0) if depth == -1
 
         parse_pattern_capture(captures, constant_id, value_loc)
-        target = local_variable_target_node(value_loc, constant_symbol(constant_id), depth == -1 ? 0 : depth)
-
-        implicit_node(target)
+        implicit_node(local_variable_target_node(value_loc, constant_symbol(constant_id), depth == -1 ? 0 : depth))
       end
 
       # parse_pattern_hash_key: an error for a repeated key.
       def parse_pattern_hash_key(keys, node)
         err_node(node, :pattern_hash_key_duplicate) if keys.add(node, true)
-      end
-
-      # token_begins_pattern_p: a token a pattern may start with. A pattern
-      # ends before any other, which the enclosing context then takes.
-      def token_begins_pattern?(type)
-        token_begins_expression?(type) || type == :USTAR || type == :USTAR_STAR || type == :CARET
       end
 
       # The value of a hash pattern's key: implicit when no pattern follows.
@@ -217,7 +210,7 @@ module Prism
             end
           else
             if @current_type == :STRING_BEGIN
-              key = parse_strings(nil, true, depth + 1)
+              key = parse_strings(nil, nil, true, depth + 1)
 
               if key.is_a?(InterpolatedSymbolNode)
                 err_node(key, :pattern_hash_key_interpolated)
@@ -254,13 +247,11 @@ module Prism
           return inner
         end
 
-        node = array_pattern_node_empty(opening, closing)
-        node.requireds << inner
-        node
+        array_pattern_node_bracket(opening, inner, closing)
       end
 
-      # parse_pattern_primitive
-      def parse_pattern_primitive(captures, id, depth)
+      # parse_pattern_primitive: `flags` steer the expression that a value is.
+      def parse_pattern_primitive(captures, flags, id, depth)
         case @current_type
         when :IDENTIFIER, :METHOD_NAME
           lex
@@ -269,7 +260,7 @@ module Prism
           opening = current_token
           lex
 
-          return array_pattern_node_empty(opening, previous_token) if accept(:BRACKET_RIGHT)
+          return array_pattern_node_bracket(opening, nil, previous_token) if accept(:BRACKET_RIGHT)
 
           inner = parse_pattern(captures, PARSE_PATTERN_MULTI, :pattern_expression_after_bracket, depth + 1)
 
@@ -277,30 +268,35 @@ module Prism
           expect_opening(:BRACKET_RIGHT, :pattern_term_bracket, opening)
           parse_pattern_bracketed(inner, opening, previous_token)
         when :BRACE_LEFT_HASH
-          previous_pattern_matching_newlines = @pattern_matching_newlines
-          @pattern_matching_newlines = false
+          previous_in_keyword_arg = @in_keyword_arg
+          @in_keyword_arg = false
 
           opening = current_token
           lex
 
-          if accept(:BRACE_RIGHT)
-            node = hash_pattern_node_empty(opening, previous_token)
-          else
-            first_node =
-              case @current_type
-              when :LABEL
-                lex
-                symbol_node_label(previous_token)
-              when :USTAR_STAR
-                parse_pattern_keyword_rest(captures)
-              when :STRING_BEGIN
-                parse_expression(BINDING_POWER_MAX, ACCEPTS_DO_BLOCK | ACCEPTS_LABEL, :pattern_hash_key_label, depth + 1)
-              else
-                err_current(:pattern_hash_key, Tokens::HUMAN.fetch(@current_type))
-                lex
+          first_node =
+            case @current_type
+            when :BRACE_RIGHT
+              nil
+            when :LABEL
+              lex
+              symbol_node_label(previous_token)
+            when :USTAR_STAR
+              parse_pattern_keyword_rest(captures)
+            when :STRING_BEGIN
+              parse_expression(BINDING_POWER_MAX, ACCEPTS_DO_BLOCK | ACCEPTS_LABEL, :pattern_hash_key_label, depth + 1)
+            else
+              unless context_recoverable(@current_type)
+                err_current(:pattern_hash_key, token_human(@current_type))
+                parse_discard_token(depth)
                 error_recovery_node(@previous_start, @previous_end)
               end
+            end
 
+          if first_node.nil?
+            expect_opening(:BRACE_RIGHT, :pattern_term_brace, opening)
+            node = hash_pattern_node_empty(opening, previous_token)
+          else
             node = parse_pattern_hash(captures, first_node, depth + 1)
 
             accept(:NEWLINE)
@@ -312,7 +308,7 @@ module Prism
             node.closing_loc = closing.location
           end
 
-          @pattern_matching_newlines = previous_pattern_matching_newlines
+          @in_keyword_arg = previous_in_keyword_arg
           node
         when :UDOT_DOT, :UDOT_DOT_DOT
           operator = current_token
@@ -326,16 +322,10 @@ module Prism
           end
           range_node(nil, operator, right)
         when *CASE_PRIMITIVE
-          node = parse_expression(BINDING_POWER_MAX, ACCEPTS_LABEL | ACCEPTS_DO_BLOCK, id, depth + 1)
+          node = parse_expression(BINDING_POWER_MAX, flags, id, depth + 1)
 
           # A label goes back to the caller.
           return node if symbol_node_label?(node)
-
-          # No arithmetic in a pattern.
-          if node.is_a?(CallNode)
-            err_node(node, id)
-            return error_recovery_node_unexpected(node)
-          end
 
           if accept(:DOT_DOT, :DOT_DOT_DOT)
             operator = previous_token
@@ -371,14 +361,10 @@ module Prism
               lex
               global_variable_read_node(previous_token)
             when :PARENTHESIS_LEFT_GROUPING
-              previous_pattern_matching_newlines = @pattern_matching_newlines
-              @pattern_matching_newlines = false
-
               lparen = current_token
               lex
 
               expression = parse_value_expression(BINDING_POWER_COMPOSITION, ACCEPTS_DO_BLOCK | ACCEPTS_COMMAND_CALL, :pattern_expression_after_pin, depth + 1)
-              @pattern_matching_newlines = previous_pattern_matching_newlines
 
               accept(:NEWLINE)
               expect_opening(:PARENTHESIS_RIGHT, :pattern_term_paren, lparen)
@@ -404,7 +390,7 @@ module Prism
           parse_pattern_constant_path(captures, constant_read_node(constant), depth + 1)
         else
           err_current(id)
-          error_recovery_node(@current_start, @current_end)
+          error_recovery_node(@previous_end, @previous_end)
         end
       end
 
@@ -419,7 +405,7 @@ module Prism
       def parse_pattern_alternation_error(node)
         case node
         when LocalVariableTargetNode
-          err(node.start_offset, node.end_offset, :pattern_capture_in_alternative) unless peek_at(node.start_offset) == 0x5F
+          err(node.start_offset, node.end_offset, :pattern_capture_in_alternative) unless node.name.nil? || node.name.empty? || node.name.start_with?("_")
         when *PATTERN_STRUCTURE_NODES
           node.compact_child_nodes.each { |child| parse_pattern_alternation_error(child) }
         end
@@ -438,12 +424,12 @@ module Prism
           when *PATTERN_PRIMITIVE_STARTS
             if alternation
               operator = previous_token
-              right = parse_pattern_primitive(captures, :pattern_expression_after_pipe, depth + 1)
+              right = parse_pattern_primitive(captures, ACCEPTS_DO_BLOCK, :pattern_expression_after_pipe, depth + 1)
 
               parse_pattern_alternation_error(right) unless captures.empty?
               node = alternation_pattern_node(node, right, operator)
             else
-              node = parse_pattern_primitive(captures, id, depth + 1)
+              node = parse_pattern_primitive(captures, ACCEPTS_DO_BLOCK, id, depth + 1)
             end
           when :PARENTHESIS_LEFT_GROUPING, :PARENTHESIS_LEFT_PARENTHESES
             operator = previous_token
@@ -463,7 +449,7 @@ module Prism
             end
           else
             err_current(id)
-            right = error_recovery_node(@current_start, @current_end)
+            right = error_recovery_node(@previous_end, @previous_end)
 
             if alternation
               parse_pattern_alternation_error(right) unless captures.empty?
@@ -490,6 +476,8 @@ module Prism
       # pattern without braces and with PARSE_PATTERN_MULTI an array or find
       # pattern without brackets.
       def parse_pattern(captures, flags, id, depth)
+        return parse_resource_recovery if depth >= DEPTH_MAXIMUM
+
         leading_rest = false
         trailing_rest = false
 
@@ -509,7 +497,7 @@ module Prism
           return node
         when :STRING_BEGIN
           # A dynamic symbol may be a hash pattern's first key.
-          node = parse_pattern_primitive(captures, id, depth + 1)
+          node = parse_pattern_primitive(captures, ACCEPTS_DO_BLOCK | ACCEPTS_LABEL, id, depth + 1)
 
           if symbol_node_label?(node)
             node = parse_pattern_hash(captures, node, depth + 1)
@@ -530,8 +518,6 @@ module Prism
         else
           node = parse_pattern_primitives(captures, nil, id, depth + 1)
         end
-
-        return parse_pattern_hash(captures, node, depth + 1) if symbol_node_label?(node)
 
         if flags.anybits?(PARSE_PATTERN_MULTI) && @current_type == :COMMA
           nodes = [node]

@@ -14,7 +14,10 @@ module Prism
     #   zero (`-0`), which pm_integer_t keeps a sign for and Integer cannot.
     class Dump
       # PRISM_VERSION_MAJOR, _MINOR and _PATCH.
-      VERSION = [1, 9, 0]
+      VERSION = [2, 3, 0]
+
+      # PRISM_AST_VERSION
+      AST_VERSION = 18
 
       # pm_diagnostic_id_t: errors first, then warnings. An error and a
       # warning may share a name (invalid_character), so each list has its
@@ -32,7 +35,7 @@ module Prism
       ].each_with_index.to_h { |name, index| [name, ERROR_TYPES.size + index] }.freeze
 
       # pm_error_level_t and pm_warning_level_t.
-      ERROR_LEVELS = { syntax: 0, argument: 1, load: 2 }
+      ERROR_LEVELS = { syntax: 0, argument: 1, load: 2, stack: 3, encoding_compatibility: 4 }
       WARNING_LEVELS = { default: 0, verbose: 1 }
 
       # pm_serialize_parse: the header, the content, and a closing zero.
@@ -72,7 +75,7 @@ module Prism
         slot = @buffer.bytesize
         @buffer << "\0\0\0\0"
         varuint(@pool.size)
-        node(result.value)
+        tree(result.value)
         @buffer[slot, 4] = [@buffer.bytesize].pack("L")
         constant_pool
       end
@@ -92,10 +95,12 @@ module Prism
       def metadata(result, encoding_name)
         embedded(encoding_name)
         varsint(result.source.start_line)
+        @buffer << [result.source.checksum].pack("Q")
         offsets = result.source.offsets
         varuint(offsets.size)
         offsets.each { |offset| varuint(offset) }
         comments(result.comments)
+        comment_attachments(result.source)
         magic_comments(result.magic_comments)
         optional_location(result.data_loc)
         diagnostics(result.errors, ERROR_TYPES, ERROR_LEVELS)
@@ -109,6 +114,21 @@ module Prism
         comments.each do |comment|
           byte(comment.is_a?(EmbDocComment) ? 1 : 0)
           location(comment.location)
+        end
+      end
+
+      # pm_serialize_comment_attachments: each node that owns comments, with
+      # the places of its comments in the list.
+      def comment_attachments(source)
+        indices = source.comments.each_with_index.to_h.compare_by_identity
+        ranges = source.comment_ranges
+        owners = ranges.each_index.select { |id| ranges[id] && ranges[id + 1] && ranges[id + 1] > ranges[id] }
+        varuint(owners.size)
+        owners.each do |id|
+          comments = source.comments_for(id)
+          varuint(id)
+          varuint(comments.size)
+          comments.each { |comment| varuint(indices.fetch(comment)) }
         end
       end
 
@@ -132,31 +152,80 @@ module Prism
         end
       end
 
-      # pm_serialize_node
-      def node(node)
+      # The byte before the subtrees of a node with a lazy field.
+      LAZY_MARKER = <%= Prism::Template::LAZY_MARKER %>
+
+      # pm_serialize_node: the subtrees of a node's fields in their order, then
+      # the node's own record, off a stack rather than by recursion. A Symbol
+      # on the stack is a step around a lazy field, whose sizes go in the
+      # eight bytes after the marker.
+      def tree(root)
+        stack = [root]
+        slots = []
+        until stack.empty?
+          entry = stack.pop
+          case entry
+          when nil then byte(0)
+          when Array then record(entry.first)
+          when :lazy_header
+            byte(LAZY_MARKER)
+            slots << @buffer.bytesize
+            @buffer << "\0\0\0\0\0\0\0\0"
+          when :lazy_start
+            slot = slots.last
+            @buffer[slot, 4] = [@buffer.bytesize - slot - 8].pack("L")
+          when :lazy_end
+            slot = slots.pop
+            skip = @buffer.byteslice(slot, 4).unpack1("L")
+            @buffer[slot + 4, 4] = [@buffer.bytesize - slot - 8 - skip].pack("L")
+          else
+            stack << [entry]
+            children(entry, stack)
+          end
+        end
+      end
+
+      # The subtrees of a node on the stack, last field first.
+      def children(node, stack)
+        case node.type
+        <%- nodes.each do |node| -%>
+        <%- next if node.child_fields.empty? -%>
+        when <%= node.human.to_sym.inspect %>
+          <%- node.child_fields.reverse_each do |field| -%>
+          <%- if field.is_a?(Prism::Template::NodeListField) -%>
+          stack.concat(node.<%= field.name %>.reverse)
+          <%- elsif field == node.lazy_field -%>
+          stack.push(:lazy_end, node.<%= field.name %>, :lazy_start)
+          <%- else -%>
+          stack << node.<%= field.name %>
+          <%- end -%>
+          <%- end -%>
+          <%- if node.lazy_field -%>
+          stack << :lazy_header
+          <%- end -%>
+        <%- end -%>
+        end
+      end
+
+      # A node's own record.
+      def record(node)
         byte(NODE_TYPES.fetch(node.type))
         varuint(node.node_id)
         varuint(node.start_offset)
         varuint(node.end_offset - node.start_offset)
+        varuint(node.__send__(:flags))
 
         case node.type
         <%- nodes.each do |node| -%>
+        <%- fields = node.fields.reject { |field| field.is_a?(Prism::Template::NodeField) || field.is_a?(Prism::Template::OptionalNodeField) } -%>
+        <%- next if fields.empty? -%>
         when <%= node.human.to_sym.inspect %>
-          <%- if node.needs_serialized_length? -%>
-          length_slot = @buffer.bytesize
-          @buffer << "\0\0\0\0"
-          <%- end -%>
-          varuint(node.__send__(:flags))
-          <%- node.fields.each do |field| -%>
+          <%- fields.each do |field| -%>
           <%- case field -%>
-          <%- when Prism::Template::NodeField -%>
-          node(node.<%= field.name %>)
-          <%- when Prism::Template::OptionalNodeField -%>
-          optional_node(node.<%= field.name %>)
           <%- when Prism::Template::StringField -%>
           string(node.<%= field.name %>)
           <%- when Prism::Template::NodeListField -%>
-          nodes(node.<%= field.name %>)
+          varuint(node.<%= field.name %>.size)
           <%- when Prism::Template::ConstantField -%>
           constant(node.<%= field.name %>)
           <%- when Prism::Template::OptionalConstantField -%>
@@ -179,9 +248,6 @@ module Prism
           <%- raise -%>
           <%- end -%>
           <%- end -%>
-          <%- if node.needs_serialized_length? -%>
-          @buffer[length_slot, 4] = [@buffer.bytesize - length_slot].pack("L")
-          <%- end -%>
         <%- end -%>
         end
       end
@@ -192,15 +258,6 @@ module Prism
         <%= node.human.to_sym.inspect %> => <%= index + 1 %>,
         <%- end -%>
       }
-
-      def optional_node(node)
-        node.nil? ? byte(0) : node(node)
-      end
-
-      def nodes(nodes)
-        varuint(nodes.size)
-        nodes.each { |node| node(node) }
-      end
 
       # pm_serialize_string: the string's own bytes.
       def string(string) = embedded(string)
@@ -235,15 +292,14 @@ module Prism
       end
 
       # pm_serialize_integer: the sign, then the magnitude in 32-bit words,
-      # least significant first.
+      # least significant first, none for a zero.
       def integer(value, node_id)
         byte(value.negative? || (value.zero? && @negative_zeros.include?(node_id)) ? 1 : 0)
         magnitude = value.abs
         words = []
-        loop do
+        while magnitude > 0
           words << (magnitude & 0xFFFF_FFFF)
           magnitude >>= 32
-          break if magnitude.zero?
         end
         varuint(words.size)
         words.each { |word| varuint(word) }

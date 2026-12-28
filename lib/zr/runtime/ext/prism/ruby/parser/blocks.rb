@@ -23,7 +23,7 @@ module Prism
         UAMPERSAND: PARAMETERS_ORDER_NOTHING_AFTER, AMPERSAND: PARAMETERS_ORDER_NOTHING_AFTER,
         UDOT_DOT_DOT: PARAMETERS_ORDER_NOTHING_AFTER, IDENTIFIER: PARAMETERS_ORDER_NAMED,
         PARENTHESIS_LEFT_GROUPING: PARAMETERS_ORDER_NAMED, EQUAL: PARAMETERS_ORDER_OPTIONAL, LABEL: PARAMETERS_ORDER_KEYWORDS,
-        USTAR: PARAMETERS_ORDER_AFTER_OPTIONAL, STAR: PARAMETERS_ORDER_AFTER_OPTIONAL,
+        USTAR: PARAMETERS_ORDER_REST, STAR: PARAMETERS_ORDER_REST,
         USTAR_STAR: PARAMETERS_ORDER_KEYWORDS_REST, STAR_STAR: PARAMETERS_ORDER_KEYWORDS_REST
       ).freeze
 
@@ -37,22 +37,24 @@ module Prism
 
       # parse_required_destructured_parameter: `(a, *b, (c, d))` among
       # parameters.
-      def parse_required_destructured_parameter
-        expect(:PARENTHESIS_LEFT_GROUPING, :expect_lparen_req_parameter)
+      def parse_required_destructured_parameter(depth)
+        return parse_resource_recovery if depth >= DEPTH_MAXIMUM
 
-        node = multi_target_node
-        multi_target_node_opening_set(node, previous_token)
+        expect(:PARENTHESIS_LEFT_GROUPING, :expect_lparen_req_parameter)
+        lparen = previous_token
+
+        targets = MultiTargets.new
 
         loop do
           # A trailing comma is not allowed here.
-          if !node.lefts.empty? && @current_type == :PARENTHESIS_RIGHT
-            multi_target_node_targets_append(node, implicit_rest_node(previous_token))
+          if !targets.nodes.empty? && (targets.rest.nil? || targets.rest_index > 0) && @current_type == :PARENTHESIS_RIGHT
+            multi_targets_append(targets, implicit_rest_node(previous_token))
             err_current(:parameter_wild_loose_comma)
             break
           end
 
           if @current_type == :PARENTHESIS_LEFT_GROUPING
-            param = parse_required_destructured_parameter
+            param = parse_required_destructured_parameter(depth + 1)
           elsif accept(:USTAR)
             star = previous_token
             value = nil
@@ -74,15 +76,13 @@ module Prism
             local_add_token(name, 1)
           end
 
-          multi_target_node_targets_append(node, param)
+          multi_targets_append(targets, param)
           break unless accept(:COMMA)
         end
 
         accept(:NEWLINE)
         expect(:PARENTHESIS_RIGHT, :expect_rparen_req_parameter)
-        multi_target_node_closing_set(node, previous_token)
-
-        node
+        multi_target_node(targets, lparen, previous_token)
       end
 
       # update_parameter_state: the order after the parameter that starts with
@@ -94,13 +94,18 @@ module Prism
 
         # Named parameters may follow optional ones, until something else.
         return [PARAMETERS_ORDER_AFTER_OPTIONAL, true] if current == PARAMETERS_ORDER_OPTIONAL && state == PARAMETERS_ORDER_NAMED
-        return [current, true] if current == PARAMETERS_ORDER_AFTER_OPTIONAL && state == PARAMETERS_ORDER_NAMED
 
-        if token.type == :USTAR && current == PARAMETERS_ORDER_AFTER_OPTIONAL
-          err_token(token, :parameter_star)
-          return [current, false]
-        elsif token.type == :UDOT_DOT_DOT && current >= PARAMETERS_ORDER_KEYWORDS_REST && current <= PARAMETERS_ORDER_AFTER_OPTIONAL
-          err_token(token, current == PARAMETERS_ORDER_AFTER_OPTIONAL ? :parameter_forwarding_after_rest : :parameter_order)
+        if current == PARAMETERS_ORDER_AFTER_OPTIONAL || current == PARAMETERS_ORDER_REST
+          return [current, true] if state == PARAMETERS_ORDER_NAMED
+
+          if state == PARAMETERS_ORDER_REST
+            err_token(token, :parameter_star)
+            return [current, false]
+          end
+        end
+
+        if token.type == :UDOT_DOT_DOT && current >= PARAMETERS_ORDER_KEYWORDS_REST && current <= PARAMETERS_ORDER_REST
+          err_token(token, current == PARAMETERS_ORDER_REST ? :parameter_forwarding_after_rest : :parameter_order)
           return [current, false]
         elsif current == PARAMETERS_ORDER_NOTHING_AFTER || state > current
           err_token(token, :parameter_order)
@@ -122,10 +127,10 @@ module Prism
 
           param = implicit_rest_node(previous_token)
           if params.rest.nil?
-            parameters_node_rest_set(params, param)
+            parameters_rest_set(params, param)
           else
             err_node(param, :parameter_splat_multi)
-            parameters_node_posts_append(params, param)
+            parameters_posts_append(params, param)
           end
         elsif @version < Options::VERSION_CRUBY_4_1 || order == PARAMETERS_ORDER_NOTHING_AFTER
           err_previous(:parameter_wild_loose_comma)
@@ -138,7 +143,7 @@ module Prism
                            accepts_blocks_in_defaults, in_block, diag_id_forwarding, depth)
         do_loop_stack_push(false)
 
-        params = parameters_node
+        params = Parameters.new
         order = PARAMETERS_ORDER_NONE
 
         loop do
@@ -147,12 +152,12 @@ module Prism
           case @current_type
           when :PARENTHESIS_LEFT_GROUPING
             order, = update_parameter_state(current_token, order)
-            param = parse_required_destructured_parameter
+            param = parse_required_destructured_parameter(depth + 1)
 
             if order > PARAMETERS_ORDER_AFTER_OPTIONAL
-              parameters_node_requireds_append(params, param)
+              parameters_requireds_append(params, param)
             else
-              parameters_node_posts_append(params, param)
+              parameters_posts_append(params, param)
             end
           when :UAMPERSAND, :AMPERSAND
             order, = update_parameter_state(current_token, order)
@@ -178,10 +183,10 @@ module Prism
             end
 
             if params.block.nil?
-              parameters_node_block_set(params, param)
+              parameters_block_set(params, param)
             else
               err_node(param, :parameter_block_multi)
-              parameters_node_posts_append(params, error_recovery_node_unexpected(param))
+              parameters_posts_append(params, error_recovery_node_unexpected(param))
             end
           when :UDOT_DOT_DOT
             err_current(diag_id_forwarding) unless allows_forwarding_parameters
@@ -195,12 +200,12 @@ module Prism
             if params.keyword_rest
               # The forwarding takes the keyword rest's place, which moves to
               # the posts.
-              parameters_node_posts_append(params, error_recovery_node_unexpected(params.keyword_rest))
+              parameters_posts_append(params, error_recovery_node_unexpected(params.keyword_rest))
               err_previous(:parameter_unexpected_fwd) if succeeded
               params.keyword_rest = nil
             end
 
-            parameters_node_keyword_rest_set(params, param)
+            parameters_keyword_rest_set(params, param)
           when :CLASS_VARIABLE, :IDENTIFIER, :CONSTANT, :INSTANCE_VARIABLE, :GLOBAL_VARIABLE, :METHOD_NAME
             lex
             if (id = FORMAL_ARGUMENT_ERRORS[@previous_type])
@@ -221,7 +226,7 @@ module Prism
               lex
 
               name_id = constant_id_location(name.start, name.end)
-              reads = before_3_4? ? @current_scope.locals.reads(name_id) : 0
+              reads = before_3_4? ? @locals.reads(name_id) : 0
 
               accepts_block_stack_push(true) if accepts_blocks_in_defaults
               value = parse_value_expression(binding_power, ACCEPTS_DO_BLOCK, :parameter_no_default, depth + 1)
@@ -229,10 +234,10 @@ module Prism
 
               param = optional_parameter_node(name, operator, value)
               flag_repeated_parameter(param) if repeated
-              parameters_node_optionals_append(params, param)
+              parameters_optionals_append(params, param)
 
               # A default that reads its own parameter is circular.
-              if before_3_4? && @current_scope.locals.reads(name_id) != reads
+              if before_3_4? && @locals.reads(name_id) != reads
                 err_token_content(name, :parameter_circular)
               end
 
@@ -244,9 +249,9 @@ module Prism
               flag_repeated_parameter(param) if repeated
 
               if order > PARAMETERS_ORDER_AFTER_OPTIONAL
-                parameters_node_requireds_append(params, param)
+                parameters_requireds_append(params, param)
               else
-                parameters_node_posts_append(params, param)
+                parameters_posts_append(params, param)
               end
             end
           when :LABEL
@@ -254,14 +259,13 @@ module Prism
             order, = update_parameter_state(current_token, order)
 
             context_push(:default_params)
-            lex
 
-            name = previous_token
+            name = current_token
             local = Token.new(name.type, name.start, name.end - 1)
 
-            upper = @encoding_changed ? @encoding.isupper_char(@source, local.start, local.end - local.start) : Encodings::UTF_8.isupper_char(@source, local.start, local.end - local.start)
             last = @source.getbyte(local.end - 1)
-            if upper
+            encoding = @encoding_changed ? @encoding : Encodings::UTF_8
+            if encoding.isupper_char(@source, local.start, local.end - local.start, @version)
               err(local.start, local.end, :argument_formal_constant)
             elsif last == 0x21 || last == 0x3F
               err_token_content(local, :invalid_local_variable_write)
@@ -269,15 +273,16 @@ module Prism
 
             repeated = parameter_name_check(local)
             local_add_token(local, 1)
+            lex
 
             case @current_type
-            when :COMMA, :PARENTHESIS_RIGHT, :PIPE
+            when :COMMA, :NEWLINE, :PARENTHESIS_RIGHT, :PIPE
               context_pop
 
               param = required_keyword_parameter_node(name)
               flag_repeated_parameter(param) if repeated
-              parameters_node_keywords_append(params, param)
-            when :SEMICOLON, :NEWLINE
+              parameters_keywords_append(params, param)
+            when :SEMICOLON
               context_pop
 
               if uses_parentheses
@@ -285,18 +290,18 @@ module Prism
               else
                 param = required_keyword_parameter_node(name)
                 flag_repeated_parameter(param) if repeated
-                parameters_node_keywords_append(params, param)
+                parameters_keywords_append(params, param)
               end
             else
               if token_begins_expression?(@current_type)
                 name_id = constant_id_location(local.start, local.end)
-                reads = before_3_4? ? @current_scope.locals.reads(name_id) : 0
+                reads = before_3_4? ? @locals.reads(name_id) : 0
 
                 accepts_block_stack_push(true) if accepts_blocks_in_defaults
                 value = parse_value_expression(binding_power, ACCEPTS_DO_BLOCK, :parameter_no_default_kw, depth + 1)
                 accepts_block_stack_pop if accepts_blocks_in_defaults
 
-                if before_3_4? && @current_scope.locals.reads(name_id) != reads
+                if before_3_4? && @locals.reads(name_id) != reads
                   err_token_content(local, :parameter_circular)
                 end
 
@@ -308,7 +313,7 @@ module Prism
               flag_repeated_parameter(param) if repeated
 
               context_pop
-              parameters_node_keywords_append(params, param)
+              parameters_keywords_append(params, param)
 
               parsing = false if @recovering
             end
@@ -334,10 +339,10 @@ module Prism
             flag_repeated_parameter(param) if repeated
 
             if params.rest.nil?
-              parameters_node_rest_set(params, param)
+              parameters_rest_set(params, param)
             else
               err_node(param, :parameter_splat_multi)
-              parameters_node_posts_append(params, param)
+              parameters_posts_append(params, param)
             end
           when :STAR_STAR, :USTAR_STAR
             previous_order = order
@@ -366,10 +371,10 @@ module Prism
             end
 
             if params.keyword_rest.nil?
-              parameters_node_keyword_rest_set(params, param)
+              parameters_keyword_rest_set(params, param)
             else
               err_node(param, :parameter_assoc_splat_multi)
-              parameters_node_posts_append(params, error_recovery_node_unexpected(param))
+              parameters_posts_append(params, error_recovery_node_unexpected(param))
             end
           else
             parse_parameters_handle_trailing_comma(params, order, in_block, allows_trailing_comma) if @previous_type == :COMMA
@@ -389,9 +394,9 @@ module Prism
         do_loop_stack_pop
 
         # No parameters: nil rather than an empty node.
-        return if params.location.nil? || params.start_offset == params.end_offset
+        return unless loc_present?(params.location)
 
-        params
+        parameters_node(params)
       end
 
       # token_newline_index: the line index the current token is on.
@@ -438,81 +443,65 @@ module Prism
         return if allow_indent && closing_column > opening_column
 
         warn(closing_token.start, closing_token.end, :indentation_mismatch, token_slice(closing_token),
-             token_slice(opening_token), opening_newline_index + @start_line)
+             token_slice(opening_token), line_number(opening_newline_index, @start_line))
       end
-
-      # The contexts each kind of rescue clause's statements are in:
-      # [rescue, else, ensure].
-      RESCUES_CONTEXTS = {
-        begin: %i[begin_rescue begin_else begin_ensure], block: %i[block_rescue block_else block_ensure],
-        class: %i[class_rescue class_else class_ensure], def: %i[def_rescue def_else def_ensure],
-        lambda: %i[lambda_rescue lambda_else lambda_ensure], module: %i[module_rescue module_else module_ensure],
-        sclass: %i[sclass_rescue sclass_else sclass_ensure]
-      }
 
       # parse_rescues: the rescue, else and ensure clauses and the end of
       # `parent_node`, a begin node. `opening` (or nil) is the token whose
-      # indentation the clauses should match; `type` is the kind of body.
-      def parse_rescues(opening_newline_index, opening, parent_node, type, depth)
-        rescue_context, else_context, ensure_context = RESCUES_CONTEXTS.fetch(type)
+      # indentation the clauses should match; `owner` is the context of the
+      # body they belong to.
+      def parse_rescues(opening_newline_index, opening, parent_node, owner, depth)
+        # The owner's terminators do not apply here, but its scope does.
+        context_push_scope_only(owner)
         current = nil
 
         while @current_type == :KEYWORD_RESCUE
           warn_indentation_mismatch(opening_newline_index, opening, false, false) if opening
+          accepts_block_stack_push(true)
           lex
 
-          rescue_clause = rescue_node(previous_token)
+          rescue_keyword = previous_token
+          exceptions = []
+          operator = NOT_PROVIDED
+          reference = nil
+          then_keyword = NOT_PROVIDED
+          statements = nil
 
-          case @current_type
-          when :EQUAL_GREATER
-            # `rescue => e` rescues StandardError.
-            lex
-            rescue_node_operator_set(rescue_clause, previous_token)
+          unless match?(:NEWLINE, :SEMICOLON, :KEYWORD_THEN)
+            context_push(:rescue_header)
 
-            reference = parse_expression(BINDING_POWER_INDEX, ACCEPTS_DO_BLOCK, :rescue_variable, depth + 1)
-            reference = parse_target(reference, false, false)
-
-            rescue_node_reference_set(rescue_clause, reference)
-          when :NEWLINE, :SEMICOLON, :KEYWORD_THEN
-            # No exceptions.
-          else
             if token_begins_expression?(@current_type) || @current_type == :USTAR
               loop do
-                expression = parse_starred_expression(BINDING_POWER_DEFINED, 0, :rescue_expression, depth + 1)
-                rescue_node_exceptions_append(rescue_clause, expression)
-
-                break if match?(:NEWLINE, :SEMICOLON, :KEYWORD_THEN)
-
-                if accept(:EQUAL_GREATER)
-                  rescue_node_operator_set(rescue_clause, previous_token)
-
-                  reference = parse_expression(BINDING_POWER_INDEX, ACCEPTS_DO_BLOCK, :rescue_variable, depth + 1)
-                  reference = parse_target(reference, false, false)
-
-                  rescue_node_reference_set(rescue_clause, reference)
-                  break
-                end
-
+                exceptions << parse_starred_expression(BINDING_POWER_DEFINED, 0, :rescue_expression, depth + 1)
                 break unless accept(:COMMA)
               end
             end
+
+            if accept(:EQUAL_GREATER)
+              operator = previous_token
+              reference = parse_expression(BINDING_POWER_INDEX, ACCEPTS_DO_BLOCK, :rescue_variable, depth + 1)
+              reference = parse_target(reference, false, false)
+            end
+
+            @recovering = false if @recovering && context_terminator?(:rescue_header, @current_type)
+            context_pop
           end
 
           if accept(:NEWLINE, :SEMICOLON)
-            rescue_clause.then_keyword_loc = previous_token.optional_location if accept(:KEYWORD_THEN)
+            then_keyword = previous_token if accept(:KEYWORD_THEN)
           else
             expect(:KEYWORD_THEN, :rescue_term)
-            rescue_clause.then_keyword_loc = previous_token.optional_location
+            then_keyword = previous_token
           end
 
           unless match?(:KEYWORD_ELSE, :KEYWORD_ENSURE, :KEYWORD_END)
-            accepts_block_stack_push(true)
-            statements = parse_statements(rescue_context, depth + 1)
-            rescue_node_statements_set(rescue_clause, statements) if statements
-
-            accepts_block_stack_pop
+            statements = parse_statements(:rescue, depth + 1)
             accept(:NEWLINE, :SEMICOLON)
           end
+
+          accepts_block_stack_pop
+
+          rescue_clause = rescue_node(rescue_keyword, exceptions, operator, reference, then_keyword, statements)
 
           if current.nil?
             begin_node_rescue_clause_set(parent_node, rescue_clause)
@@ -541,12 +530,11 @@ module Prism
           opening = else_keyword
 
           lex
-          accept(:NEWLINE, :SEMICOLON)
 
           else_statements = nil
           unless match?(:KEYWORD_END, :KEYWORD_ENSURE)
             accepts_block_stack_push(true)
-            else_statements = parse_statements(else_context, depth + 1)
+            else_statements = parse_statements(:rescue_else, depth + 1)
             accepts_block_stack_pop
 
             accept(:NEWLINE, :SEMICOLON)
@@ -564,12 +552,11 @@ module Prism
           ensure_keyword = current_token
 
           lex
-          accept(:NEWLINE, :SEMICOLON)
 
           ensure_statements = nil
           unless @current_type == :KEYWORD_END
             accepts_block_stack_push(true)
-            ensure_statements = parse_statements(ensure_context, depth + 1)
+            ensure_statements = parse_statements(:ensure, depth + 1)
             accepts_block_stack_pop
 
             accept(:NEWLINE, :SEMICOLON)
@@ -583,16 +570,18 @@ module Prism
           warn_indentation_mismatch(opening_newline_index, opening, false, false) if opening
           begin_node_end_keyword_set(parent_node, current_token)
         else
-          begin_node_end_keyword_set(parent_node, Token.new(:MISSING, @previous_end, @previous_end))
+          begin_node_end_keyword_set(parent_node, Token.new(:KEYWORD_END, @previous_end, @previous_end))
         end
+
+        context_pop
       end
 
-      # parse_rescues_implicit_begin: rescue clauses on a body without
-      # `begin` (a def, class, block, ...), from `start`.
-      def parse_rescues_implicit_begin(opening_newline_index, opening, start, statements, type, depth)
+      # parse_implicit_begin: rescue clauses on a body without `begin` (a
+      # def, class, block, ...), from `start`.
+      def parse_implicit_begin(opening_newline_index, opening, start, statements, owner, depth)
         node = begin_node(NOT_PROVIDED, statements)
 
-        parse_rescues(opening_newline_index, opening, node, type, depth + 1)
+        parse_rescues(opening_newline_index, opening, node, owner, depth + 1)
         node.start_offset = start
         # It ends at the current token, `end` or what stands for it.
         node.end_offset = @current_end
@@ -600,24 +589,42 @@ module Prism
         node
       end
 
+      # parse_body: the body of a class, module or def and its rescue
+      # clauses, nil when it is empty.
+      def parse_body(context, opening_newline_index, opening, depth)
+        statements = nil
+
+        unless match?(:KEYWORD_RESCUE, :KEYWORD_ENSURE, :KEYWORD_ELSE, :KEYWORD_END)
+          accepts_block_stack_push(true)
+          statements = parse_statements(context, depth)
+          accepts_block_stack_pop
+        end
+
+        lonely_else = (context == :def || context == :module) && @current_type == :KEYWORD_ELSE
+        if lonely_else || match?(:KEYWORD_RESCUE, :KEYWORD_ENSURE)
+          return parse_implicit_begin(opening_newline_index, opening, opening.start, statements, context, depth)
+        end
+
+        warn_indentation_mismatch(opening_newline_index, opening, false, false)
+        statements
+      end
+
       # parse_block_parameters: a block's or lambda's parameters and its
       # block locals after `;`.
       def parse_block_parameters(allows_trailing_comma, opening, is_lambda_literal, accepts_blocks_in_defaults, depth)
         parameters = nil
         unless @current_type == :SEMICOLON
-          context_push(:block_parameters) unless is_lambda_literal
+          context_push(is_lambda_literal ? :lambda_parameters : :block_parameters)
           parameters = parse_parameters(is_lambda_literal ? BINDING_POWER_DEFINED : BINDING_POWER_INDEX,
                                         false, allows_trailing_comma, false, accepts_blocks_in_defaults, true,
                                         is_lambda_literal ? :argument_no_forwarding_ellipses_lambda : :argument_no_forwarding_ellipses_block,
                                         depth + 1)
-          context_pop unless is_lambda_literal
+          context_pop
         end
 
-        block_parameters = block_parameters_node(parameters, opening)
-        return block_parameters unless opening.provided?
-
-        accept(:NEWLINE)
-        return block_parameters unless accept(:SEMICOLON)
+        locals = []
+        accept(:NEWLINE) if opening.provided?
+        return block_parameters_node(parameters, opening, locals) unless opening.provided? && accept(:SEMICOLON)
 
         loop do
           if (id = FORMAL_ARGUMENT_ERRORS[@current_type])
@@ -634,11 +641,11 @@ module Prism
           local = block_local_variable_node(name)
           flag_repeated_parameter(local) if repeated
 
-          block_parameters_node_append_local(block_parameters, local)
+          locals << local
           break unless accept(:COMMA)
         end
 
-        block_parameters
+        block_parameters_node(parameters, opening, locals)
       end
 
       # outer_scope_using_numbered_parameters_p
@@ -682,7 +689,7 @@ module Prism
               err_node(node, :numbered_parameter_outer_block)
             elsif @current_scope.parameters.anybits?(Scope::NUMBERED_INNER)
               err_node(node, :numbered_parameter_inner_block)
-            elsif numbered_parameter?(node.start_offset, node.end_offset)
+            else
               numbered_parameter = [numbered_parameter, @source.getbyte(node.start_offset + 1) - 0x30].max
             end
           when ItLocalVariableReadNode
@@ -727,7 +734,7 @@ module Prism
         if accept(:PIPE)
           block_parameters_opening = previous_token
           if @current_type == :PIPE
-            block_parameters = block_parameters_node(nil, block_parameters_opening)
+            block_parameters = block_parameters_node(nil, block_parameters_opening, [])
             @command_start = true
             lex
           else
@@ -748,7 +755,7 @@ module Prism
             statements = parse_statements(:block_keywords, depth + 1) unless match?(:KEYWORD_RESCUE, :KEYWORD_ELSE, :KEYWORD_ENSURE)
 
             if match?(:KEYWORD_RESCUE, :KEYWORD_ENSURE)
-              statements = parse_rescues_implicit_begin(0, nil, opening.start, statements, :block, depth + 1)
+              statements = parse_implicit_begin(0, nil, opening.start, statements, :block_keywords, depth + 1)
             end
           end
 
@@ -761,11 +768,35 @@ module Prism
           expect_opening(:BRACE_RIGHT, :block_term_brace, opening)
         end
 
-        locals = locals_order(@current_scope.locals, scope_toplevel?)
+        locals = locals_order(scope_toplevel?)
         parameters = parse_blocklike_parameters(block_parameters, opening, previous_token)
 
         scope_pop
         block_node(locals, opening, parameters, statements, previous_token)
+      end
+
+      # parse_unexpected_command_block: a brace block after a command argument
+      # inside parentheses or brackets (`foo(bar 1 { })`), which is an error.
+      # Only a super keeps the block.
+      def parse_unexpected_command_block(node, depth)
+        block = parse_block(depth)
+        err_node(block, :argument_unexpected_block)
+
+        return unless node.is_a?(SuperNode) && node.block.nil?
+
+        node.block = block
+        node.end_offset = block.end_offset
+      end
+
+      # parse_range: a beginless range, after its operator.
+      def parse_range(flags, depth)
+        operator = previous_token
+        right = parse_expression(BINDING_POWERS[operator.type].left, flags & ACCEPTS_DO_BLOCK,
+                                 :expect_expression_after_operator, depth + 1)
+
+        err_current(:unexpected_range_operator) if match?(:DOT_DOT, :DOT_DOT_DOT)
+
+        range_node(nil, operator, right)
       end
 
       # Tokens that may start a call's arguments though they begin no
@@ -777,164 +808,173 @@ module Prism
       ARGUMENT_DELIMITERS = %i[PARENTHESIS_LEFT PARENTHESIS_LEFT_GROUPING PARENTHESIS_LEFT_PARENTHESES BRACKET_LEFT
                                BRACKET_LEFT_ARRAY].freeze
 
-      # parse_arguments_list: a call's arguments, with or without
-      # parentheses, and with `full_arguments` its block; whether any were
-      # found. `full_arguments` is false only for `yield`, whose arguments
-      # take neither a block argument nor a trailing comma.
-      def parse_arguments_list(arguments, full_arguments, flags, depth)
+      # parse_delimited_arguments_flags: the flags for arguments between
+      # delimiters, where `foo bar do end` is an argument from 3.4 on (as an
+      # index only up to 4.0).
+      def parse_delimited_arguments_flags(flags, index)
+        if @version >= Options::VERSION_CRUBY_3_4 && (!index || @version <= Options::VERSION_CRUBY_4_0)
+          flags | ACCEPTS_DO_BLOCK
+        else
+          flags & ~ACCEPTS_DO_BLOCK
+        end
+      end
+
+      # parse_paren_args: arguments between parentheses, after the opening one.
+      def parse_paren_args(arguments, full_arguments, flags, depth)
+        arguments.opening_loc = previous_token.location
+
+        unless accept(:PARENTHESIS_RIGHT)
+          parse_arguments(arguments, full_arguments, :PARENTHESIS_RIGHT, parse_delimited_arguments_flags(flags, false), depth + 1)
+
+          err_previous(:expect_argument, token_human(@current_type)) if !full_arguments && @previous_type == :COMMA
+
+          unless accept(:PARENTHESIS_RIGHT)
+            err_current(:argument_term_paren, token_human(@current_type))
+            @previous_start = @previous_end
+            @previous_type = :MISSING
+          end
+        end
+
+        arguments.closing_loc = previous_token.location
+      end
+
+      # parse_command_args: arguments without parentheses; returns the
+      # reduction of a sole argument.
+      def parse_command_args(arguments, full_arguments, flags, depth)
+        # The command arguments' frame accepts no block, so that a `do`
+        # after them binds to this command. As parse.y's `command_args`, it
+        # goes under the frame that the lexer pushed for a delimiter that
+        # starts the first argument.
+        lookahead_delimiter = match?(*ARGUMENT_DELIMITERS)
+        accepts_block_stack_pop if lookahead_delimiter
+        accepts_block_stack_push(false)
+        accepts_block_stack_push(true) if lookahead_delimiter
+
+        argument_kind = parse_arguments(arguments, full_arguments, :EOF, flags, depth + 1)
+
+        # A trailing comma, unless a semicolon follows.
+        if @previous_type == :COMMA && @current_type != :SEMICOLON
+          err_previous(:expect_argument, token_human(@current_type))
+        end
+
+        # The same for the frame of a brace block after the arguments.
+        lookahead_brace = match?(:BRACE_LEFT, :BRACE_LEFT_ARGUMENT)
+        accepts_block_stack_pop if lookahead_brace
+        accepts_block_stack_pop
+        accepts_block_stack_push(true) if lookahead_brace
+
+        argument_kind
+      end
+
+      # parse_arguments_list: a call's arguments, with or without parentheses,
+      # and its block; whether any were found. `kind` is what they belong to:
+      # :method, :super or :yield, whose arguments take neither a block nor a
+      # trailing comma. `arguments.kind` is the reduction of the call.
+      def parse_arguments_list(arguments, kind, flags, depth)
+        full_arguments = kind != :yield
         return false unless token_begins_expression?(@current_type) || match?(*ARGUMENTS_LIST_STARTS)
 
         found = false
-        parsed_command_args = false
 
         if accept(:PARENTHESIS_LEFT)
           found = true
-          arguments.opening_loc = previous_token.location
-
-          if accept(:PARENTHESIS_RIGHT)
-            arguments.closing_loc = previous_token.location
-          else
-            parse_arguments(arguments, full_arguments, :PARENTHESIS_RIGHT, flags & ~ACCEPTS_DO_BLOCK, depth + 1)
-
-            if !full_arguments && @previous_type == :COMMA
-              err_previous(:expect_argument, Tokens::HUMAN.fetch(@current_type))
-            end
-
-            unless accept(:PARENTHESIS_RIGHT)
-              err_current(:argument_term_paren, Tokens::HUMAN.fetch(@current_type))
-              @previous_start = @previous_end
-              @previous_type = :MISSING
-            end
-
-            arguments.closing_loc = previous_token.location
-          end
-        elsif flags.anybits?(ACCEPTS_COMMAND_CALL) && (token_begins_expression?(@current_type) || match?(:USTAR, :USTAR_STAR, :UAMPERSAND)) &&
-              @current_type != :BRACE_LEFT
+          parse_paren_args(arguments, full_arguments, flags, depth)
+        elsif flags.anybits?(ACCEPTS_COMMAND_CALL) && token_begins_argument?(@current_type) && @current_type != :BRACE_LEFT
           found = true
-          parsed_command_args = true
+          argument_kind = parse_command_args(arguments, full_arguments, 0, depth)
+          arguments.kind = :command if !arguments.list.empty? || (full_arguments && arguments.block)
 
-          # The command arguments' frame accepts no block, so that a `do`
-          # after them binds to this command. As parse.y's `command_args`, it
-          # goes under the frame that the lexer pushed for a delimiter that
-          # starts the first argument.
-          lookahead_delimiter = match?(*ARGUMENT_DELIMITERS)
-          accepts_block_stack_pop if lookahead_delimiter
-          accepts_block_stack_push(false)
-          accepts_block_stack_push(true) if lookahead_delimiter
-
-          parse_arguments(arguments, full_arguments, :EOF, flags, depth + 1)
-
-          # A trailing comma, unless a semicolon follows.
-          if @previous_type == :COMMA && @current_type != :SEMICOLON
-            err_previous(:expect_argument, Tokens::HUMAN.fetch(@current_type))
-          end
-
-          # The same for the frame of a brace block after the arguments.
-          lookahead_brace = match?(:BRACE_LEFT, :BRACE_LEFT_ARGUMENT)
-          accepts_block_stack_pop if lookahead_brace
-          accepts_block_stack_pop
-          accepts_block_stack_push(true) if lookahead_brace
-        end
-
-        if full_arguments
-          block = nil
-
-          if accept(:BRACE_LEFT, :BRACE_LEFT_ARGUMENT)
-            found = true
-            block = parse_block(depth + 1)
-            arguments_validate_block(arguments, block)
-          elsif accepts_block_stack? && accept(:KEYWORD_DO)
-            found = true
-            block = parse_block(depth + 1)
-          elsif parsed_command_args && accepts_block_stack? && flags.anybits?(ACCEPTS_DO_BLOCK) && accept(:KEYWORD_DO_BLOCK)
-            found = true
-            block = parse_block(depth + 1)
-          end
-
-          if block
-            if arguments.block.nil? && !arguments.has_forwarding
-              arguments.block = block
-            else
-              err_node(block, :argument_block_multi)
-
-              if arguments.block
-                arguments.arguments ||= arguments_node
-                arguments_node_arguments_append(arguments.arguments, arguments.block)
-              end
-              arguments.block = block
-            end
+          # A `do` block after an argument that is a command with a brace
+          # block (`foo bar { } do end`).
+          if argument_kind == :brace_command && @current_type == :KEYWORD_DO_BLOCK
+            accepts = accepts_block_stack?
+            flags &= ~ACCEPTS_DO_BLOCK if accepts
+            arguments.kind = :brace_command if accepts || kind != :method
           end
         end
 
+        found = true if full_arguments && parse_arguments_list_block(arguments, kind, flags, depth)
         found
       end
 
-      # The contexts a return sees through (:pass), may be in (:valid), may
-      # not be in (:invalid), or that make it one in a singleton class body.
+      # The block of parse_arguments_list; whether there is one.
+      def parse_arguments_list_block(arguments, kind, flags, depth)
+        block = nil
+        has_command = arguments.kind != :default
+
+        if kind == :method && has_command && accept(:BRACE_LEFT_ARGUMENT)
+          arguments.kind = :brace_command
+          block = parse_block(depth + 1)
+        elsif accept(:BRACE_LEFT)
+          block = parse_block(depth + 1)
+          arguments.kind = has_command ? error_recovery_block_call_kind : :default
+          arguments_validate_block(arguments, block)
+        elsif !has_command && accept(:KEYWORD_DO)
+          block = parse_block(depth + 1)
+        elsif has_command && flags.anybits?(ACCEPTS_DO_BLOCK) && accept(:KEYWORD_DO_BLOCK)
+          arguments.kind = :block_call
+          block = parse_block(depth + 1)
+        end
+        return false if block.nil?
+
+        if arguments.block || arguments.has_forwarding
+          err_node(block, :argument_block_multi)
+          parse_arguments_append(arguments, arguments.block) if arguments.block
+        end
+        arguments.block = block
+        true
+      end
+
+      # The contexts a return may be in (:valid), may not be in (:invalid), or
+      # that make it one in a singleton class body; it sees through the rest.
       RETURN_CONTEXTS = {
-        begin_else: :pass, begin_ensure: :pass, begin_rescue: :pass, begin: :pass, case_in: :pass, case_when: :pass,
-        default_params: :pass, defined: :pass, else: :pass, elsif: :pass, embexpr: :pass, for_index: :pass, for: :pass,
-        if: :pass, loop_predicate: :pass, main: :pass, multi_target: :pass, parens: :pass, postexe: :pass,
-        predicate: :pass, preexe: :pass, rescue_modifier: :pass, ternary: :pass, unless: :pass, until: :pass, while: :pass,
-        sclass_else: :sclass, sclass_ensure: :sclass, sclass_rescue: :sclass, sclass: :sclass,
-        class_else: :invalid, class_ensure: :invalid, class_rescue: :invalid, class: :invalid,
-        module_else: :invalid, module_ensure: :invalid, module_rescue: :invalid, module: :invalid,
-        block_braces: :valid, block_else: :valid, block_ensure: :valid, block_keywords: :valid, block_rescue: :valid,
-        block_parameters: :valid, def_else: :valid, def_ensure: :valid, def_params: :valid, def_rescue: :valid,
-        def: :valid, lambda_braces: :valid, lambda_do_end: :valid, lambda_else: :valid, lambda_ensure: :valid,
-        lambda_rescue: :valid
+        sclass: :sclass, class: :invalid, module: :invalid,
+        block_braces: :valid, block_keywords: :valid, block_parameters: :valid, def_params: :valid, def: :valid,
+        lambda_braces: :valid, lambda_do_end: :valid, lambda_parameters: :valid
       }
 
-      # parse_return: an error for a return in a class or module body, or
-      # from 3.4 in a singleton class body.
-      def parse_return(node)
-        in_sclass = false
-        @contexts.reverse_each do |context|
-          case RETURN_CONTEXTS.fetch(context)
-          when :sclass then in_sclass = true
+      # ensure_valid_return: an error for a return in a class or module body,
+      # or from 3.4 in a singleton class body outside a method.
+      def ensure_valid_return(node)
+        (@contexts.size - 1).downto(0) do |index|
+          case RETURN_CONTEXTS[@contexts[index]]
+          when :valid then return
           when :invalid
             err_node(node, :return_invalid)
             return
-          when :valid then return
+          when :sclass
+            err_node(node, :return_invalid) if @version >= Options::VERSION_CRUBY_3_4 && !context_def?(index - 1)
+            return
           end
         end
-        err_node(node, :return_invalid) if in_sclass && @version >= Options::VERSION_CRUBY_3_4
       end
 
-      # The contexts a block exit may be in (:valid), may not be in unless a
-      # while or until modifier follows (:invalid), or sees through. END's
-      # body (:postexe) takes one only before 4.1 (#20409).
+      # The contexts a block exit may be in (:valid) or may not be in unless
+      # a while or until modifier follows (:invalid); it sees through the
+      # rest. END's body (:postexe) takes one only before 4.1 (#20409).
       BLOCK_EXIT_CONTEXTS = {
-        block_braces: :valid, block_keywords: :valid, block_else: :valid, block_ensure: :valid,
-        block_parameters: :valid, block_rescue: :valid, defined: :valid, for: :valid, lambda_braces: :valid,
-        lambda_do_end: :valid, lambda_else: :valid, lambda_ensure: :valid, lambda_rescue: :valid,
-        loop_predicate: :valid, postexe: :postexe, until: :valid, while: :valid,
-        def: :invalid, def_params: :invalid, def_else: :invalid, def_ensure: :invalid, def_rescue: :invalid,
-        main: :invalid, preexe: :invalid, sclass: :invalid, sclass_else: :invalid, sclass_ensure: :invalid,
-        sclass_rescue: :invalid
+        block_braces: :valid, block_keywords: :valid, block_parameters: :valid, defined: :valid, for: :valid,
+        for_index: :valid, lambda_braces: :valid, lambda_do_end: :valid, lambda_parameters: :valid,
+        loop_predicate: :valid, until: :valid, while: :valid, postexe: :postexe,
+        def: :invalid, def_params: :invalid, main: :invalid, preexe: :invalid, sclass: :invalid
       }
 
-      # parse_block_exit: a break, next or redo outside a block may still be
+      # ensure_valid_jump: a break, next or redo outside a block may still be
       # valid inside a while or until modifier, so it waits in the block
       # exits.
-      def parse_block_exit(node)
+      def ensure_valid_jump(node)
         @contexts.reverse_each do |context|
-          case BLOCK_EXIT_CONTEXTS[context]
-          when :valid then return
-          when :postexe
-            return if @version < Options::VERSION_CRUBY_4_1
+          type = BLOCK_EXIT_CONTEXTS[context]
+          next if type.nil?
+          return if type == :valid || (type == :postexe && @version < Options::VERSION_CRUBY_4_1)
 
-            @current_block_exits << node
-            return
-          when :invalid
-            @current_block_exits << node
-            return
-          end
+          @current_block_exits << node unless @contexts.include?(:defined)
+          return
         end
       end
 
       # push_block_exits: a new list of block exits; returns the one before.
-      def push_block_exits(current_block_exits)
+      def push_block_exits(current_block_exits = [])
         previous_block_exits = @current_block_exits
         @current_block_exits = current_block_exits
         previous_block_exits
@@ -954,18 +994,10 @@ module Prism
         @current_block_exits = previous_block_exits
       end
 
-      # pop_block_exits: a while or until modifier makes the block exits
-      # valid; otherwise they move to the list around, or are errors at the
-      # top.
+      # pop_block_exits: the block exits left move to the list around.
       def pop_block_exits(previous_block_exits)
-        if match?(:KEYWORD_WHILE_MODIFIER, :KEYWORD_UNTIL_MODIFIER)
-          @current_block_exits = previous_block_exits
-        elsif previous_block_exits
-          previous_block_exits.concat(@current_block_exits)
-          @current_block_exits = previous_block_exits
-        else
-          flush_block_exits(previous_block_exits)
-        end
+        previous_block_exits.concat(@current_block_exits)
+        @current_block_exits = previous_block_exits
       end
 
       # parse_predicate: an if's or unless's predicate and what closes it;
@@ -994,22 +1026,17 @@ module Prism
         previous_block_exits = push_block_exits([])
 
         keyword = previous_token
-        then_keyword = NOT_PROVIDED
-
-        predicate, then_keyword = parse_predicate(BINDING_POWER_MODIFIER + 1, context, then_keyword, depth + 1)
+        predicate, then_keyword = parse_predicate(BINDING_POWER_COMPOSITION, context, NOT_PROVIDED, depth + 1)
         statements = nil
 
         unless match?(:KEYWORD_ELSIF, :KEYWORD_ELSE, :KEYWORD_END)
-          accepts_block_stack_push(true)
           statements = parse_statements(context, depth + 1)
-          accepts_block_stack_pop
           accept(:NEWLINE, :SEMICOLON)
         end
 
-        end_keyword = NOT_PROVIDED
         parent =
           if context == :if
-            if_node(keyword, predicate, then_keyword, statements, nil, end_keyword)
+            if_node(keyword, predicate, then_keyword, statements, nil, NOT_PROVIDED)
           else
             unless_node(keyword, predicate, then_keyword, statements)
           end
@@ -1024,14 +1051,12 @@ module Prism
             elsif_keyword = current_token
             lex
 
-            elsif_predicate, then_keyword = parse_predicate(BINDING_POWER_MODIFIER + 1, :elsif, then_keyword, depth + 1)
-            accepts_block_stack_push(true)
+            elsif_predicate, then_keyword = parse_predicate(BINDING_POWER_COMPOSITION, :elsif, then_keyword, depth + 1)
 
             elsif_statements = parse_statements(:elsif, depth + 1)
-            accepts_block_stack_pop
             accept(:NEWLINE, :SEMICOLON)
 
-            elsif_node = if_node(elsif_keyword, elsif_predicate, then_keyword, elsif_statements, nil, end_keyword)
+            elsif_node = if_node(elsif_keyword, elsif_predicate, then_keyword, elsif_statements, nil, NOT_PROVIDED)
             current.subsequent = elsif_node
             current = elsif_node
           end
@@ -1044,9 +1069,7 @@ module Prism
           lex
           else_keyword = previous_token
 
-          accepts_block_stack_push(true)
           else_statements = parse_statements(:else, depth + 1)
-          accepts_block_stack_pop
 
           accept(:NEWLINE, :SEMICOLON)
           warn_indentation_mismatch(opening_newline_index, else_keyword, false, false)

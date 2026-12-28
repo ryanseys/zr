@@ -9,7 +9,65 @@ module Prism
   module Ruby
     # pm_arguments_t: a call's arguments with the parentheses or brackets
     # around them and its block, as parse_arguments_list fills them in.
-    Arguments = Struct.new(:opening_loc, :arguments, :closing_loc, :block, :has_forwarding)
+    # `list` has the arguments from `list_start` to `list_end`, and `kind` is
+    # the reduction that the call is (see Parser#reduction).
+    class Arguments
+      attr_accessor :opening_loc, :list, :list_start, :list_end, :list_flags, :closing_loc, :block, :has_forwarding, :kind
+
+      def initialize
+        @opening_loc = nil
+        @list = []
+        @list_start = 0
+        @list_end = 0
+        @list_flags = 0
+        @closing_loc = nil
+        @block = nil
+        @has_forwarding = false
+        @kind = :default
+      end
+    end
+
+    # pm_multi_targets_t: the targets of a multiple assignment, and which of
+    # them is the first splat.
+    class MultiTargets
+      attr_reader :nodes
+      attr_accessor :rest, :rest_index
+
+      def initialize
+        @nodes = []
+        @rest = nil
+        @rest_index = 0
+      end
+    end
+
+    # pm_parameters_t: the parameters read so far.
+    class Parameters
+      attr_reader :requireds, :optionals, :posts, :keywords
+      attr_accessor :location, :rest, :keyword_rest, :block
+
+      def initialize
+        @location = 0
+        @requireds = []
+        @optionals = []
+        @rest = nil
+        @posts = []
+        @keywords = []
+        @keyword_rest = nil
+        @block = nil
+      end
+    end
+
+    # pm_statements_t: the statements read so far.
+    class Statements
+      attr_reader :nodes
+      attr_accessor :location, :flags
+
+      def initialize
+        @nodes = []
+        @location = 0
+        @flags = 0
+      end
+    end
 
     # prism.c's node functions: the checks on nodes, and one method per
     # pm_*_node_create and its setters. A node gets its id when it is made,
@@ -39,6 +97,11 @@ module Prism
 
       # The id PM_NODE_INIT gives the next node.
       def next_node_id = @node_id += 1
+
+      # pm_location_join: the location over two.
+      def join_locations(left, right)
+        loc([left >> 32, right >> 32].min, [loc_end(left), loc_end(right)].max)
+      end
 
       # A location packed as `(start << 32) | length`.
       def loc(start, finish) = Mutation::Location.pack(start, finish)
@@ -103,6 +166,7 @@ module Prism
       def warn_token_content(token, id) = warn_token(token, id, token_slice(token))
 
       def token_slice(token) = @source.byteslice(token.start, token.end - token.start)
+      def location_slice(location) = @source.byteslice(location >> 32, location & 0xFFFF_FFFF)
       def node_slice(node) = @source.byteslice(node.start_offset, node.end_offset - node.start_offset)
 
       def command_line_e? = command_line?(Options::COMMAND_LINE["e"])
@@ -114,8 +178,9 @@ module Prism
 
       # pm_check_value_expression: the node that makes `node` no value (a
       # return, break, next, redo, retry or `=>` match on every path), or
-      # nil.
-      def check_value_expression(node)
+      # nil. `value_used` is false for a statement whose value is not used,
+      # where a write to a local is no use of it.
+      def check_value_expression(node, value_used = true)
         void_node = nil
         # Bug #21669: from 4.1, the check sees every branch.
         thorough = @version >= Options::VERSION_CRUBY_4_1
@@ -127,50 +192,74 @@ module Prism
           when MatchPredicateNode
             return
           when BeginNode
-            if node.ensure_clause
-              if node.rescue_clause && (value = check_value_expression(node.rescue_clause))
-                return value
-              end
-              if node.statements && (value = check_value_expression(node.statements))
-                return value
-              end
-
-              node = node.ensure_clause
-            elsif node.rescue_clause
+            if node.rescue_clause
+              rescue_void = nil
               if node.else_clause.nil? || !thorough
-                return if node.statements.nil?
-
-                value = check_value_expression(node.statements)
-                return if value.nil?
-
-                void_node ||= value
+                rescue_void = check_value_expression(node.statements, value_used)
+                if rescue_void.nil?
+                  node = node.ensure_clause
+                  next
+                end
               end
 
+              rescue_has_value = false
               rescue_clause = node.rescue_clause
               until rescue_clause.nil?
-                if check_value_expression(rescue_clause.statements).nil?
-                  return if thorough
-
-                  void_node = nil
+                if check_value_expression(rescue_clause.statements, value_used).nil?
+                  rescue_has_value = true
                   break
                 end
                 rescue_clause = rescue_clause.subsequent
               end
 
-              return void_node if node.else_clause.nil?
-
-              node = node.else_clause
-              if thorough && (value = check_value_expression(node))
-                return value
+              if rescue_has_value && thorough
+                node = node.ensure_clause
+                next
               end
+
+              if node.else_clause
+                value = check_value_expression(node.else_clause, value_used)
+                if value
+                  return void_node || rescue_void || value if !thorough && !rescue_has_value
+
+                  return value
+                end
+              elsif !rescue_has_value && rescue_void
+                return void_node || rescue_void
+              end
+
+              node = node.ensure_clause
+            elsif node.ensure_clause
+              value = check_value_expression(node.statements, value_used)
+              return value if value
+
+              node = node.ensure_clause
             else
               node = node.statements
             end
+          when RescueModifierNode
+            return if @version < Options::VERSION_CRUBY_3_4
+
+            # `a rescue b rescue c` nests in the expression.
+            body = node.expression
+            handlers = []
+            while body.is_a?(RescueModifierNode)
+              handlers << body.rescue_expression
+              body = body.expression
+            end
+
+            value = check_value_expression(body, value_used)
+            return if value.nil?
+
+            void_node ||= value
+            return if handlers.reverse_each.any? { |handler| check_value_expression(handler, value_used).nil? }
+
+            node = node.rescue_expression
           when CaseNode, CaseMatchNode
             return if !thorough || node.else_clause.nil?
 
             node.conditions.each do |condition|
-              value = check_value_expression(condition.statements)
+              value = check_value_expression(condition.statements, value_used)
               return if value.nil?
 
               void_node ||= value
@@ -181,15 +270,18 @@ module Prism
           when ParenthesesNode
             node = node.body
           when StatementsNode
-            if thorough && (statement = node.body.find { |body_part| VOID_VALUE_NODES.include?(body_part.class) })
-              return void_node || statement
+            if thorough
+              node.body[0...-1].each do |statement|
+                value = check_value_expression(statement, false)
+                return value if value
+              end
             end
 
             node = node.body.last
           when IfNode
             return if node.statements.nil? || node.subsequent.nil?
 
-            value = check_value_expression(node.statements)
+            value = check_value_expression(node.statements, value_used)
             return if value.nil?
 
             void_node ||= value
@@ -197,7 +289,7 @@ module Prism
           when UnlessNode
             return if node.statements.nil? || node.else_clause.nil?
 
-            value = check_value_expression(node.statements)
+            value = check_value_expression(node.statements, value_used)
             return if value.nil?
 
             void_node ||= value
@@ -206,9 +298,7 @@ module Prism
             # The left operand was checked when the node was made.
             return
           when LocalVariableWriteNode
-            scope = @current_scope
-            node.depth.times { scope = scope.previous }
-            scope.locals.read(constant_id_of(node.name))
+            @locals.read(constant_id_of(node.name)) if value_used
             return
           else
             return
@@ -233,7 +323,7 @@ module Prism
         type =
           case node
           when BackReferenceReadNode, ClassVariableReadNode, GlobalVariableReadNode, InstanceVariableReadNode,
-               LocalVariableReadNode, NumberedReferenceReadNode
+               ItLocalVariableReadNode, LocalVariableReadNode, NumberedReferenceReadNode
             "a variable"
           when CallNode
             if node.call_operator_loc.nil? && loc_present?(node.message_loc)
@@ -257,10 +347,26 @@ module Prism
         warn_node(node, :void_statement, type) if type
       end
 
+      # pm_void_statement_check_unwrap: the check on the statement whose value
+      # plain begin/end blocks and parentheses pass on.
+      def void_statement_check_unwrap(node)
+        case node
+        when BeginNode
+          return if node.statements.nil? || node.rescue_clause || node.else_clause || node.ensure_clause
+
+          void_statement_check_unwrap(node.statements.body.last)
+        when ParenthesesNode
+          body = node.body
+          void_statement_check(body.body[0]) if body.is_a?(StatementsNode) && body.body.size == 1
+        else
+          void_statement_check(node)
+        end
+      end
+
       # pm_void_statements_check
       def void_statements_check(node, last_value)
         body = node.body
-        (last_value ? body.size - 1 : body.size).times { |index| void_statement_check(body[index]) }
+        (last_value ? body.size - 1 : body.size).times { |index| void_statement_check_unwrap(body[index]) }
       end
 
       # pm_parser_warn_conditional_predicate_literal
@@ -297,29 +403,42 @@ module Prism
         warn_node(node, @version <= Options::VERSION_CRUBY_3_3 ? :equal_in_conditional_3_3 : :equal_in_conditional)
       end
 
+      # pm_conditional_predicate_statements: the statements a predicate's
+      # parentheses or plain begin/end hold.
+      def conditional_predicate_statements(node)
+        case node
+        when ParenthesesNode
+          node.body if node.body.is_a?(StatementsNode)
+        when BeginNode
+          node.statements if node.rescue_clause.nil? && node.else_clause.nil? && node.ensure_clause.nil?
+        end
+      end
+
       # pm_conditional_predicate: in a predicate, a range is a flip-flop and
       # a regexp matches $_, and literals cause warnings. `type` is
       # :conditional, :flip_flop or :not. The C changes a node's type in
       # place; this returns the node to use in its place.
-      def conditional_predicate(node, type)
+      def conditional_predicate(predicate, type)
+        node = predicate
+        parent = nil
+        allow_flip_flop = true
+
+        while (statements = conditional_predicate_statements(node))
+          allow_flip_flop = false unless statements_node_single_expression?(statements)
+          parent = statements.body
+          node = parent.last
+        end
+
         case node
         when AndNode, OrNode
           node.left = conditional_predicate(node.left, :conditional)
           node.right = conditional_predicate(node.right, :conditional)
-        when ParenthesesNode
-          body = node.body
-          if body.is_a?(StatementsNode) && body.body.size == 1
-            body.body[0] = conditional_predicate(body.body[0], type)
-          end
-        when BeginNode
-          statements = node.statements
-          if statements && statements.body.size == 1
-            statements.body[0] = conditional_predicate(statements.body[0], type)
-          end
         when RangeNode
-          node.left = conditional_predicate(node.left, :flip_flop) if node.left
-          node.right = conditional_predicate(node.right, :flip_flop) if node.right
-          return retype(node, FlipFlopNode)
+          if allow_flip_flop
+            node.left = conditional_predicate(node.left, :flip_flop) if node.left
+            node.right = conditional_predicate(node.right, :flip_flop) if node.right
+            node = retype(node, FlipFlopNode)
+          end
         when RegularExpressionNode
           node = retype(node, MatchLastLineNode)
           warn_conditional_predicate_literal(node, type, :literal_in_condition_default, "regex ") unless command_line_e?
@@ -327,7 +446,7 @@ module Prism
           node = retype(node, InterpolatedMatchLastLineNode)
           warn_conditional_predicate_literal(node, type, :literal_in_condition_verbose, "regex ") unless command_line_e?
         when IntegerNode
-          if type == :flip_flop
+          if type == :flip_flop && parent.nil?
             warn_node(node, :integer_in_flip_flop) unless command_line_e?
           else
             warn_conditional_predicate_literal(node, type, :literal_in_condition_verbose, "")
@@ -342,7 +461,11 @@ module Prism
              LocalVariableWriteNode, MultiWriteNode
           conditional_predicate_warn_write_literal(node.value)
         end
-        node
+
+        return node if parent.nil?
+
+        parent[-1] = node
+        predicate
       end
 
       # A node as another type with the same fields, as the C changes a
@@ -359,7 +482,7 @@ module Prism
           return finish
         end
         return loc_end(closing) if closing
-        return arguments.arguments.end_offset if arguments.arguments
+        return arguments.list_end unless arguments.list.empty?
         return loc_end(arguments.opening_loc) if loc_present?(arguments.opening_loc)
 
         nil
@@ -368,8 +491,8 @@ module Prism
       # pm_arguments_validate_block: a brace block cannot attach to a call
       # whose arguments have no parentheses.
       def arguments_validate_block(arguments, block)
-        return if arguments.arguments.nil? || loc_present?(arguments.closing_loc)
-        return if arguments.arguments.arguments.size == 1 && arguments.arguments.arguments[0].is_a?(ParenthesesNode)
+        return if arguments.list.empty? || loc_present?(arguments.closing_loc)
+        return if arguments.list.size == 1 && arguments.list[0].is_a?(ParenthesesNode)
 
         err_node(block, :argument_unexpected_block)
       end
@@ -392,8 +515,10 @@ module Prism
         flags = 0
         return flags unless closing.type == :REGEXP_END
 
+        # A newline as the closing delimiter can be two bytes.
+        delimiter = @source.byteslice(closing.start, 2) == "\r\n" && closing.end - closing.start >= 2 ? 2 : 1
         unknown = "".b
-        ((closing.start + 1)...closing.end).each do |at|
+        ((closing.start + delimiter)...closing.end).each do |at|
           case (byte = @source.getbyte(at))
           when 0x69 then flags |= RegularExpressionFlags::IGNORE_CASE # i
           when 0x6D then flags |= RegularExpressionFlags::MULTI_LINE # m
@@ -425,6 +550,9 @@ module Prism
         ErrorRecoveryNode.new(@node_source, next_node_id, unexpected.location, 0, unexpected)
       end
 
+      # pm_error_recovery_node_missing_p
+      def error_recovery_node_missing?(node) = node.is_a?(ErrorRecoveryNode) && node.unexpected.nil?
+
       # pm_alias_global_variable_node_create
       def alias_global_variable_node(keyword, new_name, old_name)
         AliasGlobalVariableNode.new(@node_source, next_node_id, loc(keyword.start, old_name.end_offset), 0,
@@ -449,69 +577,89 @@ module Prism
         AndNode.new(@node_source, next_node_id, loc(left.start_offset, right.end_offset), 0, left, right, operator.location)
       end
 
-      # pm_arguments_node_create
-      def arguments_node = ArgumentsNode.new(@node_source, next_node_id, null_location, 0, [])
+      # pm_arguments_node_create: nil when no arguments were parsed.
+      def arguments_node(arguments)
+        return if arguments.list.empty?
 
-      # pm_arguments_node_arguments_append
-      def arguments_node_arguments_append(node, argument)
-        node.start_offset_keep_length = argument.start_offset if node.arguments.empty?
-        node.end_offset = argument.end_offset if node.end_offset < argument.end_offset
+        ArgumentsNode.new(@node_source, next_node_id, loc(arguments.list_start, arguments.list_end), arguments.list_flags,
+                          arguments.list)
+      end
 
-        node.arguments << argument
+      # pm_arguments_flags_update
+      def arguments_flags_update(flags, argument)
+        return flags unless argument.is_a?(SplatNode)
 
-        return unless argument.is_a?(SplatNode)
-
-        if node.flag?(ArgumentsNodeFlags::CONTAINS_SPLAT)
-          node.flag_set(ArgumentsNodeFlags::CONTAINS_MULTIPLE_SPLATS)
+        if flags.anybits?(ArgumentsNodeFlags::CONTAINS_SPLAT)
+          flags | ArgumentsNodeFlags::CONTAINS_MULTIPLE_SPLATS
         else
-          node.flag_set(ArgumentsNodeFlags::CONTAINS_SPLAT)
+          flags | ArgumentsNodeFlags::CONTAINS_SPLAT
         end
       end
 
-      # pm_array_node_create
-      def array_node(opening)
-        ArrayNode.new(@node_source, next_node_id, opening.location, NodeFlags::STATIC_LITERAL, [],
-                      opening.optional_location, opening.optional_location)
+      # pm_arguments_node_single_create
+      def arguments_node_single(argument)
+        ArgumentsNode.new(@node_source, next_node_id, argument.location, arguments_flags_update(0, argument), [argument])
       end
 
-      # pm_array_node_elements_append
-      def array_node_elements_append(node, element)
-        node.start_offset = element.start_offset if node.elements.empty? && node.opening_loc.nil?
+      # pm_arguments_node_extend: one more argument on a node that is already
+      # made, or a new node.
+      def arguments_node_extend(node, argument)
+        return arguments_node_single(argument) if node.nil?
 
-        node.elements << element
-        node.end_offset = element.end_offset
+        node.end_offset = argument.end_offset if node.end_offset < argument.end_offset
+        node.flags = arguments_flags_update(node.flags, argument)
+        node.arguments << argument
+        node
+      end
 
-        if element.is_a?(ArrayNode) || element.is_a?(HashNode) || element.is_a?(RangeNode) || !element.flag?(NodeFlags::STATIC_LITERAL)
-          node.flag_unset(NodeFlags::STATIC_LITERAL)
+      # pm_static_literal_element_p: whether an element leaves the array, hash
+      # or pair around it a static literal.
+      def static_literal_element?(node)
+        case node
+        when ArrayNode, AssocNode, HashNode, RangeNode, FlipFlopNode, MatchLastLineNode, InterpolatedMatchLastLineNode
+          return false
+        when InterpolatedStringNode
+          return node.flag?(InterpolatedStringNodeFlags::LITERAL_CONTENT) &&
+                 @frozen_string_literal == Options::FROZEN_STRING_LITERAL_ENABLED
+        when InterpolatedSymbolNode
+          return false if node.flag?(InterpolatedSymbolNodeFlags::CONTAINS_INTERPOLATION)
+        when InterpolatedRegularExpressionNode
+          return false if node.flag?(RegularExpressionFlags::CONTAINS_INTERPOLATION)
         end
-
-        node.flag_set(ArrayNodeFlags::CONTAINS_SPLAT) if element.is_a?(SplatNode)
+        node.flag?(NodeFlags::STATIC_LITERAL)
       end
 
-      # pm_array_node_close_set
-      def array_node_close_set(node, closing)
-        node.end_offset = closing.end
-        node.closing_loc = closing.location
+      # pm_array_node_create, from its elements. The C works out the flags as
+      # each element is appended (pm_array_elements_append).
+      def array_node(opening, elements, closing)
+        flags = 0
+        flags |= NodeFlags::STATIC_LITERAL if elements.all? { |element| static_literal_element?(element) }
+        flags |= ArrayNodeFlags::CONTAINS_SPLAT if elements.any?(SplatNode)
+
+        start = finish = 0
+        if opening.provided?
+          start = opening.start
+          finish = opening.end
+        elsif !elements.empty?
+          start = elements.first.start_offset
+        end
+        finish = elements.last.end_offset unless elements.empty?
+        finish = closing.end if closing.provided?
+
+        ArrayNode.new(@node_source, next_node_id, loc(start, finish), flags, elements,
+                      opening.optional_location, closing.optional_location)
       end
 
       # pm_array_pattern_node_node_list_create: at least two nodes, split
       # around the first splat.
       def array_pattern_node_node_list(nodes)
-        node = ArrayPatternNode.new(@node_source, next_node_id, loc(nodes.first.start_offset, nodes.last.end_offset), 0,
-                                    nil, [], nil, [], nil, nil)
+        rest_index = nodes.index { |child| child.is_a?(SplatNode) || child.is_a?(ImplicitRestNode) }
+        requireds = rest_index ? nodes[0...rest_index] : nodes
+        rest = rest_index && nodes[rest_index]
+        posts = rest_index ? nodes[(rest_index + 1)..] : []
 
-        found_rest = false
-        nodes.each do |child|
-          if !found_rest && (child.is_a?(SplatNode) || child.is_a?(ImplicitRestNode))
-            node.rest = child
-            found_rest = true
-          elsif found_rest
-            node.posts << child
-          else
-            node.requireds << child
-          end
-        end
-        node
+        ArrayPatternNode.new(@node_source, next_node_id, loc(nodes.first.start_offset, nodes.last.end_offset), 0,
+                             nil, requireds, rest, posts, nil, nil)
       end
 
       # pm_array_pattern_node_rest_create
@@ -520,15 +668,15 @@ module Prism
       end
 
       # pm_array_pattern_node_constant_create
-      def array_pattern_node_constant(constant, opening, closing)
+      def array_pattern_node_constant(constant, opening, inner, closing)
         ArrayPatternNode.new(@node_source, next_node_id, loc(constant.start_offset, closing.end), 0,
-                             constant, [], nil, [], opening.location, closing.location)
+                             constant, inner.nil? ? [] : [inner], nil, [], opening.location, closing.location)
       end
 
-      # pm_array_pattern_node_empty_create
-      def array_pattern_node_empty(opening, closing)
+      # pm_array_pattern_node_bracket_create
+      def array_pattern_node_bracket(opening, inner, closing)
         ArrayPatternNode.new(@node_source, next_node_id, loc(opening.start, closing.end), 0,
-                             nil, [], nil, [], opening.location, closing.location)
+                             nil, inner.nil? ? [] : [inner], nil, [], opening.location, closing.location)
       end
 
       # pm_assoc_node_create
@@ -542,17 +690,16 @@ module Prism
         # A string key is frozen, which also makes it a static literal.
         key.flag_set(StringFlags::FROZEN | NodeFlags::STATIC_LITERAL) if key.is_a?(StringNode)
 
-        flags = 0
-        if !container_node?(key) && value && !container_node?(value)
-          flags = key.flags & value.flags & NodeFlags::STATIC_LITERAL
-        end
+        static_key =
+          if key.is_a?(InterpolatedStringNode)
+            key.flag?(InterpolatedStringNodeFlags::LITERAL_CONTENT)
+          else
+            static_literal_element?(key)
+          end
+        flags = static_key && value && static_literal_element?(value) ? NodeFlags::STATIC_LITERAL : 0
 
         AssocNode.new(@node_source, next_node_id, loc(key.start_offset, finish), flags, key, value, operator.optional_location)
       end
-
-      # An array, hash or range, which is never a static literal inside
-      # another literal.
-      def container_node?(node) = node.is_a?(ArrayNode) || node.is_a?(HashNode) || node.is_a?(RangeNode)
 
       # pm_assoc_splat_node_create
       def assoc_splat_node(value, operator)
@@ -615,21 +762,23 @@ module Prism
                                optional_token_name(name), name.optional_location, operator.location)
       end
 
-      # pm_block_parameters_node_create. With neither an opening nor
-      # parameters the C leaves the location unset (NULL); its start and
-      # end are then nil until a block local sets them.
-      def block_parameters_node(parameters, opening)
+      # pm_block_parameters_node_create: only an opening leaves room for block
+      # locals.
+      def block_parameters_node(parameters, opening, locals)
         start =
           if opening.provided? then opening.start
           elsif parameters then parameters.start_offset
+          else 0
           end
         finish =
-          if parameters then parameters.end_offset
+          if !locals.empty? then locals.last.end_offset
+          elsif parameters then parameters.end_offset
           elsif opening.provided? then opening.end
+          else 0
           end
 
-        BlockParametersNode.new(@node_source, next_node_id, start && loc(start, finish), 0,
-                                parameters, [], opening.optional_location, nil)
+        BlockParametersNode.new(@node_source, next_node_id, loc(start, finish), 0,
+                                parameters, locals, opening.optional_location, nil)
       end
 
       # pm_block_parameters_node_closing_set
@@ -641,17 +790,6 @@ module Prism
       # pm_block_local_variable_node_create
       def block_local_variable_node(name)
         BlockLocalVariableNode.new(@node_source, next_node_id, name.location, 0, token_name(name))
-      end
-
-      # pm_block_parameters_node_append_local
-      def block_parameters_node_append_local(node, local)
-        node.locals << local
-
-        if node.location.nil?
-          node.location = local.location
-        else
-          node.end_offset = local.end_offset
-        end
       end
 
       # pm_break_node_create
@@ -683,7 +821,7 @@ module Prism
         node.receiver = receiver
         node.message_loc = loc(loc_start(arguments.opening_loc), loc_end(arguments.closing_loc))
         node.opening_loc = arguments.opening_loc
-        node.arguments = arguments.arguments
+        node.arguments = arguments_node(arguments)
         node.closing_loc = arguments.closing_loc
         node.block = arguments.block
         node.name = constant_name("[]")
@@ -699,18 +837,15 @@ module Prism
         node.location = loc([receiver.start_offset, argument.start_offset].min, [receiver.end_offset, argument.end_offset].max)
         node.receiver = receiver
         node.message_loc = operator.optional_location
-
-        arguments = arguments_node
-        arguments_node_arguments_append(arguments, argument)
-        node.arguments = arguments
-
+        node.arguments = arguments_node_single(argument)
         node.name = token_name(operator)
         node
       end
 
-      # pm_call_node_call_create: receiver.message(arguments)
-      def call_node_call(receiver, operator, message, arguments)
-        assert_value_expression(receiver)
+      # pm_call_node_call_create: receiver.message(arguments). `kind` is the
+      # reduction that gave the receiver.
+      def call_node_call(receiver, kind, operator, message, arguments)
+        assert_value_expression(receiver) unless kind == :block_call
 
         node = call_node(call_node_ignore_visibility_flag(receiver))
         node.location = loc(receiver.start_offset, arguments_end(arguments) || message.end)
@@ -718,7 +853,7 @@ module Prism
         node.call_operator_loc = operator.optional_location
         node.message_loc = message.optional_location
         node.opening_loc = arguments.opening_loc
-        node.arguments = arguments.arguments
+        node.arguments = arguments_node(arguments)
         node.closing_loc = arguments.closing_loc
         node.block = arguments.block
 
@@ -730,9 +865,9 @@ module Prism
       end
 
       # pm_call_node_call_synthesized_create
-      def call_node_call_synthesized(receiver, message, arguments)
+      def call_node_call_synthesized(receiver, message, arguments, location)
         node = call_node(0)
-        node.location = loc(0, @end)
+        node.location = location
         node.receiver = receiver
         node.arguments = arguments
         node.name = constant_name(message)
@@ -746,7 +881,7 @@ module Prism
         node.location = loc(message.start, arguments_end(arguments))
         node.message_loc = message.optional_location
         node.opening_loc = arguments.opening_loc
-        node.arguments = arguments.arguments
+        node.arguments = arguments_node(arguments)
         node.closing_loc = arguments.closing_loc
         node.block = arguments.block
         node.name = token_name(message)
@@ -773,22 +908,22 @@ module Prism
         node.receiver = receiver
         node.message_loc = message.optional_location
         node.opening_loc = arguments.opening_loc
-        node.arguments = arguments.arguments
+        node.arguments = arguments_node(arguments)
         node.closing_loc = arguments.closing_loc
         node.name = constant_name("!")
         node
       end
 
       # pm_call_node_shorthand_create: receiver.(arguments)
-      def call_node_shorthand(receiver, operator, arguments)
-        assert_value_expression(receiver)
+      def call_node_shorthand(receiver, kind, operator, arguments)
+        assert_value_expression(receiver) unless kind == :block_call
 
         node = call_node(call_node_ignore_visibility_flag(receiver))
         node.location = loc(receiver.start_offset, arguments_end(arguments))
         node.receiver = receiver
         node.call_operator_loc = operator.optional_location
         node.opening_loc = arguments.opening_loc
-        node.arguments = arguments.arguments
+        node.arguments = arguments_node(arguments)
         node.closing_loc = arguments.closing_loc
         node.block = arguments.block
 
@@ -827,8 +962,13 @@ module Prism
         return false unless loc_present?(message_loc)
 
         last = @source.getbyte(loc_end(message_loc) - 1)
-        last != 0x21 && last != 0x3F && identifier_start_width(loc_start(message_loc)) != 0 &&
-          node.opening_loc.nil? && node.arguments.nil? && node.block.nil?
+        last != 0x21 && last != 0x3F && (node.receiver.nil? || loc_present?(node.call_operator_loc)) &&
+          identifier_start_width(loc_start(message_loc)) != 0 && node.opening_loc.nil? && node.arguments.nil? && node.block.nil?
+      end
+
+      # pm_call_node_index_target_p: `a[b]`, and not `a[b] = c`.
+      def call_node_index_target?(node)
+        node.flags & (CALL_NODE_FLAGS_INDEX | CallNodeFlags::ATTRIBUTE_WRITE) == CALL_NODE_FLAGS_INDEX
       end
 
       # pm_call_write_read_name_init: the write name without its `=`.
@@ -924,33 +1064,15 @@ module Prism
       end
 
       # pm_case_node_create
-      def case_node(case_keyword, predicate, end_keyword)
+      def case_node(case_keyword, predicate, conditions, else_clause, end_keyword)
         CaseNode.new(@node_source, next_node_id, loc(case_keyword.start, end_keyword.end), 0,
-                     predicate, [], nil, case_keyword.location, end_keyword.location)
-      end
-
-      # pm_case_node_condition_append, pm_case_match_node_condition_append
-      def case_node_condition_append(node, condition)
-        node.conditions << condition
-        node.end_offset = condition.end_offset
-      end
-
-      # pm_case_node_else_clause_set, pm_case_match_node_else_clause_set
-      def case_node_else_clause_set(node, else_clause)
-        node.else_clause = else_clause
-        node.end_offset = else_clause.end_offset
-      end
-
-      # pm_case_node_end_keyword_loc_set, pm_case_match_node_end_keyword_loc_set
-      def case_node_end_keyword_loc_set(node, end_keyword)
-        node.end_offset = end_keyword.end
-        node.end_keyword_loc = end_keyword.location
+                     predicate, conditions, else_clause, case_keyword.location, end_keyword.location)
       end
 
       # pm_case_match_node_create
-      def case_match_node(case_keyword, predicate, end_keyword)
+      def case_match_node(case_keyword, predicate, conditions, else_clause, end_keyword)
         CaseMatchNode.new(@node_source, next_node_id, loc(case_keyword.start, end_keyword.end), 0,
-                          predicate, [], nil, case_keyword.location, end_keyword.location)
+                          predicate, conditions, else_clause, case_keyword.location, end_keyword.location)
       end
 
       # pm_class_node_create
@@ -1064,10 +1186,27 @@ module Prism
                               target.name, target.location, value, operator.optional_location)
       end
 
+      # pm_def_node_receiver_array_literal_p: whether an array with a splat in
+      # it is still a literal, as `[1, *[2]]` is.
+      def def_node_receiver_array_literal?(array)
+        elements = array.elements
+        return false if elements.size == 1 || elements[1].is_a?(KeywordHashNode)
+
+        elements.all? do |element|
+          next true unless element.is_a?(SplatNode)
+
+          operand = element.expression
+          operand.is_a?(ArrayNode) && !operand.elements.empty? &&
+            (!operand.flag?(ArrayNodeFlags::CONTAINS_SPLAT) || def_node_receiver_array_literal?(operand))
+        end
+      end
+
       # pm_def_node_receiver_check: no singleton methods on literals.
       def def_node_receiver_check(node)
         case node
         when BeginNode
+          return if node.rescue_clause || node.ensure_clause
+
           def_node_receiver_check(node.statements) if node.statements
         when ParenthesesNode
           def_node_receiver_check(node.body) if node.body
@@ -1076,6 +1215,8 @@ module Prism
         when ArrayNode, FloatNode, ImaginaryNode, IntegerNode, InterpolatedRegularExpressionNode, InterpolatedStringNode,
              InterpolatedSymbolNode, InterpolatedXStringNode, RationalNode, RegularExpressionNode, SourceEncodingNode,
              SourceFileNode, SourceLineNode, StringNode, SymbolNode, XStringNode
+          return if node.is_a?(ArrayNode) && node.flag?(ArrayNodeFlags::CONTAINS_SPLAT) && !def_node_receiver_array_literal?(node)
+
           err_node(node, :singleton_for_literals)
         end
       end
@@ -1099,18 +1240,19 @@ module Prism
 
       # pm_else_node_create
       def else_node(else_keyword, statements, end_keyword)
-        location =
-          if !end_keyword.provided? && statements
-            loc(else_keyword.start, statements.end_offset)
-          else
-            loc(else_keyword.start, end_keyword.end)
-          end
-        ElseNode.new(@node_source, next_node_id, location, 0, else_keyword.location, statements, end_keyword.optional_location)
+        finish = end_keyword.provided? ? end_keyword.end : statements.end_offset
+        ElseNode.new(@node_source, next_node_id, loc(else_keyword.start, finish), 0,
+                     else_keyword.location, statements, end_keyword.optional_location)
       end
 
       # pm_embedded_statements_node_create
       def embedded_statements_node(opening, statements, closing)
-        EmbeddedStatementsNode.new(@node_source, next_node_id, loc(opening.start, closing.end), 0,
+        value = statements_node_single_expression_unwrap(statements)
+        literal = value.is_a?(StringNode) ||
+                  (value.is_a?(InterpolatedStringNode) && value.flag?(InterpolatedStringNodeFlags::LITERAL_CONTENT))
+
+        EmbeddedStatementsNode.new(@node_source, next_node_id, loc(opening.start, closing.end),
+                                   literal ? EmbeddedStatementsNodeFlags::LITERAL_CONTENT : 0,
                                    opening.location, statements, closing.location)
       end
 
@@ -1129,34 +1271,23 @@ module Prism
       # pm_false_node_create
       def false_node(token) = FalseNode.new(@node_source, next_node_id, token.location, NodeFlags::STATIC_LITERAL)
 
-      # pm_find_pattern_node_create: the first node is a splat, and so is the
-      # last when there are two or more.
+      # pm_find_pattern_node_create: the first and the last node are splats.
       def find_pattern_node(nodes)
         left = nodes.first
-        right = nodes.size == 1 ? error_recovery_node(left.end_offset, left.end_offset) : nodes.last
-
+        right = nodes.last
         FindPatternNode.new(@node_source, next_node_id, loc(left.start_offset, right.end_offset), 0,
-                            nil, left, nodes[1...-1] || [], right, nil, nil)
+                            nil, left, nodes[1...-1], right, nil, nil)
       end
 
-      # pm_double_parse: the token's value, with a warning when it is out of
-      # range.
-      def double_parse(token)
-        length = token.end - token.start
-        return 0.0 if length <= 0
-
-        text = @source.byteslice(token.start, length).delete("_")
-        value = quietly { Float(text, exception: false) }
-        if value.nil?
-          err_token_content(token, :float_parse)
-          return 0.0
-        end
-
-        # The C shows the token's first bytes, as many as the digits
-        # without underscores, at most 20.
-        if value.infinite?
-          shown = [text.bytesize, 20].min
-          warn(token.start, token.end, :float_out_of_range, @source.byteslice(token.start, shown), text.bytesize > 20 ? "..." : "")
+      # pm_float_node_value: the token's value, with a warning when it is out
+      # of range that shows at most 20 of the token's bytes.
+      def float_node_value(token)
+        text = token_slice(token)
+        value = quietly { Float(text.delete("_"), exception: false) } || 0.0
+        # A value too small to be more than zero is out of range too.
+        if value.infinite? || (value.zero? && text.sub(/e.*/i, "").match?(/[1-9]/))
+          truncated = text.bytesize > 20
+          warn_token(token, :float_out_of_range, truncated ? text.byteslice(0, 20) : text, truncated ? "..." : "")
         end
         value
       end
@@ -1174,7 +1305,7 @@ module Prism
       # pm_float_node_create
       def float_node(token)
         id = next_node_id
-        FloatNode.new(@node_source, id, token.location, NodeFlags::STATIC_LITERAL, double_parse(token))
+        FloatNode.new(@node_source, id, token.location, NodeFlags::STATIC_LITERAL, float_node_value(token))
       end
 
       # pm_float_node_imaginary_create: the numeric is made after the
@@ -1186,35 +1317,20 @@ module Prism
         ImaginaryNode.new(@node_source, id, location, NodeFlags::STATIC_LITERAL, numeric)
       end
 
-      # pm_float_node_rational_create: the digits over a power of ten,
-      # reduced when both fit in 32 bits.
+      # pm_float_node_rational_create: the digits over a power of ten, in
+      # lowest terms (pm_integer_parse_rational).
       def float_node_rational(token)
         node = RationalNode.new(@node_source, next_node_id, token.location,
                                 IntegerBaseFlags::DECIMAL | NodeFlags::STATIC_LITERAL, 0, 0)
 
-        start = token.start
-        finish = token.end - 1 # r
-        start += 1 while start < finish && @source.getbyte(start) == 0x30 # 0.1 -> .1
-        finish -= 1 while finish > start && @source.getbyte(finish - 1) == 0x30 # 1.0 -> 1.
+        whole, fraction = @source.byteslice(token.start, token.end - 1 - token.start).delete("_").split(".", 2)
+        fraction = fraction.sub(/0+\z/, "")
+        numerator = "#{whole}#{fraction}".to_i(10)
+        denominator = 10**fraction.bytesize
+        divisor = numerator.gcd(denominator)
 
-        if finish - start == 1
-          node.denominator = 1
-          return node
-        end
-
-        text = @source.byteslice(start, finish - start)
-        point = text.index(".")
-        numerator = (text.byteslice(0, point) + text.byteslice((point + 1)..)).delete("_").to_i
-        denominator = 10**text.byteslice((point + 1)..).delete("_").bytesize
-
-        if numerator != 0 && numerator <= 0xFFFF_FFFF && denominator != 1 && denominator <= 0xFFFF_FFFF
-          divisor = numerator.gcd(denominator)
-          numerator /= divisor
-          denominator /= divisor
-        end
-
-        node.numerator = numerator
-        node.denominator = denominator
+        node.numerator = numerator / divisor
+        node.denominator = denominator / divisor
         node
       end
 
@@ -1255,17 +1371,14 @@ module Prism
       # pm_hash_pattern_node_node_list_create
       def hash_pattern_node_node_list(elements, rest)
         if elements.empty?
-          start = rest.start_offset
-          finish = rest.end_offset
-        elsif rest
-          start = [rest.start_offset, elements.first.start_offset].min
-          finish = [rest.end_offset, elements.last.end_offset].max
+          location = rest.location
         else
           start = elements.first.start_offset
           finish = elements.last.end_offset
+          location = rest ? loc([rest.start_offset, start].min, [rest.end_offset, finish].max) : loc(start, finish)
         end
 
-        HashPatternNode.new(@node_source, next_node_id, loc(start, finish), 0, nil, elements.dup, rest, nil, nil)
+        HashPatternNode.new(@node_source, next_node_id, location, 0, nil, elements, rest, nil, nil)
       end
 
       # pm_global_variable_write_name
@@ -1325,24 +1438,12 @@ module Prism
         GlobalVariableWriteNode.new(@node_source, next_node_id, null_location, 0, name, null_location, value, null_location)
       end
 
-      # pm_hash_node_create
-      def hash_node(opening)
-        HashNode.new(@node_source, next_node_id, opening.location, NodeFlags::STATIC_LITERAL, opening.location, [], null_location)
-      end
-
-      # pm_hash_node_elements_append
-      def hash_node_elements_append(hash, element)
-        hash.elements << element
-
-        static_literal = element.is_a?(AssocNode) && !container_node?(element.key) &&
-                         element.key.flag?(NodeFlags::STATIC_LITERAL) && element.flag?(NodeFlags::STATIC_LITERAL)
-        hash.flag_unset(NodeFlags::STATIC_LITERAL) unless static_literal
-      end
-
-      # pm_hash_node_closing_loc_set
-      def hash_node_closing_loc_set(hash, token)
-        hash.end_offset = token.end
-        hash.closing_loc = token.location
+      # pm_hash_node_create, from its elements. The C works out the flags as
+      # each element is appended (pm_hash_elements_append).
+      def hash_node(opening, elements, closing)
+        flags = elements.all? { |element| element.flag?(NodeFlags::STATIC_LITERAL) } ? NodeFlags::STATIC_LITERAL : 0
+        HashNode.new(@node_source, next_node_id, loc(opening.start, closing.end), flags,
+                     opening.location, elements, closing.location)
       end
 
       # pm_if_node_create
@@ -1364,9 +1465,7 @@ module Prism
       # pm_if_node_modifier_create
       def if_node_modifier(statement, if_keyword, predicate)
         predicate = conditional_predicate(predicate, :conditional)
-
-        statements = statements_node
-        statements_node_body_append(statements, statement, true)
+        statements = statements_node_single(statement, true)
 
         IfNode.new(@node_source, next_node_id, loc(statement.start_offset, predicate.end_offset), NodeFlags::NEWLINE,
                    if_keyword.location, predicate, nil, statements, nil, nil)
@@ -1377,12 +1476,8 @@ module Prism
         assert_value_expression(predicate)
         predicate = conditional_predicate(predicate, :conditional)
 
-        if_statements = statements_node
-        statements_node_body_append(if_statements, true_expression, true)
-
-        else_statements = statements_node
-        statements_node_body_append(else_statements, false_expression, true)
-
+        if_statements = statements_node_single(true_expression, true)
+        else_statements = statements_node_single(false_expression, true)
         subsequent = else_node(colon, else_statements, NOT_PROVIDED)
 
         IfNode.new(@node_source, next_node_id, loc(predicate.start_offset, false_expression.end_offset), NodeFlags::NEWLINE,
@@ -1452,13 +1547,13 @@ module Prism
       # pm_integer_node_create
       def integer_node(base, token)
         node = IntegerNode.new(@node_source, next_node_id, token.location, base | NodeFlags::STATIC_LITERAL, 0)
-        if @integer_lexed
-          # The value the lexer kept, which may be the last integer lexed.
-          node.value = @integer_value
-          @integer_lexed = false
-        else
-          node.value = integer_parse(INTEGER_BASES.fetch(base), token.start, token.end)
-        end
+        # The lexer keeps the value of the last short decimal it read.
+        node.value =
+          if @integer_start == token.start
+            @integer_value
+          else
+            integer_parse(INTEGER_BASES.fetch(base), token.start, token.end)
+          end
         node
       end
 
@@ -1528,95 +1623,92 @@ module Prism
                                       read_node.name, read_node.location, value, operator.optional_location)
       end
 
-      # pm_interpolated_node_append: a part of a regexp, symbol or xstring,
-      # and whether the whole stays a static literal.
-      def interpolated_node_append(node, parts, part)
+      # pm_interpolated_part_flags: the flags of a regexp, symbol or xstring
+      # after one of its parts, which may leave it no static literal.
+      def interpolated_part_flags(flags, part, unwrap_begin)
         case part
         when StringNode
           part.flag_set(NodeFlags::STATIC_LITERAL | StringFlags::FROZEN)
         when EmbeddedStatementsNode
-          embedded = part.statements && part.statements.body.size == 1 ? part.statements.body[0] : nil
+          embedded =
+            if unwrap_begin
+              statements_node_single_expression_unwrap(part.statements)
+            else
+              statements_node_single_expression(part.statements)
+            end
 
-          if embedded.nil?
-            node.flag_unset(NodeFlags::STATIC_LITERAL)
-          elsif embedded.is_a?(StringNode)
+          if embedded.is_a?(StringNode)
             embedded.flag_set(NodeFlags::STATIC_LITERAL | StringFlags::FROZEN)
-          elsif !(embedded.is_a?(InterpolatedStringNode) && embedded.flag?(NodeFlags::STATIC_LITERAL))
-            node.flag_unset(NodeFlags::STATIC_LITERAL)
+          elsif !(embedded.is_a?(InterpolatedStringNode) && embedded.flag?(INTERPOLATED_STRING_FLAGS_STATIC_VALUE))
+            return flags & ~NodeFlags::STATIC_LITERAL
           end
         when EmbeddedVariableNode
-          node.flag_unset(NodeFlags::STATIC_LITERAL)
+          return flags & ~NodeFlags::STATIC_LITERAL
         end
+        flags
+      end
 
-        parts << part
+      # pm_interpolated_location
+      def interpolated_location(opening, parts, closing)
+        start = 0
+        finish = closing.provided? ? closing.end : 0
+
+        if opening.provided?
+          start = opening.start
+          finish = opening.end unless closing.provided?
+        elsif !parts.empty?
+          start = parts.first.start_offset
+        end
+        finish = parts.last.end_offset if !parts.empty? && parts.last.end_offset > finish
+        loc(start, finish)
       end
 
       # pm_interpolated_regular_expression_node_create
-      def interpolated_regular_expression_node(opening)
-        InterpolatedRegularExpressionNode.new(@node_source, next_node_id, opening.location, NodeFlags::STATIC_LITERAL,
-                                              opening.location, [], opening.location)
+      def interpolated_regular_expression_node(opening, parts, closing)
+        flags = NodeFlags::STATIC_LITERAL
+        parts.each do |part|
+          flags = interpolated_part_flags(flags, part, true)
+          flags |= RegularExpressionFlags::CONTAINS_INTERPOLATION unless part.is_a?(StringNode)
+        end
+        flags |= regular_expression_flags(closing)
+
+        InterpolatedRegularExpressionNode.new(@node_source, next_node_id, loc(opening.start, closing.end), flags,
+                                              opening.location, parts, closing.location)
       end
 
-      # pm_interpolated_regular_expression_node_append
-      def interpolated_regular_expression_node_append(node, part)
-        node.start_offset_keep_length = part.start_offset if node.start_offset > part.start_offset
-        node.end_offset = part.end_offset if node.end_offset < part.end_offset
+      # PM_INTERPOLATED_STRING_NODE_FLAGS_STATIC_VALUE and _DEDENTED: a string
+      # whose value is known while parsing, frozen or not, and one a `<<~`
+      # heredoc dedents.
+      INTERPOLATED_STRING_FLAGS_LAST = InterpolatedStringNodeFlags.constants.map { |name| InterpolatedStringNodeFlags.const_get(name) }.max
+      INTERPOLATED_STRING_FLAGS_STATIC_VALUE = INTERPOLATED_STRING_FLAGS_LAST << 1
+      INTERPOLATED_STRING_FLAGS_DEDENTED = INTERPOLATED_STRING_FLAGS_LAST << 2
 
-        interpolated_node_append(node, node.parts, part)
-      end
-
-      # pm_interpolated_regular_expression_node_closing_set
-      def interpolated_regular_expression_node_closing_set(node, closing)
-        node.closing_loc = closing.location
-        node.end_offset = closing.end
-        node.flag_set(regular_expression_flags(closing))
-      end
+      # PM_STRING_CONCAT_ENCODING_*: the one encoding of adjacent plain
+      # strings, once they are joined. None of them means it is unknown.
+      STRING_CONCAT_ENCODING_ASCII_ONLY = INTERPOLATED_STRING_FLAGS_LAST << 3
+      STRING_CONCAT_ENCODING_SOURCE = INTERPOLATED_STRING_FLAGS_LAST << 4
+      STRING_CONCAT_ENCODING_UTF8 = INTERPOLATED_STRING_FLAGS_LAST << 5
+      STRING_CONCAT_ENCODING_BINARY = INTERPOLATED_STRING_FLAGS_LAST << 6
 
       INTERPOLATED_STRING_FLAGS = NodeFlags::STATIC_LITERAL | InterpolatedStringNodeFlags::FROZEN | InterpolatedStringNodeFlags::MUTABLE
 
-      # pm_interpolated_string_node_append: a part, and what it does to the
-      # string's static literal, frozen and mutable flags.
-      def interpolated_string_node_append(node, part)
-        node.start_offset_keep_length = part.start_offset if node.parts.empty? && node.opening_loc.nil?
-        node.end_offset = [node.end_offset, part.end_offset].max
-
+      # pm_string_part_literal_content_p: whether the part's text is known
+      # while parsing. Dedenting a heredoc folds `#{"..."}` into its text.
+      def string_part_literal_content?(part, dedent)
         case part
-        when StringNode
-          # Joined frozen strings (`'foo' 'bar'`) stay frozen.
-          node.flag_unset(NodeFlags::STATIC_LITERAL) unless part.flag?(StringFlags::FROZEN)
-          part.flags = (part.flags | NodeFlags::STATIC_LITERAL | StringFlags::FROZEN) & ~StringFlags::MUTABLE
-        when InterpolatedStringNode
-          node.flag_unset(INTERPOLATED_STRING_FLAGS) unless part.flag?(NodeFlags::STATIC_LITERAL)
-        when EmbeddedStatementsNode
-          embedded = part.statements && part.statements.body.size == 1 ? part.statements.body[0] : nil
-
-          if embedded.nil?
-            node.flag_unset(INTERPOLATED_STRING_FLAGS)
-          elsif embedded.is_a?(StringNode)
-            embedded.flags = (embedded.flags | NodeFlags::STATIC_LITERAL | StringFlags::FROZEN) & ~StringFlags::MUTABLE
-            interpolated_string_node_mutable(node)
-          elsif embedded.is_a?(InterpolatedStringNode) && embedded.flag?(NodeFlags::STATIC_LITERAL)
-            interpolated_string_node_mutable(node)
-          else
-            node.flag_unset(INTERPOLATED_STRING_FLAGS)
-          end
-        when EmbeddedVariableNode, ErrorRecoveryNode
-          node.flag_unset(INTERPOLATED_STRING_FLAGS)
-        when XStringNode, InterpolatedXStringNode, SymbolNode, InterpolatedSymbolNode
-          # Only after an error: the part is not valid here.
-          node.flag_unset(INTERPOLATED_STRING_FLAGS)
-          return node.parts << error_recovery_node_unexpected(part)
+        when StringNode then true
+        when InterpolatedStringNode then part.flag?(InterpolatedStringNodeFlags::LITERAL_CONTENT)
+        when EmbeddedStatementsNode then dedent && part.flag?(EmbeddedStatementsNodeFlags::LITERAL_CONTENT)
+        else false
         end
-
-        node.parts << part
       end
 
-      # The MUTABLE_FLAGS of pm_interpolated_string_node_append, for a
-      # string that is still a static literal.
-      def interpolated_string_node_mutable(node)
-        return unless node.flag?(NodeFlags::STATIC_LITERAL)
+      # The MUTABLE_FLAGS of pm_interpolated_string_node_create, for a string
+      # that is still a static literal.
+      def interpolated_string_mutable_flags(flags)
+        return flags if flags.nobits?(NodeFlags::STATIC_LITERAL)
 
-        node.flags = (node.flags | InterpolatedStringNodeFlags::MUTABLE) & ~InterpolatedStringNodeFlags::FROZEN
+        (flags | InterpolatedStringNodeFlags::MUTABLE) & ~InterpolatedStringNodeFlags::FROZEN
       end
 
       # The flags a string literal starts with under the
@@ -1629,50 +1721,92 @@ module Prism
         end
       end
 
-      # pm_interpolated_string_node_create
-      def interpolated_string_node(opening, parts, closing)
-        flags = NodeFlags::STATIC_LITERAL |
+      # pm_interpolated_string_node_create: `dedent` for a `<<~` heredoc.
+      def interpolated_string_node(opening, parts, closing, dedent = false)
+        location = interpolated_location(opening, parts, closing)
+        flags = NodeFlags::STATIC_LITERAL | INTERPOLATED_STRING_FLAGS_STATIC_VALUE | InterpolatedStringNodeFlags::LITERAL_CONTENT |
                 frozen_string_literal_flags(InterpolatedStringNodeFlags::MUTABLE, InterpolatedStringNodeFlags::FROZEN)
+        flags |= INTERPOLATED_STRING_FLAGS_DEDENTED if dedent
 
-        node = InterpolatedStringNode.new(@node_source, next_node_id, loc(opening.start, closing.end), flags,
-                                          opening.optional_location, [], closing.optional_location)
-        parts&.each { |part| interpolated_string_node_append(node, part) }
-        node
+        parts.each_with_index do |part, index|
+          flags &= ~InterpolatedStringNodeFlags::LITERAL_CONTENT unless string_part_literal_content?(part, dedent)
+
+          case part
+          when StringNode
+            # Joined frozen strings (`'foo' 'bar'`) stay frozen.
+            flags &= ~NodeFlags::STATIC_LITERAL unless part.flag?(StringFlags::FROZEN)
+            part.flags = (part.flags | NodeFlags::STATIC_LITERAL | StringFlags::FROZEN) & ~StringFlags::MUTABLE
+          when InterpolatedStringNode
+            flags &= ~INTERPOLATED_STRING_FLAGS unless part.flag?(NodeFlags::STATIC_LITERAL)
+            flags &= ~INTERPOLATED_STRING_FLAGS_STATIC_VALUE unless part.flag?(INTERPOLATED_STRING_FLAGS_STATIC_VALUE)
+          when EmbeddedStatementsNode
+            embedded = statements_node_single_expression(part.statements)
+
+            if embedded.is_a?(StringNode)
+              embedded.flags = (embedded.flags | NodeFlags::STATIC_LITERAL | StringFlags::FROZEN) & ~StringFlags::MUTABLE
+              flags = interpolated_string_mutable_flags(flags)
+            else
+              interpolated = embedded.is_a?(InterpolatedStringNode)
+              flags =
+                if interpolated && embedded.flag?(NodeFlags::STATIC_LITERAL) then interpolated_string_mutable_flags(flags)
+                else flags & ~INTERPOLATED_STRING_FLAGS
+                end
+              unless interpolated && embedded.flag?(INTERPOLATED_STRING_FLAGS_STATIC_VALUE)
+                flags &= ~INTERPOLATED_STRING_FLAGS_STATIC_VALUE
+              end
+            end
+          when EmbeddedVariableNode, ErrorRecoveryNode
+            flags &= ~(INTERPOLATED_STRING_FLAGS | INTERPOLATED_STRING_FLAGS_STATIC_VALUE)
+          when XStringNode, InterpolatedXStringNode, SymbolNode, InterpolatedSymbolNode
+            # Only after an error: the part is not valid here.
+            flags &= ~(INTERPOLATED_STRING_FLAGS | INTERPOLATED_STRING_FLAGS_STATIC_VALUE)
+            parts[index] = error_recovery_node_unexpected(part)
+          end
+        end
+
+        InterpolatedStringNode.new(@node_source, next_node_id, location, flags,
+                                   opening.optional_location, parts, closing.optional_location)
       end
 
-      # pm_interpolated_string_node_closing_set, pm_interpolated_symbol_node_closing_loc_set,
-      # pm_interpolated_xstring_node_closing_set
-      def interpolated_node_closing_set(node, closing)
-        node.closing_loc = closing.optional_location
-        node.end_offset = closing.end
-      end
+      # pm_interpolated_symbol_node_create. With an `error_token`, a symbol of
+      # text alone that a heredoc in the middle split is checked as a whole,
+      # since the lexer checked only the source's bytes.
+      def interpolated_symbol_node(opening, error_token, parts, closing)
+        flags = NodeFlags::STATIC_LITERAL
+        literal = !error_token.nil? && parts.size > 1
+        rewritten = false
 
-      # pm_interpolated_symbol_node_append
-      def interpolated_symbol_node_append(node, part)
-        node.start_offset_keep_length = part.start_offset if node.parts.empty? && node.opening_loc.nil?
+        parts.each do |part|
+          flags = interpolated_part_flags(flags, part, false)
 
-        interpolated_node_append(node, node.parts, part)
-        node.end_offset = [node.end_offset, part.end_offset].max
-      end
+          if !part.is_a?(StringNode)
+            flags |= InterpolatedSymbolNodeFlags::CONTAINS_INTERPOLATION
+            literal = false
+          elsif literal && !rewritten
+            rewritten = !part.unescaped.empty? && part.unescaped != location_slice(part.content_loc)
+          end
+        end
 
-      # pm_interpolated_symbol_node_create
-      def interpolated_symbol_node(opening, parts, closing)
-        node = InterpolatedSymbolNode.new(@node_source, next_node_id, loc(opening.start, closing.end), NodeFlags::STATIC_LITERAL,
-                                          opening.optional_location, [], closing.optional_location)
-        parts&.each { |part| interpolated_symbol_node_append(node, part) }
-        node
+        if literal && rewritten
+          joined = parts.map { |part| part.unescaped.b }.join
+          symbol_encoding(error_token, joined, true, string_node_encoding(parts.last))
+        end
+
+        InterpolatedSymbolNode.new(@node_source, next_node_id, interpolated_location(opening, parts, closing), flags,
+                                   opening.optional_location, parts, closing.optional_location)
       end
 
       # pm_interpolated_xstring_node_create
-      def interpolated_xstring_node(opening, closing)
-        InterpolatedXStringNode.new(@node_source, next_node_id, loc(opening.start, closing.end), 0,
-                                    opening.optional_location, [], closing.optional_location)
-      end
+      def interpolated_xstring_node(opening, parts, closing, dedent = false)
+        heredoc = opening.type == :HEREDOC_START
+        flags = InterpolatedXStringNodeFlags::LITERAL_CONTENT
+        parts.each do |part|
+          flags &= ~InterpolatedXStringNodeFlags::LITERAL_CONTENT unless string_part_literal_content?(part, dedent)
+          flags = interpolated_part_flags(flags, part, false) unless heredoc
+        end
 
-      # pm_interpolated_xstring_node_append
-      def interpolated_xstring_node_append(node, part)
-        interpolated_node_append(node, node.parts, part)
-        node.end_offset = part.end_offset
+        InterpolatedXStringNode.new(@node_source, next_node_id, heredoc ? opening.location : loc(opening.start, closing.end), flags,
+                                    opening.location, parts, closing.location)
       end
 
       # pm_it_local_variable_read_node_create
@@ -1683,24 +1817,21 @@ module Prism
         ItParametersNode.new(@node_source, next_node_id, loc(opening.start, closing.end), 0)
       end
 
-      # pm_keyword_hash_node_create: its location is unset (nil) until the
-      # first element.
-      def keyword_hash_node
-        KeywordHashNode.new(@node_source, next_node_id, nil, KeywordHashNodeFlags::SYMBOL_KEYS, [])
-      end
+      # pm_keyword_hash_node_create, from its elements. The C works out the
+      # flags as each element is appended (pm_hash_elements_append).
+      def keyword_hash_node(elements)
+        symbol_keys = elements.all? do |element|
+          next false unless element.is_a?(AssocNode)
 
-      # pm_keyword_hash_node_elements_append
-      def keyword_hash_node_elements_append(hash, element)
-        unless element.is_a?(AssocNode) && element.key.is_a?(SymbolNode)
-          hash.flag_unset(KeywordHashNodeFlags::SYMBOL_KEYS)
+          key = element.key
+          key.is_a?(SymbolNode) ||
+            (key.is_a?(InterpolatedSymbolNode) && !key.flag?(InterpolatedSymbolNodeFlags::CONTAINS_INTERPOLATION))
         end
+        flags = symbol_keys ? KeywordHashNodeFlags::SYMBOL_KEYS : 0
+        flags |= KeywordHashNodeFlags::CONTAINS_ONLY_SPLATS if elements.none?(AssocNode)
 
-        hash.elements << element
-        if hash.location.nil?
-          hash.location = element.location
-        else
-          hash.end_offset = element.end_offset
-        end
+        location = elements.empty? ? null_location : loc(elements.first.start_offset, elements.last.end_offset)
+        KeywordHashNode.new(@node_source, next_node_id, location, flags, elements)
       end
 
       # pm_required_keyword_parameter_node_create
@@ -1751,13 +1882,8 @@ module Prism
       # pm_local_variable_read_node_create_constant_id: a read counts toward
       # the local's uses unless the local is missing.
       def local_variable_read_node_constant_id(name, name_id, depth, missing)
-        scope_find(depth).locals.read(name_id) unless missing
+        @locals.read(name_id) unless missing
         LocalVariableReadNode.new(@node_source, next_node_id, name.location, 0, constant_symbol(name_id), depth)
-      end
-
-      # pm_local_variable_read_node_create
-      def local_variable_read_node(name, depth)
-        local_variable_read_node_constant_id(name, constant_id_location(name.start, name.end), depth, false)
       end
 
       # pm_local_variable_read_node_missing_create
@@ -1775,16 +1901,22 @@ module Prism
       # pm_token_is_it
       def token_it?(start, finish) = finish - start == 2 && @source.getbyte(start) == 0x69 && @source.getbyte(start + 1) == 0x74
 
-      # pm_refute_numbered_parameter
-      def refute_numbered_parameter(start, finish)
-        return unless numbered_parameter?(start, finish)
+      # pm_name_is_numbered_parameter
+      def name_numbered_parameter?(name) = name.bytesize == 2 && name.getbyte(0) == 0x5F && name.getbyte(1).between?(0x31, 0x39)
 
-        err(start, finish, :parameter_numbered_reserved, @source.byteslice(start, 2))
+      # pm_refute_numbered_parameter
+      def refute_numbered_parameter(start, finish, name)
+        err(start, finish, :parameter_numbered_reserved, name) if name_numbered_parameter?(name)
+      end
+
+      # pm_refute_numbered_parameter_at
+      def refute_numbered_parameter_at(start, finish)
+        refute_numbered_parameter(start, finish, @source.byteslice(start, finish - start)) if finish - start == 2
       end
 
       # pm_local_variable_target_node_create
       def local_variable_target_node(location, name, depth)
-        refute_numbered_parameter(loc_start(location), loc_end(location))
+        refute_numbered_parameter(loc_start(location), loc_end(location), name.name.b) if name.name.bytesize == 2
         LocalVariableTargetNode.new(@node_source, next_node_id, location, 0, name, depth)
       end
 
@@ -1803,7 +1935,9 @@ module Prism
       end
 
       # pm_match_write_node_create
-      def match_write_node(call) = MatchWriteNode.new(@node_source, next_node_id, call.location, 0, call, [])
+      def match_write_node(call, targets)
+        MatchWriteNode.new(@node_source, next_node_id, call.location, 0, call, targets)
+      end
 
       # pm_module_node_create
       def module_node(locals, module_keyword, constant_path, name, body, end_keyword)
@@ -1813,55 +1947,39 @@ module Prism
                        end_keyword.location, token_name(name))
       end
 
-      # pm_multi_target_node_create: its location is unset (nil) until the
-      # first target.
-      def multi_target_node = MultiTargetNode.new(@node_source, next_node_id, nil, 0, [], nil, [], nil, nil)
+      # pm_multi_target_node_create, from the targets that
+      # multi_targets_append gathered.
+      def multi_target_node(targets, lparen, rparen)
+        nodes = targets.nodes
+        if targets.rest
+          lefts = nodes[0...targets.rest_index]
+          rights = nodes[(targets.rest_index + 1)..]
+        else
+          lefts = nodes
+          rights = []
+        end
 
-      # pm_multi_target_node_targets_append
-      def multi_target_node_targets_append(node, target)
-        case target
-        when SplatNode
-          if node.rest.nil?
-            node.rest = target
-          else
-            err_node(target, :multi_assign_multi_splats)
-            node.rights << target
+        location =
+          if lparen.provided? then loc(lparen.start, rparen.end)
+          else loc(nodes.first.start_offset, nodes.last.end_offset)
           end
-        when ImplicitRestNode
-          if node.rest.nil?
-            node.rest = target
+        MultiTargetNode.new(@node_source, next_node_id, location, 0, lefts, targets.rest, rights,
+                            lparen.optional_location, rparen.optional_location)
+      end
+
+      # pm_multi_targets_append
+      def multi_targets_append(targets, target)
+        if target.is_a?(SplatNode) || target.is_a?(ImplicitRestNode)
+          if targets.rest.nil?
+            targets.rest = target
+            targets.rest_index = targets.nodes.size
+          elsif target.is_a?(SplatNode)
+            err_node(target, :multi_assign_multi_splats)
           else
             err_token_content(current_token, :multi_assign_unexpected_rest)
-            node.rights << target
-          end
-        else
-          if node.rest.nil?
-            node.lefts << target
-          else
-            node.rights << target
           end
         end
-
-        if node.location.nil?
-          node.location = target.location
-        else
-          # A location of no length is not set yet (PM_LOCATION_INIT_UNSET).
-          unset = node.start_offset == node.end_offset
-          node.start_offset_keep_length = target.start_offset if unset || node.start_offset > target.start_offset
-          node.end_offset = target.end_offset if unset || node.end_offset < target.end_offset
-        end
-      end
-
-      # pm_multi_target_node_opening_set: the node starts as its `(`.
-      def multi_target_node_opening_set(node, lparen)
-        node.location = lparen.location
-        node.lparen_loc = lparen.location
-      end
-
-      # pm_multi_target_node_closing_set
-      def multi_target_node_closing_set(node, rparen)
-        node.end_offset = rparen.end
-        node.rparen_loc = rparen.location
+        targets.nodes << target
       end
 
       # pm_multi_write_node_create
@@ -1899,14 +2017,11 @@ module Prism
       # largest reference.
       def numbered_reference_read_node_number(token)
         start = token.start + 1
-        digits = @source.byteslice(start, token.end - start)
-        value = digits.to_i
+        value = @source.byteslice(start, token.end - start).to_i
+        return value if value <= NTH_REF_MAX
 
-        if value > NTH_REF_MAX
-          warn(start, token.end, :invalid_numbered_reference, @source.byteslice(token.start, digits.bytesize + 1))
-          value = 0
-        end
-        value
+        warn(start, token.end, :invalid_numbered_reference, token_slice(token))
+        0
       end
 
       # pm_numbered_reference_read_node_create
@@ -1928,54 +2043,51 @@ module Prism
         OrNode.new(@node_source, next_node_id, loc(left.start_offset, right.end_offset), 0, left, right, operator.location)
       end
 
-      # pm_parameters_node_create: its location is unset (nil) until the
-      # first parameter.
-      def parameters_node = ParametersNode.new(@node_source, next_node_id, nil, 0, [], [], nil, [], [], nil, nil)
-
-      # pm_parameters_node_location_set
-      def parameters_node_location_set(params, param)
-        # A location of no length is not set yet (PM_LOCATION_INIT_UNSET).
-        if params.location.nil? || params.start_offset == params.end_offset
-          params.location = param.location
-        else
-          params.start_offset_keep_length = param.start_offset if params.start_offset > param.start_offset
-          params.end_offset = param.end_offset if params.end_offset < param.end_offset
-        end
+      # pm_parameters_node_create, from the parameters that the functions
+      # below gathered.
+      def parameters_node(params)
+        ParametersNode.new(@node_source, next_node_id, params.location, 0, params.requireds, params.optionals, params.rest,
+                           params.posts, params.keywords, params.keyword_rest, params.block)
       end
 
-      # pm_parameters_node_requireds_append
-      def parameters_node_requireds_append(params, param)
-        parameters_node_location_set(params, param)
+      # pm_parameters_location_extend
+      def parameters_location_extend(params, param)
+        params.location = loc_present?(params.location) ? join_locations(params.location, param.location) : param.location
+      end
+
+      # pm_parameters_requireds_append
+      def parameters_requireds_append(params, param)
+        parameters_location_extend(params, param)
         params.requireds << param
       end
 
-      # pm_parameters_node_optionals_append
-      def parameters_node_optionals_append(params, param)
-        parameters_node_location_set(params, param)
+      # pm_parameters_optionals_append
+      def parameters_optionals_append(params, param)
+        parameters_location_extend(params, param)
         params.optionals << param
       end
 
-      # pm_parameters_node_posts_append
-      def parameters_node_posts_append(params, param)
-        parameters_node_location_set(params, param)
+      # pm_parameters_posts_append
+      def parameters_posts_append(params, param)
+        parameters_location_extend(params, param)
         params.posts << param
       end
 
-      # pm_parameters_node_rest_set
-      def parameters_node_rest_set(params, param)
-        parameters_node_location_set(params, param)
+      # pm_parameters_rest_set
+      def parameters_rest_set(params, param)
+        parameters_location_extend(params, param)
         params.rest = param
       end
 
-      # pm_parameters_node_keywords_append
-      def parameters_node_keywords_append(params, param)
-        parameters_node_location_set(params, param)
+      # pm_parameters_keywords_append
+      def parameters_keywords_append(params, param)
+        parameters_location_extend(params, param)
         params.keywords << param
       end
 
-      # pm_parameters_node_keyword_rest_set
-      def parameters_node_keyword_rest_set(params, param)
-        parameters_node_location_set(params, param)
+      # pm_parameters_keyword_rest_set
+      def parameters_keyword_rest_set(params, param)
+        parameters_location_extend(params, param)
         params.keyword_rest = param
       end
 
@@ -1984,9 +2096,9 @@ module Prism
         NoBlockParameterNode.new(@node_source, next_node_id, loc(operator.start, keyword.end), 0, operator.location, keyword.location)
       end
 
-      # pm_parameters_node_block_set
-      def parameters_node_block_set(params, param)
-        parameters_node_location_set(params, param)
+      # pm_parameters_block_set
+      def parameters_block_set(params, param)
+        parameters_location_extend(params, param)
         params.block = param
       end
 
@@ -2071,35 +2183,22 @@ module Prism
       end
 
       # pm_rescue_node_create
-      def rescue_node(keyword)
-        RescueNode.new(@node_source, next_node_id, keyword.location, 0, keyword.location, [], nil, nil, nil, nil, nil)
-      end
+      def rescue_node(keyword, exceptions, operator, reference, then_keyword, statements)
+        finish =
+          if statements_node_body_length(statements) > 0 then statements.end_offset
+          elsif reference then reference.end_offset
+          elsif !exceptions.empty? then exceptions.last.end_offset
+          else keyword.end
+          end
 
-      # pm_rescue_node_operator_set
-      def rescue_node_operator_set(node, operator) = node.operator_loc = operator.optional_location
-
-      # pm_rescue_node_reference_set
-      def rescue_node_reference_set(node, reference)
-        node.reference = reference
-        node.end_offset = reference.end_offset
-      end
-
-      # pm_rescue_node_statements_set
-      def rescue_node_statements_set(node, statements)
-        node.statements = statements
-        node.end_offset = statements.end_offset if statements_node_body_length(statements) > 0
+        RescueNode.new(@node_source, next_node_id, loc(keyword.start, finish), 0, keyword.location, exceptions,
+                       operator.optional_location, reference, then_keyword.optional_location, statements, nil)
       end
 
       # pm_rescue_node_subsequent_set
       def rescue_node_subsequent_set(node, subsequent)
         node.subsequent = subsequent
         node.end_offset = subsequent.end_offset
-      end
-
-      # pm_rescue_node_exceptions_append
-      def rescue_node_exceptions_append(node, exception)
-        node.exceptions << exception
-        node.end_offset = exception.end_offset
       end
 
       # pm_rest_parameter_node_create
@@ -2157,35 +2256,73 @@ module Prism
         SplatNode.new(@node_source, next_node_id, location, 0, operator.location, expression)
       end
 
-      # pm_statements_node_create
-      def statements_node = StatementsNode.new(@node_source, next_node_id, null_location, 0, [])
+      # pm_statements_node_create, from the statements that
+      # statements_body_append gathered.
+      def statements_node(body)
+        StatementsNode.new(@node_source, next_node_id, body.location, body.flags, body.nodes)
+      end
+
+      # pm_statements_unreachable_check: a warning for a statement after a
+      # jump.
+      def statements_unreachable_check(previous, statement)
+        case previous
+        when BreakNode, NextNode, RedoNode, RetryNode, ReturnNode
+          warn_node(statement, :unreachable_statement)
+        end
+      end
+
+      # pm_statements_body_append
+      def statements_body_append(body, statement, newline)
+        body.location = body.nodes.empty? ? statement.location : join_locations(body.location, statement.location)
+
+        statements_unreachable_check(body.nodes.last, statement)
+        body.nodes << statement
+        body.flags |= StatementsFlags::CONTAINS_PRE_EXECUTION if statement.is_a?(PreExecutionNode)
+        statement.flag_set(NodeFlags::NEWLINE) if newline
+      end
+
+      # pm_statements_node_single_create
+      def statements_node_single(statement, newline)
+        statement.flag_set(NodeFlags::NEWLINE) if newline
+        flags = statement.is_a?(PreExecutionNode) ? StatementsFlags::CONTAINS_PRE_EXECUTION : 0
+        StatementsNode.new(@node_source, next_node_id, statement.location, flags, [statement])
+      end
+
+      # pm_statements_node_single_expression_p: a leading semicolon is an
+      # empty statement before the expression.
+      def statements_node_single_expression?(node)
+        !node.nil? && node.body.size == 1 && !node.flag?(StatementsFlags::LEADING_SEMICOLON)
+      end
+
+      # pm_statements_node_single_expression
+      def statements_node_single_expression(node) = statements_node_single_expression?(node) ? node.body[0] : nil
+
+      # pm_statements_node_single_expression_unwrap: the expression, also
+      # inside plain begin/end blocks.
+      def statements_node_single_expression_unwrap(statements)
+        node = statements_node_single_expression(statements)
+        while node.is_a?(BeginNode) && node.rescue_clause.nil? && node.else_clause.nil? && node.ensure_clause.nil?
+          node = statements_node_single_expression(node.statements)
+        end
+        node
+      end
 
       # pm_statements_node_body_length
       def statements_node_body_length(node) = node.nil? ? 0 : node.body.size
 
-      # pm_statements_node_location_set
-      def statements_node_location_set(node, start, finish) = node.location = loc(start, finish)
-
       # pm_statements_node_body_update
       def statements_node_body_update(node, statement)
-        if statements_node_body_length(node) == 0 || statement.start_offset < node.start_offset
-          node.start_offset_keep_length = statement.start_offset
-        end
-        node.end_offset = statement.end_offset if statement.end_offset > node.end_offset
+        node.location = node.body.empty? ? statement.location : join_locations(node.location, statement.location)
+        node.flag_set(StatementsFlags::CONTAINS_PRE_EXECUTION) if statement.is_a?(PreExecutionNode)
       end
 
-      # pm_statements_node_body_append: a warning for a statement after a
-      # jump.
-      def statements_node_body_append(node, statement, newline)
+      # pm_statements_node_body_append: one more statement on a node that is
+      # already made.
+      def statements_node_body_append(node, statement)
         statements_node_body_update(node, statement)
-
-        case node.body.last
-        when BreakNode, NextNode, RedoNode, RetryNode, ReturnNode
-          warn_node(statement, :unreachable_statement)
-        end
-
+        statements_unreachable_check(node.body.last, statement)
         node.body << statement
-        statement.flag_set(NodeFlags::NEWLINE) if newline
+        statement.flag_set(NodeFlags::NEWLINE)
       end
 
       # pm_statements_node_body_prepend
@@ -2217,8 +2354,19 @@ module Prism
 
       # pm_super_node_create
       def super_node(keyword, arguments)
-        SuperNode.new(@node_source, next_node_id, loc(keyword.start, arguments_end(arguments)), 0,
-                      keyword.location, arguments.opening_loc, arguments.arguments, arguments.closing_loc, arguments.block)
+        location = loc(keyword.start, arguments_end(arguments))
+        id = next_node_id
+        SuperNode.new(@node_source, id, location, 0,
+                      keyword.location, arguments.opening_loc, arguments_node(arguments), arguments.closing_loc, arguments.block)
+      end
+
+      # pm_string_node_encoding: the encoding an escape forced on a string, or
+      # nil.
+      def string_node_encoding(node, source_encoding = nil)
+        return Encodings::UTF_8 if node.flag?(StringFlags::FORCED_UTF8_ENCODING)
+        return Encodings::ASCII_8BIT if node.flag?(StringFlags::FORCED_BINARY_ENCODING)
+
+        source_encoding
       end
 
       # parse_symbol_encoding_validate_utf8, parse_symbol_encoding_validate_other
@@ -2236,7 +2384,7 @@ module Prism
 
       # parse_symbol_encoding: the encoding flag of a symbol, which is
       # US-ASCII when ASCII only, or the encoding an escape fixed.
-      def symbol_encoding(location, contents, validate, explicit = @explicit_encoding)
+      def symbol_encoding(location, contents, validate, explicit)
         if explicit
           if explicit == Encodings::UTF_8
             symbol_encoding_validate(location, contents, Encodings::UTF_8) if validate
@@ -2267,7 +2415,7 @@ module Prism
 
       # pm_symbol_node_create_current_string
       def symbol_node_current_string(opening, value, closing)
-        flags = symbol_encoding(value, @current_string, false)
+        flags = symbol_encoding(value, @current_string, false, @explicit_encoding)
         node = symbol_node_unescaped(opening, value, closing, @current_string, flags)
         @current_string = "".b
         node
@@ -2281,7 +2429,7 @@ module Prism
           label = Token.new(:LABEL, token.start, token.end - 1)
           node = symbol_node(NOT_PROVIDED, label, closing)
           node.unescaped = shared_string(label.start, label.end)
-          node.flag_set(symbol_encoding(label, node.unescaped, false))
+          node.flag_set(symbol_encoding(label, node.unescaped, false, nil))
           node
         when :MISSING
           symbol_node(NOT_PROVIDED, Token.new(:LABEL, token.start, token.end), NOT_PROVIDED)
@@ -2294,11 +2442,17 @@ module Prism
                        NodeFlags::STATIC_LITERAL | SymbolFlags::FORCED_US_ASCII_ENCODING, nil, null_location, nil, content.b)
       end
 
-      # pm_symbol_node_label_p: a symbol or interpolated symbol ending in `:`.
+      # pm_symbol_node_label_p: a symbol or interpolated symbol closed by `:`
+      # (`a:`) or `":` (`"a":`).
       def symbol_node_label?(node)
-        return false unless node.is_a?(SymbolNode) || node.is_a?(InterpolatedSymbolNode)
+        case node
+        when SymbolNode then expected_length = loc_present?(node.opening_loc) ? 2 : 1
+        when InterpolatedSymbolNode then expected_length = 2
+        else return false
+        end
 
-        loc_present?(node.closing_loc) && @source.getbyte(loc_end(node.closing_loc) - 1) == 0x3A
+        closing = node.closing_loc
+        !closing.nil? && loc_end(closing) - loc_start(closing) == expected_length && @source.getbyte(loc_end(closing) - 1) == 0x3A
       end
 
       # pm_string_node_to_symbol_node
@@ -2307,13 +2461,15 @@ module Prism
                                   opening.optional_location, node.content_loc, closing.optional_location, node.unescaped)
 
         content = Token.new(:IDENTIFIER, loc_start(node.content_loc), loc_end(node.content_loc))
-        new_node.flag_set(symbol_encoding(content, node.unescaped, true))
+        new_node.flag_set(symbol_encoding(content, node.unescaped, true, string_node_encoding(node)))
         new_node
       end
 
       # pm_symbol_node_to_string_node
       def symbol_node_to_string_node(node)
         flags = frozen_string_literal_flags(StringFlags::MUTABLE, NodeFlags::STATIC_LITERAL | StringFlags::FROZEN)
+        flags |= StringFlags::FORCED_UTF8_ENCODING if node.flag?(SymbolFlags::FORCED_UTF8_ENCODING)
+        flags |= StringFlags::FORCED_BINARY_ENCODING if node.flag?(SymbolFlags::FORCED_BINARY_ENCODING)
         StringNode.new(@node_source, next_node_id, node.location, flags,
                        node.opening_loc, node.content_loc, node.closing_loc, node.unescaped)
       end
@@ -2325,12 +2481,9 @@ module Prism
       def true_node_synthesized = TrueNode.new(@node_source, next_node_id, null_location, NodeFlags::STATIC_LITERAL)
 
       # pm_undef_node_create
-      def undef_node(token) = UndefNode.new(@node_source, next_node_id, token.location, 0, [], token.location)
-
-      # pm_undef_node_append
-      def undef_node_append(node, name)
-        node.end_offset = name.end_offset
-        node.names << name
+      def undef_node(keyword, names)
+        location = names.empty? ? keyword.location : loc(keyword.start, names.last.end_offset)
+        UndefNode.new(@node_source, next_node_id, location, 0, names, keyword.location)
       end
 
       # pm_unless_node_create
@@ -2345,20 +2498,10 @@ module Prism
       # pm_unless_node_modifier_create
       def unless_node_modifier(statement, unless_keyword, predicate)
         predicate = conditional_predicate(predicate, :conditional)
-
-        statements = statements_node
-        statements_node_body_append(statements, statement, true)
+        statements = statements_node_single(statement, true)
 
         UnlessNode.new(@node_source, next_node_id, loc(statement.start_offset, predicate.end_offset), NodeFlags::NEWLINE,
                        unless_keyword.location, predicate, nil, statements, nil, nil)
-      end
-
-      # pm_loop_modifier_block_exits: the jumps inside a loop's body no
-      # longer need a block around them.
-      def loop_modifier_block_exits(statements)
-        start = statements.start_offset
-        exits = @current_block_exits
-        exits.pop while !exits.empty? && exits.last.start_offset >= start
       end
 
       # pm_until_node_create
@@ -2371,30 +2514,16 @@ module Prism
       # pm_until_node_modifier_create
       def until_node_modifier(keyword, predicate, statements, flags)
         predicate = conditional_predicate(predicate, :conditional)
-        loop_modifier_block_exits(statements)
         UntilNode.new(@node_source, next_node_id, loc(statements.start_offset, predicate.end_offset), flags,
                       keyword.location, nil, nil, predicate, statements)
       end
 
       # pm_when_node_create
-      def when_node(keyword) = WhenNode.new(@node_source, next_node_id, keyword.location, 0, keyword.location, [], nil, nil)
-
-      # pm_when_node_conditions_append
-      def when_node_conditions_append(node, condition)
-        node.end_offset = condition.end_offset
-        node.conditions << condition
-      end
-
-      # pm_when_node_then_keyword_loc_set
-      def when_node_then_keyword_loc_set(node, then_keyword)
-        node.end_offset = then_keyword.end
-        node.then_keyword_loc = then_keyword.location
-      end
-
-      # pm_when_node_statements_set
-      def when_node_statements_set(node, statements)
-        node.end_offset = statements.end_offset if statements.end_offset > node.end_offset
-        node.statements = statements
+      def when_node(keyword, conditions, then_keyword, statements)
+        finish = then_keyword.provided? ? then_keyword.end : conditions.last.end_offset
+        finish = statements.end_offset if statements && statements.end_offset > finish
+        WhenNode.new(@node_source, next_node_id, loc(keyword.start, finish), 0, keyword.location, conditions,
+                     then_keyword.optional_location, statements)
       end
 
       # pm_while_node_create
@@ -2407,7 +2536,6 @@ module Prism
       # pm_while_node_modifier_create
       def while_node_modifier(keyword, predicate, statements, flags)
         predicate = conditional_predicate(predicate, :conditional)
-        loop_modifier_block_exits(statements)
         WhileNode.new(@node_source, next_node_id, loc(statements.start_offset, predicate.end_offset), flags,
                       keyword.location, nil, nil, predicate, statements)
       end
@@ -2520,26 +2648,26 @@ module Prism
 
       # pm_locals_order: the scope's locals in the order they were added,
       # warning about any never read.
-      def locals_order(locals, toplevel)
-        list = Array.new(locals.size)
+      def locals_order(toplevel)
         warn_unused = !toplevel || (!@parsing_eval && !command_line_e?)
 
-        locals.each_slot do |local|
-          list[local.index] = constant_symbol(local.name)
-
-          next unless warn_unused && local.reads == 0 && (@start_line >= 0 || newline_line(local.start, @start_line) >= 0)
-
-          bytes = @constant_pool.bytes(local.name)
-          if bytes.bytesize >= 1 && bytes.getbyte(0) != 0x5F
-            warn(local.start, local.end, :unused_local_variable, bytes)
+        @locals.scope_locals(@current_scope).map do |local|
+          if warn_unused && local.reads == 0 && (@start_line >= 0 || newline_line(local.start, @start_line) >= 0)
+            bytes = @constant_pool.bytes(local.name)
+            if bytes.bytesize >= 1 && bytes.getbyte(0) != 0x5F
+              warn(local.start, local.end, :unused_local_variable, bytes)
+            end
           end
+          constant_symbol(local.name)
         end
-        list
       end
 
       # pm_newline_list_line: the line of `offset`, counting from
       # `start_line`.
-      def newline_line(offset, start_line) = @newlines.bsearch_index { |line_start| line_start > offset }.then { |index| (index || @newlines.size) - 1 + start_line }
+      def newline_line(offset, start_line) = @newlines.bsearch_index { |line_start| line_start > offset }.then { |index| line_number((index || @newlines.size) - 1, start_line) }
+
+      # pm_line_offset_list_line_number: a line number is 32 bits, and wraps.
+      def line_number(index, start_line) = ((index + start_line + 0x8000_0000) & 0xFFFF_FFFF) - 0x8000_0000
 
       # pm_parser_local_add_location
       def local_add_location(start, finish, reads)
@@ -2561,10 +2689,10 @@ module Prism
       # pm_parser_parameter_name_check: whether the name repeats a
       # parameter, with an error unless it starts with `_`.
       def parameter_name_check(name)
-        refute_numbered_parameter(name.start, name.end)
+        refute_numbered_parameter_at(name.start, name.end)
 
         constant_id = constant_id_location(name.start, name.end)
-        return false unless @current_scope.locals.include?(constant_id)
+        return false unless @locals.declared?(@current_scope, constant_id)
 
         err_token(name, :parameter_name_duplicated) if name.start < name.end && @source.getbyte(name.start) != 0x5F
         true

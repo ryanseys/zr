@@ -39,29 +39,45 @@ module Prism
 
       attr_reader :filepath, :line, :encoding, :frozen_string_literal, :command_line, :version, :scopes, :raise_error
 
+      # extract_options. A path given on its own wins over the keyword.
       def initialize(filepath = nil, **keywords)
-        @filepath = nil
+        @filepath = filepath.nil? ? nil : Options.check_type(filepath, String)
         @line = 1
         @encoding = nil
         @encoding_locked = false
         @frozen_string_literal = FROZEN_STRING_LITERAL_UNSET
         @command_line = 0
-        @version = 0
+        @version = Options.nearest_version
         @main_script = false
         @partial_script = false
         @freeze = false
+        @attach_comments = false
         @raise_error = 0
         @scopes = []
         keywords.each { |key, value| read(key, value) }
-        return if filepath.nil?
+        # A conversion can change the String, so its bytes are taken last.
+        @filepath = @filepath.dup.freeze unless @filepath.nil?
+      end
 
-        @filepath = c_string(Options.check_type(filepath, String))
+      # rb_raise's error for a `text` that shows a value of the program: C
+      # takes the value as a C string.
+      def self.invalid(text, value)
+        ArgumentError.new(value.to_s.include?("\0") ? "string contains null byte".b : "#{text}#{value}".b)
       end
 
       def encoding_locked? = @encoding_locked
       def main_script? = @main_script
       def partial_script? = @partial_script
       def freeze? = @freeze
+      def attach_comments? = @attach_comments
+
+      # pm_options_shebang_search_p: whether parsing starts at the first
+      # shebang line that names ruby, given the `shebang` of the first line.
+      def shebang_search?(shebang)
+        return false if @command_line.anybits?(COMMAND_LINE["e"]) || shebang == :ruby
+
+        @command_line.anybits?(COMMAND_LINE["x"]) || (shebang == :other && @main_script && @scopes.empty?)
+      end
 
       # Check_Type: the value, or the TypeError of one not of the type.
       def self.check_type(value, type, expected = type.name)
@@ -70,39 +86,70 @@ module Prism
         value
       end
 
-      # A String as C reads it through its pointer: up to the first NUL.
-      def self.c_string(value) = (at = value.byteindex("\0")) ? value.byteslice(0, at) : value
+      # options_version_set_nearest: the version of the running ruby, or the
+      # closest one that prism knows.
+      def self.nearest_version
+        version_number(RUBY_VERSION.byteslice(0, 3)) || (RUBY_VERSION < "3.3" ? VERSION_CRUBY_3_3 : VERSION_LATEST)
+      end
+
+      # pm_options_version_parse: the version that the text names, or nil.
+      def self.version_number(text)
+        case text
+        when "3.3", /\A3\.3\.\d+\z/ then VERSION_CRUBY_3_3
+        when "3.4", /\A3\.4\.\d+\z/ then VERSION_CRUBY_3_4
+        when "3.5", "4.0", /\A(?:3\.5|4\.0)\.\d+\z/ then VERSION_CRUBY_4_0
+        when "4.1", /\A4\.1\.\d+\z/ then VERSION_CRUBY_4_1
+        when "latest" then VERSION_LATEST
+        end
+      end
+
+      # The version a `version` keyword names, or the ArgumentError or
+      # CurrentVersionError of one that prism does not know.
+      def self.read_version(text)
+        case text.b
+        when "current" then version_number(RUBY_VERSION.byteslice(0, 3)) || raise(CurrentVersionError, RUBY_VERSION)
+        when "nearest" then nearest_version
+        else version_number(text.b) || raise(invalid("invalid version: ", text))
+        end
+      end
 
       private
 
       # build_options_i
       def read(key, value)
         case key
-        when :filepath then @filepath = c_string(string(value)) unless value.nil?
+        when :filepath
+          unless value.nil?
+            string(value)
+            @filepath ||= value
+          end
         when :encoding
           if value == false
             @encoding_locked = true
           elsif !value.nil?
-            @encoding = (value.is_a?(::Encoding) ? value : ::Encoding.find(value)).name
+            encoding = value.is_a?(::Encoding) ? value : ::Encoding.find(value)
+            raise ArgumentError, "unknown encoding name - #{value}".b if encoding.nil?
+            raise ArgumentError, "invalid source encoding".b unless encoding.ascii_compatible?
+
+            @encoding = encoding.name
           end
         when :line then @line = int(value) unless value.nil?
         when :frozen_string_literal
           @frozen_string_literal = value ? FROZEN_STRING_LITERAL_ENABLED : FROZEN_STRING_LITERAL_DISABLED unless value.nil?
-        when :version then @version = read_version(value) unless value.nil?
+        when :version then @version = Options.read_version(string(value)) unless value.nil?
         when :scopes then @scopes = read_scopes(value) unless value.nil?
-        when :command_line then @command_line = read_command_line(c_string(string(value))) unless value.nil?
+        when :command_line then @command_line = read_command_line(string(value)) unless value.nil?
         when :main_script then @main_script = value ? true : false unless value.nil?
         when :partial_script then @partial_script = value ? true : false unless value.nil?
         when :freeze then @freeze = value ? true : false unless value.nil?
+        when :attach_comments then @attach_comments = value ? true : false unless value.nil?
         when :raise_error then @raise_error = read_raise_error(value) unless value.nil?
-        else raise ArgumentError, "unknown keyword: #{key}".b
+        else raise Options.invalid("unknown keyword: ", key)
         end
       end
 
       # check_string
       def string(value) = Options.check_type(value, String)
-
-      def c_string(value) = Options.c_string(value)
 
       # NUM2INT: the value as a long (rb_num2long), then in an int's range.
       def int(value)
@@ -138,41 +185,7 @@ module Prism
         when :plain then ErrorsFormat::PLAIN
         when :style then ErrorsFormat::STYLE
         when :color then ErrorsFormat::COLOR
-        else raise ArgumentError, "invalid raise_error value: #{value}".b
-        end
-      end
-
-      def read_version(value)
-        text = string(value)
-        if text == "current"
-          found = version_number(RUBY_VERSION.byteslice(0, 3))
-          raise CurrentVersionError, RUBY_VERSION if found.nil?
-
-          found
-        elsif text == "nearest"
-          # A version prism does not know is below or above the ones it does.
-          found = version_number(RUBY_VERSION.byteslice(0, 3))
-          return found if found
-          return VERSION_CRUBY_3_3 if RUBY_VERSION < "3.3"
-
-          VERSION_LATEST
-        else
-          version_number(text) || raise(ArgumentError, "invalid version: #{value}".b)
-        end
-      end
-
-      # pm_options_version_set
-      def version_number(text)
-        case text
-        when "3.3" then VERSION_CRUBY_3_3
-        when "3.4" then VERSION_CRUBY_3_4
-        when "3.5", "4.0" then VERSION_CRUBY_4_0
-        when "4.1" then VERSION_CRUBY_4_1
-        when /\A3\.3\.\d*\z/ then VERSION_CRUBY_3_3
-        when /\A3\.4\.\d*\z/ then VERSION_CRUBY_3_4
-        when /\A(?:3\.5|4\.0)\.\d*\z/ then VERSION_CRUBY_4_0
-        when /\A4\.1\.\d*\z/ then VERSION_CRUBY_4_1
-        when "latest" then VERSION_LATEST
+        else raise Options.invalid("invalid raise_error value: ", value)
         end
       end
 

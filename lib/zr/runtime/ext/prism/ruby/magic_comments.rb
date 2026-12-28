@@ -11,22 +11,12 @@ module Prism
     class Parser
       private
 
-      # pm_strncasecmp's equality over `length` bytes of the source at `at`,
-      # which stops early, equal, at a NUL byte in the source.
-      def strncasecmp?(at, text, length)
-        length.times do |offset|
-          byte = @source.getbyte(at + offset)
-          return true if byte == 0
-          return false if (offset >= text.bytesize ? 0 : ascii_downcase(text.getbyte(offset))) != ascii_downcase(byte)
-        end
-        true
-      end
+      # pm_memcasecmp's equality over `length` bytes of the source at `at`.
+      def memcasecmp?(at, text, length) = @source.byteslice(at, length).casecmp?(text.b)
 
-      def ascii_downcase(byte) = byte >= 0x41 && byte <= 0x5A ? byte + 32 : byte
-
-      # parser_lex_magic_comment_encoding_value: whether the name is an
-      # encoding prism knows, which then becomes the source's.
-      def magic_comment_encoding_value(bytes)
+      # parser_encoding_set: whether the name is an encoding prism knows, which
+      # then becomes the source's.
+      def encoding_set(bytes)
         encoding = Encodings.find(bytes)
         return false if encoding.nil?
 
@@ -36,6 +26,20 @@ module Prism
         end
         @encoding_changed = encoding != Encodings::UTF_8
         true
+      end
+
+      # parser_lex_magic_comment_encoding_value: the name may end in the line
+      # ending Emacs reads the file with, except in `utf8-mac`, an encoding.
+      def magic_comment_encoding_value(bytes)
+        length = bytes.bytesize
+        if length > 5 && bytes.byteslice(length - 5, 5).casecmp?("-unix")
+          bytes = bytes.byteslice(0, length - 5)
+        elsif length > 4 && (suffix = bytes.byteslice(length - 4, 4)) &&
+              (suffix.casecmp?("-dos") || (suffix.casecmp?("-mac") && !(length == 8 && bytes.casecmp?("utf8-mac"))))
+          bytes = bytes.byteslice(0, length - 4)
+        end
+
+        encoding_set(bytes)
       end
 
       def magic_comment_encoding_value_at(start, finish) = magic_comment_encoding_value(@source.byteslice(start, finish - start))
@@ -60,13 +64,13 @@ module Prism
           when 0x3D, 0x3A
             separator = true
             cursor += 6
-            break if strncasecmp?(cursor - 6, "coding", 6)
+            break if memcasecmp?(cursor - 6, "coding", 6)
 
             separator = false
           else
             cursor += 6
             if whitespace?(@source.getbyte(cursor))
-              break if strncasecmp?(cursor - 6, "coding", 6)
+              break if memcasecmp?(cursor - 6, "coding", 6)
 
               separator = false
             end
@@ -88,7 +92,7 @@ module Prism
         end
 
         value_start = cursor
-        while (byte = @source.getbyte(cursor)) == 0x2D || byte == 0x5F || @encoding.alnum_char(@source, cursor, 1) != 0
+        while (byte = @source.getbyte(cursor)) == 0x2D || byte == 0x5F || byte == 0 || ascii_alnum?(byte)
           cursor += 1
           break unless cursor < finish
         end
@@ -99,9 +103,9 @@ module Prism
 
       # parser_lex_magic_comment_boolean_value: :true, :false or :invalid.
       def magic_comment_boolean(start, length)
-        if length == 4 && strncasecmp?(start, "true", 4)
+        if length == 4 && memcasecmp?(start, "true", 4)
           :true
-        elsif length == 5 && strncasecmp?(start, "false", 5)
+        elsif length == 5 && memcasecmp?(start, "false", 5)
           :false
         else
           :invalid
@@ -112,12 +116,10 @@ module Prism
       def magic_comment_key_delimiter?(byte) = byte == 0x27 || byte == 0x22 || byte == 0x3A || byte == 0x3B
 
       # parser_lex_magic_comment_emacs_marker: the offset of `-*-` in
-      # [cursor, finish), or nil.
+      # [cursor, finish), or nil. The first byte is never a marker's `*`.
       def magic_comment_emacs_marker(cursor, finish)
-        while cursor + 3 <= finish && (cursor = @source.byteindex("-", cursor)) && cursor < finish
-          return cursor if cursor + 3 <= finish && @source.getbyte(cursor + 1) == 0x2A && @source.getbyte(cursor + 2) == 0x2D
-
-          cursor += 1
+        while finish - cursor >= 3 && (cursor = @source.byteindex("*", cursor + 1)) && cursor < finish
+          return cursor - 1 if @source.getbyte(cursor - 1) == 0x2D && cursor + 1 < finish && @source.getbyte(cursor + 1) == 0x2D
         end
         nil
       end
@@ -125,10 +127,10 @@ module Prism
       # parser_lex_magic_comment: reads the comment as `key: value` pairs,
       # acts on the keys it knows, and records every pair. It returns false
       # when the comment is not a magic comment as a whole.
-      def magic_comment(semantic_token_seen)
-        result = true
+      def magic_comment(semantic_token_seen, accepts_encoding)
         start = @current_start + 1
         finish = @current_end
+        finish += 1 if finish < @end
         return false if finish - start <= 7
 
         indicator = false
@@ -138,21 +140,15 @@ module Prism
 
           finish = cursor
           indicator = true
-        else
-          # Any other magic comment is `key: value`, so it has a colon. Its
-          # key starts after the leading whitespace, and the loop below
-          # skips no delimiter before it: `#: x` has an empty key.
+        elsif !accepts_encoding
+          # Any other magic comment is `key: value`, so it has a colon.
           colon = @source.byteindex(":", start)
           return false if colon.nil? || colon >= finish
-
-          start += 1 while start < finish && whitespace?(@source.getbyte(start))
         end
 
         cursor = start
         while cursor < finish
-          if indicator
-            cursor += 1 while cursor < finish && (magic_comment_key_delimiter?(@source.getbyte(cursor)) || whitespace?(@source.getbyte(cursor)))
-          end
+          cursor += 1 while cursor < finish && (magic_comment_key_delimiter?(@source.getbyte(cursor)) || whitespace?(@source.getbyte(cursor)))
 
           key_start = cursor
           cursor += 1 while cursor < finish && !magic_comment_key_delimiter?(@source.getbyte(cursor)) && !whitespace?(@source.getbyte(cursor))
@@ -175,7 +171,10 @@ module Prism
           if @source.getbyte(cursor) == 0x22
             value_start = cursor += 1
             while cursor < finish && @source.getbyte(cursor) != 0x22
-              cursor += 1 if @source.getbyte(cursor) == 0x5C && cursor + 1 < finish
+              if @source.getbyte(cursor) == 0x5C
+                cursor += 1
+                return false if cursor == @end
+              end
               cursor += 1
             end
             value_end = cursor
@@ -193,38 +192,35 @@ module Prism
             return false if cursor != finish
           end
 
-          # A key compares with its dashes read as underscores.
-          key = @source.byteslice(key_start, key_end - key_start).tr("-", "_")
-          key_length = key.bytesize
           value_length = value_end - value_start
 
-          if @current_start == @encoding_comment_start && !@encoding_locked &&
-             ((key_length == 8 && key_matches?(key, "encoding")) || (key_length == 6 && key_matches?(key, "coding")))
-            result = magic_comment_encoding_value_at(value_start, value_end)
-          end
-
-          case key_length
-          when 11
-            magic_comment_warn_indent(key, value_start, value_length) if key_matches?(key, "warn_indent")
-          when 21
-            magic_comment_frozen_string_literal(key, value_start, value_length, semantic_token_seen) if key_matches?(key, "frozen_string_literal")
-          when 24
-            magic_comment_shareable_constant_value(key, value_start, value_length) if key_matches?(key, "shareable_constant_value")
+          case magic_comment_key(key_start, key_end)
+          when :coding, :encoding
+            # An unknown name keeps the encoding, with an error.
+            if accepts_encoding && !magic_comment_encoding_value_at(value_start, value_end)
+              err(value_start, value_end, :invalid_encoding_magic_comment)
+            end
+          when :warn_indent
+            magic_comment_warn_indent("warn_indent", value_start, value_length)
+          when :frozen_string_literal
+            magic_comment_frozen_string_literal("frozen_string_literal", value_start, value_length, semantic_token_seen)
+          when :shareable_constant_value
+            magic_comment_shareable_constant_value("shareable_constant_value", value_start, value_length)
           end
 
           @magic_comments << [key_start, key_end - key_start, value_start, value_length]
         end
 
-        result
+        true
       end
 
-      # pm_strncasecmp over a key made from the source, which may hold NUL.
-      def key_matches?(key, text)
-        key.each_byte.with_index do |byte, offset|
-          return true if byte == 0
-          return false if ascii_downcase(byte) != ascii_downcase(text.getbyte(offset))
-        end
-        true
+      # The keys parser_lex_magic_comment knows, as parser_magic_comment_key_p
+      # compares them: without case, and with dashes read as underscores.
+      MAGIC_COMMENT_KEYS = %w[coding encoding warn_indent frozen_string_literal shareable_constant_value].to_h { |key| [key, key.to_sym] }.freeze
+
+      def magic_comment_key(start, finish)
+        length = finish - start
+        MAGIC_COMMENT_KEYS[@source.byteslice(start, length).b.tr("-", "_").downcase(:ascii)] if length >= 6 && length <= 24
       end
 
       def invalid_magic_comment_value(key, value_start, value_length)
@@ -263,7 +259,7 @@ module Prism
           return warn_current(:shareable_constant_value_line)
         end
 
-        name, value = SHAREABLE_CONSTANT_VALUES.find { |text, _| value_length == text.bytesize && strncasecmp?(value_start, text, value_length) }
+        name, value = SHAREABLE_CONSTANT_VALUES.find { |text, _| value_length == text.bytesize && memcasecmp?(value_start, text, value_length) }
         return invalid_magic_comment_value(key, value_start, value_length) if name.nil?
 
         scope_shareable_constant_set(value)

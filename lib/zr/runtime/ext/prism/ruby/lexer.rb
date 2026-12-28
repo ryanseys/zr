@@ -22,17 +22,17 @@ module Prism
         previous_command_start = @command_start
         @command_start = false
 
-        # A token that does not count as meaningful puts the flag back.
-        semantic_token_seen = @semantic_token_seen
-        @semantic_token_seen = true
-
-        lex_mode_dispatch(previous_command_start, semantic_token_seen)
+        lex_mode_dispatch(previous_command_start, @semantic_token_seen)
       end
 
       # The lexer of the current lex mode (C's `switch_lex_modes`).
       def lex_mode_dispatch(previous_command_start, semantic_token_seen)
         case @lex_mode.mode
-        when :default, :embexpr, :embvar then lex_default(previous_command_start, semantic_token_seen)
+        when :default, :embexpr, :embvar
+          # The inside of a literal is no token that counts as meaningful,
+          # and in this mode one that does not puts the flag back.
+          @semantic_token_seen = true
+          lex_default(previous_command_start, semantic_token_seen)
         when :list then lex_list
         when :string, :regexp then lex_literal
         when :heredoc then lex_heredoc
@@ -61,19 +61,7 @@ module Prism
 
           @current_start = @current_end
 
-          if @current_end >= @end
-            # A construct left open at the end closes mode by mode, so that
-            # each one cleans up (a heredoc moves next_start); only then is
-            # the EOF lexed.
-            unless @lex_mode.mode == :default
-              lex_mode_pop
-              return lex_mode_dispatch(previous_command_start, semantic_token_seen)
-            end
-
-            # An EOF right after a newline is reported on the newline's line.
-            @current_start -= 1 if @current_start > 0 && @source.getbyte(@current_start - 1) == 0x0A
-            return lex_token(:EOF)
-          end
+          return lex_eof(previous_command_start, semantic_token_seen) if @current_end >= @source_end
 
           byte = @source.getbyte(@current_end)
           @current_end += 1
@@ -89,6 +77,10 @@ module Prism
               case lex_newline(lexed_comment, semantic_token_seen)
               when :again
                 lexed_comment = false
+                next
+              when :again_after_command
+                lexed_comment = false
+                previous_command_start = false
                 next
               when :done then return
               end
@@ -170,8 +162,24 @@ module Prism
           # A nil type is C's `goto lex_next_token`.
           next if type.nil?
 
+          return lex_eof(previous_command_start, semantic_token_seen) if type == :END_OF_SOURCE
+
           return lex_token(type)
         end
+      end
+
+      # C's lex_eof. A construct left open at the end closes mode by mode, so
+      # that each one cleans up (a heredoc moves next_start); only then is the
+      # EOF lexed.
+      def lex_eof(previous_command_start, semantic_token_seen)
+        unless @lex_mode.mode == :default
+          lex_mode_pop
+          return lex_mode_dispatch(previous_command_start, semantic_token_seen)
+        end
+
+        # An EOF right after a newline is reported on the newline's line.
+        @current_start -= 1 if @current_start > 0 && @source.getbyte(@current_start - 1) == 0x0A
+        lex_token(:EOF)
       end
 
       # The whitespace before a token, and escaped newlines: whether any was
@@ -184,7 +192,7 @@ module Prism
             @current_end += 1
             space_seen = true
           when 0x0D
-            break if match_eol_offset(1) != 0
+            break if peek_offset(1) == 0x0A
 
             warn(@current_end, @current_end + 1, :unexpected_carriage_return)
             @current_end += 1
@@ -198,8 +206,8 @@ module Prism
               else
                 @current_end += eol_length + 1
                 newline_append(@current_end - 1)
-                space_seen = true
               end
+              space_seen = true
             else
               # C tests the backslash itself for inline whitespace here, which
               # it never is.
@@ -226,10 +234,10 @@ module Prism
         @current_type = :COMMENT
         lex_callback
 
-        # A first-line comment that is no key/value magic comment may still
-        # name an encoding.
-        if !magic_comment(semantic_token_seen) && @current_start == @encoding_comment_start &&
-           @current_end - @current_start >= 10 && !@encoding_locked
+        # Only a comment on the source's first line, or on the one after a
+        # shebang, names the encoding, in a form of its own also.
+        accepts_encoding = !semantic_token_seen && !@encoding_locked && @newlines.last == @encoding_comment_start
+        if !magic_comment(semantic_token_seen, accepts_encoding) && accepts_encoding && @current_end - @current_start >= 10
           magic_comment_encoding
         end
         return false if ending.nil?
@@ -272,7 +280,8 @@ module Prism
       end
 
       # The newline after a comment or on its own. It returns :again to lex
-      # the next token instead (an ignored newline), :done when the token is
+      # the next token instead (an ignored newline), or :again_after_command
+      # when that token goes on from this line's expression, :done when the token is
       # set and reported, or nil for a NEWLINE token whose report depends
       # on whether a comment came before.
       def lex_newline(lexed_comment, semantic_token_seen)
@@ -288,8 +297,8 @@ module Prism
         flush_heredoc_end if @heredoc_end
 
         case lex_state_ignored
-        when :pattern
-          if @pattern_matching_newlines || @in_keyword_arg
+        when :labeled
+          if @in_keyword_arg
             lex_newline_terminator unless lexed_comment
             @lex_state = STATE_BEG
             @command_start = true
@@ -329,9 +338,10 @@ module Prism
               return :again
             end
 
-            if @version >= Options::VERSION_CRUBY_4_0 && following && logical_operator_at?(following, next_content)
+            if @version >= Options::VERSION_CRUBY_4_0 && following &&
+               (double_operator_at?(following) || logical_keyword_at?(following))
               lex_ignored_newline unless lexed_comment
-              return :again
+              return :again_after_command
             end
           end
 
@@ -362,16 +372,9 @@ module Prism
               return newline_operator(lexed_comment, STATE_BEG, next_content, 2, :PIPE_PIPE)
             end
 
-            if peek_at(next_content) == 0x61 && peek_at(next_content + 1) == 0x6E && peek_at(next_content + 2) == 0x64 &&
-               !predicate_suffix?(next_content + 3) && identifier_width(next_content + 3) == 0
-              @command_start = true
-              return newline_operator(lexed_comment, STATE_BEG, next_content, 3, :KEYWORD_AND)
-            end
-
-            if peek_at(next_content) == 0x6F && peek_at(next_content + 1) == 0x72 &&
-               !predicate_suffix?(next_content + 2) && identifier_width(next_content + 2) == 0
-              @command_start = true
-              return newline_operator(lexed_comment, STATE_BEG, next_content, 2, :KEYWORD_OR)
+            if logical_keyword_at?(next_content)
+              lex_ignored_newline unless lexed_comment
+              return :again_after_command
             end
           end
         end
@@ -383,16 +386,20 @@ module Prism
         nil
       end
 
-      # `&&`, `||`, `and` or `or` at `at`, as a line may start with them.
-      # `and?` and `or!` are method names, not keywords (from 4.0). After a
-      # comment, C tests the byte after the keyword's length from `guard`,
-      # the start of the next line's content, not from `at`.
-      def logical_operator_at?(at, guard)
-        (peek_at(at) == 0x26 && peek_at(at + 1) == 0x26) ||
-          (peek_at(at) == 0x7C && peek_at(at + 1) == 0x7C) ||
-          (peek_at(at) == 0x61 && peek_at(at + 1) == 0x6E && peek_at(at + 2) == 0x64 && !predicate_suffix?(guard + 3) &&
-            identifier_width(at + 3) == 0) ||
-          (peek_at(at) == 0x6F && peek_at(at + 1) == 0x72 && !predicate_suffix?(guard + 2) && identifier_width(at + 2) == 0)
+      # `&&` or `||` at `at`, as a line may start with them.
+      def double_operator_at?(at)
+        (byte = peek_at(at)) == peek_at(at + 1) && (byte == 0x26 || byte == 0x7C)
+      end
+
+      # `and` or `or` at `at`, as a line may start with them. `and?` and `or!`
+      # are method names, not keywords.
+      def logical_keyword_at?(at)
+        length =
+          if peek_at(at) == 0x61 && peek_at(at + 1) == 0x6E && peek_at(at + 2) == 0x64 then 3
+          elsif peek_at(at) == 0x6F && peek_at(at + 1) == 0x72 then 2
+          else return false
+          end
+        !predicate_suffix?(at + length) && identifier_width(at + length) == 0
       end
 
       # A `!` or `?` that makes a method name of a keyword.
@@ -484,6 +491,7 @@ module Prism
 
         if @lex_mode.mode == :embexpr && @brace_nesting == 0
           lex_mode_pop
+          @explicit_encoding = nil
           return :EMBEXPR_END
         end
 
@@ -560,8 +568,11 @@ module Prism
       # = => =~ == === and =begin at the start of a line
       def lex_equal
         if current_token_starts_line? && @current_end + 5 <= @end && @source.byteslice(@current_end, 5) == "begin" &&
-           (whitespace?(peek_offset(5)) || peek_offset(5) == 0)
-          return lex_embdoc == :EOF ? :EOF : nil
+           (whitespace?(following = peek_offset(5)) || following == 0x00 || following == 0x04 || following == 0x1A)
+          return if lex_embdoc != :EOF
+
+          @current_start = @current_end
+          return :END_OF_SOURCE
         end
 
         @lex_state = operator_state
@@ -636,7 +647,7 @@ module Prism
         ident_start = @current_end
         width = 0
 
-        if @current_end >= @end || (quote.nil? && (width = identifier_width(@current_end)) == 0)
+        if quote.nil? && (@current_end >= @end || (width = identifier_width(@current_end)) == 0)
           @current_end = finish
           return
         end
@@ -850,7 +861,7 @@ module Prism
         if match(0x2E)
           if match(0x2E)
             # ... among a method's parameters, but not in a default value.
-            if !@contexts.include?(:default_params) && @contexts.include?(:def_params)
+            if @contexts.last == :def_params
               @lex_state = lex_state?(STATE_END) ? STATE_BEG : STATE_ENDARG
               return :UDOT_DOT_DOT
             end
@@ -956,13 +967,13 @@ module Prism
           @lex_state = STATE_BEG
           return :PERCENT_EQUAL
         elsif lex_state_beg? || (lex_state?(STATE_FITEM) && peek == 0x73) || lex_state_spcarg?(space_seen)
-          if @encoding.alnum_char(@source, @current_end, @end - @current_end) == 0
-            # A multibyte character that is not alphanumeric: skip the `%`.
-            if @source.getbyte(@current_end) >= 0x80
-              err_current(:invalid_percent)
-              return
-            end
+          # A multibyte character is no delimiter: skip the `%`.
+          if @source.getbyte(@current_end) >= 0x80
+            err_current(:invalid_percent)
+            return
+          end
 
+          unless ascii_alnum?(@source.getbyte(@current_end))
             delimiter = lex_percent_delimiter
             lex_mode_push_string(true, false, lex_mode_incrementor(delimiter), lex_mode_terminator(delimiter))
             return :STRING_BEGIN
@@ -970,7 +981,7 @@ module Prism
 
           # A %-literal's delimiter cannot be alphanumeric.
           delimiter = peek_offset(1)
-          if delimiter >= 0x80 || @encoding.alnum_char(delimiter.chr, 0, 1) != 0
+          if delimiter >= 0x80 || ascii_alnum?(delimiter)
             err_current(:invalid_percent)
             return
           end
@@ -1060,7 +1071,10 @@ module Prism
           @current_type = :__END__
           lex_callback
           @data_loc = [@current_start, @current_end]
-          return :EOF
+
+          # The program ends here, so what is still open lexes its end here.
+          @current_end = @source_end = @current_start
+          return :END_OF_SOURCE
         end
 
         last_state = @lex_state
@@ -1090,17 +1104,17 @@ module Prism
           err_current(:invalid_multibyte_character, first)
         elsif first == 0x5C
           case peek_at(@current_start + 1)
-          when 0x20 then escaped_ignore("escaped space")
-          when 0x0C then escaped_ignore("escaped form feed")
-          when 0x09 then escaped_ignore("escaped horizontal tab")
-          when 0x0B then escaped_ignore("escaped vertical tab")
+          when 0x20 then unexpected_backslash(2, "escaped space")
+          when 0x0C then unexpected_backslash(2, "escaped form feed")
+          when 0x09 then unexpected_backslash(2, "escaped horizontal tab")
+          when 0x0B then unexpected_backslash(2, "escaped vertical tab")
           when 0x0D
             if peek_at(@current_start + 2) != 0x0A
-              escaped_ignore("escaped carriage return")
+              unexpected_backslash(2, "escaped carriage return")
             else
-              err_current(:unexpected_token_ignore, "backslash")
+              unexpected_backslash(1, "backslash")
             end
-          else err_current(:unexpected_token_ignore, "backslash")
+          else unexpected_backslash(1, "backslash")
           end
         elsif ascii_printable?(first)
           err_current(:invalid_printable_character, first)
@@ -1109,8 +1123,10 @@ module Prism
         end
       end
 
-      def escaped_ignore(what)
-        @current_end += 1
+      # pm_parser_err_unexpected_backslash: the backslash, with the whitespace
+      # that it escapes.
+      def unexpected_backslash(width, what)
+        @current_end = @current_start + width
         err_current(:unexpected_token_ignore, what)
       end
     end

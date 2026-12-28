@@ -10,106 +10,101 @@ module Prism
     # encoding.c: the functions that the lexer calls on the encoding of a
     # source, for the 90 encodings that prism knows. Each takes the binary
     # source, a byte offset and the bytes left from there (C's `n`, which
-    # can be 0 or less). It returns a width in bytes, 0 for no character,
-    # or true or false for isupper_char.
+    # can be 0 or less).
     module Encodings
+      # The bits of ASCII_TABLE.
       ALPHABETIC = 1
       ALPHANUMERIC = 2
       UPPERCASE = 4
 
-      # pm_unicode_codepoint_match: a binary search over inclusive ranges.
-      def self.codepoint_in?(codepoint, ranges)
+      # pm_unicode_codepoint_properties, for one property: whether `ranges`
+      # (UNICODE_UPPERCASE or UNICODE_DIGIT) hold the code point in the
+      # Unicode of the given Ruby version. A binary search over them.
+      def self.codepoint_in?(codepoint, ranges, version)
         low = 0
-        high = ranges.size
+        high = ranges.size / 3
         while low < high
-          middle = low + (high - low) / 2
-          middle -= 1 if middle.odd?
-          return true if codepoint >= ranges[middle] && codepoint <= ranges[middle + 1]
-
-          if codepoint < ranges[middle]
+          middle = (low + high) / 2
+          index = middle * 3
+          if codepoint < ranges[index]
             high = middle
+          elsif codepoint > ranges[index + 1]
+            low = middle + 1
           else
-            low = middle + 2
+            return ranges[index + 2] <= version
           end
         end
         false
       end
 
-      # A pm_encoding_t: its name, whether it is multibyte, and the four
-      # functions. The base implements them with the ASCII table, as the
-      # ascii_*_char functions do.
+      # pm_encoding_unicode_digit_p
+      def self.unicode_digit?(codepoint, version) = codepoint_in?(codepoint, UNICODE_DIGIT, version)
+
+      # pm_encoding_ascii_alpha_p, pm_encoding_ascii_alnum_p and
+      # pm_encoding_ascii_upper_p
+      def self.ascii_alpha?(byte) = ASCII_TABLE.getbyte(byte).anybits?(ALPHABETIC)
+      def self.ascii_alnum?(byte) = ASCII_TABLE.getbyte(byte).anybits?(ALPHANUMERIC)
+      def self.ascii_upper?(byte) = ASCII_TABLE.getbyte(byte).anybits?(UPPERCASE)
+
+      # pm_encoding_concat: the encoding of two strings joined, where nil is
+      # that of a string that is all ASCII; false when they do not go
+      # together.
+      def self.concat(left, right)
+        return left if right.nil?
+
+        left.nil? || left.equal?(right) ? right : false
+      end
+
+      # A pm_encoding_t of the single-byte kind, and the base of the others.
       class Encoding
         attr_reader :name
 
-        def initialize(name, multibyte)
+        # `uppercase` is a bit for each byte from 0x80 that is an uppercase
+        # letter, or nil.
+        def initialize(name, uppercase = nil)
           @name = name.freeze
-          @multibyte = multibyte
+          @uppercase = uppercase
         end
 
-        def multibyte? = @multibyte
+        # pm_encoding_multibyte_p
+        def multibyte? = false
 
-        # pm_encoding_single_char_width
-        def char_width(_source, _at, _n) = 1
+        # pm_encoding_char_width: the bytes of the next character, or 0 when
+        # they form none.
+        def char_width(_source, _at, n) = n > 0 ? 1 : 0
 
-        # pm_encoding_ascii_alpha_char, which returns the table bit itself.
-        def alpha_char(source, at, n) = n > 0 ? ASCII_TABLE.getbyte(source.getbyte(at)) & ALPHABETIC : 0
+        # pm_encoding_char_prefix_p: whether the bytes start a character that
+        # needs more of them.
+        def char_prefix?(_source, _at, _n) = false
 
-        # pm_encoding_ascii_alnum_char
-        def alnum_char(source, at, n) = n > 0 && ASCII_TABLE.getbyte(source.getbyte(at)).anybits?(ALPHANUMERIC) ? 1 : 0
+        # pm_encoding_unicode_codepoint: a whole character's code point, or -1
+        # in an encoding that is not Unicode's.
+        def unicode_codepoint(_source, _at, _width) = -1
 
-        # pm_encoding_ascii_isupper_char
-        def isupper_char(source, at, n) = n > 0 && ASCII_TABLE.getbyte(source.getbyte(at)).anybits?(UPPERCASE)
+        # pm_encoding_isupper_char: whether the next character begins a
+        # constant name in the given version of Ruby.
+        def isupper_char(source, at, n, _version)
+          return false if n <= 0
+
+          byte = source.getbyte(at)
+          return Encodings.ascii_upper?(byte) if byte < 0x80
+          return false if @uppercase.nil?
+
+          @uppercase.getbyte((byte - 0x80) >> 3)[byte & 7] == 1
+        end
 
         def inspect = "#<#{self.class.name} #{@name}>"
       end
 
-      # US-ASCII: pm_encoding_ascii_char_width, one byte below 0x80.
+      # US-ASCII, where a byte from 0x80 is no character.
       class ASCII < Encoding
         def char_width(source, at, n) = n > 0 && source.getbyte(at) < 0x80 ? 1 : 0
       end
 
-      # A single-byte encoding with a byte table of its own
-      # (PRISM_ENCODING_TABLE).
-      class Table < Encoding
-        def initialize(name, table)
-          super(name, false)
-          @table = table
-        end
-
-        def alpha_char(source, at, n) = n > 0 && @table.getbyte(source.getbyte(at)).anybits?(ALPHABETIC) ? 1 : 0
-        def alnum_char(source, at, n) = n > 0 && @table.getbyte(source.getbyte(at)).anybits?(ALPHANUMERIC) ? 1 : 0
-        def isupper_char(source, at, n) = n > 0 && @table.getbyte(source.getbyte(at)).anybits?(UPPERCASE)
-      end
-
-      # Unicode functions over a decoder: the byte table below 0x100, the
-      # code point ranges above. C leaves the width of a decoded character
-      # unset (pm_utf_8_codepoint never writes it). The compiled C returns
-      # the character's own width, and so does this.
-      class Unicode < Encoding
-        def alpha_char(source, at, n) = unicode_char(source, at, n, ALPHABETIC, UNICODE_ALPHA)
-        def alnum_char(source, at, n) = unicode_char(source, at, n, ALPHANUMERIC, UNICODE_ALNUM)
-        def isupper_char(source, at, n) = unicode_char(source, at, n, UPPERCASE, UNICODE_ISUPPER).positive?
-
-        private
-
-        def unicode_char(source, at, n, bit, ranges)
-          return 0 if n == 0
-
-          byte = source.getbyte(at)
-          return UNICODE_TABLE.getbyte(byte).anybits?(bit) ? 1 : 0 if byte < 0x80
-
-          codepoint = codepoint(source, at, n)
-          width = char_width(source, at, n)
-          if codepoint <= 0xFF
-            UNICODE_TABLE.getbyte(codepoint).anybits?(bit) ? width : 0
-          else
-            Encodings.codepoint_in?(codepoint, ranges) ? width : 0
-          end
-        end
-      end
-
       # UTF-8 and its variants, over the pm_utf_8_dfa state machine.
-      class UTF8 < Unicode
+      class UTF8 < Encoding
+        def multibyte? = true
+
         # pm_encoding_utf_8_char_width
         def char_width(source, at, n)
           state = 0
@@ -120,8 +115,20 @@ module Prism
           0
         end
 
-        # pm_utf_8_codepoint
-        def codepoint(source, at, n)
+        # pm_encoding_utf_8_char_prefix_p
+        def char_prefix?(source, at, n)
+          return false if n <= 0 || n >= 4
+
+          state = 0
+          n.times do |index|
+            state = UTF_8_DFA[256 + state * 16 + UTF_8_DFA[source.getbyte(at + index)]]
+            return false if state <= 1
+          end
+          true
+        end
+
+        # pm_utf_8_codepoint, 0 when the bytes form no character.
+        def unicode_codepoint(source, at, n)
           state = 0
           codepoint = 0
           [n, 4].min.times do |index|
@@ -133,237 +140,101 @@ module Prism
           end
           0
         end
-      end
 
-      # CESU-8: surrogate pairs as two three-byte sequences.
-      class CESU8 < Unicode
-        # pm_encoding_cesu_8_char_width
-        def char_width(source, at, n)
-          return 0 if n == 0
+        # pm_encoding_utf_8_isupper_char
+        def isupper_char(source, at, n, version)
+          return false if n == 0
 
-          b = ->(i) { source.getbyte(at + i) }
-          if b.(0) < 0x80
-            1
-          elsif n > 1 && b.(0) >= 0xC2 && b.(0) <= 0xDF && b.(1) >= 0x80 && b.(1) <= 0xBF
-            2
-          elsif n > 5 && b.(0) == 0xED && b.(1) >= 0xA0 && b.(1) <= 0xAF && b.(2) >= 0x80 && b.(2) <= 0xBF &&
-                b.(3) == 0xED && b.(4) >= 0xB0 && b.(4) <= 0xBF && b.(5) >= 0x80 && b.(5) <= 0xBF
-            6
-          elsif n > 2 && b.(0) == 0xED && b.(1) >= 0xA0 && b.(1) <= 0xBF
-            3
-          elsif n > 2 && ((b.(0) == 0xE0 && b.(1) >= 0xA0) || (b.(0) >= 0xE1 && b.(0) <= 0xEF && b.(1) >= 0x80)) && b.(1) <= 0xBF && b.(2) >= 0x80 && b.(2) <= 0xBF
-            3
-          else
-            0
-          end
-        end
+          byte = source.getbyte(at)
+          return Encodings.ascii_upper?(byte) if byte < 0x80
 
-        # pm_cesu_8_codepoint
-        def codepoint(source, at, n)
-          b = ->(i) { source.getbyte(at + i) }
-          if n > 0 && b.(0) < 0x80
-            b.(0)
-          elsif n > 1 && b.(0) >= 0xC2 && b.(0) <= 0xDF && b.(1) >= 0x80 && b.(1) <= 0xBF
-            ((b.(0) & 0x1F) << 6) | (b.(1) & 0x3F)
-          elsif n > 5 && b.(0) == 0xED && b.(1) >= 0xA0 && b.(1) <= 0xAF && b.(2) >= 0x80 && b.(2) <= 0xBF &&
-                b.(3) == 0xED && b.(4) >= 0xB0 && b.(4) <= 0xBF && b.(5) >= 0x80 && b.(5) <= 0xBF
-            0x10000 + (((b.(1) & 0xF) << 16) | ((b.(2) & 0x3F) << 10) | ((b.(4) & 0xF) << 6) | (b.(5) & 0x3F))
-          elsif n > 2 && b.(0) == 0xED && b.(1) >= 0xA0 && b.(1) <= 0xBF
-            0x10000 + (((b.(0) & 0x03) << 16) | ((b.(1) & 0x3F) << 10) | (b.(2) & 0x3F))
-          elsif n > 2 && ((b.(0) == 0xE0 && b.(1) >= 0xA0) || (b.(0) >= 0xE1 && b.(0) <= 0xEF && b.(1) >= 0x80)) && b.(1) <= 0xBF && b.(2) >= 0x80 && b.(2) <= 0xBF
-            ((b.(0) & 0xF) << 12) | ((b.(1) & 0x3F) << 6) | (b.(2) & 0x3F)
-          else
-            0
-          end
+          Encodings.codepoint_in?(unicode_codepoint(source, at, n), UNICODE_UPPERCASE, version)
         end
       end
 
-      # A multibyte encoding whose letters are ASCII's alone
-      # (pm_encoding_ascii_*_char_7bit), and whose width is one of
-      # encoding.c's width functions.
+      # An encoding whose characters above ASCII have the forms in FORMS.
       class Multibyte < Encoding
-        def initialize(name, width, isupper)
-          super(name, true)
-          @width = width
-          @isupper = isupper
+        def initialize(name, forms)
+          super(name)
+          @forms = forms
+          @uppercase_forms = forms.select(&:first).freeze
         end
 
-        def char_width(source, at, n) = send(@width, source, at, n)
+        def multibyte? = true
 
-        def alpha_char(source, at, n) = n > 0 && source.getbyte(at) < 0x80 ? super : 0
-        def alnum_char(source, at, n) = n > 0 && source.getbyte(at) < 0x80 ? super : 0
+        # PM_ENCODING_FORMS_CHAR_WIDTH
+        def char_width(source, at, n)
+          return 0 if n <= 0
+          return 1 if source.getbyte(at) < 0x80
 
-        def isupper_char(source, at, n)
-          case @isupper
-          when :euc_jp
-            # pm_encoding_euc_jp_isupper_char
-            case euc_jp(source, at, n)
-            when 1 then super(source, at, n)
-            when 2
-              b0 = source.getbyte(at)
-              b1 = source.getbyte(at + 1)
-              (b0 == 0xA3 && b1 >= 0xC1 && b1 <= 0xDA) || (b0 == 0xA6 && b1 >= 0xA1 && b1 <= 0xB8) || (b0 == 0xA7 && b1 >= 0xA1 && b1 <= 0xC1)
-            else false
-            end
-          else
-            # pm_encoding_ascii_isupper_char_7bit
-            n > 0 && source.getbyte(at) < 0x80 && super
+          @forms.each do |form|
+            width = form.size / 2
+            return width if width <= n && form?(form, source, at, width)
           end
+          0
+        end
+
+        # PM_ENCODING_FORMS_CHAR_PREFIX
+        def char_prefix?(source, at, n)
+          return false if n <= 0 || source.getbyte(at) < 0x80
+
+          @forms.any? { |form| form.size / 2 > n && form?(form, source, at, n) }
+        end
+
+        # PM_ENCODING_FORMS_ISUPPER_CHAR
+        def isupper_char(source, at, n, _version)
+          return false if n <= 0
+
+          byte = source.getbyte(at)
+          return Encodings.ascii_upper?(byte) if byte < 0x80
+
+          @uppercase_forms.any? { |form| form.size / 2 <= n && form?(form, source, at, form.size / 2) }
         end
 
         private
 
-        # pm_encoding_euc_jp_char_width
-        def euc_jp(source, at, n)
-          b0 = n > 0 ? source.getbyte(at) : nil
-          return 1 if n > 0 && b0 < 0x80
-          return 2 if n > 1 && (b0 == 0x8E || (b0 >= 0xA1 && b0 <= 0xFE)) && source.getbyte(at + 1).between?(0xA1, 0xFE)
-          # C tests b[2] <= 0xFE where it means b[1]; the port keeps the test.
-          return 3 if n > 2 && b0 == 0x8F && source.getbyte(at + 1) >= 0xA1 && source.getbyte(at + 2) <= 0xFE && source.getbyte(at + 2) >= 0xA1
-
-          0
-        end
-
-        # pm_encoding_big5_char_width
-        def big5(source, at, n)
-          return 1 if n > 0 && source.getbyte(at) < 0x80
-          return 0 unless n > 1
-
-          b0 = source.getbyte(at)
-          b1 = source.getbyte(at + 1)
-          b0.between?(0xA1, 0xFE) && (b1.between?(0x40, 0x7E) || b1.between?(0xA1, 0xFE)) ? 2 : 0
-        end
-
-        # pm_encoding_cp949_char_width
-        def cp949(source, at, n)
-          return 1 if n > 0 && source.getbyte(at) <= 0x80
-          return 0 unless n > 1
-
-          b0 = source.getbyte(at)
-          b1 = source.getbyte(at + 1)
-          b0.between?(0x81, 0xFE) && (b1.between?(0x41, 0x5A) || b1.between?(0x61, 0x7A) || b1.between?(0x81, 0xFE)) ? 2 : 0
-        end
-
-        # pm_encoding_emacs_mule_char_width
-        def emacs_mule(source, at, n)
-          b = ->(i) { source.getbyte(at + i) }
-          return 1 if n > 0 && b.(0) < 0x80
-          return 2 if n > 1 && b.(0).between?(0x81, 0x8F) && b.(1) >= 0xA0
-          if n > 2 && ((b.(0).between?(0x90, 0x99) && b.(1) >= 0xA0) || ((b.(0) == 0x9A || b.(0) == 0x9B) && b.(1).between?(0xE0, 0xEF))) && b.(2) >= 0xA0
-            return 3
+        # Whether the first `count` bytes are in the form's ranges.
+        def form?(form, source, at, count)
+          count.times do |index|
+            byte = source.getbyte(at + index)
+            return false if byte < form[index * 2 + 1] || byte > form[index * 2 + 2]
           end
-          if n > 3 && ((b.(0) == 0x9C && b.(1).between?(0xF0, 0xF4)) || (b.(0) == 0x9D && b.(1).between?(0xF5, 0xFE))) && b.(2) >= 0xA0 && b.(3) >= 0xA0
-            return 4
-          end
-
-          0
-        end
-
-        # pm_encoding_euc_kr_char_width
-        def euc_kr(source, at, n)
-          return 1 if n > 0 && source.getbyte(at) < 0x80
-
-          n > 1 && source.getbyte(at).between?(0xA1, 0xFE) && source.getbyte(at + 1).between?(0xA1, 0xFE) ? 2 : 0
-        end
-
-        # pm_encoding_euc_tw_char_width
-        def euc_tw(source, at, n)
-          b = ->(i) { source.getbyte(at + i) }
-          return 1 if n > 0 && b.(0) < 0x80
-          return 2 if n > 1 && b.(0).between?(0xA1, 0xFE) && b.(1).between?(0xA1, 0xFE)
-          return 4 if n > 3 && b.(0) == 0x8E && b.(1).between?(0xA1, 0xB0) && b.(2).between?(0xA1, 0xFE) && b.(3).between?(0xA1, 0xFE)
-
-          0
-        end
-
-        # pm_encoding_gb18030_char_width
-        def gb18030(source, at, n)
-          b = ->(i) { source.getbyte(at + i) }
-          return 1 if n > 0 && b.(0) < 0x80
-          return 2 if n > 1 && b.(0).between?(0x81, 0xFE) && b.(1).between?(0x40, 0xFE) && b.(1) != 0x7F
-          return 4 if n > 3 && b.(0).between?(0x81, 0xFE) && b.(1).between?(0x30, 0x39) && b.(2).between?(0x81, 0xFE) && b.(3).between?(0x30, 0x39)
-
-          0
-        end
-
-        # pm_encoding_gbk_char_width
-        def gbk(source, at, n)
-          return 1 if n > 0 && source.getbyte(at) <= 0x80
-          return 0 unless n > 1
-
-          b0 = source.getbyte(at)
-          b1 = source.getbyte(at + 1)
-          double =
-            (b0.between?(0xA1, 0xA9) && b1.between?(0xA1, 0xFE)) || # GBK/1
-            (b0.between?(0xB0, 0xF7) && b1.between?(0xA1, 0xFE)) || # GBK/2
-            (b0.between?(0x81, 0xA0) && b1.between?(0x40, 0xFE) && b1 != 0x7F) || # GBK/3
-            (b0.between?(0xAA, 0xFE) && b1.between?(0x40, 0xA0) && b1 != 0x7F) || # GBK/4
-            (b0.between?(0xA8, 0xA9) && b1.between?(0x40, 0xA0) && b1 != 0x7F) || # GBK/5
-            (b0.between?(0xAA, 0xAF) && b1.between?(0xA1, 0xFE)) || # user-defined 1
-            (b0.between?(0xF8, 0xFE) && b1.between?(0xA1, 0xFE)) || # user-defined 2
-            (b0.between?(0xA1, 0xA7) && b1.between?(0x40, 0xA0) && b1 != 0x7F) # user-defined 3
-          double ? 2 : 0
+          true
         end
       end
 
-      # Shift_JIS and its kin, whose single bytes above 0x80 count as letters.
-      class ShiftJIS < Encoding
-        def initialize(name) = super(name, true)
-
-        # pm_encoding_shift_jis_char_width
-        def char_width(source, at, n)
-          return 0 if n == 0
-
-          b0 = source.getbyte(at)
-          return 1 if b0 < 0x80 || b0.between?(0xA1, 0xDF)
-          return 2 if n > 1 && (b0.between?(0x81, 0x9F) || b0.between?(0xE0, 0xFC)) && (b1 = source.getbyte(at + 1)).between?(0x40, 0xFC) && b1 != 0x7F
-
-          0
-        end
-
-        # pm_encoding_shift_jis_alnum_char and _alpha_char
-        def alnum_char(source, at, n) = letter(source, at, n) { super(source, at, n) }
-        def alpha_char(source, at, n) = letter(source, at, n) { super(source, at, n) }
-
-        # pm_encoding_shift_jis_isupper_char, which returns the width (0)
-        # for a byte that is not a character.
-        def isupper_char(source, at, n)
-          case (width = char_width(source, at, n))
-          when 1 then super
-          when 2
-            b0 = source.getbyte(at)
-            b1 = source.getbyte(at + 1)
-            (b0 == 0x82 && b1.between?(0x60, 0x79)) || (b0 == 0x83 && b1.between?(0x9F, 0xB6)) || (b0 == 0x84 && b1.between?(0x40, 0x60))
-          else
-            width != 0
+      # CESU-8: UTF-8's forms, with surrogate pairs as two three-byte
+      # sequences.
+      class CESU8 < Multibyte
+        # pm_cesu_8_codepoint
+        def unicode_codepoint(source, at, width)
+          b = ->(i) { source.getbyte(at + i) }
+          case width
+          when 1 then b.(0)
+          when 2 then ((b.(0) & 0x1F) << 6) | (b.(1) & 0x3F)
+          when 3 then ((b.(0) & 0xF) << 12) | ((b.(1) & 0x3F) << 6) | (b.(2) & 0x3F)
+          else 0x10000 + (((b.(1) & 0xF) << 16) | ((b.(2) & 0x3F) << 10) | ((b.(4) & 0xF) << 6) | (b.(5) & 0x3F))
           end
         end
 
-        private
-
-        def letter(source, at, n)
+        def isupper_char(source, at, n, version)
           width = char_width(source, at, n)
-          return width unless width == 1
+          return false if width == 0
+          return Encodings.ascii_upper?(source.getbyte(at)) if width == 1
 
-          source.getbyte(at) >= 0x80 || yield.positive? ? 1 : 0
+          Encodings.codepoint_in?(unicode_codepoint(source, at, width), UNICODE_UPPERCASE, version)
         end
       end
 
       # pm_encodings, by pm_encoding_type_t name.
-      ALL = ENCODINGS.to_h do |id, (name, width, alnum, _alpha, isupper, multibyte)|
+      ALL = ENCODINGS.to_h do |id, (name, kind, uppercase)|
         encoding =
-          case width
-          when "utf_8_char_width" then UTF8.new(name, multibyte)
-          when "cesu_8_char_width" then CESU8.new(name, multibyte)
-          when "shift_jis_char_width" then ShiftJIS.new(name)
-          when "ascii_char_width" then ASCII.new(name, multibyte)
-          when "single_char_width"
-            table = alnum.delete_suffix("_alnum_char")
-            # A table that holds ASCII's bytes has no index.
-            index = TABLES[table]
-            index ? Table.new(name, TABLE_BYTES.byteslice(index * 256, 256).freeze) : Encoding.new(name, multibyte)
-          else
-            Multibyte.new(name, width.delete_suffix("_char_width").to_sym, isupper == "euc_jp_isupper_char" ? :euc_jp : :ascii)
+          case kind
+          when :UTF_8 then UTF8.new(name)
+          when :CESU_8 then CESU8.new(name, FORMS.fetch(kind))
+          when :ASCII then ASCII.new(name)
+          when :SINGLE_BYTE then Encoding.new(name, uppercase && UPPERCASE_BITS.fetch(uppercase))
+          else Multibyte.new(name, FORMS.fetch(kind))
           end
         [id, encoding.freeze]
       end.freeze
@@ -371,19 +242,24 @@ module Prism
       UTF_8 = ALL.fetch(:UTF_8)
       US_ASCII = ALL.fetch(:US_ASCII)
       ASCII_8BIT = ALL.fetch(:ASCII_8BIT)
+      EUC_JP = ALL.fetch(:EUC_JP)
+      WINDOWS_31J = ALL.fetch(:WINDOWS_31J)
+
+      # pm_encoding_kind_t, by name.
+      KINDS = ENCODINGS.to_h { |_id, (name, kind, _uppercase)| [name, kind] }.freeze
+      private_constant :KINDS
+
+      def self.kind(encoding) = KINDS.fetch(encoding.name)
 
       LOOKUP = NAMES.to_h { |name, id| [name.downcase(:ascii), ALL.fetch(id)] }.freeze
       private_constant :LOOKUP
 
       # pm_encoding_find: the encoding that a magic comment or an option
-      # gives, or nil. Case does not matter, and UTF-8 can have a suffix.
+      # gives, or nil. Case does not matter.
       def self.find(bytes)
         bytes = bytes.b.downcase(:ascii)
-        if bytes.start_with?("utf-8")
-          return ALL.fetch(:UTF8_MAC) if bytes == "utf-8-hfs"
+        return UTF_8 if bytes == "utf-8"
 
-          return UTF_8
-        end
         bytes.bytesize >= 3 ? LOOKUP[bytes] : nil
       end
     end

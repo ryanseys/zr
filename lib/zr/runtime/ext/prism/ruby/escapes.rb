@@ -6,8 +6,8 @@
 module Prism
   module Ruby
     # prism.c's escape sequences: escape_read reads one after a backslash
-    # into a buffer of bytes, and for a regexp also into the source the
-    # regexp engine sees; lex_question_mark reads a character literal.
+    # into a buffer of bytes, or for a regexp into the source its engine
+    # sees; lex_question_mark reads a character literal.
     class Parser
       ESCAPE_FLAG_NONE = 0x0
       ESCAPE_FLAG_CONTROL = 0x1
@@ -79,8 +79,8 @@ module Prism
       end
 
       # escape_write_unicode: a \u escape past ASCII, or any in a character
-      # literal, makes the string UTF-8. In a regexp, the regexp's own
-      # check reports a mixed or an invalid escape.
+      # literal, makes the string UTF-8. A regexp keeps its source, so its
+      # own check reports a mixed or an invalid escape.
       def escape_write_unicode(buffer, flags, start, finish, value)
         regexp = flags.anybits?(ESCAPE_FLAG_REGEXP)
         if value >= 0x80 || flags.anybits?(ESCAPE_FLAG_SINGLE)
@@ -90,45 +90,91 @@ module Prism
           @explicit_encoding = Encodings::UTF_8
         end
 
-        return if append_codepoint(buffer, value)
+        return if regexp || append_codepoint(buffer, value)
 
-        err(start, finish, :escape_invalid_unicode) unless regexp
+        err(start, finish, :escape_invalid_unicode)
         buffer << 0xEF << 0xBF << 0xBD
       end
 
-      # escape_write_byte_encoded: a byte past ASCII fixes the encoding.
-      def escape_write_byte_encoded(buffer, flags, byte)
-        if byte >= 0x80
-          if @explicit_encoding && @explicit_encoding == Encodings::UTF_8 && @encoding != Encodings::UTF_8 &&
-             !flags.anybits?(ESCAPE_FLAG_REGEXP)
-            err_current(:mixed_encoding, @encoding.name)
-          end
-          @explicit_encoding = @encoding
-        end
-        buffer << byte
+      # pm_parser_explicit_encoding_set: the source's encoding is the
+      # literal's from here on.
+      def explicit_encoding_set(start, finish)
+        err(start, finish, :mixed_encoding, @encoding.name) if @explicit_encoding && @explicit_encoding != @encoding
+        @explicit_encoding = @encoding
       end
 
-      # escape_write_byte: the byte, and for a regexp its \xNN spelling.
-      def escape_write_byte(buffer, regexp_buffer, flags, byte)
-        regexp_buffer << format("\\x%02X", byte) if flags.anybits?(ESCAPE_FLAG_REGEXP)
+      # escape_write_byte_encoded: a byte past ASCII fixes the encoding. A
+      # regexp's buffer has the escape itself, not its byte.
+      def escape_write_byte_encoded(buffer, flags, byte)
+        regexp = flags.anybits?(ESCAPE_FLAG_REGEXP)
+        if byte >= 0x80
+          if regexp
+            @explicit_encoding = @encoding
+          else
+            explicit_encoding_set(@current_start, @current_end)
+          end
+        end
+        buffer << byte unless regexp
+      end
+
+      # escape_write_byte: the byte, or for a regexp its \xNN spelling.
+      def escape_write_byte(buffer, flags, byte)
+        buffer << format("\\x%02X", byte) if flags.anybits?(ESCAPE_FLAG_REGEXP)
         escape_write_byte_encoded(buffer, flags, byte)
+      end
+
+      # escape_consume_newline: an escaped newline still starts a line, and
+      # ends the line of a heredoc's opening, whose body comes next.
+      def escape_consume_newline(width)
+        if @heredoc_end.nil?
+          newline_append(@current_end + width - 1)
+        else
+          flush_heredoc_end
+        end
+      end
+
+      # escape_write_invalid: what stands for an invalid escape.
+      def escape_write_invalid(buffer, flags) = escape_write_byte(buffer, flags, escape_byte(0, flags))
+
+      # escape_skip_char: past the character an error blames.
+      def escape_skip_char
+        return if @current_end >= @end
+
+        if (eol_length = match_eol) > 0
+          escape_consume_newline(eol_length)
+          @current_end += eol_length
+          return
+        end
+
+        width = @encoding.char_width(@source, @current_end, @end - @current_end)
+        @current_end += width == 0 ? 1 : width
+      end
+
+      # An invalid escape: past the character it stops at, with an error.
+      def escape_skip_invalid(buffer, flags, id)
+        escape_skip_char
+        escape_invalid(buffer, flags, id)
+      end
+
+      def escape_invalid(buffer, flags, id)
+        err_current(id)
+        escape_write_invalid(buffer, flags)
       end
 
       # escape_write_escape_encoded: the character after the backslash as it
       # is.
-      def escape_write_escape_encoded(buffer, regexp_buffer, flags)
+      def escape_write_escape_encoded(buffer, flags)
         width = @encoding_changed ? @encoding.char_width(@source, @current_end, @end - @current_end) : Encodings::UTF_8.char_width(@source, @current_end, @end - @current_end)
 
         if width == 1
-          # An escaped newline still starts a line.
-          newline_append(@current_end) if @source.getbyte(@current_end) == 0x0A
-          byte = escape_byte(@source.getbyte(@current_end), flags)
+          byte = @source.getbyte(@current_end)
+          escape_consume_newline(1) if byte == 0x0A
           @current_end += 1
-          escape_write_byte(buffer, regexp_buffer, flags, byte)
+          escape_write_byte(buffer, flags, escape_byte(byte, flags))
         elsif width > 1
           # A valid multibyte character: the escape means nothing.
-          target = flags.anybits?(ESCAPE_FLAG_REGEXP) ? regexp_buffer : buffer
-          target << @source.byteslice(@current_end, width)
+          explicit_encoding_set(@current_end, @current_end + width) if @encoding_changed
+          buffer << @source.byteslice(@current_end, width)
           @current_end += width
         else
           # Not a character: skip the byte and report it.
@@ -137,49 +183,78 @@ module Prism
         end
       end
 
-      # escape_read_warn: a space or tab inside \c, \C- or \M-.
-      def escape_read_warn(flags, flag, type)
-        prefix = ->(value) { value.anybits?(ESCAPE_FLAG_CONTROL) ? "\\C-" : value.anybits?(ESCAPE_FLAG_META) ? "\\M-" : "" }
-        warn_current(:invalid_character, prefix.(flags), prefix.(flag), type)
+      # escape_write_modifier: how a control or meta escape is spelled.
+      def escape_modifier(flags)
+        flags.nobits?(ESCAPE_FLAG_CONTROL | ESCAPE_FLAG_META) ? "" : flags.anybits?(ESCAPE_FLAG_CONTROL) ? "\\C-" : "\\M-"
       end
 
-      # escape_read: the escape after a backslash at @current_end - 1.
-      def escape_read(buffer, regexp_buffer, flags)
+      # escape_read_warn: a space inside \c, \C- or \M-, with the escape to
+      # use for it.
+      def escape_read_warn(flags, flag, letter)
+        warn_current(:invalid_character, "#{escape_modifier(flags)}#{escape_modifier(flag)}\\#{letter}")
+      end
+
+      # The letters of the escapes for the white space that
+      # escape_consume_modified_byte warns about.
+      MODIFIED_WHITESPACE = { 0x0A => "n", 0x09 => "t", 0x0B => "v", 0x0C => "f", 0x0D => "r" }
+
+      # escape_consume_modified_byte: the byte \c, \C- or \M- applies to,
+      # where a newline of two bytes is one.
+      def escape_consume_modified_byte(byte, flags, flag)
+        if (eol_length = match_eol) > 0
+          escape_consume_newline(eol_length)
+          @current_end += eol_length
+          byte = 0x0A
+        else
+          @current_end += 1
+        end
+
+        letter = MODIFIED_WHITESPACE[byte]
+        escape_read_warn(flags, flag, letter) if letter
+        byte
+      end
+
+      # escape_read: the escape after a backslash at @current_end - 1. For a
+      # regexp the buffer gets the source its engine reads.
+      def escape_read(buffer, flags)
         peeked = peek
         if (simple = SIMPLE_ESCAPES[peeked])
           @current_end += 1
-          return escape_write_byte(buffer, regexp_buffer, flags, escape_byte(simple, flags))
+          return escape_write_byte(buffer, flags, escape_byte(simple, flags))
         end
 
         case peeked
-        when 0x30..0x37 then escape_read_octal(buffer, regexp_buffer, flags)
-        when 0x78 then escape_read_hexadecimal(buffer, regexp_buffer, flags)
-        when 0x75 then escape_read_unicode(buffer, regexp_buffer, flags)
-        when 0x63 then escape_read_control(buffer, regexp_buffer, flags, false)
-        when 0x43 then escape_read_control(buffer, regexp_buffer, flags, true)
-        when 0x4D then escape_read_meta(buffer, regexp_buffer, flags)
+        when 0x30..0x37 then escape_read_octal(buffer, flags)
+        when 0x78 then escape_read_hexadecimal(buffer, flags)
+        when 0x75 then escape_read_unicode(buffer, flags)
+        when 0x63 then escape_read_control(buffer, flags)
+        when 0x43
+          @current_end += 1
+          return escape_skip_invalid(buffer, flags, :escape_invalid_control) if peek != 0x2D
+
+          escape_read_control(buffer, flags)
+        when 0x4D then escape_read_meta(buffer, flags)
         else
           if peeked == 0x0D && peek_offset(1) == 0x0A
-            newline_append(@current_end + 1)
+            escape_consume_newline(2)
             @current_end += 2
-            return escape_write_byte_encoded(buffer, flags, escape_byte(0x0A, flags))
+            return escape_write_byte(buffer, flags, escape_byte(0x0A, flags))
           end
 
-          if flags.anybits?(ESCAPE_FLAG_CONTROL | ESCAPE_FLAG_META) && !ascii_printable?(peeked)
-            width = @encoding.char_width(@source, @current_end, @end - @current_end)
-            return err(@current_start, @current_end + width, :escape_invalid_meta)
-          end
-
-          if @current_end < @end
-            escape_write_escape_encoded(buffer, regexp_buffer, flags)
-          else
+          wrapped = flags.anybits?(ESCAPE_FLAG_CONTROL | ESCAPE_FLAG_META)
+          if @current_end >= @end
             err_current(:invalid_escape_character)
+            escape_write_invalid(buffer, flags) if wrapped
+          elsif wrapped && peeked >= 0x80
+            escape_skip_invalid(buffer, flags, :escape_invalid_meta)
+          else
+            escape_write_escape_encoded(buffer, flags)
           end
         end
       end
 
       # \0 through \777
-      def escape_read_octal(buffer, regexp_buffer, flags)
+      def escape_read_octal(buffer, flags)
         value = @source.getbyte(@current_end) - 0x30
         @current_end += 1
 
@@ -193,17 +268,20 @@ module Prism
           end
         end
 
-        escape_write_byte(buffer, regexp_buffer, flags, escape_byte(value, flags))
+        escape_write_byte(buffer, flags, escape_byte(value, flags))
       end
 
       # \xN and \xNN
-      def escape_read_hexadecimal(buffer, regexp_buffer, flags)
+      def escape_read_hexadecimal(buffer, flags)
         start = @current_end - 1
         @current_end += 1
         byte = peek
+        kept = flags.anybits?(ESCAPE_FLAG_REGEXP) && flags.nobits?(ESCAPE_FLAG_CONTROL | ESCAPE_FLAG_META)
 
         unless hexadecimal_digit?(byte)
-          return err_current(:escape_invalid_hexadecimal)
+          err_current(:escape_invalid_hexadecimal)
+          escape_write_invalid(buffer, flags) unless kept
+          return
         end
 
         value = escape_hexadecimal_digit(byte)
@@ -215,24 +293,21 @@ module Prism
         end
 
         value = escape_byte(value, flags)
-        if flags.anybits?(ESCAPE_FLAG_REGEXP)
-          if flags.anybits?(ESCAPE_FLAG_CONTROL | ESCAPE_FLAG_META)
-            regexp_buffer << format("\\x%02X", value)
-          else
-            regexp_buffer << @source.byteslice(start, @current_end - start)
-          end
-        end
+        return escape_write_byte(buffer, flags, value) unless kept
 
+        buffer << @source.byteslice(start, @current_end - start)
         escape_write_byte_encoded(buffer, flags, value)
       end
 
       # \uNNNN and \u{N ...}
-      def escape_read_unicode(buffer, regexp_buffer, flags)
+      def escape_read_unicode(buffer, flags)
         start = @current_end - 1
         @current_end += 1
         regexp = flags.anybits?(ESCAPE_FLAG_REGEXP)
 
         if @current_end == @end
+          return buffer << @source.byteslice(start, @current_end - start) if regexp
+
           short = @current_end - 2
           return err(short, @current_end, :escape_invalid_unicode_short, @source.byteslice(short, 2))
         end
@@ -240,18 +315,7 @@ module Prism
         if peek == 0x7B
           codepoints_start = @current_end - 2
           @current_end += 1
-
-          loop do
-            if (whitespace = strspn_inline_whitespace(@current_end, @end)) > 0
-              @current_end += whitespace
-            elsif peek == 0x5C && peek_offset(1) == 0x6E
-              # A \n inside the braces is skipped, so that an unterminated
-              # regexp still reaches the regexp engine for its message.
-              @current_end += 2
-            else
-              break
-            end
-          end
+          @current_end += strspn_inline_whitespace(@current_end, @end)
 
           extra_codepoints_start = nil
           count = 0
@@ -261,10 +325,10 @@ module Prism
             length = strspn_hexadecimal_digit(@current_end, @end)
 
             if length > 6
-              err(unicode_start, unicode_start + length, :escape_invalid_unicode_long)
+              err(unicode_start, unicode_start + length, :escape_invalid_unicode_long) unless regexp
             elsif length == 0
               if regexp
-                regexp_buffer << @source.byteslice(start, @current_end - start)
+                buffer << @source.byteslice(start, @current_end - start)
               else
                 err(@current_end, @current_end, :escape_invalid_unicode)
                 err(@current_end, @current_end, :escape_invalid_unicode_term)
@@ -282,39 +346,39 @@ module Prism
           end
 
           if flags.anybits?(ESCAPE_FLAG_SINGLE) && count > 1
-            err(extra_codepoints_start, @current_end - 1, :escape_invalid_unicode_literal)
+            err(extra_codepoints_start, @current_end, :escape_invalid_unicode_literal)
           end
 
           if @current_end == @end
-            err(start, @current_end, :escape_invalid_unicode_list, @source.byteslice(start, @current_end - start))
+            err(start, @current_end, :escape_invalid_unicode_list, @source.byteslice(start, @current_end - start)) unless regexp
           elsif peek == 0x7D
             @current_end += 1
           elsif regexp
-            regexp_buffer << @source.byteslice(start, @current_end - start)
+            buffer << @source.byteslice(start, @current_end - start)
           else
             err(codepoints_start, @current_end, :escape_invalid_unicode_term)
           end
 
-          regexp_buffer << @source.byteslice(codepoints_start, @current_end - codepoints_start) if regexp
+          buffer << @source.byteslice(codepoints_start, @current_end - codepoints_start) if regexp
         else
           length = strspn_hexadecimal_digit(@current_end, [@end, @current_end + 4].min)
 
           if length == 0
             if regexp
-              regexp_buffer << @source.byteslice(start, @current_end - start)
+              buffer << @source.byteslice(start, @current_end - start)
             else
               short = @current_end - 2
               err(short, @current_end, :escape_invalid_unicode_short, @source.byteslice(short, 2))
             end
           elsif length == 4
             value = escape_unicode(@current_end, 4, nil, nil, flags)
-            regexp_buffer << @source.byteslice(start, @current_end + 4 - start) if regexp
+            buffer << @source.byteslice(start, @current_end + 4 - start) if regexp
             escape_write_unicode(buffer, flags, start, @current_end + 4, value)
             @current_end += 4
           else
             @current_end += length
             if regexp
-              regexp_buffer << @source.byteslice(start, @current_end - start)
+              buffer << @source.byteslice(start, @current_end - start)
             else
               err_current(:escape_invalid_unicode)
             end
@@ -322,95 +386,59 @@ module Prism
         end
       end
 
-      # \cx and \C-x
-      def escape_read_control(buffer, regexp_buffer, flags, dash)
+      # \cx and \C-x, from the `c` or the dash.
+      def escape_read_control(buffer, flags)
         @current_end += 1
-        err_current(:escape_invalid_control_repeat) if flags.anybits?(ESCAPE_FLAG_CONTROL)
-
-        if dash
-          if peek != 0x2D
-            width = @encoding.char_width(@source, @current_end, @end - @current_end)
-            return err(@current_start, @current_end + width, :escape_invalid_control)
-          end
-          @current_end += 1
-        end
-
-        return err_current(:escape_invalid_control) if @current_end == @end
+        return escape_invalid(buffer, flags, :escape_invalid_control_repeat) if flags.anybits?(ESCAPE_FLAG_CONTROL)
+        return escape_invalid(buffer, flags, :escape_invalid_control) if @current_end == @end
 
         peeked = peek
         case peeked
         when 0x3F
           @current_end += 1
-          escape_write_byte(buffer, regexp_buffer, flags, escape_byte(0x7F, flags))
+          escape_write_byte(buffer, flags, escape_byte(0x7F, flags))
         when 0x5C
           @current_end += 1
-          if match(0x75) || match(0x55)
-            return err(@current_start, @current_end, :invalid_escape_character)
-          end
+          return escape_invalid(buffer, flags, :invalid_escape_character) if match(0x75) || match(0x55)
 
-          escape_read(buffer, regexp_buffer, flags | ESCAPE_FLAG_CONTROL)
+          escape_read(buffer, flags | ESCAPE_FLAG_CONTROL)
         when 0x20
           @current_end += 1
-          escape_read_warn(flags, ESCAPE_FLAG_CONTROL, "\\s")
-          escape_write_byte(buffer, regexp_buffer, flags, escape_byte(peeked, flags | ESCAPE_FLAG_CONTROL))
-        when 0x09
-          @current_end += 1
-          escape_read_warn(flags, 0, "\\t")
-          escape_write_byte(buffer, regexp_buffer, flags, escape_byte(peeked, flags | ESCAPE_FLAG_CONTROL))
+          escape_read_warn(flags, ESCAPE_FLAG_CONTROL, "s")
+          escape_write_byte(buffer, flags, escape_byte(peeked, flags | ESCAPE_FLAG_CONTROL))
         else
-          unless ascii_printable?(peeked)
-            if dash
-              width = @encoding.char_width(@source, @current_end, @end - @current_end)
-              return err(@current_start, @current_end + width, :escape_invalid_control)
-            end
-            return err_current(:escape_invalid_control)
-          end
+          return escape_skip_invalid(buffer, flags, :escape_invalid_control) unless ascii_printable?(peeked)
 
-          newline_append(@current_end) if peeked == 0x0A
-          @current_end += 1
-          escape_write_byte(buffer, regexp_buffer, flags, escape_byte(peeked, flags | ESCAPE_FLAG_CONTROL))
+          byte = escape_consume_modified_byte(peeked, flags, 0)
+          escape_write_byte(buffer, flags, escape_byte(byte, flags | ESCAPE_FLAG_CONTROL))
         end
       end
 
       # \M-x
-      def escape_read_meta(buffer, regexp_buffer, flags)
+      def escape_read_meta(buffer, flags)
         @current_end += 1
-        err_current(:escape_invalid_meta_repeat) if flags.anybits?(ESCAPE_FLAG_META)
-
-        if peek != 0x2D
-          width = @encoding.char_width(@source, @current_end, @end - @current_end)
-          return err(@current_start, @current_end + width, :escape_invalid_meta)
-        end
+        return escape_invalid(buffer, flags, :escape_invalid_meta_repeat) if flags.anybits?(ESCAPE_FLAG_META)
+        return escape_skip_invalid(buffer, flags, :escape_invalid_meta) if peek != 0x2D
 
         @current_end += 1
-        return err_current(:escape_invalid_meta) if @current_end == @end
+        return escape_invalid(buffer, flags, :escape_invalid_meta) if @current_end == @end
 
         peeked = peek
         case peeked
         when 0x5C
           @current_end += 1
-          if match(0x75) || match(0x55)
-            return err(@current_start, @current_end, :invalid_escape_character)
-          end
+          return escape_invalid(buffer, flags, :invalid_escape_character) if match(0x75) || match(0x55)
 
-          escape_read(buffer, regexp_buffer, flags | ESCAPE_FLAG_META)
+          escape_read(buffer, flags | ESCAPE_FLAG_META)
         when 0x20
           @current_end += 1
-          escape_read_warn(flags, ESCAPE_FLAG_META, "\\s")
-          escape_write_byte(buffer, regexp_buffer, flags, escape_byte(peeked, flags | ESCAPE_FLAG_META))
-        when 0x09
-          @current_end += 1
-          escape_read_warn(flags & ~ESCAPE_FLAG_CONTROL, ESCAPE_FLAG_META, "\\t")
-          escape_write_byte(buffer, regexp_buffer, flags, escape_byte(peeked, flags | ESCAPE_FLAG_META))
+          escape_read_warn(flags, ESCAPE_FLAG_META, "s")
+          escape_write_byte(buffer, flags, escape_byte(peeked, flags | ESCAPE_FLAG_META))
         else
-          unless ascii_printable?(peeked)
-            width = @encoding.char_width(@source, @current_end, @end - @current_end)
-            return err(@current_start, @current_end + width, :escape_invalid_meta)
-          end
+          return escape_skip_invalid(buffer, flags, :escape_invalid_meta) unless ascii_printable?(peeked)
 
-          newline_append(@current_end) if peeked == 0x0A
-          @current_end += 1
-          escape_write_byte(buffer, regexp_buffer, flags, escape_byte(peeked, flags | ESCAPE_FLAG_META))
+          byte = escape_consume_modified_byte(peeked, flags & ~ESCAPE_FLAG_CONTROL, ESCAPE_FLAG_META)
+          escape_write_byte(buffer, flags, escape_byte(byte, flags | ESCAPE_FLAG_META))
         end
       end
 
@@ -433,24 +461,19 @@ module Prism
           return :CHARACTER_LITERAL
         end
 
-        if whitespace?(@source.getbyte(@current_end))
-          @lex_state = STATE_BEG
-          return :QUESTION_MARK
-        end
-
         @lex_state = STATE_BEG
+        return :QUESTION_MARK if whitespace?(@source.getbyte(@current_end))
 
         if match(0x5C)
           @lex_state = STATE_END
           buffer = "".b
-          escape_read(buffer, nil, ESCAPE_FLAG_SINGLE)
+          escape_read(buffer, ESCAPE_FLAG_SINGLE)
           @current_string = owned_string(buffer)
           return :CHARACTER_LITERAL
         end
 
         width = @encoding.char_width(@source, @current_end, @end - @current_end)
-        letter = @encoding.alnum_char(@source, @current_end, @end - @current_end) != 0 || peek == 0x5F
-        if !letter || @current_end + width >= @end || identifier_width(@current_end + width) == 0
+        if identifier_width(@current_end) == 0 || @current_end + width >= @end || identifier_width(@current_end + width) == 0
           @lex_state = STATE_END
           @current_end += width
           @current_string = shared_string(@current_start + 1, @current_end)
