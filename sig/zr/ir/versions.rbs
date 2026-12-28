@@ -1,0 +1,31 @@
+# The types of lib/zr/ir/passes/versions/: an alias, and the records that
+# are assigned to constants. Inline RBS can type neither.
+module Zr
+  module IR
+    module Passes
+      class Versions
+        # What is known of a term: the bits that are set, the bits that are
+        # clear, and the number that it is, or nil.
+        type fact = [Integer, Integer, Integer?]
+
+        class Guards
+          class Guarded < Data
+            attr_reader enter: String
+            attr_reader back: String
+            attr_reader facts: Hash[Integer, fact]
+
+            def self.new: (String enter, String back, Hash[Integer, fact] facts) -> instance
+          end
+
+          class Plan < Struct[untyped]
+            attr_accessor loop: Analysis::Loop
+            attr_accessor facts: Hash[Integer, fact]
+            attr_accessor loads: Array[untyped]
+
+            def self.new: (Analysis::Loop loop, Hash[Integer, fact] facts, Array[untyped] loads) -> instance
+          end
+        end
+      end
+    end
+  end
+end

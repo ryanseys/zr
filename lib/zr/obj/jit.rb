@@ -29,6 +29,10 @@ module Zr
       MAP_FIXED = 0x10
       MAP_JIT = 0x800
       PAGE = 16_384
+      # The mapping has this many bytes after the last datum. Code can read
+      # past the end of a small object there, before it knows what the object
+      # is (`IR::Passes::Versions::Guards::ROOM`).
+      MARGIN = 64
       # Each architecture's import stub, which the absolute address
       # follows: `ldr x16, [pc, #8]; br x16` and `jmp [rip + 0]`.
       STUBS = { aarch64: [0x58000050, 0xD61F0200].pack("L<2"), x86_64: "\xFF\x25\0\0\0\0".b }.freeze #: Hash[Symbol, String]
@@ -58,7 +62,7 @@ module Zr
         code_size = [Bytes.align(code[:size] + (imports.size * 16), PAGE), PAGE].max
         data = layout(unit.data, 16)
         got = imports.each_with_index.to_h { |name, i| [name, data[:size] + (i * 8)] }
-        data_size = [Bytes.align(data[:size] + (imports.size * 8), PAGE), PAGE].max
+        data_size = Bytes.align(data[:size] + (imports.size * 8) + MARGIN, PAGE)
 
         # One reservation contains both parts, so the data is within adrp
         # reach of the code. With only a hint, the kernel can put the data

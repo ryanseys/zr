@@ -41,6 +41,12 @@ can change the command line or the environment variables.
   that its method is still the right one, because a change of a method
   empties the caches. A method that calls nothing writes no frame record,
   and any other one writes only what the path that runs needs.
+- Loops and arithmetic take less time. zr makes a copy of the fast paths
+  through a method in which a test that passed is not done again: whether
+  a value is a small Integer, whether an operator is redefined, which
+  class an object has. A loop tests before it starts what its iterations
+  need. The native backends give values that move into each other one
+  register, and order the blocks so that the common path has few jumps.
 
 ### Fixed
 

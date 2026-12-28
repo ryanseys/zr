@@ -64,6 +64,8 @@ module Zr
 
       def main
         @f = IR::Function.new("main_#{@seed}", %w[i64 i64 i64 i64 f64], "i64")
+        # The passes for the code of Ruby run too.
+        @f.tagged = true
         @pool = { "i64" => @f.args.first(4), "f64" => [@f.args[4]], "i32" => [], "i8" => [] }
         @gates = @f.symbol("zr_static_gates")
         @f.gates_enter(@f.fetch("i64", @f.symbol_addr(@gates)))

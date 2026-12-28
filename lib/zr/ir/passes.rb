@@ -19,6 +19,7 @@ require_relative "passes/chains"
 require_relative "passes/blocks"
 require_relative "passes/dce"
 require_relative "passes/inline"
+require_relative "passes/versions"
 
 module Zr
   module IR
@@ -46,9 +47,11 @@ module Zr
       # first fold cannot see. Without the second fold, the runtime object is
       # 223 KB larger; the pass costs 0.6 s of the 9.3 s build of that object.
       # `Statics` runs after `Forward`, so it does not see the slot loads, and
-      # before `Chains`, so its gate test splits into the branch chain. `GVN`
-      # runs after `Statics` to number its new values. `LICM` runs last, so a
-      # loop has one copy of each value. `Threads` runs after `Chains`, whose
+      # before `Chains`, so its gate test splits into the branch chain.
+      # `Versions` reads whole tests, so it also comes before `Chains`, and
+      # the passes after it clean up what it leaves. `GVN` runs after these to
+      # number their new values. `LICM` runs last, so a loop has one copy of
+      # each value. `Threads` runs after `Chains`, whose
       # split tests it can skip. `Switches` runs after both, on the tests
       # that are left. `Records` runs when no pass changes the paths of the
       # function any more. `Blocks` drops the blocks that these leave, and
@@ -56,7 +59,7 @@ module Zr
       #
       # With timing on, each pass adds its seconds to its tally, the two
       # folds to one.
-      PIPELINE = [Fold, Locals, Forward, Statics, GVN, LICM, Fold, Chains, Threads, Switches, Records, Blocks, DCE].freeze
+      PIPELINE = [Fold, Locals, Forward, Statics, Versions, GVN, LICM, Fold, Chains, Threads, Switches, Records, Blocks, DCE].freeze
 
       #: (Function f) -> Function
       def run(f)

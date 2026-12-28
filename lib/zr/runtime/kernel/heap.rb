@@ -32,6 +32,10 @@ module Zr::Kern
   # heap is four arenas of 32,768 cells in total. A malloc'd table that
   # doubles when full lists the arenas, so the heap has no limit but the
   # machine's memory.
+  #
+  # Compiled code can read the first 64 bytes of a cell before it knows the
+  # cell's size (`IR::Passes::Versions::Guards::ROOM`). The last cells of an
+  # arena permit it, because an arena ends inside a page.
   ARENA_BYTES = 4194304
   ARENA_HEAD = 256
   ARENA_CELLS = 8192
