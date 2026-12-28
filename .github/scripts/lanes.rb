@@ -42,7 +42,12 @@ module Lanes
   # - shards: the number of nightly program shards, for about 45 minutes
   #   each.
   # - seconds: ZR_TEST_SECONDS, the bound of one program's build and run,
-  #   for a runner or a container that builds slowly.
+  #   for a runner or a container that builds slowly. wasmtime compiles a
+  #   program's module as it runs it, which took over a minute for the
+  #   program that loads typeprof.
+  # - test_timeout: ZR_TEST_TIMEOUT, the bound of one test, 600 without it.
+  #   A program that loads bundler has all of its code in its wasm module,
+  #   which a test worker builds on one thread in up to 8 minutes.
   # - build_timeout: the minutes of the runtime build step, under the
   #   job's timeout, so a build that runs long fails, and the next steps
   #   keep its cache and its log. A runner that is lost keeps neither:
@@ -62,7 +67,7 @@ module Lanes
     "aarch64-linux-musl" => { os: "ubuntu-24.04-arm", container: true, vendor: true, shards: 4, seconds: "180" },
     "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1 },
     "x86_64-linux-musl" => { os: "ubuntu-24.04", container: true, shards: 2, seconds: "180" },
-    "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, tier: 3 },
+    "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, seconds: "180", test_timeout: "900", tier: 3 },
   }.freeze
 
   # The programs of a push: the cli tier and a slice where a libc, an ISA
@@ -86,7 +91,8 @@ module Lanes
         container: runner.fetch(:container, false), jobs: runner.fetch(:jobs, ""), verify: runner.fetch(:verify, "1"),
         timeout: runner.fetch(:timeout, 90), build_timeout: runner.fetch(:build_timeout, 60), builds: [target.triple, *runner[:host]],
         slice: runner[:slice] || (target.object_format == :wasm ? WASM_SLICE : SLICE), shards: (1..shards).to_a, of: shards,
-        test_seconds: runner.fetch(:seconds, "60"), vendor: runner.fetch(:vendor, false), stage1: runner.fetch(:stage1, false),
+        test_seconds: runner.fetch(:seconds, "60"), test_timeout: runner.fetch(:test_timeout, "600"),
+        vendor: runner.fetch(:vendor, false), stage1: runner.fetch(:stage1, false),
         glibc: target.libc == :glibc, tier: runner.fetch(:tier, 2), gem_platform: target.gem_platform }
     end
   end

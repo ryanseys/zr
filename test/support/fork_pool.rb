@@ -39,6 +39,11 @@ module Zr
         klass.deadline
       end
 
+      # Whether the example `name` of `klass` can take more memory than a
+      # worker's share (Workers::WORKER_GB). A suite with such examples
+      # defines `big?`.
+      def self.big?(klass, name) = klass.respond_to?(:big?) && klass.big?(name)
+
       attr_reader :size
 
       # With `fail_fast` (`ZR_TEST_FAIL_FAST=1`), the pool runs no more
@@ -48,6 +53,7 @@ module Zr
         @recycle_mb = recycle_mb
         @fail_fast = fail_fast
         @queue = Thread::Queue.new
+        @big = Thread::Queue.new
         @threads = []
         @workers = {}
         @interrupted = false
@@ -75,16 +81,19 @@ module Zr
         GC.start
         Process.warmup
         interrupt_workers
-        @threads = Array.new(@size) { Thread.new { serve } }
+        @threads = Array.new(@size) { |n| Thread.new { serve(first: n.zero?) } }
       end
 
-      def <<(job) = @queue << job
+      # Only the first thread runs the big examples, before its share of
+      # the others. So no two of them run at the same time: two wasm
+      # builds of 8 GB each do not fit in the 16 GB of a CI runner.
+      def <<(job) = (self.class.big?(*job.first(2)) ? @big : @queue) << job
 
-      # Minitest calls this after it gives all suites to the pool. The
-      # nils go into the queue after the jobs, so each thread finishes its
-      # jobs and then stops.
+      # Minitest calls this after it gives all suites to the pool. A closed
+      # queue gives the jobs that it still has and then nil, so each thread
+      # finishes its jobs and then stops.
       def shutdown
-        @size.times { @queue << nil }
+        @queue.close
         @threads.each(&:join)
         Signal.trap("INT", @before) if @before
       end
@@ -108,9 +117,19 @@ module Zr
         end
       end
 
-      def serve
+      # The next job of a thread, or nil after the last one. A big example
+      # can come while the first thread waits for the queue, so the thread
+      # looks for one again when the queue has no more jobs.
+      def following(first)
+        (@big.pop(timeout: 0) if first) || @queue.pop || (@big.pop(timeout: 0) if first)
+      end
+
+      # The growth of a worker counts from its first example, so a worker
+      # that starts with a big one would keep that memory. The pool
+      # replaces it after each big example.
+      def serve(first:)
         worker = nil
-        while (job = @queue.pop)
+        while (job = following(first))
           break if @interrupted || @failed
 
           klass, name, reporter = job
@@ -122,7 +141,7 @@ module Zr
             @interrupted ||= worker.interrupted?
             @workers.delete(worker.pid)
             worker = worker.close
-          elsif worker.grown > @recycle_mb
+          elsif worker.grown > @recycle_mb || self.class.big?(klass, name)
             @workers.delete(worker.pid)
             worker = worker.close
           end

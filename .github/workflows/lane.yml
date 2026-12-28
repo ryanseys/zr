@@ -175,8 +175,9 @@ jobs:
           save: "true"
 
   # The unit files of the target, and the programs of a push. An example
-  # has 600 s (ZR_TEST_TIMEOUT), not 180: a runner has fewer and slower
-  # cores than a developer's machine, and the rdoc programs took longer.
+  # has 600 s or more (ZR_TEST_TIMEOUT, lanes.rb), not 180: a runner has
+  # fewer and slower cores than a developer's machine, and the rdoc
+  # programs took longer.
   # No program keeps its binary (ZR_TEST_BINARIES=0): a job runs each
   # program once and saves no binary, and an ELF binary is deflated whole.
   test:
@@ -188,7 +189,7 @@ jobs:
       ZR_TARGET: ${{ fromJSON(inputs.lane).triple }}
       LANE_CONTAINER: ${{ fromJSON(inputs.lane).container && '1' || '' }}
       ZR_TEST_SECONDS: ${{ fromJSON(inputs.lane).test_seconds }}
-      ZR_TEST_TIMEOUT: "600"
+      ZR_TEST_TIMEOUT: ${{ fromJSON(inputs.lane).test_timeout }}
       ZR_TEST_BINARIES: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -316,7 +317,7 @@ jobs:
       ZR_TARGET: ${{ fromJSON(inputs.lane).triple }}
       LANE_CONTAINER: ${{ fromJSON(inputs.lane).container && '1' || '' }}
       ZR_TEST_SECONDS: ${{ fromJSON(inputs.lane).test_seconds }}
-      ZR_TEST_TIMEOUT: "600"
+      ZR_TEST_TIMEOUT: ${{ fromJSON(inputs.lane).test_timeout }}
       ZR_TEST_SHARD: ${{ matrix.shard }}/${{ fromJSON(inputs.lane).of }}
       ZR_VERIFY: "1"
       ZR_TEST_BINARIES: "0"

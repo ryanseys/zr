@@ -41,6 +41,10 @@ class ProgramsTest < Minitest::Test
   CASES = Zr::Test::ProgramSelection.cases.to_h { |test| ["test_#{Zr::Test::ProgramSelection.label(test)}", test] }
   RESULTS = (Zr::Test::ResultCache.new if Zr::Test::ResultCache.enabled?)
 
+  # A test with a memory limit of its own (foo.rb.limits) takes more than
+  # the share of a worker, so the pool runs one such test at a time.
+  def self.big?(name) = CASES.fetch(name).limits.any?
+
   # Why zr did not build or run a program: a test error, not a failure.
   class NotBuilt < StandardError; end
 
