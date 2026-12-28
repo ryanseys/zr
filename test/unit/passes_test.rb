@@ -711,6 +711,32 @@ class PassesTest < Minitest::Test
     assert_equal 88, was
   end
 
+  # Each value that leaves a loop is live through all of it, so `LICM`
+  # moves at most `LICM::LIMIT` out of one loop. The rest stay in it.
+  def test_licm_moves_a_limited_number_of_values
+    limit = Zr::IR::LICM::LIMIT
+    f = function("many", %w[i64 i64], "i64") do |f, n, m|
+      head, (i, acc) = f.block(%w[i64 i64])
+      body = f.label
+      done = f.label
+      f.jump(head, [f.iconst("i64", 0), f.iconst("i64", 0)])
+      f.switch(head)
+      f.brif(f.icmp("slt", i, n), body, done)
+      f.switch(body)
+      sum = (1..(limit + 20)).reduce(acc) { |a, k| f.iadd(a, f.imul(m, f.iconst("i64", (2 * k) + 1001))) }
+      f.jump(head, [f.iadd(i, f.iconst("i64", 1)), sum])
+      f.switch(done)
+      f.ret(acc)
+    end
+    was = answer_with([f], [], [2, 3])
+    Zr::IR::LICM.run(f)
+    loop_blocks = f.analysis.loops[0].body
+    inside, outside = f.blocks.partition { |b| loop_blocks.include?(b.name) }
+    products = [inside, outside].map { |blocks| blocks.sum { |b| b.insts.count { |i| i.op == :imul } } }
+    assert_equal [20, limit], products
+    assert_equal was, answer_with([f], [], [2, 3])
+  end
+
   # A compare that only a branch reads stays in the loop, where the
   # backend folds it into the branch. The sum that it guards, which the
   # arm reads, moves out.
