@@ -184,14 +184,14 @@ class Frame < Layout
   attr_accessor :entry #: ptr
   attr_accessor :defined #: value
   attr_accessor :serial #: word
-  attr_accessor :nvalues #: word
+  attr_accessor :live #: word
   attr_accessor :svars #: value
 end
 ```
 
-`nvalues` Value slots follow the header: locals, the staging slots of
-sends, and the slots of the prologue. The task's `top` points at the
-newest record, and `prev` links each record to its caller's.
+Slots for Values follow the header: locals, the staging slots of sends,
+and the slots of the prologue. The task's `top` points at the newest
+record, and `prev` links each record to its caller's.
 
 | Field | Contains |
 |---|---|
@@ -199,6 +199,7 @@ newest record, and `prev` links each record to its caller's.
 | `line` | the current line, for backtraces |
 | `entry` | the method entry the call came through, or 0 |
 | `defined` | the ancestor chain node the method was found on |
+| `live` | the slots that hold a Value at this call: the low bit is 1, and the bit n + 1 is set for the slot n. For a record with more than 62 slots, the low bit is 0, and the other bits are the number of slots |
 | `serial` | 0 until the frame makes a block; then a number that makes this frame different from a later frame at the same address |
 | `svars` | nil, or the pair of `$~` and `$_` once one is written |
 

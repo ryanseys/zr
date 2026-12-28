@@ -28,12 +28,24 @@ newest one. The collector walks that chain.
 
 This gives one rule that the whole compiler obeys: **no `Value` is
 only in a register across a call that can allocate or raise.** A
-function stores the value in its record first. The IR passes keep that
-store, because the collector reads it.
+function stores the value in its record first.
+
+The lowering writes these stores as if they cost nothing: the full
+header at entry, each local, each operand of a call, and an empty word
+in each slot that is free again. One IR pass (`IR::Passes::Records`)
+then moves each store to the paths that need it. It knows for each call
+whether the call can read the record. A function or a path with no such
+call writes no record, and does not link it into the chain. Before each
+other call, the header says which slots hold a `Value` (its `live`
+word). So a free slot needs no store, and what an earlier call left in
+it keeps nothing alive. All other passes leave the stores to a record
+alone. `ZR_VERIFY=1` checks the result: on each way to such a call, each
+word that the collector or a backtrace reads has a value.
 
 The kernel obeys the same rule. A kernel def that can reach the
 collector (`collects :name`, followed through the call graph) gets a
 root frame, and every `Value` that it keeps is in a slot of that frame.
+The same pass places those stores.
 
 ## Blocks and captured locals
 

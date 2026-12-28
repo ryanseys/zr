@@ -29,28 +29,54 @@ module Zr
       # @rbs @preds: Hash[String, Array[String]]
       # @rbs @idom: Hash[String, String?]
       # @rbs @order: Array[Block]
-      # @rbs @joins: Hash[String, Integer]
       # @rbs @params: Hash[String, Hash[Integer, String]]
       # @rbs @passed: Hash[String, Hash[String, Array[String?]]]
       # @rbs @unknown: Hash[String, true]
       # @rbs @rename: Hash[String, String]
+      # @rbs @types: Array[String]?
+
+      # `{ block => mask }`: the variables whose values meet at the start of
+      # the block, of those that something asks for after it.
+      attr_reader :joins #: Hash[String, Integer]
+
+      # The numbers of the bits of `mask`, in rising order.
+      #: (Integer mask) -> Array[Integer]
+      def self.bits(mask)
+        found = [] #: Array[Integer]
+        n = 0
+        until mask.zero?
+          found << n if mask.odd?
+          mask >>= 1
+          n += 1
+        end
+        found
+      end
 
       # `rename` is the caller's map of a value to its replacement. The
-      # parameters that `settle` drops go into it.
-      #: (Function f, Hash[String, Integer] asked, Hash[String, Integer] set, Hash[String, String] rename) -> void
-      def initialize(f, asked, set, rename)
+      # parameters that `settle` drops go into it. `types` has the type of
+      # each variable; without it, each is an i64.
+      #: (Function f, Hash[String, Integer] asked, Hash[String, Integer] set, Hash[String, String] rename, ?Array[String]? types) -> void
+      def initialize(f, asked, set, rename, types = nil)
         @f = f
         @asked = asked
         @set = set
         @rename = rename
+        @types = types
         @preds = f.analysis.preds
         @idom = f.analysis.idom
         @order = f.analysis.rpo
-        @joins = joins(live)
+        @joins = find_joins(live)
         @params = {}
         @passed = {}
         @unknown = {}
       end
+
+      # `{ block => mask }`: the variables of `mask` that have different
+      # settings on the ways to the block, asked for or not. At any other
+      # block, a variable has the value that it had at the end of the
+      # immediate dominator.
+      #: (Integer mask) -> Hash[String, Integer]
+      def meets(mask) = find_joins(@order.to_h { |b| [b.name, mask] })
 
       # Visits each block in dominator order, with the Array of the current
       # values. The caller changes a value with `set`.
@@ -72,13 +98,13 @@ module Zr
           end
           @undo = [] #: Array[[Integer, String?]]
           work << @undo
-          bits(@joins.fetch(item, 0)) { |n| set(n, (@params[item] ||= {})[n] = @f.value) }
+          Variables.bits(@joins.fetch(item, 0)).each { |n| set(n, (@params[item] ||= {})[n] = @f.value) }
           b = blocks.fetch(item)
           yield b, @current
           b.insts.last.targets&.each do |name, _|
             mask = @joins[name] or next
             into = @passed[name] ||= {}
-            into[item] ||= bits(mask).map { |n| @current[n] }
+            into[item] ||= Variables.bits(mask).map { |n| @current[n] }
           end
           kids = children[item]
           work.concat(kids.reverse) if kids
@@ -162,11 +188,11 @@ module Zr
       def apply
         sides = {} #: Hash[String, Array[Block]]
         @params.each do |name, params|
-          kept = params.each_value.with_index.reject { |v, _| @unknown.key?(v) || @rename.key?(v) }
+          kept = params.each.with_index.reject { |(_, v), _| @unknown.key?(v) || @rename.key?(v) }
           next if kept.empty?
 
           join = @f.block_named(name)
-          kept.each { |v, _| join.params << [v, "i64"] }
+          kept.each { |(n, v), _| join.params << [v, @types ? @types.fetch(n) : "i64"] }
           @passed.fetch(name).each do |from, values|
             args = kept.map { |_, k| values[k] }
             edges(@f.block_named(from), join, sides) { |target| target[1] += args }
@@ -214,20 +240,6 @@ module Zr
         v
       end
 
-      # The numbers of the bits of `mask`, in rising order.
-      #: (Integer mask) -> Array[Integer]
-      #| (Integer mask) { (Integer) -> void } -> void
-      def bits(mask, &)
-        found = [] #: Array[Integer]
-        n = 0
-        until mask.zero?
-          found << n if mask.odd?
-          mask >>= 1
-          n += 1
-        end
-        block_given? ? found.each(&) : found
-      end
-
       # `{ block => mask }`: the variables that are asked for after the
       # block starts and before they are set.
       #: () -> Hash[String, Integer]
@@ -257,7 +269,7 @@ module Zr
       # setting in a block between a predecessor and the immediate dominator
       # of the join means that different values can meet.
       #: (Hash[String, Integer] live) -> Hash[String, Integer]
-      def joins(live)
+      def find_joins(live)
         set = @set.dup
         found = {} #: Hash[String, Integer]
         places = @order.filter_map do |b|

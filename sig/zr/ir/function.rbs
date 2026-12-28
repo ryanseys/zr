@@ -25,6 +25,21 @@ module Zr
       def self.new: (String sig, Array[String] params, String? ret) -> instance
     end
 
+    class Record < Data
+      attr_reader slot: String
+      attr_reader values: Integer
+      attr_reader live: Integer
+      attr_reader sees: Integer
+      attr_reader shared: Array[Range[Integer]]
+      attr_reader written: Array[Integer]
+      attr_reader held: Array[Integer]
+      attr_reader named: Range[Integer]?
+      attr_reader relinks: Array[String]
+
+      def self.new: (slot: String, values: Integer, live: Integer, sees: Integer, shared: Array[Range[Integer]], written: Array[Integer],
+                     held: Array[Integer], named: Range[Integer]?, relinks: Array[String]) -> instance
+    end
+
     class Callee < Struct[untyped]
       attr_accessor fn: String
       attr_accessor symbol: String

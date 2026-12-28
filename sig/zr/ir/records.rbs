@@ -1,0 +1,50 @@
+# The records of lib/zr/ir/passes/records.rb and lib/zr/ir/verify/record.rb.
+# They are assigned to constants, which inline RBS cannot type.
+module Zr
+  module IR
+    module Passes
+      class Records
+        class Write < Struct[untyped]
+          attr_accessor word: Integer
+          attr_accessor block: String
+          attr_accessor inst: Inst?
+          attr_accessor value: untyped
+          attr_accessor free: bool
+          attr_accessor still: bool
+          attr_accessor sinks: Array[String]
+
+          def self.new: (?Integer word, ?String block, ?Inst? inst, ?untyped value, ?bool free, ?bool still, ?Array[String] sinks) -> instance
+        end
+
+        class Meet < Struct[untyped]
+          attr_accessor word: Integer
+          attr_accessor block: String
+          attr_accessor from: Hash[String, untyped]
+          attr_accessor own: Write?
+          attr_accessor rank: Integer
+          attr_accessor found: Write?
+
+          def self.new: (Integer word, String block, Hash[String, untyped] from, Write? own, Integer rank, Write? found) -> instance
+        end
+
+        class After < Struct[untyped]
+          attr_accessor meet: Meet
+
+          def self.new: (Meet meet) -> instance
+        end
+      end
+    end
+
+    module Verify
+      class RecordCheck
+        class State < Struct[untyped]
+          attr_accessor stored: Integer
+          attr_accessor live: Integer?
+          attr_accessor chain: Symbol
+
+          def self.new: (Integer stored, Integer? live, Symbol chain) -> instance
+        end
+      end
+    end
+  end
+end

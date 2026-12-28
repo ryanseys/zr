@@ -32,10 +32,11 @@ module Zr
 
       # The root frame of a def: its stack `slot` and the `addr` of it, the
       # number `n` of Value slots made so far, a zero constant `zero`, the
-      # constant instruction `count` that holds the slot count, and the
-      # index `fill_at` in the entry block where the zero fill goes.
+      # constant instruction `count` that holds the slot count, the index
+      # `fill_at` in the entry block where the zero fill goes, and the
+      # frame `prev` before it.
       # @rbs skip -- typed in sig/zr/machine/function.rbs
-      Roots = Struct.new(:slot, :addr, :n, :zero, :count, :fill_at)
+      Roots = Struct.new(:slot, :addr, :n, :zero, :count, :fill_at, :prev)
 
       # The exit of an inlined body: the `type` of its def, the `block`
       # after the body (nil until the first `return`), and the `value`, the
@@ -82,25 +83,31 @@ module Zr
         slot = @f.slot(16)
         @roots = Roots.new(slot: slot, addr: @f.stack_addr(slot), n: 0, zero: @f.iconst("i64", 0))
         @head = @f.symbol_value(@f.symbol("zr_static_#{Lower::ROOTS}"))
-        @f.store(@f.fetch("i64", @head), @roots.addr, 0)
+        @roots.prev = @f.fetch("i64", @head)
+        @f.store(@roots.prev, @roots.addr, 0)
         count, @roots.count = @f.iconst_later("i64")
         @f.store(count, @roots.addr, 8)
-        @f.store(@roots.addr, @head, 0)
         @roots.fill_at = @f.entry_block.insts.size
+        @f.store(@roots.addr, @head, 0, mark: IR::Inst::LINK)
       end
 
       #: () -> void
       def leave_roots
         # @type ivar @roots: Roots
         n = @roots.n
-        @roots.count.args[0] = n
+        # The low bit of the word is 0 for a count and 1 for a mask
+        # (`IR::Passes::Records`).
+        @roots.count.args[0] = n << 1
         @f.slots[@roots.slot.delete_prefix("ss").to_i].bytes = 16 + (8 * n)
         # A def that sets the chain itself (a switch of fibers) can leave
         # it at a frame that is not its own.
         unless @unit.sees?(@d.name, IR::Effects::ROOTS)
-          @f.record = IR::Record.new(slot: @roots.slot, values: 16, sees: IR::Effects::ROOTS, shared: [], written: [])
+          @f.record = IR::Record.new(slot: @roots.slot, values: 16, live: 8, sees: IR::Effects::ROOTS, shared: [], written: [], held: [],
+                                     named: nil, relinks: [])
         end
-        fill = (0...n).map { |i| IR::Inst.new(:store, args: [@roots.zero, @roots.addr], offset: 16 + (8 * i), flags: "notrap aligned") }
+        fill = (0...n).map do |i|
+          IR::Inst.new(:store, args: [@roots.zero, @roots.addr], offset: 16 + (8 * i), flags: IR::Inst::CLEAR)
+        end
         @f.entry_block.insts.insert(@roots.fill_at, *fill)
       end
 
@@ -121,7 +128,7 @@ module Zr
         # @type ivar @roots: Roots
         return @f.jump(inline_exit, [value].compact) if @exit
 
-        @f.store(@f.fetch("i64", @roots.addr), @head, 0) if @roots
+        @f.store(@roots.prev, @head, 0, mark: IR::Inst::UNLINK) if @roots
         @f.ret(value)
       end
 

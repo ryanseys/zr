@@ -179,7 +179,7 @@ module Zr
                 else
                   slot = reserve(1)
                   gathered = gather(elements, slot, node)
-                  @sp = slot
+                  release(slot)
                   gathered
                 end
           node.frozen ? kernel("zr_literal_freeze", ary) : ary
@@ -255,8 +255,9 @@ module Zr
               end
             end
           end
-          @sp = slot
-          hash.call
+          made = hash.call
+          release(slot)
+          made
         end
 
         # A statement whose value is not used. A range literal there makes

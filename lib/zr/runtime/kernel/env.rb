@@ -1165,7 +1165,7 @@ module Zr::Kern
     Frame[rec].self = zr_global(G_MAIN)
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = Machine.value(QNIL)
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     Frame[rec].entry = 0
     Frame[rec].svars = Machine.value(QNIL)
     Frame[rec].defined = Machine.value(QNIL)
@@ -1402,7 +1402,7 @@ module Zr::Kern
     Frame[rec].self = zr_global(G_MAIN)
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = Machine.value(QNIL)
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     Frame[rec].entry = 0
     Frame[rec].svars = Machine.value(QNIL)
     Frame[rec].defined = Machine.value(QNIL)

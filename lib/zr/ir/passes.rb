@@ -14,6 +14,7 @@ require_relative "passes/renaming"
 require_relative "passes/fold"
 require_relative "passes/forward"
 require_relative "passes/locals"
+require_relative "passes/records"
 require_relative "passes/chains"
 require_relative "passes/blocks"
 require_relative "passes/dce"
@@ -28,8 +29,9 @@ module Zr
     # Each pass keeps these invariants: a value has one definition, and the
     # definition dominates its uses. The entry block stays first and keeps
     # its parameters. Each block ends in a terminator. A `brif` has no
-    # arguments. A store to a record slot is never removed, because the
-    # collector reads it as a root.
+    # arguments. A store to the function's record stays, because the
+    # collector reads it as a root: only `Records`, which knows which calls
+    # can start a collection, removes or moves one.
     module Passes
       module_function
 
@@ -48,11 +50,13 @@ module Zr
       # runs after `Statics` to number its new values. `LICM` runs last, so a
       # loop has one copy of each value. `Threads` runs after `Chains`, whose
       # split tests it can skip. `Switches` runs after both, on the tests
-      # that are left, and `Blocks` drops the blocks they leave.
+      # that are left. `Records` runs when no pass changes the paths of the
+      # function any more. `Blocks` drops the blocks that these leave, and
+      # `DCE` the values that no store takes now.
       #
       # With timing on, each pass adds its seconds to its tally, the two
       # folds to one.
-      PIPELINE = [Fold, Locals, Forward, Statics, GVN, LICM, Fold, Chains, Threads, Switches, Blocks, DCE].freeze
+      PIPELINE = [Fold, Locals, Forward, Statics, GVN, LICM, Fold, Chains, Threads, Switches, Records, Blocks, DCE].freeze
 
       #: (Function f) -> Function
       def run(f)

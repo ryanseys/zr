@@ -529,8 +529,14 @@ module Zr
         # serial, which the kernel gives a frame, and `$~` with `$_`.
         env = [] #: Array[Range[Integer]]
         env << (value_offset(0)...value_offset(stack_env? ? 1 + @locals.size : 1)) if @has_env
-        @f.record = IR::Record.new(slot: @record, values: @frame.size, sees: IR::Effects::FRAMES, shared: env,
-                                   written: [off(@frame, "serial"), off(@frame, "svars")])
+        # A trap's String command reads the locals of a program's def that
+        # has no Env (`zr_trap_binding`). All other code reads the slots only
+        # to keep the cells in them alive.
+        named = value_offset(0)...value_offset(@base) if @kind == :def && !@has_env && !@l.internal?
+        @f.record = IR::Record.new(slot: @record, values: @frame.size, live: off(@frame, "live"), sees: IR::Effects::FRAMES, shared: env,
+                                   written: %w[serial svars].map { |name| off(@frame, name) },
+                                   held: %w[self cref blk defined].map { |name| off(@frame, name) },
+                                   named: named, relinks: ["zr_iter_enter"])
         # The frame belongs to one task, so the task is this one whenever
         # the function runs.
         @task_addr = @f.fetch("i64", static("current_task"), 0, region: :fixed)
@@ -630,7 +636,9 @@ module Zr
         # The serial is set when something first needs it
         # (`zr_frame_serial`). `$~` and `$_` are made at their first write.
         @f.store(imm(0), @rec, off(@frame, "serial"))
-        @f.store(imm(@nvalues), @rec, off(@frame, "nvalues"))
+        # The low bit is 0 for a count of the slots and 1 for a mask of them
+        # (`IR::Passes::Records`).
+        @f.store(imm(@nvalues << 1), @rec, off(@frame, "live"))
         @f.store(@qnil, @rec, off(@frame, "svars"))
         # An active refinement belongs to the call site, not to the callee.
         # So a new ruby frame starts with none.
@@ -650,13 +658,19 @@ module Zr
       # the task's chain.
       #: () -> void
       def clear_slots
-        # A required parameter's slot gets the argument directly from argv
-        # after the arity check (`bind_method`). Nothing between can start
-        # a collection, so the slot needs no nil first.
-        skip = direct_params.map { |name| slot_of(name) }
-        (0...@nvalues).each { |i| @f.store(@qnil, @rec, value_offset(i)) unless skip.include?(i) }
-        @f.store(@rec, @task_addr, off(@task, "top"))
+        clear(0)
+        @f.store(@rec, @task_addr, off(@task, "top"), region: :task, mark: IR::Inst::LINK)
         unused_block if @blocks == @l.const("BLOCKS_UNUSED")
+      end
+
+      # The slots from `base` up to `to` are free: they have nil, and the
+      # collector keeps nothing alive through them. A landing block starts
+      # with this for the slots above its region's, because an unwind leaves
+      # the ones of the calls that it came through. So does a jump out of an
+      # expression to an outer loop.
+      #: (Integer base, ?Integer to) -> void
+      def clear(base, to = @nvalues)
+        (base...to).each { |i| @f.store(@qnil, @rec, value_offset(i), mark: IR::Inst::CLEAR) }
       end
 
       # The Env of a scope whose locals a block or a binding reads, in the
@@ -758,6 +772,7 @@ module Zr
         # `lower` calls this only when the landing block exists:
         # @type ivar @landing: String
         switch(@landing, open: true)
+        clear(@base)
         # A block frame also catches one: an unwind whose home is this
         # frame belongs to it. This occurs when the block is a lambda and
         # a block inside it, or in a class body inside it, returned.
@@ -808,7 +823,7 @@ module Zr
       #: (String value, ?unwinding: bool, ?opened: bool, ?line: Integer?) -> void
       def leave(value, unwinding: false, opened: true, line: nil)
         value = trace_close(value, unwinding, line) if opened
-        @f.store(@prev, @task_addr, off(@task, "top"), region: :task)
+        @f.store(@prev, @task_addr, off(@task, "top"), region: :task, mark: IR::Inst::UNLINK)
         @f.ret(value)
       end
 
@@ -1077,11 +1092,10 @@ module Zr
         result
       end
 
-      # Frees the slots from `base` up, and clears them so the collector
-      # keeps nothing alive through them.
+      # Frees the slots from `base` up.
       #: (Integer base) -> void
       def release(base)
-        (base...@sp).each { |i| @f.store(@qnil, @rec, value_offset(i)) } unless @f.terminated?
+        clear(base, @sp) unless @f.terminated?
         @sp = base
       end
 

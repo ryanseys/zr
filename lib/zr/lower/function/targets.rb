@@ -36,7 +36,7 @@ module Zr
           @f.store(expr(node.value), @rec, at)
           destructure(node.target, @f.fetch("i64", @rec, at), prepared)
           value = @f.fetch("i64", @rec, at)
-          @sp = base
+          release(base)
           value
         end
 
@@ -64,7 +64,7 @@ module Zr
               assign_target(rest, kernel("zr_ary_of", imm(n), @f.iadd(@rec, imm(value_offset(at + elements.size - n)))), prepared)
             end
           end
-          @sp = base
+          release(base)
           @qnil
         end
 
@@ -114,7 +114,7 @@ module Zr
           rest = target.rest
           assign_target(rest, kernel("zr_masgn_rest", ary.call, nl, nr), prepared) unless rest.nil? || rest.is_a?(Symbol)
           target.rights.each_with_index { |t, i| assign_target(t, kernel("zr_masgn_right", ary.call, nl, nr, imm(i)), prepared) }
-          @sp -= 1
+          release(@sp - 1)
         end
 
         # `recv[args] op= value`: the receiver and arguments are evaluated
@@ -143,7 +143,7 @@ module Zr
           opt = node.args.none?(Hir::Splat) && !node.recv.is_a?(Hir::SelfRef)
           read = @l.noted(Hir::Send.of(recv, :[], args, node.line, opt: opt, using: node.using), node)
           result = op_assign(node, read) { |v| @l.noted(Hir::Send.of(recv, :[]=, args + [v], node.line, opt: opt, using: node.using), node) }
-          @sp = base
+          release(base)
           result
         end
 
@@ -163,7 +163,7 @@ module Zr
                    else
                      op_assign(node, read, &write)
                    end
-          @sp = base
+          release(base)
           result
         end
 

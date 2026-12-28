@@ -37,6 +37,10 @@ can change the command line or the environment variables.
   writers, `==` and `hash` are faster.
 - A `case` with classes in its `when` lists remembers the arm of up to 512
   classes, in place of 32.
+- A method call takes less time. A call site compares one word to know
+  that its method is still the right one, because a change of a method
+  empties the caches. A method that calls nothing writes no frame record,
+  and any other one writes only what the path that runs needs.
 
 ### Fixed
 

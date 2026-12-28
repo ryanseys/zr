@@ -7,8 +7,8 @@ module Zr
       # the value is untyped.
       type typed = [untyped, String]
 
-      # `enter_roots` sets `count` and `fill_at` just after it makes the
-      # record.
+      # `enter_roots` sets `prev`, `count` and `fill_at` just after it makes
+      # the record.
       class Roots < Struct[untyped]
         attr_accessor slot: String
         attr_accessor addr: String
@@ -16,8 +16,9 @@ module Zr
         attr_accessor zero: String
         attr_accessor count: IR::Inst
         attr_accessor fill_at: Integer
+        attr_accessor prev: String
 
-        def self.new: (slot: String, addr: String, n: Integer, zero: String, ?count: IR::Inst, ?fill_at: Integer) -> instance
+        def self.new: (slot: String, addr: String, n: Integer, zero: String, ?count: IR::Inst, ?fill_at: Integer, ?prev: String) -> instance
       end
 
       class Exit < Struct[untyped]

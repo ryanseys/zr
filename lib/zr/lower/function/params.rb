@@ -97,7 +97,9 @@ module Zr
         def bind_forwarding(p, argc, argv)
           at = @forward_at = reserve(3)
           kw = take_keyword_word
-          [argc, argv, kw].each_with_index { |v, i| @f.store(@f.bor(@f.ishl(v, imm(1)), imm(1)), @rec, value_offset(at + i)) }
+          [argc, argv, kw].each_with_index do |v, i|
+            @f.store(@f.bor(@f.ishl(v, imm(1)), imm(1)), @rec, value_offset(at + i), mark: IR::Inst::PLAIN)
+          end
           check_arity(p, kernel("zr_kw_positional", kw, argc))
           p.required.each_with_index { |name, i| bind(name, arg_at(argv, imm(i))) }
           %i[* **].each { |name| bind(name, @qnil) }
@@ -157,6 +159,8 @@ module Zr
             out = @f.stack_addr(@f.slot(8))
             spread = @f.csel(lambda?, imm(0), imm(p.optional.empty? ? 1 : 2))
             spread = @f.csel(keyworded, imm(0), spread) if keyworded
+            # The kernel puts the spread Array there, so the slot is in use.
+            @f.store(@qnil, @rec, keep)
             argc = @f.sshr(checked(kernel("zr_block_args", argc, argv, spread, out, @f.iadd(@rec, imm(keep)))), imm(1))
             argv = @f.fetch("i64", out)
           end
@@ -289,9 +293,6 @@ module Zr
           # Clear the word here, not at entry. It is already zero at almost
           # every call, and a store of zero at entry costs every call.
           @f.store(imm(0), @task_addr, off(@task, "kw"), region: :task)
-          # The allocation of the table's Hash comes before the arity check
-          # fills the argument slots, so set those slots to nil first.
-          direct_params.each { |name| write_local(slot_of(name), 0, @qnil) }
           @f.jump(merge, [kernel("zr_kw_undeclared", kw, argc, argv, fn)])
           switch(merge)
           count
@@ -313,10 +314,7 @@ module Zr
         def more_args(p, argc, argv)
           max = p.min_args + p.optional.size
           d = @def #: Hir::Def
-          fail_unless(@f.icmp("sle", argc, imm(max))) do
-            direct_params.each { |name| write_local(slot_of(name), 0, @qnil) }
-            kernel("zr_more_args", @self, sym_value(d.name), argc, argv, @blk)
-          end
+          fail_unless(@f.icmp("sle", argc, imm(max))) { kernel("zr_more_args", @self, sym_value(d.name), argc, argv, @blk) }
         end
 
         # CRuby's messages: an exact count, `min+` with a rest, `min..max`
@@ -335,27 +333,9 @@ module Zr
                end
           required = p.required_keywords
           fail_unless(ok) do
-            # The argument slots are not set yet, and the raise below can
-            # start a collection.
-            direct_params.each { |name| write_local(slot_of(name), 0, @qnil) }
             ids, n = required.empty? ? [imm(0), imm(0)] : keyword_ids(required)
             kernel("zr_wrong_arity_kw", argc, imm(req), imm(max), ids, n)
           end
-        end
-
-        # The parameters whose slots get their arguments with no nil first:
-        # a method's plain required parameters, when nothing between the
-        # record's link and their stores can start a collection. Keywords
-        # go into a Hash before the arity check, and a ruby2_keywords rest
-        # is flagged, so those methods set every slot to nil first.
-        #: () -> Array[Symbol]
-        def direct_params
-          return [] unless @kind == :def && !@has_env
-
-          p = own_params
-          return [] if keywords?(p) || p.rest?
-
-          p.required.filter_map { |name| name if name.is_a?(Symbol) && p.required.count(name) == 1 }
         end
 
         # If `cond` is false, the block raises, and its return value leaves

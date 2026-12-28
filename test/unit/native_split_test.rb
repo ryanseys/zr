@@ -150,7 +150,8 @@ class NativeSplitTest < Minitest::Test
   def test_a_value_in_the_record_is_loaded_from_it
     f = function("recorded", ["i64"], "i64") do |f, x|
       slot = f.slot(32)
-      f.record = Zr::IR::Record.new(slot: slot, values: 8, sees: Zr::IR::Effects::FRAMES, shared: [], written: [])
+      f.record = Zr::IR::Record.new(slot: slot, values: 8, live: nil, sees: Zr::IR::Effects::FRAMES, shared: [], written: [], held: [],
+                                    named: nil, relinks: [])
       rec = f.stack_addr(slot)
       f.store(rec, f.symbol_value(f.symbol("top")))
       f.store(x, rec, 8)

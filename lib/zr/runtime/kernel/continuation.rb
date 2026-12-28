@@ -101,19 +101,21 @@ module Zr::Kern
       zr_ary_push(roots, zr_block_proc(Frame[rec].defined))
       # A frame record's Env image is on the stack, not in a cell. Its
       # slots belong to the frame record, so this loop adds them here.
-      i = 0
-      while i < Frame[rec].nvalues
+      live = Frame[rec].live
+      i = zr_live_slot(live, 0)
+      while i >= 0
         zr_cont_root(roots, Machine.value(Machine.load64(rec + Frame.size + (i * 8), 0)))
-        i += 1
+        i = zr_live_slot(live, i + 1)
       end
       rec = Frame[rec].prev
     end
     frame = Machine.ptr(Machine.load64(zr_kroots(), 0))
     while frame != 0
-      i = 0
-      while i < Machine.load64(frame, 8)
+      live = Machine.load64(frame, 8)
+      i = zr_live_slot(live, 0)
+      while i >= 0
         zr_cont_root(roots, Machine.value(Machine.load64(frame + 16 + (i * 8), 0)))
-        i += 1
+        i = zr_live_slot(live, i + 1)
       end
       frame = Machine.ptr(Machine.load64(frame, 0))
     end

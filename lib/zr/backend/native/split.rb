@@ -495,12 +495,12 @@ module Zr
         def load_of(t, s, stored)
           if s.word
             homes = @homes #: Homes
-            return IR::Inst.new(:load, type: "i64", args: [address(homes.slot)], offset: s.word, flags: "notrap aligned", region: :slot)
+            return IR::Inst.new(:load, type: "i64", args: [address(homes.slot)], offset: s.word, flags: IR::Inst::ACCESS, region: :slot)
           end
 
           types = @types ||= IR::Types.of(@f)
-          store = stored[t.name] ||= IR::Inst.new(:store, args: [t.name, address(@f.slot(8))], flags: "notrap aligned", region: :slot)
-          IR::Inst.new(:load, type: types.fetch(t.name), args: [store.args[1]], flags: "notrap aligned", region: :slot)
+          store = stored[t.name] ||= IR::Inst.new(:store, args: [t.name, address(@f.slot(8))], flags: IR::Inst::ACCESS, region: :slot)
+          IR::Inst.new(:load, type: types.fetch(t.name), args: [store.args[1]], flags: IR::Inst::ACCESS, region: :slot)
         end
 
         # The address of a slot, which `insert` makes at the start of the

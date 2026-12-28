@@ -262,7 +262,7 @@ module Zr::Kern
     Frame[rec].self = recv
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = blk
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     Frame[rec].entry = e
     Frame[rec].svars = Machine.value(QNIL)
     Frame[rec].defined = Machine.value(QNIL)

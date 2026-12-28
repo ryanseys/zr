@@ -34,11 +34,17 @@ module Zr
     # finds it: a call record (`Frame`), or the root frame of a kernel def.
     # `slot`: the slot. `values`: the offset where its Value slots start.
     # `sees`: the `IR::Effects` bit of a call that can read the record.
+    # `live`: the offset of the word that says which slots hold a Value.
     # `shared`: the ranges of offsets that other code reads and writes at
     # any time (the slots of an Env). `written`: the offsets of the words
-    # that a call that sees the record can also write. See `RecordWords`.
+    # that a call that sees the record can also write. `held`: the offsets
+    # of the words before the slots that keep a Value alive. `named`: the
+    # range of the slots whose reader wants the value itself, not only the
+    # cell that it keeps alive, or nil. `relinks`: the names of the calls
+    # that leave a frame of their own at the top of the chain. See
+    # `RecordWords` and `Passes::Records`.
     # @rbs skip
-    Record = Data.define(:slot, :values, :sees, :shared, :written)
+    Record = Data.define(:slot, :values, :live, :sees, :shared, :written, :held, :named, :relinks)
 
     # A basic block: its parameters as `[value, type]` pairs, and its
     # instructions in order.
@@ -254,14 +260,15 @@ module Zr
       end
 
       # A store of `value` to `addr` (+`offset`), with no trap and aligned.
-      # The lowering never writes other flags. `region` is the
-      # `IR::Effects` region of the word, when the lowering knows it.
-      # `region` is a Symbol, because `Machine::Lower` selects it in a
-      # local that Steep types as a Symbol.
-      #: (String value, String addr, ?Integer offset, ?region: Symbol?) -> nil
-      def store(value, addr, offset = 0, region: nil)
+      # `region` is the `IR::Effects` region of the word, when the lowering
+      # knows it. `region` is a Symbol, because `Machine::Lower` selects it
+      # in a local that Steep types as a Symbol. `mark` is what the store
+      # tells of the function's record (`Inst::CLEAR`, `PLAIN`, `LINK`,
+      # `UNLINK`).
+      #: (String value, String addr, ?Integer offset, ?region: Symbol?, ?mark: String) -> nil
+      def store(value, addr, offset = 0, region: nil, mark: Inst::ACCESS)
         known = region #: region?
-        emit(Inst.new(:store, args: [value, addr], offset: offset, flags: "notrap aligned", region: known))
+        emit(Inst.new(:store, args: [value, addr], offset: offset, flags: mark, region: known))
         nil
       end
 
@@ -270,8 +277,7 @@ module Zr
       #: (String type, String addr, ?Integer offset, ?region: region?) -> String
       def fetch(type, addr, offset = 0, region: nil)
         v = value
-        emit(Inst.new(:load, type: type, results: [v], args: [addr], offset: offset, flags: "notrap aligned",
-                      region: region))
+        emit(Inst.new(:load, type: type, results: [v], args: [addr], offset: offset, flags: Inst::ACCESS, region: region))
         v
       end
 
@@ -458,7 +464,7 @@ module Zr
       #: (String type, String addr, ?Integer offset) -> String
       def hoisted_fetch(type, addr, offset = 0)
         hoisted(:hoisted_fetch, [addr, offset]) do
-          Inst.new(:load, type: type, args: [addr], offset: offset, flags: "notrap aligned", region: :fixed)
+          Inst.new(:load, type: type, args: [addr], offset: offset, flags: Inst::ACCESS, region: :fixed)
         end
       end
 
@@ -584,6 +590,19 @@ module Zr
       def place_after(anchor, blocks)
         at = @blocks.index(anchor) or raise ArgumentError, "#{@name}: #{anchor.name} is not in the function"
         @blocks.insert(at + 1, *blocks)
+      end
+
+      # Drops the blocks that the entry does not reach. A pass that follows a
+      # value to each block before a join does this first, because such a
+      # block has no value.
+      #: () -> void
+      def drop_unreachable
+        order = analysis.rpo
+        return if order.size == @blocks.size
+
+        reached = order.to_h { |b| [b.name, true] }
+        @blocks.select! { |b| reached.key?(b.name) }
+        changed!(:cfg)
       end
 
       # A new block with no parameters that is not in `blocks` yet. The pass

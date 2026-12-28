@@ -82,7 +82,7 @@ module Zr
           body = @f.label
           out = @f.label
           done, (result,) = @f.block(["i64"]) #: [String, [String]]
-          @loops << Loop.new(head: head, body: body, done: done, depth: @regions.size)
+          @loops << Loop.new(head: head, body: body, done: done, depth: @regions.size, slots: @sp)
           @f.jump(node.body_first ? body : head)
           switch(head)
           jump_if(node.cond, body, out)
@@ -188,7 +188,7 @@ module Zr
           v = node.else_body ? expr(node.else_body) : @qnil
           @f.jump(merge, [v]) unless @f.terminated?
           switch(merge)
-          @sp = base
+          release(base)
           result
         end
 
@@ -288,7 +288,7 @@ module Zr
           v = node.else_body ? expr(node.else_body) : @qnil
           @f.jump(merge, [v]) unless @f.terminated?
           switch(merge)
-          @sp = base
+          release(base)
           result
         end
 
@@ -391,7 +391,7 @@ module Zr
           v = node.else_body ? expr(node.else_body) : @qnil
           @f.jump(merge, [v]) unless @f.terminated?
           switch(merge)
-          @sp = base
+          release(base)
           result
         end
 
@@ -452,7 +452,7 @@ module Zr
             argc = yield_keyword_argc(node, array_len(ary), array_ptr(ary))
             r = checked(block_call(argc, array_ptr(ary)))
             kernel("zr_spread_give", @f.fetch("i64", @rec, value_offset(slot + 1))) unless @f.terminated?
-            @sp = slot
+            release(slot)
             return r
           end
 
@@ -587,6 +587,7 @@ module Zr
         def redo_body(node)
           if (loop = @loops.last)
             through_ensures(@qnil, loop.depth)
+            clear(loop.slots)
             preempt
             @f.jump(loop.body)
           else
@@ -622,6 +623,7 @@ module Zr
           v = expr(node.value)
           if (loop = @loops.last)
             v = through_ensures(v, loop.depth, line: node.line)
+            clear(loop.slots)
             if kind == :break
               @f.jump(loop.done, [v])
             elsif loop.step

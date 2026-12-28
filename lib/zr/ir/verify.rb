@@ -4,6 +4,7 @@ require_relative "analysis"
 require_relative "function"
 require_relative "record_words"
 require_relative "types"
+require_relative "verify/record"
 
 module Zr
   module IR
@@ -12,11 +13,10 @@ module Zr
     # correct number of arguments, and each used value has one definition.
     # With `strict`, also: each definition dominates its uses, each jump
     # argument has the type of its parameter, and each operand has the type
-    # that its opcode takes (`Strict::OPERANDS`). A failure message gives
-    # the function and the instruction.
+    # that its opcode takes (`Strict::OPERANDS`), and each word of the
+    # function's record that other code reads has a value (`RecordCheck`).
+    # A failure message gives the function and the instruction.
     module Verify
-      class Error < StandardError; end
-
       module_function
 
       #: (Function f, ?strict: bool) -> Function
@@ -120,6 +120,7 @@ module Zr
           @f.blocks.each do |b|
             b.insts.each { |i| typed(i, b, i.args[0], "i64") if i.op == :store && at.key?(i.args[1]) }
           end
+          RecordCheck.new(@f).check
         end
 
         # Makes a new analysis, and checks the kept analysis against it.

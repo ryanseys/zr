@@ -455,7 +455,7 @@ module Zr
           v = call(plain)
           @f.jump(merge, [v]) unless @f.terminated?
           switch(merge)
-          @sp = base
+          release(base)
           result
         end
 
@@ -481,7 +481,7 @@ module Zr
           sent = call(plain_send)
           @f.jump(merge, [sent]) unless @f.terminated?
           switch(merge)
-          @sp = base
+          release(base)
           result
         end
 
@@ -1092,9 +1092,21 @@ module Zr
             @f.jump(site.merge, [inline_body(d, site.recv, given, plain)])
             switch(plain)
           end
+          free_staged(site)
           sig = @f.sig(ABI.fetch(Function.direct_abi(n)), "i64")
           @f.jump(site.merge, [@f.call_indirect_val(sig, direct, [site.recv, site.entry, blk, found, *given])])
           switch(generic)
+        end
+
+        # The slots of the site's receiver and arguments are free before a
+        # call of a direct entry: the def gets the values in registers, and
+        # its own record keeps them alive. A write keeps its value, which
+        # is the value of the site too.
+        #: (CallSite site) -> void
+        def free_staged(site)
+          kept = site.node.write ? 1 : 0
+          slots = @f.iadd(site.argv, imm(-8))
+          (0..(site.node.args.size - kept)).each { |i| @f.store(@qnil, slots, 8 * i, mark: IR::Inst::CLEAR) }
         end
 
         # The send with a block: a descriptor for a block literal (the

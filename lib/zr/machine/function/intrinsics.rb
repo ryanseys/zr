@@ -102,7 +102,9 @@ module Zr
         when :static
           name, size = args
           refuse(node, "Machine.static takes a symbol and a size") unless name.is_a?(Prism::SymbolNode) && size
-          sees(IR::Effects::ROOTS) if name.unescaped == Lower::ROOTS
+          # A def that changes to another chain of root frames changes to
+          # another task's call records with it.
+          sees(IR::Effects::ROOTS | IR::Effects::FRAMES) if name.unescaped == Lower::ROOTS
           [@f.symbol_value(@f.symbol(@unit.static(node, name.unescaped, immediate(size)))), "Ptr"]
         when :global
           name, size = args

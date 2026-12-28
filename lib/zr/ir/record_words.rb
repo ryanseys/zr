@@ -7,7 +7,7 @@ module Zr
   module IR
     # The words of a function's record (`Function#record`), and what each
     # instruction does to them. The passes that move values between the
-    # record and registers read this (`Passes::Locals`, `Passes::Sink`), and
+    # record and registers read this (`Passes::Locals`, `Passes::Records`), and
     # so does the backend, which keeps a spilled value there.
     #
     # Other code reaches a record in two ways only. A call that sees frames
@@ -128,8 +128,11 @@ module Zr
               note(at + i.offset, "i64", words, refused)
               into << [:store, i, at + i.offset, 0, k]
             when :call, :call_indirect
-              lowest = i.args.filter_map { |a| @at[a] }.min
-              sees = (i.op == :call ? @effects.fetch(i.callee) : Effects::ALL).anybits?(@record.sees)
+              given = i.args.filter_map { |a| @at[a] }
+              lowest = given.select { |at| at >= @record.values }.min
+              # A call that gets the record itself reads it as one that sees
+              # frames does.
+              sees = (i.op == :call ? @effects.fetch(i.callee) : Effects::ALL).anybits?(@record.sees) || given.any? { |at| at < @record.values }
               into << [:call, i, lowest, sees, k] if lowest || sees
             when :iadd
               strays(i.args) unless @at.key?(i.results[0])
@@ -183,20 +186,12 @@ module Zr
         end
       end
 
-      # What a call can read and write: `lowest` is the lowest offset in the
-      # record that it gets, or nil. A call that gets the record itself is
-      # the kernel's, and reads it as one that sees frames does.
+      # What a call can read and write: `lowest` is the lowest slot whose
+      # address it gets, or nil, and `sees` whether it sees the record.
       #: (Integer? lowest, bool sees) -> [Integer, Integer]
       def touched(lowest, sees)
-        reads = writes = 0
-        if lowest && lowest >= @record.values
-          reads = writes = from(lowest)
-        elsif lowest
-          sees = true
-        end
-        return [reads, writes] unless sees
-
-        [all, writes | @written]
+        slots = lowest ? from(lowest) : 0
+        sees ? [all, slots | @written] : [slots, slots]
       end
 
       # The mask of the words at `offset` and after it.

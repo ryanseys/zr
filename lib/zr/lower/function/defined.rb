@@ -185,7 +185,7 @@ module Zr
                   end
           @f.jump(merge, [yield(value)])
           switch(merge)
-          @sp = base
+          release(base)
           ok
         end
 

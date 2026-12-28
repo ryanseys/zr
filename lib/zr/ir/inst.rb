@@ -73,6 +73,18 @@ module Zr
       # foreign code.
       GATES = %i[gates gates_set gates_enter].freeze #: Array[op]
 
+      # What `flags` says of a load or a store: it does not trap, and its
+      # address is aligned. The lowering marks three kinds of stores with
+      # what they tell of the function's record (`Passes::Records`): a slot
+      # is free from here, the record becomes the top of its chain, and the
+      # frame before it does. A fourth mark says that the value is not a
+      # cell (a fixnum). To all other code they are stores.
+      ACCESS = "notrap aligned"
+      CLEAR = "clear"
+      PLAIN = "plain"
+      LINK = "link"
+      UNLINK = "unlink"
+
       # `region`: for a load or a store, the `IR::Effects` region of the
       # word, or nil when the lowering does not know it.
       attr_accessor :op #: op

@@ -1310,7 +1310,7 @@ module Zr::Kern
     Frame[rec].self = recv
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = blk
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     # The entry gives the name used in the call, which can be an alias. An
     # enumerator that the builtin returns records that name.
     Frame[rec].entry = e
@@ -1342,7 +1342,7 @@ module Zr::Kern
     Frame[rec].self = recv
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = Machine.value(QNIL)
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     Frame[rec].entry = e
     Frame[rec].svars = Machine.value(QNIL)
     Frame[rec].defined = Machine.value(QNIL)

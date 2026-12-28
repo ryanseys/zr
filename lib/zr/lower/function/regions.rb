@@ -88,6 +88,7 @@ module Zr
             @f.jump(merge, [@f.fetch("i64", @rec, value_at)]) unless @f.terminated?
           end
           switch(region.landing, open: true)
+          clear(@sp)
           @f.store(kernel("zr_errinfo"), @rec, prev_at) if errinfo
           # A written ensure (errinfo) raises a fatal unwind again as a raise.
           @f.store(kernel(errinfo ? "zr_ensure_take" : "zr_signal_take", signal), @rec, value_at)
@@ -103,7 +104,7 @@ module Zr
             @f.jump(landing)
           end
           switch(merge)
-          @sp = region.slot
+          release(region.slot)
           result
         end
 
@@ -156,6 +157,7 @@ module Zr
           end
 
           switch(region.landing, open: true)
+          clear(@sp)
           exc = kernel("zr_rescuable")
           @f.store(exc, @rec, exc_at)
           clauses = @f.label
@@ -190,7 +192,7 @@ module Zr
             end
             restore = -> { kernel("zr_errinfo_set", @f.fetch("i64", @rec, prev_at)) }
             v = with_ensure(restore, errinfo: false) do
-              @retries << [head, prev_at, @regions.size]
+              @retries << [head, region.slot, @regions.size]
               # CRuby runs a clause in a frame of its own, whose caller is
               # the scope at the `begin` line (Lower#rescues_table).
               @rescue_lines << node.line
@@ -202,7 +204,7 @@ module Zr
             @f.jump(merge, [v]) unless @f.terminated?
           end
           switch(merge)
-          @sp = region.slot
+          release(region.slot)
           result
         end
 
@@ -220,6 +222,7 @@ module Zr
           @regions.pop
           @f.jump(merge, [v]) unless @f.terminated?
           switch(region.landing, open: true)
+          clear(@sp)
           exc = kernel("zr_rescuable")
           give_up = @f.label
           @f.brif(@f.icmp("eq", exc, qundef), landing, give_up)
@@ -229,7 +232,7 @@ module Zr
           kernel("zr_errinfo_set", @f.fetch("i64", @rec, prev_at))
           @f.jump(merge, [@qnil])
           switch(merge)
-          @sp = region.slot
+          release(region.slot)
           result
         end
 
@@ -257,9 +260,10 @@ module Zr
         #: (Hir::Retry node) -> String
         def retry_region(node)
           @l.unsupported(node, "retry outside a rescue clause") if @retries.empty?
-          head, prev_at, depth = @retries.last
+          head, slot, depth = @retries.last
           unwind(depth)
-          kernel("zr_errinfo_set", @f.fetch("i64", @rec, prev_at))
+          kernel("zr_errinfo_set", @f.fetch("i64", @rec, value_offset(slot + 1)))
+          clear(slot + 3) unless @f.terminated?
           @f.jump(head)
           switch(@f.label, open: true)
           @qnil
@@ -295,7 +299,7 @@ module Zr
         # the loop read the site's locals, not the block's.
         #: ([Iterators::InlineScope?, String?] outer) -> void
         def leave_inline(outer)
-          @f.store(@rec, @task_addr, off(@task, "top"), region: :task)
+          relink
           @inline_scope, @line_rec = outer
           @line = nil
         end
@@ -310,11 +314,12 @@ module Zr
           at = value_offset(reserve(1))
           @f.store(v, @rec, at)
           unwind(depth, line)
-          @sp -= 1
           # An ensure body that returned or jumped ended the block. The code
           # after it is unreachable and goes in a new block.
           switch(@f.label, open: true) if @f.terminated?
-          @f.fetch("i64", @rec, at)
+          kept = @f.fetch("i64", @rec, at)
+          release(@sp - 1)
+          kept
         end
 
         # Reserves `n` new record slots. The scope's slot count must

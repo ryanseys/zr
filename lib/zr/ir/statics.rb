@@ -258,7 +258,7 @@ module Zr
       #: (String symbol) -> Inst
       def fetch(symbol)
         Inst.new(:load, type: TYPE, results: [@f.value], args: [address(symbol)], offset: PROMOTED.fetch(symbol),
-                 flags: "notrap aligned")
+                 flags: Inst::ACCESS)
       end
 
       #: (String symbol) -> String

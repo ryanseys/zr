@@ -1175,7 +1175,8 @@ module Zr::Kern
   end
 
   # The frame list that the collector walks: a frame record is a Frame
-  # followed by `nvalues` Values.
+  # followed by slots for Values. `live` says which slots hold one
+  # (`zr_live_slot`).
   # `entry` is the method entry that a method frame was called through; its
   # `mid` is the name used in the call (an alias's own name). It is 0 for a
   # frame that is not a method's. `defined` is the class or proxy where the
@@ -1194,7 +1195,7 @@ module Zr::Kern
     attr_accessor :entry #: ptr
     attr_accessor :defined #: value
     attr_accessor :serial #: word
-    attr_accessor :nvalues #: word
+    attr_accessor :live #: word
     attr_accessor :svars #: value
   end
 
@@ -1839,15 +1840,30 @@ module Zr::Kern
       zr_mark(Frame[rec].blk)
       zr_mark(Frame[rec].svars)
       zr_mark(Frame[rec].defined)
-      n = Frame[rec].nvalues
-      i = 0
-      while i < n
+      live = Frame[rec].live
+      i = zr_live_slot(live, 0)
+      while i >= 0
         Machine.store64(zr_marking(), 0, Machine.word(zr_fix(100 + i)))
         zr_mark(Machine.value(Machine.load64(rec + Frame.size + (i * 8), 0)))
-        i += 1
+        i = zr_live_slot(live, i + 1)
       end
       rec = Frame[rec].prev
     end
+  end
+
+  # The first slot from `i` on that holds a Value, or -1. `live` is the word
+  # of a frame record or of a root frame that the compiler writes before a
+  # call (`IR::Passes::Records`). With a low bit of 1, the bit n + 1 is set
+  # for each slot n that holds a Value; all other slots have what an earlier
+  # call left there, and no reader may look at them. With a low bit of 0, the
+  # first `live / 2` slots hold one.
+  #: (word, word) -> word
+  def zr_live_slot(live, i)
+    if (live & 1) == 0
+      return i < (live >> 1) ? i : -1
+    end
+    rest = live >> (i + 1)
+    rest == 0 ? -1 : i + Machine.ctz(rest)
   end
 
   # Frees an unmarked cell of `bytes` that was live: releases what it owns,
@@ -2906,7 +2922,8 @@ module Zr::Kern
   end
 
   # Each kernel function that can run the collector keeps its Values in a
-  # root frame (`prev, n, values...`) that the compiler links from here.
+  # root frame (`prev, live, values...`) that the compiler links from here.
+  # `live` is as in a frame record (`zr_live_slot`).
   collects :zr_collect
   collects :zr_collect_kind
 
@@ -2923,11 +2940,11 @@ module Zr::Kern
   #: (ptr) -> void
   def zr_mark_kernel_roots_from(frame)
     while frame != 0
-      n = Machine.load64(frame, 8)
-      i = 0
-      while i < n
+      live = Machine.load64(frame, 8)
+      i = zr_live_slot(live, 0)
+      while i >= 0
         zr_mark(Machine.value(Machine.load64(frame + 16 + (i * 8), 0)))
-        i += 1
+        i = zr_live_slot(live, i + 1)
       end
       frame = Machine.ptr(Machine.load64(frame, 0))
     end

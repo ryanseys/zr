@@ -36,7 +36,7 @@ module Zr
 
         #: () -> Function
         def run
-          drop_unreachable
+          @f.drop_unreachable
           @words = RecordWords.new(@f)
           return @f unless @words.usable? && @words.events.any? { |_, events| events.any? { |kind,| kind == :load } }
 
@@ -52,18 +52,6 @@ module Zr
         end
 
         private
-
-        # A block that nothing reaches has no value for a parameter of a
-        # block that it jumps to.
-        #: () -> void
-        def drop_unreachable
-          order = @f.analysis.rpo
-          return if order.size == @f.blocks.size
-
-          reached = order.to_h { |b| [b.name, true] }
-          @f.blocks.select! { |b| reached.key?(b.name) }
-          @f.changed!(:cfg)
-        end
 
         # For each block, the words that it reads before it writes them, and
         # the words that it writes or lets a call write.
