@@ -23,6 +23,7 @@ require_relative "../config"
 require_relative "../ext"
 require_relative "../ext/c_api"
 require_relative "parallel"
+require_relative "order"
 require_relative "../cache/code"
 
 module Zr
@@ -378,7 +379,7 @@ module Zr
           core = runtime.core_cache
           cache = core&.code || Cache::Code.for("runtime", runtime.target)
           why = Timing.phase("assembling and writing the runtime object", "runtime object assembled and written") do
-            object(runtime.functions, runtime.data, fresh, raw: runtime.raw, export: true, target: runtime.target, jobs: jobs,
+            object(runtime.functions, runtime.data, fresh, raw: runtime.raw, export: true, ordered: true, target: runtime.target, jobs: jobs,
                                                                          cache: cache, inlined: !core.nil?, known: core&.known || {})
           end
           raise Failed, "the zr runtime for #{runtime.target} did not build: #{why}" if why
@@ -391,14 +392,17 @@ module Zr
       # Writes functions and data to one object file. `export` makes all
       # data visible to the linker, for an object that other objects refer to.
       # `cache` is the code cache of the object's kind, or nil. `inlined`
-      # and `known` are `unit`'s. `release` lets the caller drop the IR once
-      # it is machine code, before the writer allocates: then a collection
-      # does not mark the IR again (4 s of eval support's write).
+      # and `known` are `unit`'s. `ordered` puts the functions and the data
+      # in the order in which programs use them (`Order`). `release` lets the
+      # caller drop the IR once it is machine code, before the writer
+      # allocates: then a collection does not mark the IR again (4 s of
+      # eval support's write).
       # @rbs functions: Array[IR::Function | Obj::Code]
       # @rbs data: Array[Obj::Datum]
       # @rbs obj: String
       # @rbs raw: Array[String]
       # @rbs export: bool
+      # @rbs ordered: bool
       # @rbs target: Target
       # @rbs jobs: Integer
       # @rbs cache: Cache::Code?
@@ -406,14 +410,15 @@ module Zr
       # @rbs known: Hash[String, [String, String]]
       # @rbs release: (^() -> void)?
       # @rbs return: String?
-      def object(functions, data, obj, raw: [], export: false, target: Target.default, jobs: Build.jobs, cache: nil, inlined: false,
-                 known: {}, release: nil)
+      def object(functions, data, obj, raw: [], export: false, ordered: false, target: Target.default, jobs: Build.jobs, cache: nil,
+                 inlined: false, known: {}, release: nil)
         built = unit(functions, data, raw: raw, export: export, target: target, jobs: jobs, cache: cache, inlined: inlined,
                                       known: known)
         if release
           functions = nil # rubocop:disable Lint/UselessAssignment -- the frame would keep the IR alive
           release.call
         end
+        Order.arrange(built) if ordered
         File.binwrite(obj, Timing.phase("writing the object file", "object file written") { object_bytes(built, target) })
         nil
       rescue Backend::Refused => e

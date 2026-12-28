@@ -74,7 +74,8 @@ class AnalysisTest < Minitest::Test
         names.each { |y| assert_equal under[x].include?(y), a.dominates?(x, y), "graph #{k}: #{x} and #{y}" }
         above = names.select { |y| y != x && under[y].include?(x) }
         nearest = above.find { |y| above.all? { |z| under[z].include?(y) } }
-        assert_operator nearest, :==, a.idom.fetch(x), "graph #{k}: the dominator of #{x}"
+        above_x = a.idom.fetch(x)
+        assert_equal [nearest], [above_x], "graph #{k}: the dominator of #{x}"
       end
     end
   end

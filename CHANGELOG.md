@@ -19,6 +19,9 @@ can change the command line or the environment variables.
   (`Class#dup`), the errors for a class that another Ractor made, and
   the conversions that `eval` and `Process.spawn` make of their
   arguments.
+- A program starts in about half the time and with about half the memory:
+  the runtime's object has the functions and the data that a start uses
+  first, and the core library does less work before the program runs.
 
 ## [0.1.0] - 2026-10-20
 
