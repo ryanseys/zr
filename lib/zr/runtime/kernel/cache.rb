@@ -281,10 +281,11 @@ module Zr::Kern
     if (mode & SEND_MODE) >= 2 && MEntry[e].vis != VIS_PUBLIC
       return
     end
-    # When the program redefines a method, a core send's entry is different
-    # from the ancestor list's entry. The verifier reads the ancestor list,
-    # so it leaves such a cache entry empty and does not report it as wrong.
-    if Machine.load64(Machine.static(:mcache_mode, 8), 0) == MCACHE_VERIFY && (mode & SEND_CORE) != 0 && e != zr_fresh_method(klass, mid)
+    # When the program redefines or undefines a method, a core send's entry
+    # is different from the ancestor list's entry (SEND_CORE, and a question
+    # with SEND_INTERNAL). The verifier reads the ancestor list, so it leaves
+    # such a cache entry empty and does not report it as wrong.
+    if Machine.load64(Machine.static(:mcache_mode, 8), 0) == MCACHE_VERIFY && (mode & (SEND_CORE | SEND_INTERNAL)) != 0 && e != zr_fresh_method(klass, mid)
       return
     end
     CallCache[cc].klass = zr_cell_key(klass)
@@ -935,13 +936,14 @@ module Zr::Kern
             ((MEntry[e].fn == Machine.addr(:zr_class_new_instance) && (core || !zr_class_new_refined_p())) ||
              zr_class_new_estimate_p(MEntry[e].fn) || (core && MEntry[e].fn == Machine.addr(:zr_class_s_new)))
     if !plain || MEntry[e].vis != VIS_PUBLIC
-      if cc == 0
+      # A dispatch fires the events of the call (zr_trace_send_invoke), and
+      # a call through a cache entry does not.
+      if cc == 0 || zr_trace_sends_p()
         return zr_dispatch(0, recv, Machine.id(:new), argc, argv, mode, blk)
       end
       # A class with a `new` of its own has its method in the site's entry
-      # now, which zr_send_cached leaves to the site to check. A dispatch
-      # fires the events of the call (zr_trace_send_invoke).
-      if (mode & SEND_USING) == 0 && !zr_trace_sends_p()
+      # now, which zr_send_cached leaves to the site to check.
+      if (mode & SEND_USING) == 0
         e = zr_call_cache_hit(cc, recv, Machine.id(:new), mode)
         if e != 0
           return Method.call(CallCache[cc].fn, recv, argc, argv, e, blk, CallCache[cc].found)
