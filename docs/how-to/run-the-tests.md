@@ -63,15 +63,6 @@ the shell's `time`:
 $ time bin/zr-dev test --suite unit
 ```
 
-A run does not have the tests that take minutes for code that the
-other tests cover in part, such as `test/unit/core_cache_test.rb`, which
-builds the runtime three times. Run them by hand after a change to that
-code:
-
-```console
-$ ZR_TEST_ALL=1 bin/zr-dev test test/unit/core_cache_test.rb
-```
-
 ## Run some tests
 
 Give `zr-dev test` one or more paths. A path is a test file, a
