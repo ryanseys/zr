@@ -1408,12 +1408,12 @@ module Zr::Kern
     if Heap[zr_heap()].verifying != 0
       zr_verify_reached(v)
     end
-    # A String or a Float contains no Value. In a collection, this marks
+    # A String, a Float or a bignum contains no Value. In a collection, this marks
     # its class here, and the queue never gets it. ObjectSpace's walk of one
     # object's references reads them from the queue, so there each cell
     # goes on it.
     t = flags & T_MASK
-    if (t == T_STRING || t == T_FLOAT) && (flags & FL_EXIVAR) == 0 && Machine.load64(zr_mark_every(), 0) == 0
+    if (t == T_STRING || t == T_FLOAT || t == T_BIGNUM) && (flags & FL_EXIVAR) == 0 && Machine.load64(zr_mark_every(), 0) == 0
       zr_mark(RBasic[v].klass)
       return
     end

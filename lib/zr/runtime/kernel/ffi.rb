@@ -709,7 +709,7 @@ module Zr::Kern
       zr_ffi_park()
       return 0
     end
-    if zr_fixnum_p(r) || zr_big_p(r)
+    if zr_integer_p(r)
       return Machine.word(zr_ffi_ptr(r))
     end
     0

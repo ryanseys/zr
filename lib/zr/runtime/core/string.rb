@@ -2197,12 +2197,12 @@ class String
 
   def hex
     ascii_compatible!
-    lenient_integer(16)
+    Primitive.zr_str_to_int(self, 16)
   end
 
   def oct
     ascii_compatible!
-    lenient_integer(-8)
+    Primitive.zr_str_to_int(self, -8)
   end
 
   def center(width, pad = (nopad = true)) = justify(width, nopad ? nil : pad, :center)
@@ -2215,34 +2215,8 @@ class String
     ascii_compatible!
     base = Primitive.zr_index_operand_m(base)
     raise ArgumentError, "invalid radix #{base}" if base < 0 || base == 1 || base > 36
-    if base == 10
-      fast = Primitive.zr_str_to_i10(self)
-      return fast unless fast.nil?
-    end
-    return lenient_integer(base == 0 ? -10 : base) if base != 10 || OWN[:include?].bind_call(self, "0d") || OWN[:include?].bind_call(self, "0D")
 
-    i = 0
-    i += 1 while i < Primitive.zr_str_bytesize(self) && space_byte?(Primitive.zr_str_byte_at(self, i))
-    sign = 1
-    if i < Primitive.zr_str_bytesize(self) && (Primitive.zr_str_byte_at(self, i) == 45 || Primitive.zr_str_byte_at(self, i) == 43)
-      sign = -1 if Primitive.zr_str_byte_at(self, i) == 45
-      i += 1
-    end
-    n = 0
-    seen = false
-    while i < Primitive.zr_str_bytesize(self)
-      b = Primitive.zr_str_byte_at(self, i)
-      if b == 95 && seen && i + 1 < Primitive.zr_str_bytesize(self) && digit_byte?(Primitive.zr_str_byte_at(self, i + 1))
-        i += 1
-        next
-      end
-      break unless digit_byte?(b)
-
-      n = n * 10 + (b - 48)
-      seen = true
-      i += 1
-    end
-    sign * n
+    Primitive.zr_str_to_int(self, base == 0 ? -10 : base)
   end
 
   # `casecmp` folds ASCII only; `casecmp?` folds all of Unicode. Two
@@ -3378,12 +3352,8 @@ class String
   SPACE_BYTES = [9, 10, 11, 12, 13, 32].freeze
   private_constant :SPACE_BYTES
 
-  # An Integer read the way `hex` and `oct` read one: whitespace, a
-  # sign, a base prefix, digits with single underscores, and nothing
-  # past the first stray byte. A negative base means the prefix picks
-  # the base.
   # rb_int_parse_cstr with an end pointer, as MatchData#integer_at calls
-  # it: lenient_integer's number, or nil where the text has none. That is
+  # it: the number that `to_i` reads, or nil where the text has none. That is
   # where the text ends after its spaces, its sign or its radix prefix, or
   # where its first byte is no digit and nothing came before it. A base of
   # 0 reads the prefix; 1 and past 36 are no radix.
@@ -3410,57 +3380,7 @@ class String
             end
     return nil if i == 0 && digit >= (base == 0 ? 10 : base)
 
-    lenient_integer(base == 0 ? -10 : base)
-  end
-
-  def lenient_integer(base)
-    Primitive.attr! :hidden
-    # rb_int_parse_cstr skips ASCII space bytes only, so bytes that make
-    # no character after them are just not digits.
-    start = 0
-    start += 1 while start < Primitive.zr_str_bytesize(self) && SPACE_BYTES.include?(Primitive.zr_str_byte_at(self, start))
-    text = byteslice_of(start, Primitive.zr_str_bytesize(self) - start)
-    i = 0
-    sign = 1
-    if text.getbyte(i) == 45 || text.getbyte(i) == 43
-      sign = -1 if text.getbyte(i) == 45
-      i += 1
-    end
-    if text.getbyte(i) == 48 && text.getbyte(i + 1)
-      chosen = { 120 => 16, 88 => 16, 98 => 2, 66 => 2, 111 => 8, 79 => 8, 100 => 10, 68 => 10 }[text.getbyte(i + 1)]
-      if chosen && (base < 0 || chosen == base)
-        base = chosen
-        i += 2
-      elsif base == -10
-        base = 8
-      end
-    end
-    base = -base if base < 0
-    value = 0
-    count = 0
-    from = i
-    seen = false
-    while i < text.bytesize
-      b = text.getbyte(i)
-      if b == 95 && seen && i + 1 < text.bytesize && text.getbyte(i + 1) != 95
-        i += 1
-        next
-      end
-      digit = if b >= 48 && b <= 57 then b - 48
-              elsif b >= 97 && b <= 122 then b - 87
-              elsif b >= 65 && b <= 90 then b - 55
-              else 99
-              end
-      break if digit >= base
-
-      value = value * base + digit if (count += 1) <= 15
-      seen = true
-      i += 1
-    end
-    # A long run of digits converts at once: a product for each digit
-    # would take the square of the length.
-    value = Integer.send(:big_parse, text.byteslice(from, i - from), base) if count > 15
-    sign * value
+    Primitive.zr_str_to_int(self, base == 0 ? -10 : base)
   end
 
   # The receiver becomes `result`; nil when no byte changes. The bytes
@@ -3506,16 +3426,6 @@ class String
     Primitive.attr! :hidden
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     Primitive.zr_str_replace(self, result)
-  end
-
-  def space_byte?(b)
-    Primitive.attr! :hidden
-    b == 32 || (b >= 9 && b <= 13) || b == 0
-  end
-
-  def digit_byte?(b)
-    Primitive.attr! :hidden
-    b >= 48 && b <= 57
   end
 
   # The start and length a Range names in a string of `size` bytes,

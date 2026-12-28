@@ -16,6 +16,9 @@ module Zr::Kern
   # The flonum +0.0, 0x8000000000000002, as a signed Word.
   FLONUM_ZERO = -9223372036854775806
   INF_BITS = 9218868437227405312
+  # The bits of Float::EPSILON (2.0**-52) and of 0.5.
+  F64_EPSILON = 0x3CB0_0000_0000_0000
+  F64_HALF = 0x3FE0_0000_0000_0000
   # The gates of the Float operators that compiled code inlines for
   # flonums (`float_path` in the lowering). The Integer gates are in
   # lib/zr/runtime/kernel/integer.rb.
@@ -47,7 +50,7 @@ module Zr::Kern
   # Whether `v` is an Integer: a fixnum or a bignum.
   #: (value) -> value
   def zr_integer_p_m(v)
-    zr_bool(zr_fixnum_p(v) || zr_big_p(v))
+    zr_bool(zr_integer_p(v))
   end
 
   # Makes a Float from a double: a flonum when the top bits of the
@@ -87,19 +90,12 @@ module Zr::Kern
   # it raises a TypeError and returns undef (it does not call `coerce`).
   #: (value, value, ptr, word, word) -> value
   def zr_float_operand(recv, v, out, mid, kind)
-    if zr_fixnum_p(v)
-      Machine.store64(out, 0, Machine.bits(Machine.to_f64(zr_fix2long(v))))
+    if zr_integer_p(v)
+      Machine.store64(out, 0, Machine.bits(zr_int_double(v)))
       return Machine.value(QNIL)
     end
     if zr_float_p(v)
       Machine.store64(out, 0, Machine.bits(zr_float_value(v)))
-      return Machine.value(QNIL)
-    end
-    if zr_big_p(v)
-      # Arithmetic with a bignum uses its nearest double.
-      f = zr_send(v, Machine.id(:to_f), 0, 0)
-      return f if f == QUNDEF
-      Machine.store64(out, 0, Machine.bits(zr_float_value(f)))
       return Machine.value(QNIL)
     end
     zr_num_coerce(recv, v, mid, kind)
@@ -263,7 +259,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_flo_eq(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_fixnum_p(other) || zr_float_p(other) || zr_big_p(other)
+    if zr_float_p(other) || zr_integer_p(other)
       return zr_bool(zr_float_cmp_value(recv, other) == 0)
     end
     slot = Machine.slot(8)
@@ -274,7 +270,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_flo_cmp(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if !zr_fixnum_p(other) && !zr_float_p(other) && !zr_big_p(other)
+    if !zr_float_p(other) && !zr_integer_p(other)
       # flo_cmp: an infinite receiver asks the other value's infinite?.
       a = zr_float_value(recv)
       positive = a > Machine.to_f64(0)
@@ -299,24 +295,14 @@ module Zr::Kern
     zr_fix(c)
   end
 
-  # `recv <=> other` for a Float and a fixnum, a Float or a bignum.
-  # Returns -1, 0, 1, or 2 when they cannot be compared. A bignum
-  # compares exactly, through the Integer code, never through a rounded
-  # double.
+  # `recv <=> other` for a Float and an Integer or a Float. Returns -1, 0,
+  # 1, or 2 when they cannot be compared. An Integer compares exactly,
+  # never through a rounded double.
   #: (value, value) -> word
   def zr_float_cmp_value(recv, other)
-    if zr_fixnum_p(other)
-      c = zr_int_float_cmp(zr_fix2long(other), zr_float_value(recv))
+    if zr_integer_p(other)
+      c = zr_int_cmp_double(other, zr_float_value(recv))
       return c == 2 ? 2 : 0 - c
-    end
-    if zr_big_p(other)
-      slot = Machine.slot(8)
-      Machine.store64(slot, 0, Machine.word(recv))
-      r = zr_send(other, Machine.id(:<=>), 1, slot)
-      if r == QUNDEF || r == QNIL
-        return 2
-      end
-      return 0 - zr_fix2long(r)
     end
     zr_float_cmp(zr_float_value(recv), zr_float_value(other))
   end
@@ -325,7 +311,7 @@ module Zr::Kern
   # for all other values.
   #: (value, value, word) -> value
   def zr_flo_relate(recv, other, want)
-    if !zr_fixnum_p(other) && !zr_float_p(other) && !zr_big_p(other)
+    if !zr_float_p(other) && !zr_integer_p(other)
       if want == 0
         return zr_num_coerce(recv, other, Machine.id(:<), 1)
       end
@@ -387,9 +373,7 @@ module Zr::Kern
     end
     t = Machine.trunc(d)
     if Machine.fabs(t) >= Machine.f64(4886405595696988160)
-      slot = Machine.slot(8)
-      Machine.store64(slot, 0, Machine.word(zr_float_new(t)))
-      return zr_send(zr_global(G_INTEGER), Machine.id(:big_from_float), 1, slot)
+      return zr_big_from_double(t)
     end
     zr_fix(Machine.to_int(t))
   end
@@ -585,10 +569,7 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_to_f(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:to_f), argc, argv)
-    end
-    zr_float_new(Machine.to_f64(zr_fix2long(recv)))
+    zr_float_new(zr_int_double(recv))
   end
 
   # A Float literal, from the bits that the compiler read.

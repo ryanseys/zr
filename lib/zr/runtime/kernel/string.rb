@@ -1162,10 +1162,7 @@ module Zr::Kern
         elsif signed == QTRUE || v >= 0
           zr_ary_push(out, zr_int_from_word(v))
         else
-          pair = Machine.slot(16)
-          Machine.store64(pair, 0, Machine.word(zr_fix((v >> 32) & 4294967295)))
-          Machine.store64(pair, 8, Machine.word(zr_fix(v & 4294967295)))
-          zr_ary_push(out, zr_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair))
+          zr_ary_push(out, zr_int_from_uword(v))
         end
       end
       i += 1
@@ -1967,65 +1964,9 @@ module Zr::Kern
     zr_bool(n > 1 || (n == 1 && Machine.u8(Machine.load8(RString[sep].ptr, 0)) != 32))
   end
 
-  # `s.to_i` in base 10 when the result is a fixnum. It reads leading
-  # blanks (C's isspace, so not NUL, which the core's strip removes), a
-  # sign, and digits with single underscores between them, and stops at the
-  # first other byte. It returns nil and leaves the rest to the core for a
-  # `0d` prefix, or a number of more than 18 digits.
-  #: (value) -> value
-  def zr_str_to_i10(s)
-    # @type var b: word
-    p = RString[s].ptr
-    n = RString[s].len
-    i = 0
-    while i < n && zr_blank_byte_p(Machine.u8(Machine.load8(p + i, 0)))
-      i += 1
-    end
-    negative = false
-    if i < n
-      b = Machine.u8(Machine.load8(p + i, 0))
-      if b == 45 || b == 43
-        negative = b == 45
-        i += 1
-      end
-    end
-    v = 0
-    digits = 0
-    start = i
-    while i < n
-      b = Machine.u8(Machine.load8(p + i, 0))
-      if zr_digit_byte_p(b)
-        # A 19th digit can overflow the word, so stop before it.
-        if digits == 18
-          return Machine.value(QNIL)
-        end
-        v = (v * 10) + (b - 48)
-        digits += 1
-        i += 1
-      elsif b == 95 && digits > 0 && i + 1 < n && zr_digit_byte_p(Machine.u8(Machine.load8(p + i + 1, 0)))
-        i += 1
-      else
-        break
-      end
-    end
-    # `0d12`: a prefix that the core reads, not a zero.
-    if digits == 1 && i == start + 1 && v == 0 && i < n
-      b = Machine.u8(Machine.load8(p + i, 0))
-      if b == 100 || b == 68
-        return Machine.value(QNIL)
-      end
-    end
-    zr_fix(negative ? 0 - v : v)
-  end
-
   #: (word) -> bool
   def zr_blank_byte_p(b)
     b == 32 || (b >= 9 && b <= 13)
-  end
-
-  #: (word) -> bool
-  def zr_digit_byte_p(b)
-    b >= 48 && b <= 57
   end
 
   #: (value, word, ptr, value, value) -> value

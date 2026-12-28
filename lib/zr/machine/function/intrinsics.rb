@@ -183,7 +183,8 @@ module Zr
           unless lt == (unsigned ? "Ptr" : "Word")
             refuse(node, "Machine.#{node.name} of a #{lt}; #{unsigned ? "it wraps a Ptr" : "a Ptr wraps by Machine.u#{node.name}"}")
           end
-          binary(node, WRAPS.fetch(node.name), lhs, lt, rhs, rt, named: true)
+          value, type = binary(node, WRAPS.fetch(node.name), lhs, lt, rhs, rt, named: true)
+          [value, unsigned ? "Ptr" : type]
         when :sdiv, :srem
           refuse(node, "Machine.#{node.name} takes two operands") unless args.size == 2
           lhs, lt = expr(args[0], want)

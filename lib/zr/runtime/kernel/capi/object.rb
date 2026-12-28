@@ -958,11 +958,11 @@ module Zr::Kern
 
   #: (value) -> value
   def zr_capi_to_int(val)
-    if zr_fixnum_p(val) || zr_big_p(val)
+    if zr_integer_p(val)
       return val
     end
     v = zr_capi_convert(val, Machine.bytes("Integer"), 7, Machine.id(:to_int), true)
-    if zr_fixnum_p(v) || zr_big_p(v)
+    if zr_integer_p(v)
       return v
     end
     zr_capi_converted(val, v, T_FIXNUM, Machine.bytes("Integer"), 7, Machine.id(:to_int))
@@ -972,12 +972,12 @@ module Zr::Kern
   def rb_check_to_integer(val, method)
     Machine.gates_enter
     zr_c_entered()
-    if zr_fixnum_p(val) || zr_big_p(val)
+    if zr_integer_p(val)
       return val
     end
     mid = zr_intern(method, zr_cstr_len(method))
     v = zr_capi_convert(val, Machine.bytes("Integer"), 7, mid, false)
-    zr_fixnum_p(v) || zr_big_p(v) ? v : Machine.value(QNIL)
+    zr_integer_p(v) ? v : Machine.value(QNIL)
   end
 
   # rb_obj_instance_variables: Object#instance_variables.

@@ -1610,14 +1610,12 @@ module Zr::Kern
     if blk != QNIL && (Machine.gates & (GATE_LT | GATE_SUCC)) != 0
       return zr_int_times_sent(recv, blk)
     end
-    if !zr_fixnum_p(recv)
-      return zr_big_route_blk(recv, Machine.id(:times), argc, argv, blk)
-    end
     if blk == QNIL
       # int_times_size: a negative count runs nothing.
-      return zr_enum_for(recv, Machine.id(:times), argc, argv, zr_fix2long(recv) < 0 ? zr_fix(0) : recv)
+      return zr_enum_for(recv, Machine.id(:times), argc, argv, zr_int_neg_p(recv) ? zr_fix(0) : recv)
     end
-    n = zr_fix2long(recv)
+    # No program sees the end of a Bignum's count.
+    n = zr_fixnum_p(recv) ? zr_fix2long(recv) : (zr_big_neg_p(recv) ? 0 : 4611686018427387903)
     i = 0
     while i < n
       r = zr_yield1(blk, zr_fix(i))
@@ -1656,142 +1654,129 @@ module Zr::Kern
     recv
   end
 
-  # Writes the bound of `upto` (dir 1) or `downto` (dir -1) to `out`. A
-  # fixnum stays as it is, and a Float becomes its floor or ceiling. Any
-  # other value coerces or fails, as an Integer operand does.
-  #: (value, ptr, ptr, word) -> value
-  def zr_int_bound(recv, argv, out, dir)
-    other = Machine.value(Machine.load64(argv, 0))
-    if zr_float_p(other)
-      d = zr_float_value(other)
-      if zr_nan_p(d)
-        # Nothing compares with NaN, so the loop is empty.
-        Machine.store64(out, 0, zr_fix2long(recv) - dir)
-        return Machine.value(QNIL)
-      end
-      d = dir > 0 ? Machine.floor(d) : Machine.ceil(d)
-      if d > Machine.f64(4890909195324358656)
-        d = Machine.f64(4890909195324358656)
-      elsif d < Machine.f64(0) - Machine.f64(4890909195324358656)
-        d = Machine.f64(0) - Machine.f64(4890909195324358656)
-      end
-      Machine.store64(out, 0, Machine.to_int(d))
-      return Machine.value(QNIL)
-    end
-    if zr_big_p(other)
-      # A Bignum bound is past every fixnum: the loop runs to the end of the
-      # fixnum range, or not at all.
-      beyond = zr_send(other, Machine.id(:negative?), 0, 0)
-      return beyond if beyond == QUNDEF
-      toward = beyond == QTRUE ? 0 - 1 : 1
-      if toward == dir
-        Machine.store64(out, 0, dir > 0 ? 4611686018427387903 : 0 - 4611686018427387904)
-      else
-        Machine.store64(out, 0, zr_fix2long(recv) - dir)
-      end
-      return Machine.value(QNIL)
-    end
-    if !zr_fixnum_p(other)
-      return zr_cmperr_coerce(recv, other)
-    end
-    zr_int_operand(recv, argv, out, 0, 3)
-  end
-
-  # Returns the size of `upto` or `downto`: the number of steps to the
-  # bound, exact for a Bignum, and 0 on the wrong side. Returns nil for a
-  # bound that is not a number.
-  #: (value, word, ptr, word) -> value
-  def zr_int_step_size(recv, argc, argv, dir)
-    if argc != 1
-      return Machine.value(QNIL)
-    end
-    other = Machine.value(Machine.load64(argv, 0))
-    if zr_big_p(other)
-      slot = Machine.slot(8)
-      Machine.store64(slot, 0, Machine.word(dir > 0 ? recv : other))
-      span = zr_send(dir > 0 ? other : recv, Machine.id(:-), 1, slot)
-      return span if span == QUNDEF
-      if zr_send(span, Machine.id(:negative?), 0, 0) == QTRUE
-        return zr_fix(0)
-      end
-      Machine.store64(slot, 0, Machine.word(zr_fix(1)))
-      return zr_send(span, Machine.id(:+), 1, slot)
-    end
-    if !zr_fixnum_p(other) && !zr_float_p(other)
-      return Machine.value(QNIL)
-    end
-    # ruby_float_step_size: an infinite stop ahead never ends, and one
-    # behind runs nothing.
-    if zr_float_p(other) && zr_inf_p(zr_float_value(other))
-      d = zr_float_value(other)
-      if (dir > 0) == (d > Machine.f64(0))
-        return zr_float_new(dir > 0 ? d : Machine.f64(0) - d)
-      end
-      return zr_fix(0)
-    end
-    out = Machine.slot(8)
-    r = zr_int_bound(recv, argv, out, dir)
-    return r if r == QUNDEF
-    n = ((Machine.load64(out, 0) - zr_fix2long(recv)) * dir) + 1
-    zr_fix(n < 0 ? 0 : n)
-  end
-
-  # Whether an upto or downto stop is no Integer and no Float.
-  #: (value) -> bool
-  def zr_int_unsized_stop_p(other)
-    !zr_fixnum_p(other) && !zr_float_p(other) && !zr_big_p(other)
-  end
-
   #: (value, word, ptr, value, value) -> value
   def zr_int_upto(recv, argc, argv, cref, blk)
     # A redefined Integer#> or Integer#succ runs for every stop.
     if blk != QNIL && (Machine.gates & (GATE_GT | GATE_SUCC)) != 0
-      return zr_int_upto_sent(recv, Machine.value(Machine.load64(argv, 0)), blk)
+      return zr_int_walk_sent(recv, Machine.value(Machine.load64(argv, 0)), blk, 1)
     end
-    if !zr_fixnum_p(recv)
-      return zr_big_route_blk(recv, Machine.id(:upto), argc, argv, blk)
-    end
-    if blk == QNIL
-      # A stop that is not a number gets a size that compares the two
-      # ends when it is asked for, as ruby_num_interval_step_size does.
-      if argc == 1 && zr_int_unsized_stop_p(Machine.value(Machine.load64(argv, 0)))
-        slot = Machine.slot(16)
-        Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:upto))))
-        Machine.store64(slot, 8, Machine.load64(argv, 0))
-        return zr_send(recv, Machine.id(:interval_enum), 2, slot)
-      end
-      return zr_enum_for(recv, Machine.id(:upto), argc, argv, zr_int_step_size(recv, argc, argv, 1))
-    end
-    # A stop that is no number is compared with a send for each step.
-    if argc == 1 && zr_int_unsized_stop_p(Machine.value(Machine.load64(argv, 0)))
-      slot = Machine.slot(16)
-      Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:upto))))
-      Machine.store64(slot, 8, Machine.load64(argv, 0))
-      return zr_send_blk(recv, Machine.id(:interval_each), 2, slot, blk)
-    end
-    out = Machine.slot(8)
-    r = zr_int_bound(recv, argv, out, 1)
-    return r if r == QUNDEF
-    i = zr_fix2long(recv)
-    last = Machine.load64(out, 0)
-    while i <= last
-      r = zr_yield1(blk, zr_fix(i))
-      return r if r == QUNDEF
-      i += 1
-    end
-    recv
+    zr_int_walk(recv, argv, blk, 1)
   end
 
-  # Integer#upto as <internal:numeric> writes it, for a program that
-  # redefined Integer#> or Integer#succ: `until (cmp = from > to)`, then
-  # `from = from.succ`, each a send.
-  #: (value, value, value) -> value
-  def zr_int_upto_sent(recv, stop, blk)
+  #: (value, word, ptr, value, value) -> value
+  def zr_int_downto(recv, argc, argv, cref, blk)
+    zr_int_walk(recv, argv, blk, 0 - 1)
+  end
+
+  # `upto` (dir 1) or `downto` (dir -1): counts in machine words from a
+  # fixnum to a stop that is a number, and sends each step for the rest.
+  #: (value, ptr, value, word) -> value
+  def zr_int_walk(recv, argv, blk, dir)
+    stop = Machine.value(Machine.load64(argv, 0))
+    mid = dir > 0 ? Machine.id(:upto) : Machine.id(:downto)
+    counted = zr_integer_p(stop) || (zr_float_p(stop) && !zr_nan_p(zr_float_value(stop)))
+    if blk == QNIL
+      if counted
+        return zr_enum_for(recv, mid, 1, argv, zr_int_walk_size(recv, stop, dir))
+      end
+      # The size compares the two ends when the program asks for it, as
+      # ruby_num_interval_step_size does, and most such stops refuse.
+      slot = Machine.slot(16)
+      Machine.store64(slot, 0, Machine.word(zr_sym(mid)))
+      Machine.store64(slot, 8, Machine.word(stop))
+      return zr_send(recv, Machine.id(:interval_enum), 2, slot)
+    end
+    i = recv
+    if counted && zr_fixnum_p(recv)
+      n = zr_fix2long(recv)
+      last = zr_int_walk_last(stop, dir)
+      beyond = last > 4611686018427387903 || last < 0 - 4611686018427387904
+      if beyond
+        last -= dir
+      end
+      left = dir > 0 ? last - n : n - last
+      while left >= 0
+        r = zr_yield1(blk, zr_fix(n))
+        return r if r == QUNDEF
+        n += dir
+        left -= 1
+      end
+      # A stop that the count did not reach is past the fixnums, or behind.
+      if !beyond || zr_fixnum_p(zr_int_from_word(n))
+        return recv
+      end
+      i = zr_int_from_word(n)
+    end
+    r = zr_int_walk_sent(i, stop, blk, dir)
+    r == QUNDEF ? r : recv
+  end
+
+  # The last fixnum of a walk to the number `stop`, or for a stop past the
+  # fixnums the number after the last one on that side. A Float counts as
+  # its floor or its ceiling.
+  #: (value, word) -> word
+  def zr_int_walk_last(stop, dir)
+    if zr_fixnum_p(stop)
+      return zr_fix2long(stop)
+    end
+    if zr_big_p(stop)
+      return zr_big_neg_p(stop) ? 0 - 4611686018427387905 : 4611686018427387904
+    end
+    d = zr_float_value(stop)
+    d = dir > 0 ? Machine.floor(d) : Machine.ceil(d)
+    if d >= Machine.f64(F64_TWO_62)
+      return 4611686018427387904
+    end
+    d < -Machine.f64(F64_TWO_62) ? 0 - 4611686018427387905 : Machine.to_int(d)
+  end
+
+  # The size of a walk to the number `stop`: the count of its steps, and 0
+  # when the stop is on the wrong side.
+  #: (value, value, word) -> value
+  def zr_int_walk_size(recv, stop, dir)
+    if zr_float_p(stop)
+      return zr_int_float_steps(zr_int_double(recv), zr_float_value(stop), dir)
+    end
+    if zr_fixnum_p(recv) && zr_fixnum_p(stop)
+      n = (zr_fix2long(stop) - zr_fix2long(recv)) * dir
+      return n < 0 ? zr_fix(0) : zr_big_add(zr_int_from_word(n), zr_fix(1))
+    end
+    span = dir > 0 ? zr_big_sub(stop, recv) : zr_big_sub(recv, stop)
+    zr_int_neg_p(span) ? zr_fix(0) : zr_big_add(span, zr_fix(1))
+  end
+
+  # The steps of 1 (dir 1) or -1 (dir -1) from the double `from` to `d`, as
+  # ruby_float_step_size counts them, with its allowance for rounding. An
+  # infinite stop ahead never ends, and one behind runs nothing.
+  #: (f64, f64, word) -> value
+  def zr_int_float_steps(from, d, dir)
+    span = dir > 0 ? d - from : from - d
+    if span < Machine.f64(0)
+      return zr_fix(0)
+    end
+    if zr_inf_p(d)
+      return zr_float_new(span)
+    end
+    err = (Machine.fabs(from) + Machine.fabs(d) + span) * Machine.f64(F64_EPSILON)
+    if err > Machine.f64(F64_HALF)
+      err = Machine.f64(F64_HALF)
+    end
+    zr_float_to_int(Machine.floor(span + err) + Machine.to_f64(1))
+  end
+
+  # `upto` or `downto` as ruby writes them for all numbers: `from > stop`,
+  # then `from.succ`, or `from < stop`, then `from - 1`, each a send. It
+  # runs for a program that redefined Integer#> or Integer#succ, and for a
+  # stop or a start that is no fixnum. Nothing compares with NaN, so that
+  # stop has no end.
+  #: (value, value, value, word) -> value
+  def zr_int_walk_sent(recv, stop, blk, dir)
     slot = Machine.slot(8)
+    past_mid = dir > 0 ? Machine.id(:>) : Machine.id(:<)
     i = recv
     while true
       Machine.store64(slot, 0, Machine.word(stop))
-      past = zr_send(i, Machine.id(:>), 1, slot)
+      past = zr_send(i, past_mid, 1, slot)
       return past if past == QUNDEF
       if past == QNIL
         return zr_cmperr(i, stop)
@@ -1801,44 +1786,13 @@ module Zr::Kern
       end
       r = zr_yield1(blk, i)
       return r if r == QUNDEF
-      i = zr_send(i, Machine.id(:succ), 0, slot)
-      return i if i == QUNDEF
-    end
-    recv
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_int_downto(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route_blk(recv, Machine.id(:downto), argc, argv, blk)
-    end
-    if blk == QNIL
-      # A stop that is not a number gets a size that compares the two
-      # ends when it is asked for, as ruby_num_interval_step_size does.
-      if argc == 1 && zr_int_unsized_stop_p(Machine.value(Machine.load64(argv, 0)))
-        slot = Machine.slot(16)
-        Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:downto))))
-        Machine.store64(slot, 8, Machine.load64(argv, 0))
-        return zr_send(recv, Machine.id(:interval_enum), 2, slot)
+      if dir > 0
+        i = zr_send(i, Machine.id(:succ), 0, slot)
+      else
+        Machine.store64(slot, 0, Machine.word(zr_fix(1)))
+        i = zr_send(i, Machine.id(:-), 1, slot)
       end
-      return zr_enum_for(recv, Machine.id(:downto), argc, argv, zr_int_step_size(recv, argc, argv, 0 - 1))
-    end
-    # A stop that is no number walks as int_downto's generic loop does.
-    if argc == 1 && zr_int_unsized_stop_p(Machine.value(Machine.load64(argv, 0)))
-      slot = Machine.slot(16)
-      Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:downto))))
-      Machine.store64(slot, 8, Machine.load64(argv, 0))
-      return zr_send_blk(recv, Machine.id(:interval_each), 2, slot, blk)
-    end
-    out = Machine.slot(8)
-    r = zr_int_bound(recv, argv, out, 0 - 1)
-    return r if r == QUNDEF
-    i = zr_fix2long(recv)
-    last = Machine.load64(out, 0)
-    while i >= last
-      r = zr_yield1(blk, zr_fix(i))
-      return r if r == QUNDEF
-      i -= 1
+      return i if i == QUNDEF
     end
     recv
   end

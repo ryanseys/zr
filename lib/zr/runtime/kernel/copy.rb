@@ -99,7 +99,7 @@ module Zr::Kern
     if zr_type(orig) == T_DATA
       return zr_copy_data(orig)
     end
-    if RBasic[orig].flags < 0 && zr_type(orig) != T_BIGNUM
+    if RBasic[orig].flags < 0
       klass = zr_real_class(orig)
       # The copy of a struct has nil for each member, as a new one has, until
       # `initialize_copy` sets them.

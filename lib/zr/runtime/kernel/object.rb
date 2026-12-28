@@ -875,34 +875,6 @@ module Zr::Kern
     zr_hash_mix(zr_fix2long(zr_obj_object_id(obj, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))))
   end
 
-  # The limbs of a bignum: an Array of Fixnums in base 2^30, the lowest
-  # first.
-  #: (value) -> value
-  def zr_big_limbs(v)
-    zr_field_get(v, Machine.id(:__limbs__), Machine.static(:big_limbs, IvarCache.size))
-  end
-
-  #: (value) -> bool
-  def zr_big_neg_p(v)
-    zr_field_get(v, Machine.id(:__neg__), Machine.static(:big_neg, IvarCache.size)) == QTRUE
-  end
-
-  # Returns a bignum's hash, from its sign and limbs, so equal bignums
-  # have the same hash.
-  #: (value) -> value
-  def zr_big_hash(v)
-    limbs = zr_big_limbs(v)
-    # The run's seed comes first, so a code differs from run to run, as
-    # rb_big_hash's does.
-    h = zr_hash_seed_word() ^ (zr_big_neg_p(v) ? 1 : 2)
-    i = 0
-    while i < RArray[limbs].len
-      h = zr_hash_mix(h ^ Machine.word(zr_ary_at(limbs, i)))
-      i += 1
-    end
-    zr_fix(h & 4611686018427387903)
-  end
-
   # `String#hash`: FNV-1a over the bytes with the process's seed. When the
   # bytes are not all ASCII, the encoding is also hashed, so two strings
   # that are not comparable have different codes.

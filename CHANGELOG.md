@@ -37,6 +37,10 @@ can change the command line or the environment variables.
   writers, `==` and `hash` are faster.
 - A `case` with classes in its `when` lists remembers the arm of up to 512
   classes, in place of 32.
+- An Integer past 62 bits has its 64-bit words in the object, where it was
+  an Array of 30-bit numbers, and the runtime's own code works on them. All
+  arithmetic with long Integers is several times faster, with `**`, `pow`,
+  `gcd`, `digits`, `to_s`, `to_i` and a Float operand, and uses less memory.
 - A method call takes less time. A call site compares one word to know
   that its method is still the right one, because a change of a method
   empties the caches. A method that calls nothing writes no frame record,
@@ -94,6 +98,8 @@ can change the command line or the environment variables.
   more than two collections.
 - `GC::Profiler.raw_data` could give wrong rows, or crash, when a
   collection ran while it made them.
+- `Integer#upto` and `Integer#downto` go on past the last 62-bit number,
+  and their enumerators have ruby's sizes, also for a Float stop.
 
 ## [0.1.0] - 2026-10-20
 

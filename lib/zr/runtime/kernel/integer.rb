@@ -1,5 +1,6 @@
 module Zr::Kern
-  # Integer builtins for fixnums. A bignum goes to the core library.
+  # Integer's builtins. Two fixnums are done here, and any other two
+  # Integers in bignum.rb.
   # Compiled code inlines the fixnum fast path of each operator below while
   # its gate bit is clear. A redefinition sets the bit (see
   # zr_define_method), and then every site makes the call. The gate word is
@@ -90,35 +91,35 @@ module Zr::Kern
   # bytes. `buf` must have 24 bytes.
   #: (word, ptr) -> word
   def zr_long_digits(n, buf)
-    neg = n < 0
-    at = 24
-    if n == 0
-      at -= 1
-      Machine.store8(buf + at, 0, Machine.i8(48))
+    w = zr_word_size(n)
+    count = zr_decimal_count(w)
+    if n < 0
+      Machine.store8(buf, 0, Machine.i8(45))
+      zr_decimal_write(buf + 1 + count, w, count)
+      return count + 1
     end
-    while n != 0
-      at -= 1
-      d = Machine.srem(n, 10)
-      if d < 0
-        d = 0 - d
-      end
-      Machine.store8(buf + at, 0, Machine.i8(48 + d))
-      n = Machine.sdiv(n, 10)
+    zr_decimal_write(buf + count, w, count)
+    count
+  end
+
+  # The count of the decimal digits of `w`: one, for zero.
+  #: (ptr) -> word
+  def zr_decimal_count(w)
+    count = 1
+    while w >= 10000
+      _, q = Machine.umul_add(w, 0x346DC5D63886594B, 0, 0)
+      w = q >> 11
+      count += 4
     end
-    if neg
-      at -= 1
-      Machine.store8(buf + at, 0, Machine.i8(45))
+    if w >= 1000
+      return count + 3
     end
-    zr_memcpy(buf, buf + at, 24 - at)
-    24 - at
+    w >= 100 ? count + 2 : (w >= 10 ? count + 1 : count)
   end
 
   # `Integer#to_s(base = 10)`: digits in any base from 2 to 36.
   #: (value, word, ptr, value, value) -> value
   def zr_int_to_s(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:to_s), argc, argv)
-    end
     if argc > 1
       return zr_wrong_arity_range(argc, 0, 1)
     end
@@ -137,157 +138,32 @@ module Zr::Kern
         return zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
       end
     end
-    if base == 10
-      buf = Machine.slot(24)
-      n = zr_long_digits(zr_fix2long(recv), buf)
-      return zr_usascii_str_new(buf, n)
-    end
-    v = zr_fix2long(recv)
-    negative = v < 0
-    if negative
-      v = 0 - v
+    if !zr_fixnum_p(recv)
+      return zr_big_to_s(recv, base)
     end
     buf = Machine.slot(72)
+    if base == 10
+      return zr_usascii_str_new(buf, zr_long_digits(zr_fix2long(recv), buf))
+    end
+    digits = Machine.bytes("0123456789abcdefghijklmnopqrstuvwxyz")
+    w = zr_word_size(zr_fix2long(recv))
     at = 72
-    if v == 0
+    while at == 72 || w != 0
+      q = w / base
       at -= 1
-      Machine.store8(buf + at, 0, Machine.i8(48))
+      Machine.store8(buf + at, 0, Machine.load8(digits + (w - (q * base)), 0))
+      w = q
     end
-    while v > 0
-      d = v % base
-      at -= 1
-      Machine.store8(buf + at, 0, Machine.i8(d < 10 ? 48 + d : 87 + d))
-      v /= base
-    end
-    if negative
+    if zr_fix2long(recv) < 0
       at -= 1
       Machine.store8(buf + at, 0, Machine.i8(45))
     end
     zr_usascii_str_new(buf + at, 72 - at)
   end
 
-  # A bignum is a plain object of class Integer. Its limbs are in hidden
-  # instance variables, and its arithmetic is in the core library
-  # (`Integer#big_op`). Every fixnum builtin sends the operation there when
-  # one operand is a bignum.
-  #: (value) -> bool
-  def zr_big_p(v)
-    !zr_special_p(v) && zr_type(v) == T_BIGNUM
-  end
-
-  # Makes an empty bignum object for the core to fill.
-  #: () -> value
-  def zr_big_alloc
-    zr_obj_alloc_as(T_BIGNUM, zr_global(G_INTEGER))
-  end
-
   #: (value) -> value
   def zr_fixnum_p_m(v)
     zr_bool(zr_fixnum_p(v))
-  end
-
-  # An integer literal outside the fixnum range. The first time its site
-  # runs, the core parses its decimal digits. A table keeps the Integer at
-  # the site's index, and later runs return the same Integer.
-  G_BIG_LITERALS = 54
-
-  #: (word, ptr, word) -> value
-  def zr_big_literal(index, bytes, n)
-    big = zr_site_literal(G_BIG_LITERALS, index)
-    if big != QNIL
-      return big
-    end
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(zr_str_new(bytes, n)))
-    big = zr_send(zr_global(G_INTEGER), Machine.id(:big_parse), 1, slot)
-    return big if big == QUNDEF
-    zr_site_literal_set(G_BIG_LITERALS, index, big)
-    big
-  end
-
-  # Calls `recv.big_op(:mid, *argv)` with the builtin's block.
-  #: (value, word, word, ptr, value) -> value
-  def zr_big_route_blk(recv, mid, argc, argv, blk)
-    args = zr_xmalloc((argc + 1) * 8)
-    Machine.store64(args, 0, Machine.word(zr_sym(mid)))
-    zr_memcpy(args + 8, argv, argc * 8)
-    r = zr_send_blk(recv, Machine.id(:big_op), argc + 1, args, blk)
-    zr_xfree(args)
-    r
-  end
-
-  #: (value, word, word, ptr) -> value
-  def zr_big_route(recv, mid, argc, argv)
-    zr_big_route_blk(recv, mid, argc, argv, Machine.value(QNIL))
-  end
-
-  # Converts a machine word that can be outside the fixnum range. Returns
-  # a fixnum when it fits. If not, `Integer.big_from_word(high, low)` makes
-  # a bignum from its two halves.
-  #: (word) -> value
-  def zr_int_from_word(n)
-    if n <= 4611686018427387903 && n >= 0 - 4611686018427387904
-      return zr_fix(n)
-    end
-    pair = Machine.slot(16)
-    Machine.store64(pair, 0, Machine.word(zr_fix(n >> 32)))
-    Machine.store64(pair, 8, Machine.word(zr_fix(n & 4294967295)))
-    zr_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair)
-  end
-
-  # Converts a machine word that holds an unsigned 64-bit value, as
-  # rb_ulong2num does: a word with its high bit set is a bignum of 2^63
-  # or more, not a negative number.
-  #: (word) -> value
-  def zr_int_from_uword(n)
-    if n >= 0
-      return zr_int_from_word(n)
-    end
-    pair = Machine.slot(16)
-    Machine.store64(pair, 0, Machine.word(zr_fix((n >> 32) & 4294967295)))
-    Machine.store64(pair, 8, Machine.word(zr_fix(n & 4294967295)))
-    zr_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair)
-  end
-
-  # Writes a shift count into `out`. A bignum goes to the core. Any other
-  # value converts through to_int (a Float truncates), as rb_to_int does.
-  #: (value, ptr, ptr, word) -> value
-  def zr_shift_operand(recv, argv, out, mid)
-    other = Machine.value(Machine.load64(argv, 0))
-    if zr_fixnum_p(other) || zr_big_p(other)
-      return zr_int_operand(recv, argv, out, mid, 0)
-    end
-    if other == QNIL
-      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("no implicit conversion of nil into Integer"), 42)
-    end
-    if zr_float_p(other)
-      count = Machine.slot(8)
-      Machine.store64(count, 0, Machine.word(zr_send(other, Machine.id(:to_int), 0, 0)))
-      return Machine.value(QUNDEF) if Machine.value(Machine.load64(count, 0)) == QUNDEF
-      return zr_int_operand(recv, count, out, mid, 0)
-    end
-    # A bignum from to_int goes to the core as a bignum count does.
-    count = Machine.slot(8)
-    Machine.store64(count, 0, Machine.word(zr_to_int(other)))
-    return Machine.value(QUNDEF) if Machine.value(Machine.load64(count, 0)) == QUNDEF
-    zr_int_operand(recv, count, out, mid, 0)
-  end
-
-  # Writes the operand of an Integer operator into `out` when it is an
-  # Integer, and returns QNIL. If not, `kind` gives the result: 0 sends
-  # `mid` through `other.coerce(recv)`, 1 raises the comparison failure,
-  # 2 returns nil, and 3 raises only the TypeError.
-  #: (value, ptr, ptr, word, word) -> value
-  def zr_int_operand(recv, argv, out, mid, kind)
-    other = Machine.value(Machine.load64(argv, 0))
-    unless zr_fixnum_p(other)
-      if zr_big_p(other)
-        return zr_big_route(recv, mid, 1, argv)
-      end
-      return zr_num_coerce(recv, other, mid, kind)
-    end
-    Machine.store64(out, 0, zr_fix2long(other))
-    Machine.value(QNIL)
   end
 
   # CRuby's rb_num_coerce_bin / relop / cmp. `other.coerce(recv)` returns
@@ -373,61 +249,49 @@ module Zr::Kern
     zr_num_coerce(recv, other, zr_sym2id(mid), zr_fix2long(kind))
   end
 
-  # Returns an arithmetic result. A result outside the fixnum range
-  # becomes a bignum (zr_int_from_word).
-  #: (word) -> value
-  def zr_int_result(n)
-    zr_int_from_word(n)
-  end
+  # The operators. The operand of each one is an Integer, a Float, or a
+  # value that the coerce protocol takes (zr_num_coerce).
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_plus(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:+), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_fixnum_p(recv) && zr_fixnum_p(other)
+      return zr_int_from_word(zr_fix2long(recv) + zr_fix2long(other))
     end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_float_new(Machine.to_f64(zr_fix2long(recv)) + zr_float_value(Machine.value(Machine.load64(argv, 0))))
+    if zr_float_p(other)
+      return zr_float_new(zr_int_double(recv) + zr_float_value(other))
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:+), 0)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    zr_int_result(zr_fix2long(recv) + b)
+    if zr_integer_p(other)
+      return zr_big_add(recv, other)
+    end
+    zr_num_coerce(recv, other, Machine.id(:+), 0)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_minus(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:-), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_fixnum_p(recv) && zr_fixnum_p(other)
+      return zr_int_from_word(zr_fix2long(recv) - zr_fix2long(other))
     end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_float_new(Machine.to_f64(zr_fix2long(recv)) - zr_float_value(Machine.value(Machine.load64(argv, 0))))
+    if zr_float_p(other)
+      return zr_float_new(zr_int_double(recv) - zr_float_value(other))
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:-), 0)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    zr_int_result(zr_fix2long(recv) - b)
+    if zr_integer_p(other)
+      return zr_big_sub(recv, other)
+    end
+    zr_num_coerce(recv, other, Machine.id(:-), 0)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_mul(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:*), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_float_p(other)
+      return zr_float_new(zr_int_double(recv) * zr_float_value(other))
     end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_float_new(Machine.to_f64(zr_fix2long(recv)) * zr_float_value(Machine.value(Machine.load64(argv, 0))))
+    if zr_integer_p(other)
+      return zr_big_mul(recv, other)
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:*), 0)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    a = zr_fix2long(recv)
-    p = Machine.mul_wrap(a, b)
-    if a != 0 && Machine.sdiv(p, a) != b
-      return zr_big_route(recv, Machine.id(:*), 1, argv)
-    end
-    zr_int_result(p)
+    zr_num_coerce(recv, other, Machine.id(:*), 0)
   end
 
   # Floored division and modulo, as Ruby defines them. The caller must
@@ -446,119 +310,151 @@ module Zr::Kern
     a - (zr_floor_div(a, b) * b)
   end
 
+  #: () -> value
+  def zr_divided_by_zero
+    zr_raise_msg(zr_global(G_ZERO_DIVISION_ERROR), Machine.bytes("divided by 0"), 12)
+  end
+
   #: (value, word, ptr, value, value) -> value
   def zr_int_div(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:/), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if other == zr_fix(0)
+      return zr_divided_by_zero()
     end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_float_new(Machine.to_f64(zr_fix2long(recv)) / zr_float_value(Machine.value(Machine.load64(argv, 0))))
+    if zr_fixnum_p(recv) && zr_fixnum_p(other)
+      return zr_int_from_word(zr_floor_div(zr_fix2long(recv), zr_fix2long(other)))
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:/), 0)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    return zr_raise_msg(zr_global(G_ZERO_DIVISION_ERROR), Machine.bytes("divided by 0"), 12) if b == 0
-    zr_int_result(zr_floor_div(zr_fix2long(recv), b))
+    if zr_float_p(other)
+      return zr_float_new(zr_int_double(recv) / zr_float_value(other))
+    end
+    if zr_integer_p(other)
+      return zr_big_divide(recv, other, BIG_QUOTIENT)
+    end
+    zr_num_coerce(recv, other, Machine.id(:/), 0)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_mod(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      # big_modulo: a Float divisor goes to Float#% as rb_funcall sends
-      # it, so its frame shows under this one.
-      if zr_float_p(Machine.value(Machine.load64(argv, 0)))
+    other = Machine.value(Machine.load64(argv, 0))
+    if other == zr_fix(0)
+      return zr_divided_by_zero()
+    end
+    if zr_fixnum_p(recv) && zr_fixnum_p(other)
+      return zr_fix(zr_floor_mod(zr_fix2long(recv), zr_fix2long(other)))
+    end
+    if zr_float_p(other)
+      if !zr_fixnum_p(recv)
+        # rb_big_modulo: a Float divisor goes to Float#% as rb_funcall sends
+        # it, so its frame shows under this one.
         f = zr_send(recv, Machine.id(:to_f), 0, 0)
         return f if f == QUNDEF
         return zr_send(f, Machine.id(:%), 1, argv)
       end
-      return zr_big_route(recv, Machine.id(:%), argc, argv)
-    end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      y = zr_float_value(Machine.value(Machine.load64(argv, 0)))
+      y = zr_float_value(other)
       if y == Machine.f64(0)
-        return zr_raise_msg(zr_global(G_ZERO_DIVISION_ERROR), Machine.bytes("divided by 0"), 12)
+        return zr_divided_by_zero()
       end
       return zr_float_new(zr_float_mod(Machine.to_f64(zr_fix2long(recv)), y))
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:%), 0)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    return zr_raise_msg(zr_global(G_ZERO_DIVISION_ERROR), Machine.bytes("divided by 0"), 12) if b == 0
-    zr_fix(zr_floor_mod(zr_fix2long(recv), b))
+    if zr_integer_p(other)
+      return zr_big_divide(recv, other, BIG_MODULO)
+    end
+    zr_num_coerce(recv, other, Machine.id(:%), 0)
   end
 
-  # The bit operators. A left shift that leaves the fixnum range goes to
-  # the core's bignum code.
+  # The bit operators.
   #: (value, word, ptr, value, value) -> value
   def zr_int_and(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:&), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_fixnum_p(recv) && zr_fixnum_p(other)
+      return zr_fix(zr_fix2long(recv) & zr_fix2long(other))
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:&), 4)
-    return r if r != QNIL
-    zr_fix(zr_fix2long(recv) & Machine.load64(out, 0))
+    if zr_integer_p(other)
+      return zr_big_bitwise(recv, other, BIG_AND)
+    end
+    zr_num_coerce(recv, other, Machine.id(:&), 4)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_or(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:|), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_fixnum_p(recv) && zr_fixnum_p(other)
+      return zr_fix(zr_fix2long(recv) | zr_fix2long(other))
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:|), 4)
-    return r if r != QNIL
-    zr_fix(zr_fix2long(recv) | Machine.load64(out, 0))
+    if zr_integer_p(other)
+      return zr_big_bitwise(recv, other, BIG_OR)
+    end
+    zr_num_coerce(recv, other, Machine.id(:|), 4)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_xor(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:^), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_fixnum_p(recv) && zr_fixnum_p(other)
+      return zr_fix(zr_fix2long(recv) ^ zr_fix2long(other))
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:^), 4)
-    return r if r != QNIL
-    zr_fix(zr_fix2long(recv) ^ Machine.load64(out, 0))
+    if zr_integer_p(other)
+      return zr_big_bitwise(recv, other, BIG_XOR)
+    end
+    zr_num_coerce(recv, other, Machine.id(:^), 4)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_not(recv, argc, argv, cref, blk)
     if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:~), argc, argv)
+      return zr_big_complement(recv)
     end
     zr_fix(0 - zr_fix2long(recv) - 1)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_lshift(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:<<), argc, argv)
+    zr_int_shift(recv, Machine.value(Machine.load64(argv, 0)), true)
+  end
+
+  #: (value, word, ptr, value, value) -> value
+  def zr_int_rshift(recv, argc, argv, cref, blk)
+    zr_int_shift(recv, Machine.value(Machine.load64(argv, 0)), false)
+  end
+
+  # `x << count`, or `x >> count` when not `left`.
+  #: (value, value, bool) -> value
+  def zr_int_shift(x, count, left)
+    if !zr_integer_p(count)
+      count = zr_shift_count(count)
+      return count if count == QUNDEF
     end
-    out = Machine.slot(8)
-    r = zr_shift_operand(recv, argv, out, Machine.id(:<<))
-    return r if r != QNIL
-    n = Machine.load64(out, 0)
-    a = zr_fix2long(recv)
-    # Zero stays zero at any width, as CRuby's rb_fix_lshift returns early.
-    return zr_fix(0) if a == 0
-    if n < 0
-      # The hardware uses the shift count mod 64, but ruby shifts all bits
-      # out.
-      if (0 - n) >= 63
-        return zr_fix(a < 0 ? 0 - 1 : 0)
+    if zr_fixnum_p(x) && zr_fixnum_p(count)
+      a = zr_fix2long(x)
+      n = left ? zr_fix2long(count) : 0 - zr_fix2long(count)
+      if n <= 0
+        # The hardware uses the shift count mod 64, but ruby shifts all bits
+        # out.
+        return zr_fix(n <= -63 ? (a < 0 ? -1 : 0) : a >> (0 - n))
       end
-      return zr_fix(a >> (0 - n))
+      # `a << n` fits in a word when the bits that it shifts out, and the
+      # new sign bit, are all copies of the sign: all 0 or all 1.
+      top = n < 62 ? a >> (63 - n) : 1
+      if top == 0 || top == -1
+        return zr_int_from_word(a << n)
+      end
     end
-    # `a << n` fits in a word when the bits that it shifts out, and the
-    # new sign bit, are all copies of the sign: all 0 or all 1.
-    top = a >> (63 - n) if n < 62
-    if n >= 62 || (top != 0 && top != 0 - 1)
-      return zr_big_route(recv, Machine.id(:<<), 1, argv)
+    zr_big_shift(x, count, left)
+  end
+
+  # The shift count of an operand that is no Integer: its to_int, as
+  # rb_to_int calls it (a Float truncates).
+  #: (value) -> value
+  def zr_shift_count(count)
+    if count == QNIL
+      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("no implicit conversion of nil into Integer"), 42)
     end
-    zr_int_result(a << n)
+    if !zr_float_p(count)
+      return zr_to_int(count)
+    end
+    n = zr_send(count, Machine.id(:to_int), 0, 0)
+    return n if n == QUNDEF || zr_integer_p(n)
+    zr_raise_gives(count, Machine.bytes("Integer"), 7, Machine.bytes("#to_int gives "), 14, n)
   end
 
   # `Integer#bit_length` of a fixnum: the number of bits after the sign.
@@ -587,32 +483,6 @@ module Zr::Kern
     zr_fix(Machine.popcnt(n))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_int_rshift(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:>>), argc, argv)
-    end
-    out = Machine.slot(8)
-    r = zr_shift_operand(recv, argv, out, Machine.id(:>>))
-    return r if r != QNIL
-    n = Machine.load64(out, 0)
-    a = zr_fix2long(recv)
-    return zr_fix(0) if a == 0
-    if n < 0
-      # As in zr_int_lshift: the bits shifted out and the new sign bit
-      # must all be copies of the sign.
-      top = a >> (63 + n) if n > 0 - 62
-      if (0 - n) >= 62 || (top != 0 && top != 0 - 1)
-        return zr_big_route(recv, Machine.id(:>>), 1, argv)
-      end
-      return zr_int_result(a << (0 - n))
-    end
-    if n >= 63
-      return zr_fix(a < 0 ? 0 - 1 : 0)
-    end
-    zr_fix(a >> n)
-  end
-
   #: (bool) -> value
   def zr_bool(b)
     if b
@@ -624,77 +494,65 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_lt(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:<), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_integer_p(other)
+      return zr_bool(zr_int_cmp(recv, other) < 0)
     end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_int_float_relate(zr_fix2long(recv), zr_float_value(Machine.value(Machine.load64(argv, 0))), 0)
+    if zr_float_p(other)
+      return zr_int_float_relate(recv, zr_float_value(other), 0)
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:<), 1)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    zr_bool(zr_fix2long(recv) < b)
+    zr_num_coerce(recv, other, Machine.id(:<), 1)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_le(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:<=), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_integer_p(other)
+      return zr_bool(zr_int_cmp(recv, other) <= 0)
     end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_int_float_relate(zr_fix2long(recv), zr_float_value(Machine.value(Machine.load64(argv, 0))), 1)
+    if zr_float_p(other)
+      return zr_int_float_relate(recv, zr_float_value(other), 1)
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:<=), 1)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    zr_bool(zr_fix2long(recv) <= b)
+    zr_num_coerce(recv, other, Machine.id(:<=), 1)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_gt(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:>), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_integer_p(other)
+      return zr_bool(zr_int_cmp(recv, other) > 0)
     end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_int_float_relate(zr_fix2long(recv), zr_float_value(Machine.value(Machine.load64(argv, 0))), 2)
+    if zr_float_p(other)
+      return zr_int_float_relate(recv, zr_float_value(other), 2)
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:>), 1)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    zr_bool(zr_fix2long(recv) > b)
+    zr_num_coerce(recv, other, Machine.id(:>), 1)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_ge(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:>=), argc, argv)
+    other = Machine.value(Machine.load64(argv, 0))
+    if zr_integer_p(other)
+      return zr_bool(zr_int_cmp(recv, other) >= 0)
     end
-    if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_int_float_relate(zr_fix2long(recv), zr_float_value(Machine.value(Machine.load64(argv, 0))), 3)
+    if zr_float_p(other)
+      return zr_int_float_relate(recv, zr_float_value(other), 3)
     end
-    out = Machine.slot(8)
-    r = zr_int_operand(recv, argv, out, Machine.id(:>=), 1)
-    return r if r != QNIL
-    b = Machine.load64(out, 0)
-    zr_bool(zr_fix2long(recv) >= b)
+    zr_num_coerce(recv, other, Machine.id(:>=), 1)
   end
 
   # Equality accepts any operand. A Float compares exactly, and any other
-  # non-Integer is not equal.
+  # object that is no Integer answers for itself (rb_num_equal).
   #: (value, word, ptr, value, value) -> value
   def zr_int_eq(recv, argc, argv, cref, blk)
-    if !zr_fixnum_p(recv)
-      return zr_big_route(recv, Machine.id(:==), argc, argv)
-    end
     other = Machine.value(Machine.load64(argv, 0))
     if zr_float_p(other)
-      return zr_bool(zr_int_float_cmp(zr_fix2long(recv), zr_float_value(other)) == 0)
+      return zr_bool(zr_int_cmp_double(recv, zr_float_value(other)) == 0)
     end
-    if zr_fixnum_p(other) || zr_special_p(other)
+    if zr_special_p(other) || recv == other
       return zr_bool(recv == other)
+    end
+    if zr_type(other) == T_BIGNUM
+      return zr_bool(zr_int_cmp(recv, other) == 0)
     end
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(recv))
@@ -703,7 +561,13 @@ module Zr::Kern
     zr_bool(r != QNIL && r != QFALSE)
   end
 
-  # Compares an Integer with a double exactly. Returns -1, 0, 1, or 2 for
+  # `x <=> y` for two Integers, for the core.
+  #: (value, value) -> value
+  def zr_int_cmp_m(x, y)
+    zr_fix(zr_int_cmp(x, y))
+  end
+
+  # Compares a fixnum with a double exactly. Returns -1, 0, 1, or 2 for
   # NaN. If the integer part of the double does not fit a fixnum, its sign
   # gives the result. The fixnums are -2**62 up to 2**62 - 1, so -2**62
   # itself compares as a value.
@@ -735,9 +599,9 @@ module Zr::Kern
     0
   end
 
-  #: (word, f64, word) -> value
-  def zr_int_float_relate(n, d, want)
-    c = zr_int_float_cmp(n, d)
+  #: (value, f64, word) -> value
+  def zr_int_float_relate(v, d, want)
+    c = zr_int_cmp_double(v, d)
     if c == 2
       return Machine.value(QFALSE)
     end
@@ -756,7 +620,7 @@ module Zr::Kern
   # `Integer#<=>` with a Float. Returns nil for NaN.
   #: (value, value) -> value
   def zr_int_float_spaceship(recv, other)
-    c = zr_int_float_cmp(zr_fix2long(recv), zr_float_value(other))
+    c = zr_int_cmp_double(recv, zr_float_value(other))
     if c == 2
       return Machine.value(QNIL)
     end

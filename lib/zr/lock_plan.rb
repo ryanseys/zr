@@ -71,7 +71,7 @@ module Zr
       [:gvl, :atomic, "a stamp that every inline cache compares; writers bump it",
        %w[const_stamp mcache_stamp site_stamp mcache_mode class_serial master_serial]],
       [:gvl, :atomic, "the last shape and place of one field, for each kernel routine that reads or sets it",
-       %w[big_limbs big_neg match_offsets match_string range_begin range_end range_excl range_store]],
+       %w[match_offsets match_string range_begin range_end range_excl range_store]],
       [:gvl, :atomic, "a counter that hands out ids",
        %w[object_id_counter box_slots]],
 

@@ -991,7 +991,9 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     Primitive.attr! :hidden
     raise Encoding::CompatibilityError, "ASCII incompatible encoding: #{text.encoding}" unless text.encoding.ascii_compatible?
 
-    n = parse_integer(text, base)
+    base = Integer.send(:int_operand, base) unless base.zero?
+    n = Primitive.zr_str_whole_int(text, base.zero? || base == -1 ? -10 : base)
+    raise ArgumentError, "invalid radix #{base.abs}" if n == false
     return n if n
     return nil unless exception
 
@@ -1132,54 +1134,6 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     # NUM2INT: a Float truncates, anything else goes through to_int, and
     # the status must fit a C int.
     Integer.send(:int_operand, status)
-  end
-
-  # The strict form: whitespace around, a sign, a `0x`, `0b`, `0o` or
-  # `0d` prefix, digits with single underscores between them; nil on
-  # anything else.
-  def parse_integer(text, base)
-    Primitive.attr! :hidden
-    # rb_int_parse_cstr reads bytes, whatever the text's encoding says.
-    s = text.b.strip
-    sign = 1
-    if s.start_with?("-", "+")
-      sign = -1 if s.start_with?("-")
-      s = s[1..]
-    end
-    # Any prefix gives the base in place of 0 or a negative one, which is
-    # the base of a number without a prefix.
-    if base <= 0
-      base = base < -1 ? -base : 10
-      if s.start_with?("0x", "0X") then base = 16; s = s[2..]
-      elsif s.start_with?("0b", "0B") then base = 2; s = s[2..]
-      elsif s.start_with?("0o", "0O") then base = 8; s = s[2..]
-      elsif s.start_with?("0d", "0D") then base = 10; s = s[2..]
-      elsif s.start_with?("0") && s.bytesize > 1 then base = 8
-      end
-    elsif base == 16 && s.start_with?("0x", "0X") then s = s[2..]
-    elsif base == 2 && s.start_with?("0b", "0B") then s = s[2..]
-    elsif base == 8 && s.start_with?("0o", "0O") then s = s[2..]
-    elsif base == 10 && s.start_with?("0d", "0D") then s = s[2..]
-    end
-    raise ArgumentError, "invalid radix #{base}" if base == 1 || base > 36
-    # A NUL is not a digit, and `strip` drops one.
-    return nil if text.include?("\u0000")
-    return nil if s.empty? || s.start_with?("_") || s.end_with?("_") || s.include?("__")
-
-    n = 0
-    s.each_byte do |b|
-      next if b == 95
-
-      digit = if b >= 48 && b <= 57 then b - 48
-              elsif b >= 97 && b <= 122 then b - 87
-              elsif b >= 65 && b <= 90 then b - 55
-              else return nil
-              end
-      return nil if digit >= base
-
-      n = n * base + digit
-    end
-    sign * n
   end
 end
 

@@ -3552,7 +3552,7 @@ end
   end
 
   # Marks what a cell contains in addition to its class, by type, with the
-  # common kinds first. A String or a Float contains no Value, and
+  # common kinds first. A String, a Float or a bignum contains no Value, and
   # zr_mark_cell handles those without a queue.
   #: (value) -> void
   def zr_mark_children(v)
@@ -3570,7 +3570,7 @@ end
       zr_mark_ary(v)
     elsif t == T_HASH
       zr_mark_hash(v)
-    elsif t == T_STRING || t == T_FLOAT
+    elsif t == T_STRING || t == T_FLOAT || t == T_BIGNUM
       return
     elsif t == T_ICLASS
       # A refinement's proxy (zr_refinement_iclass) does not keep its node:
@@ -3645,6 +3645,10 @@ end
     elsif t == T_HASH
       zr_sized_xfree(RHash[v].entries, RHash[v].cap * HEntry.size)
       zr_sized_xfree(RHash[v].bins, RHash[v].nbins * 8)
+    elsif t == T_BIGNUM
+      if (RBasic[v].flags & FL_EMBED) == 0
+        zr_sized_xfree(RBignum[v].ptr, RBignum[v].len * 8)
+      end
     else
       zr_release_other(v, t)
     end

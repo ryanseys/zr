@@ -472,35 +472,6 @@ module Zr::Kern
     0 - 1
   end
 
-  # Writes the value of a bignum to `out` when it fits a signed 64-bit
-  # word, as NUM2LONG does: at most three base-2^30 limbs with the top
-  # limb below 8, or exactly -2^63.
-  #: (value, ptr) -> bool
-  def zr_big_to_long(v, out)
-    limbs = zr_big_limbs(v)
-    neg = zr_big_neg_p(v)
-    n = RArray[limbs].len
-    if n > 3
-      return false
-    end
-    top = n == 3 ? zr_fix2long(zr_ary_at(limbs, 2)) : 0
-    if top > 8
-      return false
-    end
-    mid = n >= 2 ? zr_fix2long(zr_ary_at(limbs, 1)) : 0
-    low = n >= 1 ? zr_fix2long(zr_ary_at(limbs, 0)) : 0
-    if top == 8
-      if !neg || mid != 0 || low != 0
-        return false
-      end
-      Machine.store64(out, 0, 0 - 9223372036854775807 - 1)
-      return true
-    end
-    mag = (top << 60) | (mid << 30) | low
-    Machine.store64(out, 0, neg ? 0 - mag : mag)
-    true
-  end
-
   #: (value, ptr) -> value
   def zr_index_operand(v, out)
     unless zr_fixnum_p(v)
@@ -543,7 +514,7 @@ module Zr::Kern
     return converted if converted == QUNDEF
     if converted == QTRUE
       r = Machine.value(Machine.load64(out, 0))
-      return r if zr_fixnum_p(r) || zr_big_p(r)
+      return r if zr_integer_p(r)
       return zr_raise_gives(v, Machine.bytes("Integer"), 7, Machine.bytes("#to_int gives "), 14, r)
     end
     b = Machine.slot(Buf.size)

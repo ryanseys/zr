@@ -244,19 +244,14 @@ module Zr::Kern
     if zr_big_to_long(v, out)
       return Machine.load64(out, 0)
     end
-    limbs = zr_big_limbs(v)
-    neg = zr_big_neg_p(v)
-    n = RArray[limbs].len
-    top = n == 3 ? zr_fix2long(zr_ary_at(limbs, 2)) : 0
-    if n > 3 || top >= 16
+    if zr_big_size(v) > 1
       if ll
         zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum too big to convert into 'unsigned long long'"), 51)
       end
       zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum too big to convert into 'unsigned long'"), 46)
     end
-    magnitude = Machine.shl_wrap(top, 60) | Machine.shl_wrap(zr_fix2long(zr_ary_at(limbs, 1)), 30) | zr_fix2long(zr_ary_at(limbs, 0))
-    if !neg
-      return magnitude
+    if !zr_big_neg_p(v)
+      return Machine.load64(zr_big_words(v), 0)
     end
     # Past 2^63, a negative magnitude has no unsigned long.
     if ll

@@ -26,11 +26,11 @@ module Zr::Kern
   # cell, so an object that has such a table gets no more values in its
   # cell.
   #
-  # Five types have this layout: T_OBJECT, T_STRUCT, whose first values are
-  # its members (struct.rb), and the T_BIGNUM, T_RATIONAL and T_COMPLEX that
-  # the core makes of a plain object. The header of each has SHAPED, the
-  # sign of the word, and no other type has it. From its highest bit, the
-  # header of such an object is:
+  # Four types have this layout: T_OBJECT, T_STRUCT, whose first values are
+  # its members (struct.rb), and the T_RATIONAL and T_COMPLEX that the core
+  # makes of a plain object. The header of each has SHAPED, the sign of the
+  # word, and no other type has it. From its highest bit, the header of such
+  # an object is:
   #
   #   63      SHAPED
   #   62      FL_ALLOCATED, as in each cell

@@ -97,9 +97,7 @@ module Zr::Kern
   T_ARRAY = 7
   # An instance of a Struct or Data class (struct.rb).
   T_STRUCT = 9
-  # A bignum has the layout of a plain object (RObject), and its limbs and
-  # sign are hidden instance variables. It has CRuby's tag, so a C
-  # extension's RB_TYPE_P(v, T_BIGNUM) knows it.
+  # An Integer that is no fixnum (bignum.rb).
   T_BIGNUM = 10
   T_NIL = 17
   T_TRUE = 18

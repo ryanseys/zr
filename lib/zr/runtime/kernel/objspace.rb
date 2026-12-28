@@ -391,7 +391,7 @@ module Zr::Kern
   end
 
   # The bytes that `v` uses: its cell, and the buffer that a String, an
-  # Array or a Hash keeps outside the cell. An immediate uses none. The
+  # Array, a Hash or a bignum keeps outside the cell. An immediate uses none. The
   # instance variables that an object keeps outside its cell do not count:
   # ruby keeps such fields in an object of their own.
   #: (value) -> value
@@ -407,6 +407,8 @@ module Zr::Kern
       n += zr_ary_embedded_p(v) ? 0 : RArray[v].capa * 8
     elsif t == T_HASH
       n += (RHash[v].cap * HEntry.size) + (RHash[v].nbins * 8)
+    elsif t == T_BIGNUM
+      n += (RBasic[v].flags & FL_EMBED) != 0 ? 0 : RBignum[v].len * 8
     end
     zr_fix(n)
   end
