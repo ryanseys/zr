@@ -1,6 +1,9 @@
 # Each row has the results of one first part with each second part: the
 # encoding of the String and "7" for ASCII only, "v" for valid or "b" for
-# broken. "!" is an error. The bytes must be those of the parts.
+# broken. "+" follows if ruby knows already that the text is valid, for
+# then `scrub` does not look at its argument. "!" is an error. The bytes
+# must be those of the parts.
+
 TEXTS = [
   "", "abc", "h\u00e9", "\xff",
   "".b, "abc".b, "\xe9".b,
@@ -16,12 +19,19 @@ SHORT = {
   "UTF-8" => "U", "US-ASCII" => "A", "ASCII-8BIT" => "B", "ISO-8859-1" => "L", "EUC-JP" => "E", "UTF-16LE" => "16", "UTF-32BE" => "32"
 }.freeze
 
+def known_valid?(text)
+  text.scrub(1)
+  true
+rescue TypeError
+  false
+end
+
 def code(*parts)
   text = yield
+  known = known_valid?(text) ? "+" : ""
   raise "wrong bytes" if text.b != parts.map { |part| part.to_s.b }.join
 
-  text = text.to_s
-  "#{SHORT.fetch(text.encoding.name)}#{text.ascii_only? ? "7" : (text.valid_encoding? ? "v" : "b")}"
+  "#{SHORT.fetch(text.encoding.name)}#{text.ascii_only? ? "7" : (text.valid_encoding? ? "v" : "b")}#{known}"
 rescue EncodingError, ArgumentError => e
   e.is_a?(EncodingError) ? "!" : "!!"
 end
@@ -37,7 +47,7 @@ TEXTS.each_with_index do |a, i|
   row "#{i} mid", TEXTS.map { |b| code(a, "-", b) { "#{a}-#{b}" } }
 end
 
-[0, 2, 6, 7, 9, 12, 15, 20].repeated_permutation(3).each_slice(16) do |picks|
+[0, 1, 2, 6, 7, 9, 12, 14, 15, 20].repeated_permutation(3).each_slice(20) do |picks|
   row picks.first.join(" "), picks.map { |i, j, k| code(TEXTS[i], TEXTS[j], TEXTS[k]) { "#{TEXTS[i]}#{TEXTS[j]}#{TEXTS[k]}" } }
 end
 

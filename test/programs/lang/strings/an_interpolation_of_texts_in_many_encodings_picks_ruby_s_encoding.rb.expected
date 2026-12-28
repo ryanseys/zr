@@ -1,114 +1,132 @@
-0 alone: U7 U7 Uv U7 Uv A7 A7
-0 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 16v 16v 16b 32v U7 Uv Bv 16v U7 U7 U7 U7
-0 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-1 alone: U7 U7 Uv U7 Uv A7 A7
-1 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-1 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-2 alone: Uv Uv Uv Uv Uv Uv Uv
+0 alone: U7 U7 Uv U7 Uv A7+ A7+
+0 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 16v+ 16v+ 16b 32v+ U7 Uv Bv+ 16v+ U7 U7 U7 U7
+0 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+1 alone: U7 U7 Uv U7 Uv A7+ A7+
+1 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+1 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+2 alone: Uv Uv Uv Uv Uv Uv+ Uv+
 2 two: Uv Uv Uv Ub Uv Uv ! Uv Uv ! ! Uv ! ! Uv ! ! ! ! Uv Uv ! ! Uv Uv Uv Uv
 2 mid: Uv Uv Uv Ub Uv Uv ! Uv Uv ! ! Uv ! ! Uv ! ! ! ! Uv Uv ! ! Uv Uv Uv Uv
 3 alone: Ub Ub Ub Ub Ub ! !
 3 two: Ub Ub Ub Ub Ub Ub ! Ub Ub ! ! Ub ! ! Ub ! ! ! ! Ub Ub ! ! Ub Ub Ub Ub
 3 mid: Ub Ub Ub Ub Ub Ub ! Ub Ub ! ! Ub ! ! Ub ! ! ! ! Ub Ub ! ! Ub Ub Ub Ub
-4 alone: U7 U7 Uv U7 Uv A7 A7
-4 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 16v 16v 16b 32v U7 Uv Bv 16v U7 U7 U7 U7
-4 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-5 alone: U7 U7 Uv U7 Uv A7 A7
-5 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-5 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-6 alone: Bv Bv ! Bv ! Bv Bv
-6 two: Bv Bv ! ! Bv Bv Bv Bv Bv ! ! Bv ! ! Bv ! ! ! ! Bv ! Bv ! Bv Bv Bv Bv
-6 mid: Bv Bv ! ! Bv Bv Bv Bv Bv ! ! Bv ! ! Bv ! ! ! ! Bv ! Bv ! Bv Bv Bv Bv
-7 alone: U7 U7 Uv U7 Uv A7 A7
-7 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 16v 16v 16b 32v U7 Uv Bv 16v U7 U7 U7 U7
-7 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-8 alone: U7 U7 Uv U7 Uv A7 A7
-8 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-8 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
+4 alone: U7 U7 Uv U7 Uv A7+ A7+
+4 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 16v+ 16v+ 16b 32v+ U7 Uv Bv+ 16v+ U7 U7 U7 U7
+4 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+5 alone: U7 U7 Uv U7 Uv A7+ A7+
+5 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+5 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+6 alone: Bv+ Bv+ ! Bv+ ! Bv+ Bv+
+6 two: Bv+ Bv+ ! ! Bv+ Bv+ Bv+ Bv+ Bv+ ! ! Bv+ ! ! Bv+ ! ! ! ! Bv+ ! Bv+ ! Bv+ Bv+ Bv+ Bv+
+6 mid: Bv+ Bv+ ! ! Bv+ Bv+ Bv+ Bv+ Bv+ ! ! Bv+ ! ! Bv+ ! ! ! ! Bv+ ! Bv+ ! Bv+ Bv+ Bv+ Bv+
+7 alone: U7 U7 Uv U7 Uv A7+ A7+
+7 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 16v+ 16v+ 16b 32v+ U7 Uv Bv+ 16v+ U7 U7 U7 U7
+7 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+8 alone: U7 U7 Uv U7 Uv A7+ A7+
+8 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+8 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
 9 alone: Ab Ab ! Ub ! Ab !
 9 two: Ub Ub ! ! Bv Bv ! Ab Ab Ab ! Lv ! ! 16b ! ! ! ! Ab ! ! ! Ab Ab Ab Ab
 9 mid: Ub Ub Ub Ub Ub Ub ! Ub Ub ! ! Ub ! ! Ub ! ! ! ! Ub Ub ! ! Ub Ub Ub Ub
-10 alone: Lv Lv ! Lv ! Lv Lv
-10 two: Lv Lv ! ! Lv Lv ! Lv Lv ! Lv Lv ! ! Lv ! ! ! ! Lv ! ! ! Lv Lv Lv Lv
-10 mid: Lv Lv ! ! Lv Lv ! Lv Lv ! Lv Lv ! ! Lv ! ! ! ! Lv ! ! ! Lv Lv Lv Lv
-11 alone: U7 U7 Uv U7 Uv A7 A7
-11 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-11 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-12 alone: Ev Ev ! Ev ! Ev Ev
-12 two: Ev Ev ! ! Ev Ev ! Ev Ev ! ! Ev Ev Eb Ev ! ! ! ! Ev ! ! ! Ev Ev Ev Ev
-12 mid: Ev Ev ! ! Ev Ev ! Ev Ev ! ! Ev Ev Eb Ev ! ! ! ! Ev ! ! ! Ev Ev Ev Ev
+10 alone: Lv+ Lv+ ! Lv+ ! Lv+ Lv+
+10 two: Lv+ Lv+ ! ! Lv+ Lv+ ! Lv+ Lv+ ! Lv+ Lv+ ! ! Lv+ ! ! ! ! Lv+ ! ! ! Lv+ Lv+ Lv+ Lv+
+10 mid: Lv+ Lv+ ! ! Lv+ Lv+ ! Lv+ Lv+ ! Lv+ Lv+ ! ! Lv+ ! ! ! ! Lv+ ! ! ! Lv+ Lv+ Lv+ Lv+
+11 alone: U7 U7 Uv U7 Uv A7+ A7+
+11 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+11 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+12 alone: Ev+ Ev+ ! Ev+ ! Ev+ Ev+
+12 two: Ev+ Ev+ ! ! Ev+ Ev+ ! Ev+ Ev+ ! ! Ev+ Ev+ Eb Ev+ ! ! ! ! Ev+ ! ! ! Ev+ Ev+ Ev+ Ev+
+12 mid: Ev+ Ev+ ! ! Ev+ Ev+ ! Ev+ Ev+ ! ! Ev+ Ev+ Eb Ev+ ! ! ! ! Ev+ ! ! ! Ev+ Ev+ Ev+ Ev+
 13 alone: Eb Eb ! Eb ! ! !
 13 two: Eb Eb ! ! Eb Eb ! Eb Eb ! ! Eb Eb Ev Eb ! ! ! ! Eb ! ! ! Eb Eb Eb Eb
 13 mid: Eb Eb ! ! Eb Eb ! Eb Eb ! ! Eb Eb Eb Eb ! ! ! ! Eb ! ! ! Eb Eb Eb Eb
-14 alone: U7 U7 Uv U7 Uv A7 A7
-14 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 16v 16v 16b 32v U7 Uv Bv 16v U7 U7 U7 U7
-14 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-15 alone: 16v ! ! ! ! 16v !
-15 two: 16v ! ! ! 16v ! ! 16v ! ! ! ! ! ! 16v 16v 16v 16b ! ! ! ! 16v ! ! 16v !
+14 alone: U7 U7 Uv U7 Uv A7+ A7+
+14 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 16v+ 16v+ 16b 32v+ U7 Uv Bv+ 16v+ U7 U7 U7 U7
+14 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+15 alone: 16v+ ! ! ! ! 16v+ !
+15 two: 16v+ ! ! ! 16v+ ! ! 16v+ ! ! ! ! ! ! 16v+ 16v+ 16v+ 16b ! ! ! ! 16v+ ! ! 16v+ !
 15 mid: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-16 alone: 16v ! ! ! ! 16v !
-16 two: 16v ! ! ! 16v ! ! 16v ! ! ! ! ! ! 16v 16v 16v 16b ! ! ! ! 16v ! ! 16v !
+16 alone: 16v+ ! ! ! ! 16v+ !
+16 two: 16v+ ! ! ! 16v+ ! ! 16v+ ! ! ! ! ! ! 16v+ 16v+ 16v+ 16b ! ! ! ! 16v+ ! ! 16v+ !
 16 mid: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
 17 alone: 16b ! ! ! ! 16b !
 17 two: 16b ! ! ! 16b ! ! 16b ! ! ! ! ! ! 16b 16b 16b 16v ! ! ! ! 16b ! ! 16b !
 17 mid: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-18 alone: 32v ! ! ! ! 32v !
-18 two: 32v ! ! ! 32v ! ! 32v ! ! ! ! ! ! 32v ! ! ! 32v ! ! ! ! ! ! 32v !
+18 alone: 32v+ ! ! ! ! 32v+ !
+18 two: 32v+ ! ! ! 32v+ ! ! 32v+ ! ! ! ! ! ! 32v+ ! ! ! 32v+ ! ! ! ! ! ! 32v+ !
 18 mid: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-19 alone: U7 U7 Uv U7 Uv A7 A7
-19 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-19 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-20 alone: Uv Uv Uv Uv Uv Uv Uv
+19 alone: U7 U7 Uv U7 Uv A7+ A7+
+19 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+19 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+20 alone: Uv Uv Uv Uv Uv Uv+ Uv+
 20 two: Uv Uv Uv Ub Uv Uv ! Uv Uv ! ! Uv ! ! Uv ! ! ! ! Uv Uv ! ! Uv Uv Uv Uv
 20 mid: Uv Uv Uv Ub Uv Uv ! Uv Uv ! ! Uv ! ! Uv ! ! ! ! Uv Uv ! ! Uv Uv Uv Uv
-21 alone: Bv Bv ! Bv ! Bv Bv
-21 two: Bv Bv ! ! Bv Bv Bv Bv Bv ! ! Bv ! ! Bv ! ! ! ! Bv ! Bv ! Bv Bv Bv Bv
-21 mid: Bv Bv ! ! Bv Bv Bv Bv Bv ! ! Bv ! ! Bv ! ! ! ! Bv ! Bv ! Bv Bv Bv Bv
-22 alone: 16v ! ! ! ! 16v !
-22 two: 16v ! ! ! 16v ! ! 16v ! ! ! ! ! ! 16v 16v 16v 16b ! ! ! ! 16v ! ! 16v !
+21 alone: Bv+ Bv+ ! Bv+ ! Bv+ Bv+
+21 two: Bv+ Bv+ ! ! Bv+ Bv+ Bv+ Bv+ Bv+ ! ! Bv+ ! ! Bv+ ! ! ! ! Bv+ ! Bv+ ! Bv+ Bv+ Bv+ Bv+
+21 mid: Bv+ Bv+ ! ! Bv+ Bv+ Bv+ Bv+ Bv+ ! ! Bv+ ! ! Bv+ ! ! ! ! Bv+ ! Bv+ ! Bv+ Bv+ Bv+ Bv+
+22 alone: 16v+ ! ! ! ! 16v+ !
+22 two: 16v+ ! ! ! 16v+ ! ! 16v+ ! ! ! ! ! ! 16v+ 16v+ 16v+ 16b ! ! ! ! 16v+ ! ! 16v+ !
 22 mid: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-23 alone: U7 U7 Uv U7 Uv A7 A7
-23 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-23 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-24 alone: U7 U7 Uv U7 Uv A7 A7
-24 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-24 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-25 alone: U7 U7 Uv U7 Uv A7 A7
-25 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 16v 16v 16b 32v U7 Uv Bv 16v U7 U7 U7 U7
-25 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-26 alone: U7 U7 Uv U7 Uv A7 A7
-26 two: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-26 mid: U7 U7 Uv Ub U7 U7 Bv U7 U7 Ab Lv U7 Ev Eb U7 ! ! ! ! U7 Uv Bv ! U7 U7 U7 U7
-0 0 0: U7 Uv Bv U7 Ab Ev 16v Uv Uv Uv ! Uv ! ! ! Uv
-0 6 0: Bv ! Bv Bv ! ! ! ! U7 Uv Bv U7 Ab Ev 16v Uv
-0 9 0: Ub ! ! Ab Ab ! ! ! Ev ! ! Ev ! Ev ! !
-0 15 0: 16v ! ! 16v ! ! 16v ! Uv Uv ! Uv ! ! ! Uv
-2 0 0: Uv Uv ! Uv ! ! ! Uv Uv Uv ! Uv ! ! ! Uv
-2 6 0: ! ! ! ! ! ! ! ! Uv Uv ! Uv ! ! ! Uv
-2 9 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-2 15 0: ! ! ! ! ! ! ! ! Uv Uv ! Uv ! ! ! Uv
-6 0 0: Bv ! Bv Bv ! ! ! ! ! ! ! ! ! ! ! !
-6 6 0: Bv ! Bv Bv ! ! ! ! Bv ! Bv Bv ! ! ! !
-6 9 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-6 15 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-7 0 0: U7 Uv Bv U7 Ab Ev 16v Uv Uv Uv ! Uv ! ! ! Uv
-7 6 0: Bv ! Bv Bv ! ! ! ! U7 Uv Bv U7 Ab Ev 16v Uv
-7 9 0: Ub ! ! Ab Ab ! ! ! Ev ! ! Ev ! Ev ! !
-7 15 0: 16v ! ! 16v ! ! 16v ! Uv Uv ! Uv ! ! ! Uv
-9 0 0: Ub Ub ! Ub ! ! ! Ub ! ! ! ! ! ! ! !
-9 6 0: ! ! ! ! ! ! ! ! Ub ! ! Ab Ab ! ! !
-9 9 0: Ub ! ! Ab Ab ! ! ! ! ! ! ! ! ! ! !
-9 15 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-12 0 0: Ev ! ! Ev ! Ev ! ! ! ! ! ! ! ! ! !
-12 6 0: ! ! ! ! ! ! ! ! Ev ! ! Ev ! Ev ! !
-12 9 0: ! ! ! ! ! ! ! ! Ev ! ! Ev ! Ev ! !
-12 15 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-15 0 0: 16v ! ! 16v ! ! 16v ! ! ! ! ! ! ! ! !
-15 6 0: ! ! ! ! ! ! ! ! 16v ! ! 16v ! ! 16v !
-15 9 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-15 15 0: 16v ! ! 16v ! ! 16v ! ! ! ! ! ! ! ! !
-20 0 0: Uv Uv ! Uv ! ! ! Uv Uv Uv ! Uv ! ! ! Uv
-20 6 0: ! ! ! ! ! ! ! ! Uv Uv ! Uv ! ! ! Uv
-20 9 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
-20 15 0: ! ! ! ! ! ! ! ! Uv Uv ! Uv ! ! ! Uv
+23 alone: U7 U7 Uv U7 Uv A7+ A7+
+23 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+23 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+24 alone: U7 U7 Uv U7 Uv A7+ A7+
+24 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+24 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+25 alone: U7 U7 Uv U7 Uv A7+ A7+
+25 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 16v+ 16v+ 16b 32v+ U7 Uv Bv+ 16v+ U7 U7 U7 U7
+25 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+26 alone: U7 U7 Uv U7 Uv A7+ A7+
+26 two: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+26 mid: U7 U7 Uv Ub U7 U7 Bv+ U7 U7 Ab Lv+ U7 Ev+ Eb U7 ! ! ! ! U7 Uv Bv+ ! U7 U7 U7 U7
+0 0 0: U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv U7 U7 Uv Bv+ U7 Ab Ev+ U7 ! Uv
+0 2 0: Uv Uv Uv ! Uv ! ! Uv ! Uv Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! !
+0 7 0: U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv Ub Ub ! ! Ab Ab ! 16b ! !
+0 12 0: Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! ! U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv
+0 15 0: 16v+ ! ! ! 16v+ ! ! 16v+ 16v+ ! Uv Uv Uv ! Uv ! ! Uv ! Uv
+1 0 0: U7 U7 Uv Bv+ U7 Ab Ev+ U7 ! Uv U7 U7 Uv Bv+ U7 Ab Ev+ U7 ! Uv
+1 2 0: Uv Uv Uv ! Uv ! ! Uv ! Uv Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! !
+1 7 0: U7 U7 Uv Bv+ U7 Ab Ev+ U7 ! Uv Ub Ub ! ! Ab Ab ! 16v ! !
+1 12 0: Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! ! U7 U7 Uv Bv+ U7 Ab Ev+ U7 ! Uv
+1 15 0: ! ! ! ! ! ! ! ! ! ! Uv Uv Uv ! Uv ! ! Uv ! Uv
+2 0 0: Uv Uv Uv ! Uv ! ! Uv ! Uv Uv Uv Uv ! Uv ! ! Uv ! Uv
+2 2 0: Uv Uv Uv ! Uv ! ! Uv ! Uv ! ! ! ! ! ! ! ! ! !
+2 7 0: Uv Uv Uv ! Uv ! ! Uv ! Uv ! ! ! ! ! ! ! ! ! !
+2 12 0: ! ! ! ! ! ! ! ! ! ! Uv Uv Uv ! Uv ! ! Uv ! Uv
+2 15 0: ! ! ! ! ! ! ! ! ! ! Uv Uv Uv ! Uv ! ! Uv ! Uv
+6 0 0: Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! ! Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! !
+6 2 0: ! ! ! ! ! ! ! ! ! ! Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! !
+6 7 0: Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! ! ! ! ! ! ! ! ! ! ! !
+6 12 0: ! ! ! ! ! ! ! ! ! ! Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! !
+6 15 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
+7 0 0: U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv U7 U7 Uv Bv+ U7 Ab Ev+ U7 ! Uv
+7 2 0: Uv Uv Uv ! Uv ! ! Uv ! Uv Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! !
+7 7 0: U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv Ub Ub ! ! Ab Ab ! 16b ! !
+7 12 0: Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! ! U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv
+7 15 0: 16v+ ! ! ! 16v+ ! ! 16v+ 16v+ ! Uv Uv Uv ! Uv ! ! Uv ! Uv
+9 0 0: Ub Ub Ub ! Ub ! ! Ub ! Ub Ub Ub Ub ! Ub ! ! Ub ! Ub
+9 2 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
+9 7 0: Ub Ub ! ! Ab Ab ! 16b ! ! Ub Ub ! ! Ab Ab ! 16v ! !
+9 12 0: ! ! ! ! ! ! ! ! ! ! 16b ! ! ! 16b ! ! 16b 16b !
+9 15 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
+12 0 0: Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! ! Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! !
+12 2 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
+12 7 0: Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! ! ! ! ! ! ! ! ! ! ! !
+12 12 0: Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! ! Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! !
+12 15 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
+14 0 0: U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv U7 U7 Uv Bv+ U7 Ab Ev+ U7 ! Uv
+14 2 0: Uv Uv Uv ! Uv ! ! Uv ! Uv Bv+ Bv+ ! Bv+ Bv+ ! ! Bv+ ! !
+14 7 0: U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv Ub Ub ! ! Ab Ab ! 16b ! !
+14 12 0: Ev+ Ev+ ! ! Ev+ ! Ev+ Ev+ ! ! U7 U7 Uv Bv+ U7 Ab Ev+ U7 16v+ Uv
+14 15 0: 16v+ ! ! ! 16v+ ! ! 16v+ 16v+ ! Uv Uv Uv ! Uv ! ! Uv ! Uv
+15 0 0: 16v+ ! ! ! 16v+ ! ! 16v+ 16v+ ! ! ! ! ! ! ! ! ! ! !
+15 2 0: ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !
+15 7 0: 16v+ ! ! ! 16v+ ! ! 16v+ 16v+ ! ! ! ! ! ! ! ! ! ! !
+15 12 0: ! ! ! ! ! ! ! ! ! ! 16v+ ! ! ! 16v+ ! ! 16v+ 16v+ !
+15 15 0: 16v+ ! ! ! 16v+ ! ! 16v+ 16v+ ! ! ! ! ! ! ! ! ! ! !
+20 0 0: Uv Uv Uv ! Uv ! ! Uv ! Uv Uv Uv Uv ! Uv ! ! Uv ! Uv
+20 2 0: Uv Uv Uv ! Uv ! ! Uv ! Uv ! ! ! ! ! ! ! ! ! !
+20 7 0: Uv Uv Uv ! Uv ! ! Uv ! Uv ! ! ! ! ! ! ! ! ! !
+20 12 0: ! ! ! ! ! ! ! ! ! ! Uv Uv Uv ! Uv ! ! Uv ! Uv
+20 15 0: ! ! ! ! ! ! ! ! ! ! Uv Uv Uv ! Uv ! ! Uv ! Uv
 incompatible character encodings: UTF-8 and BINARY (ASCII-8BIT)

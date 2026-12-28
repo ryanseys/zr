@@ -38,7 +38,7 @@ module Zr::Kern
   end
 
   # The part that a walk over the parts of an interpolation stands at
-  # (zr_pieces, zr_piece_next).
+  # (zr_pieces, zr_piece_next), and the String so far (zr_piece_append).
   class Piece < Layout
     # Where the next part is: its word, or 0 if each part is a value, and
     # the next value. `text` has the bytes of the literals.
@@ -52,6 +52,12 @@ module Zr::Kern
     attr_accessor :len #: word
     attr_accessor :index #: word
     attr_accessor :cr #: word
+    # The String so far: its bytes, its encoding, the coderange that ruby
+    # has for it (0 if it has none), and whether all of it is ASCII.
+    attr_accessor :size #: word
+    attr_accessor :encoding #: word
+    attr_accessor :known #: word
+    attr_accessor :ascii #: word
   end
 
   # Joins `n` parts to a new String. `words` has a word for each: the word
@@ -69,25 +75,27 @@ module Zr::Kern
     end
     piece = Machine.slot(Piece.size)
     zr_pieces(piece, words, text, argv)
-    zr_piece_next(piece)
-    len = Piece[piece].len
-    index = Piece[piece].index
-    cr = Piece[piece].cr
-    i = 1
+    Piece[piece].size = 0
+    Piece[piece].known = 0
+    Piece[piece].ascii = 1
+    i = 0
     while i < n
       zr_piece_next(piece)
-      if Piece[piece].index != index
-        joined = zr_piece_join(piece, index, cr, len, i, words, text, argv)
-        if joined == ENC_NONE
-          return zr_str_join_incompatible(zr_str_set_index(zr_str_room(0), index), zr_str_set_index(zr_str_room(0), Piece[piece].index))
-        end
-        index = joined
+      if i == 0
+        Piece[piece].encoding = Piece[piece].index
       end
-      cr = zr_str_coderange_and(cr, Piece[piece].cr)
-      len += Piece[piece].len
+      if Piece[piece].cr != FL_CR_7BIT || Piece[piece].encoding != ENC_UTF8
+        if !zr_piece_append(piece)
+          return zr_str_join_incompatible(zr_str_set_index(zr_str_room(0), Piece[piece].encoding), zr_str_set_index(zr_str_room(0), Piece[piece].index))
+        end
+      end
+      Piece[piece].size = Piece[piece].size + Piece[piece].len
       i += 1
     end
-    s = zr_str_room(len)
+    s = zr_str_room(Piece[piece].size)
+    zr_str_set_index(s, Piece[piece].encoding)
+    # One part alone is copied with what ruby knows of it (rb_str_resurrect).
+    zr_str_set_coderange(s, n == 1 ? Piece[piece].cr : Piece[piece].known)
     zr_pieces(piece, words, text, argv)
     to = RString[s].ptr
     i = 0
@@ -101,10 +109,6 @@ module Zr::Kern
       to += Piece[piece].len
       i += 1
     end
-    zr_str_set_index(s, index)
-    if zr_enc_ascii_compat_p(index)
-      zr_str_set_coderange(s, cr)
-    end
     s
   end
 
@@ -116,7 +120,7 @@ module Zr::Kern
     Piece[piece].argv = argv
   end
 
-  # Goes to the next part.
+  # Goes to the next part. A String keeps its coderange, as in ruby.
   #: (ptr) -> void
   def zr_piece_next(piece)
     if Piece[piece].words != 0
@@ -124,8 +128,9 @@ module Zr::Kern
       Piece[piece].words = Piece[piece].words + 8
       if word != 0
         Piece[piece].ptr = zr_literal_bytes(word, Piece[piece].text)
+        Piece[piece].len = zr_literal_len(word)
         Piece[piece].index = zr_literal_encoding(word)
-        zr_piece_size(piece, zr_literal_len(word), zr_literal_coderange(word))
+        Piece[piece].cr = zr_literal_coderange(word)
         return
       end
     end
@@ -135,62 +140,81 @@ module Zr::Kern
       n = zr_fix2long(v)
       Piece[piece].ptr = 0
       Piece[piece].number = n
+      Piece[piece].len = zr_decimal_count(zr_word_size(n)) + (n < 0 ? 1 : 0)
       Piece[piece].index = ENC_USASCII
-      zr_piece_size(piece, zr_decimal_count(zr_word_size(n)) + (n < 0 ? 1 : 0), FL_CR_7BIT)
+      Piece[piece].cr = FL_CR_7BIT
     elsif zr_symbol_p(v)
       id = zr_sym2id(v)
       ptr = zr_symbol_name_ptr(id)
       len = zr_symbol_name_len(id)
       index = zr_symbol_encoding_index(id)
-      # The same as in zr_sym_to_s. Only a US-ASCII name can be broken
-      # (zr_str_to_sym).
-      ascii = zr_enc_ascii_compat_p(index) && zr_ascii_p(ptr, len)
+      # The encoding is as in zr_sym_to_s. A name can be broken in US-ASCII,
+      # UTF-16 and UTF-32 (zr_str_to_sym), so the coderange is not known.
+      wide = !zr_enc_ascii_compat_p(index)
+      ascii = !wide && zr_ascii_p(ptr, len)
       Piece[piece].ptr = ptr
+      Piece[piece].len = len
       Piece[piece].index = ascii ? ENC_USASCII : index
-      zr_piece_size(piece, len, ascii ? FL_CR_7BIT : (index == ENC_USASCII ? 0 : FL_CR_VALID))
+      Piece[piece].cr = ascii ? FL_CR_7BIT : (wide || index == ENC_USASCII ? 0 : FL_CR_VALID)
     else
-      Piece[piece].ptr = RString[v].ptr
-      Piece[piece].index = zr_str_encoding_index(v)
-      zr_piece_size(piece, RString[v].len, RBasic[v].flags & FL_CR_MASK)
-    end
-  end
-
-  # An empty part counts as ASCII, whatever its encoding is.
-  #: (ptr, word, word) -> void
-  def zr_piece_size(piece, len, cr)
-    Piece[piece].len = len
-    Piece[piece].cr = len == 0 ? FL_CR_7BIT : cr
-  end
-  inline :zr_piece_size
-
-  # The encoding of the first `i` parts, which have `len` bytes in `index`
-  # and the coderange `cr`, with a part in another encoding after them, or
-  # ENC_NONE if the two cannot join (rb_enc_cr_str_buf_cat). Text in
-  # US-ASCII takes any other encoding of a part (rb_str_concat_literals).
-  #: (ptr, word, word, word, word, ptr, ptr, ptr) -> word
-  def zr_piece_join(piece, index, cr, len, i, words, text, argv)
-    other = Piece[piece].index
-    joined = index
-    if Piece[piece].len != 0
-      plain = Piece[piece].cr == FL_CR_7BIT || (Piece[piece].cr == 0 && zr_ascii_p(Piece[piece].ptr, Piece[piece].len))
-      ascii = plain || cr == FL_CR_7BIT || (cr == 0 && zr_pieces_ascii_p(i, words, text, argv))
-      joined = zr_enc_append(index, ascii, len, other, plain)
-    end
-    joined == ENC_USASCII ? other : joined
-  end
-
-  # Whether the first `n` parts have only bytes below 0x80.
-  #: (word, ptr, ptr, ptr) -> bool
-  def zr_pieces_ascii_p(n, words, text, argv)
-    piece = Machine.slot(Piece.size)
-    zr_pieces(piece, words, text, argv)
-    i = 0
-    while i < n
-      zr_piece_next(piece)
-      if Piece[piece].cr != FL_CR_7BIT && !zr_ascii_p(Piece[piece].ptr, Piece[piece].len)
-        return false
+      if (RBasic[v].flags & FL_CR_MASK) == 0
+        zr_str_valid_p(v)
       end
-      i += 1
+      Piece[piece].ptr = RString[v].ptr
+      Piece[piece].len = RString[v].len
+      Piece[piece].index = zr_str_encoding_index(v)
+      Piece[piece].cr = RBasic[v].flags & FL_CR_MASK
+    end
+  end
+
+  # Appends this part to the String so far, for its encoding and its
+  # coderange, or returns false if the two encodings cannot join. This is
+  # rb_str_buf_append in rb_str_concat_literals, where text in US-ASCII
+  # takes any other encoding of a part. Ruby knows the coderange only after
+  # an append that has to look at it, and `scrub` and ObjectSpace.dump show
+  # what it knows.
+  #: (ptr) -> bool
+  def zr_piece_append(piece)
+    index = Piece[piece].encoding
+    known = Piece[piece].known
+    other = Piece[piece].index
+    cr = Piece[piece].cr
+    plain = index == ENC_UTF8 || index == ENC_USASCII || index == ENC_BINARY
+    if plain && cr == FL_CR_VALID && other == index
+      known = known == FL_CR_VALID ? known : zr_str_coderange_and(known, cr)
+    elsif !plain || cr != FL_CR_7BIT
+      # rb_enc_cr_str_buf_cat
+      had = Piece[piece].size == 0 ? FL_CR_7BIT : known
+      if index != other && (!zr_enc_ascii_compat_p(index) || !zr_enc_ascii_compat_p(other))
+        if Piece[piece].len != 0
+          return false if Piece[piece].size != 0
+          index = other
+          known = cr
+        end
+      else
+        if index != other && cr != FL_CR_7BIT
+          return false if Piece[piece].ascii == 0
+          had = FL_CR_7BIT
+        end
+        if had == FL_CR_7BIT
+          index = cr == FL_CR_7BIT ? index : other
+          known = cr
+        elsif had == FL_CR_VALID
+          known = cr == FL_CR_7BIT ? had : cr
+        elsif Piece[piece].len != 0
+          known = 0
+        end
+      end
+    end
+    if index == ENC_USASCII && other != ENC_USASCII
+      index = other
+      known = known == FL_CR_7BIT && zr_enc_ascii_compat_p(other) ? known : 0
+    end
+    Piece[piece].encoding = index
+    Piece[piece].known = known
+    # Empty UTF-16 text is not in the coderange of ASCII, but adds nothing.
+    if cr != FL_CR_7BIT && Piece[piece].len != 0
+      Piece[piece].ascii = 0
     end
     true
   end
