@@ -619,4 +619,38 @@ module Zr::Kern
     RBasic[klass].flags = RBasic[klass].flags | FL_CONCEALED
     klass
   end
+
+  # The same for `mod` and each class and module under it, at any depth.
+  # A constant can also name a class from elsewhere, whose path does not
+  # start with `mod`'s.
+  #: (value) -> value
+  def zr_class_conceal_tree_m(mod)
+    zr_class_conceal_m(mod)
+    ext = RClass[mod].ext
+    i = 0
+    while i < ClassExt[ext].clen
+      inner = CEntry[ClassExt[ext].ctab + (i * CEntry.size)].value
+      if !zr_special_p(inner) && (zr_type(inner) == T_CLASS || zr_type(inner) == T_MODULE) && zr_class_path_under_p(inner, mod)
+        zr_class_conceal_tree_m(inner)
+      end
+      i += 1
+    end
+    mod
+  end
+
+  # Whether the path of `inner` is the path of `mod`, `::` and a name.
+  #: (value, value) -> bool
+  def zr_class_path_under_p(inner, mod)
+    path = RClass[inner].name
+    scope = RClass[mod].name
+    if path == QNIL || scope == QNIL
+      return false
+    end
+    n = RString[scope].len
+    if RString[path].len < n + 3
+      return false
+    end
+    at = RString[path].ptr
+    zr_bytes_eq(at, n, RString[scope].ptr, n) && Machine.u8(Machine.load8(at + n, 0)) == 58 && Machine.u8(Machine.load8(at + n, 1)) == 58
+  end
 end

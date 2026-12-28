@@ -1246,7 +1246,9 @@ class Encoding
   # UTF-8 for a name that no encoding has.
   def self.locale_encoding
     Primitive.attr! :hidden
-    LOCALE[1] ||= by_name[LOCALE[0].upcase(:ascii)]&.send(:load) || UTF_8
+    # Every start asks for this one name, so it looks for the usual
+    # spelling before it builds the index of all of them (`by_name`).
+    LOCALE[1] ||= (BY_NAME[LOCALE[0]] || by_name[LOCALE[0].upcase(:ascii)])&.send(:load) || UTF_8
   end
 
   def self.read_locale

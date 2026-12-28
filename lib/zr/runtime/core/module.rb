@@ -372,7 +372,7 @@ class Refinement
       private_names = mod.private_instance_methods(false)
       (mod.instance_methods(false) + private_names).each do |name|
         ok = Primitive.zr_mod_import_ok_p(mod, name)
-        ok = TracePoint.const_get(:BUILTIN_LINES, false).key?("#{mod}##{name}") if ok.nil?
+        ok = TracePoint.builtin_lines.key?("#{mod}##{name}") if ok.nil?
         raise ArgumentError, "Can't import method which is not defined with Ruby code: #{mod}##{name}" unless ok
 
         define_method(name, mod.instance_method(name))

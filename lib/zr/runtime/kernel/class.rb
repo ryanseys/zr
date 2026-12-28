@@ -1995,6 +1995,12 @@ module Zr::Kern
   # exist.
   #: (value, word) -> value
   def zr_method_added(klass, mid)
+    # Before the program starts, only the core's own empty hooks could
+    # run, and the core may not have defined them yet. CRuby calls none
+    # either before it runs a program (method_added, `ruby_running`).
+    if !zr_program_started_p()
+      return Machine.value(QNIL)
+    end
     if zr_type(klass) == T_ICLASS
       klass = RClass[klass].attached
     end
@@ -2007,11 +2013,7 @@ module Zr::Kern
     end
     # BasicObject and Module define both hooks, so a program that finds
     # none undefined it, and the call goes to method_missing as
-    # rb_funcall sends it. Before the program starts the core may not
-    # have defined them yet.
-    if zr_find_method(zr_class_of(recv), hook) == 0 && !zr_program_started_p()
-      return Machine.value(QNIL)
-    end
+    # rb_funcall sends it.
     zr_hook(recv, hook, zr_sym(mid))
   end
 
