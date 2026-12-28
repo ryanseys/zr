@@ -230,6 +230,7 @@ class Regexp
       IN_REPEAT = 1 << 12
       NEST_LEVEL = 1 << 13
       BY_NUMBER = 1 << 14
+      FOLD_VARLEN = 1 << 15 # a back reference under /i that can match a text of another length
     end
 
     # NQ_TARGET_*: what a quantifier knows about its target's emptiness.
@@ -270,6 +271,12 @@ class Regexp
     def self.bit_status_at?(stats, n) = n < BIT_STATUS_BITS_NUM ? (stats & (1 << n)) != 0 : (stats & 1) != 0
     def self.bit_status_on_at(stats, n) = n < BIT_STATUS_BITS_NUM ? stats | (1 << n) : stats | 1
     def self.bit_status_on_at_simple(stats, n) = n < BIT_STATUS_BITS_NUM ? stats | (1 << n) : stats
+
+    # The most code points that the case fold of one character has.
+    MAX_COMP_CASE_FOLD_CODE_LEN = 3
+    # The largest byte code of a pattern, and the largest size of the
+    # multibyte ranges in its classes.
+    MAX_COMPILED_PROGRAM_SIZE = INT_MAX_LIMIT / 4
 
     # The saturating arithmetic of distances (regcomp.c distance_add and
     # distance_multiply).

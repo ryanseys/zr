@@ -1,0 +1,17 @@
+Ractor::IsolationError
+"can not access global variable $own from non-main Ractor"
+Ractor::IsolationError
+"can not access global variable $own from non-main Ractor"
+Ractor::IsolationError
+"can not access global variable $own from non-main Ractor"
+Ractor::IsolationError
+"can not access global variables from non-main Ractors"
+Ractor::IsolationError
+"can not modify Shared because it is created by another Ractor"
+Ractor::IsolationError
+"can not modify Shared because it is created by another Ractor"
+1
+Ractor::IsolationError
+"can not set instance variables of classes/modules created by another Ractor (@kept from Shared)"
+1
+Ractor::IsolationError

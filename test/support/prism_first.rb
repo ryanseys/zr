@@ -9,7 +9,7 @@ module Zr
     # Ruby's own prism serves the tests when it is zr's vendored one, as
     # a ruby of the pin's revision carries it. A bundle can carry instead
     # a released prism gem with the same version but older nodes (the
-    # rubygems.org prism 1.9.0 has no NoBlockParameterNode). Then zr's
+    # rubygems.org prism 1.9.0 had no NoBlockParameterNode). Then zr's
     # prism goes first on the load path, as lib/zr/parse.rb puts it.
     module PrismFirst
       LIB = Library::Ports.lib("prism")

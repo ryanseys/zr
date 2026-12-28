@@ -1,4 +1,4 @@
-"3.0.2"
+"3.3.2"
 nil
 true
 #<JSON::ParserError: duplicate key "a" at line 1 column 1>

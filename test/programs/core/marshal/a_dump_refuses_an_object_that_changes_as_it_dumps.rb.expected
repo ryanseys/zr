@@ -1,0 +1,4 @@
+RuntimeError: array modified during dump
+RuntimeError: can't add a new key into hash during iteration
+"\x04\bo:\nHolds\a:\v@firstU:\nGivesi\b:\n@lasti\x06"
+"\x04\bo:\nLoses\a:\v@firstU:\nTakesi\b:\n@lasti\x06"

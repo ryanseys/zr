@@ -181,8 +181,11 @@ module OpenSSL
         x509store = x509store(store)
         flags = optional_int(flags)
         stack = x509_ary2sk(certs)
-        answer = Lib.public_send(function, struct, stack, x509store, flags)
-        free_x509_stack(stack)
+        begin
+          answer = with_callbacks { Lib.public_send(function, struct, stack, x509store, flags) }
+        ensure
+          free_x509_stack(stack)
+        end
         clear_error if answer <= 0
         answer.positive?
       end
@@ -303,12 +306,16 @@ module OpenSSL
       def initialize_copy(other) = Ossl.ocsp_copy(self, other, Ossl::OCSP_BASICRESP, :OCSP_BASICRESP_it)
 
       def initialize(arg = nil)
+        Ossl.want_uninitialized(self, Ossl::OCSP_BASICRESP)
         arg.nil? ? Ossl::OCSP_BASICRESP.create(self) : Ossl.ocsp_decode(self, arg, Ossl::OCSP_BASICRESP, :d2i_OCSP_BASICRESP)
       end
 
       def copy_nonce(request)
         bs = Ossl::OCSP_BASICRESP.fetch(self)
-        Lib.OCSP_copy_nonce(bs, Ossl::OCSP_REQUEST.fetch(request))
+        answer = Lib.OCSP_copy_nonce(bs, Ossl::OCSP_REQUEST.fetch(request))
+        raise Ossl.error(OCSPError, "OCSP_copy_nonce") if answer.zero?
+
+        answer
       end
 
       def add_nonce(value = nil) = Ossl.ocsp_add_nonce(self, Ossl::OCSP_BASICRESP, :OCSP_basic_add1_nonce, value)

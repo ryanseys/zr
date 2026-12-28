@@ -31,48 +31,50 @@ module GC
   # decides whether a collection is minor or major. The counts and the two
   # phase times show which ran and what each cost. The trace and the sweep
   # are measured separately because a minor collection traces only the
-  # young objects, but its sweep still walks every arena. The :global
-  # scope gives the counts that all Ractors share; one heap here has no
-  # global cycle of its own.
-  def self.stat(hash_or_key = nil, scope: :ractor)
+  # young objects, but its sweep still walks every arena. With `process:`
+  # it gives the counts that all Ractors share and the state of the page
+  # pool; one heap here has no global cycle of its own.
+  def self.stat(hash_or_key = nil, process: false)
     Primitive.attr! :ruby
-    raise ArgumentError, "unknown scope: #{scope.inspect}" unless %i[ractor local global].include?(scope)
-
     # A counter that the collector keeps returns its value with no walk
     # of the heap, which the slot counts need.
-    if hash_or_key.is_a?(Symbol) && (scope != :global || GLOBAL_KEYS.include?(hash_or_key))
+    if hash_or_key.is_a?(Symbol) && (!process || PROCESS_KEYS.include?(hash_or_key))
       counted = counter(hash_or_key)
       return counted unless counted.nil?
     end
     pages, freed_pages, eden_pages = Primitive.zr_gc_pages
     count = Primitive.zr_gc_count
     majors, marking, sweeping = Primitive.zr_gc_phases
-    malloc_total, free_total = Primitive.zr_gc_malloc_totals
     stats = {
       count: count, time: Primitive.zr_gc_nanoseconds / 1_000_000,
-      marking_time: marking / 1_000_000, sweeping_time: sweeping / 1_000_000,
-      total_malloc_bytes: malloc_total, total_free_bytes: free_total,
-      heap_allocated_pages: pages, heap_empty_pages: pages - eden_pages, heap_allocatable_bytes: 0,
-      heap_eden_pages: eden_pages,
-      total_allocated_pages: pages + freed_pages, total_freed_pages: freed_pages,
-      malloc_increase_bytes: Primitive.zr_gc_malloced, malloc_increase_bytes_limit: Primitive.zr_gc_malloc_limit,
-      minor_gc_count: count - majors, major_gc_count: majors, global_gc_count: 0, compact_count: COMPACTED[1],
-      read_barrier_faults: 0, total_moved_objects: 0,
-      remembered_wb_unprotected_objects: 0, remembered_wb_unprotected_objects_limit: 0, old_objects: 0,
-      old_objects_limit: 0, oldmalloc_increase_bytes: 0, oldmalloc_increase_bytes_limit: 16 * 1024 * 1024,
-      total_allocated_objects: 0, total_freed_objects: 0,
-      heap_available_slots: 0, heap_live_slots: 0, heap_free_slots: 0, heap_final_slots: 0, heap_marked_slots: 0,
-      page_pool_arenas: pages, page_pool_arenas_freed: freed_pages, page_pool_total_pages: pages + freed_pages,
-      page_pool_discarded_pages: 0
+      marking_time: marking / 1_000_000, sweeping_time: sweeping / 1_000_000
     }
-    stats = stats.slice(*GLOBAL_KEYS) if scope == :global
-    # The census comes after every allocation of this call, so the slot
-    # counts agree with ObjectSpace.count_objects, as CRuby's stat
-    # allocates nothing.
-    total, free = Primitive.zr_objspace_census
-    live = total - free
-    allocated = Primitive.zr_gc_allocated
-    unless scope == :global
+    if process
+      stats.update(
+        minor_gc_count: count - majors, major_gc_count: majors, global_gc_count: 0,
+        page_pool_arenas: pages, page_pool_arenas_freed: freed_pages, page_pool_total_pages: pages,
+        page_pool_discarded_pages: 0
+      )
+    else
+      stats.update(
+        heap_allocated_pages: pages, heap_empty_pages: pages - eden_pages, heap_allocatable_bytes: 0,
+        heap_eden_pages: eden_pages,
+        total_allocated_pages: pages + freed_pages, total_freed_pages: freed_pages,
+        malloc_increase_bytes: Primitive.zr_gc_malloced, malloc_increase_bytes_limit: Primitive.zr_gc_malloc_limit,
+        minor_gc_count: count - majors, major_gc_count: majors, global_gc_count: 0, global_gc_invocation_count: 0,
+        compact_count: COMPACTED[1], read_barrier_faults: 0, total_moved_objects: 0,
+        remembered_wb_unprotected_objects: 0, remembered_wb_unprotected_objects_limit: 0,
+        collectible_wb_unprotected_objects: 0, old_objects: 0,
+        old_objects_limit: 0, oldmalloc_increase_bytes: 0, oldmalloc_increase_bytes_limit: 16 * 1024 * 1024,
+        total_allocated_objects: 0, total_freed_objects: 0,
+        heap_available_slots: 0, heap_live_slots: 0, heap_free_slots: 0, heap_final_slots: 0, heap_marked_slots: 0
+      )
+      # The census comes after every allocation of this call, so the slot
+      # counts agree with ObjectSpace.count_objects, as CRuby's stat
+      # allocates nothing.
+      total, free = Primitive.zr_objspace_census
+      live = total - free
+      allocated = Primitive.zr_gc_allocated
       stats[:heap_available_slots] = total
       stats[:heap_live_slots] = live
       stats[:heap_free_slots] = free
@@ -192,16 +194,14 @@ module GC
   end
   private_class_method :read_tuning, :tuning_bound, :tuning_size, :tuning_double
 
-  # The keys of GC.stat(scope: :global).
-  GLOBAL_KEYS = %i[count time marking_time sweeping_time minor_gc_count major_gc_count global_gc_count].freeze
-  private_constant :GLOBAL_KEYS
+  # The counters of GC.stat(process: true).
+  PROCESS_KEYS = %i[count time marking_time sweeping_time minor_gc_count major_gc_count global_gc_count].freeze
+  private_constant :PROCESS_KEYS
 
   def self.counter(key)
     Primitive.attr! :hidden
     case key
-    when :global_gc_count then 0
-    when :total_malloc_bytes then Primitive.zr_gc_malloc_totals[0]
-    when :total_free_bytes then Primitive.zr_gc_malloc_totals[1]
+    when :global_gc_count, :global_gc_invocation_count then 0
     when :count then Primitive.zr_gc_count
     when :time then Primitive.zr_gc_nanoseconds / 1_000_000
     when :marking_time then Primitive.zr_gc_phases[1] / 1_000_000
@@ -388,6 +388,7 @@ module GC
   def self.auto_compact = AUTO_COMPACT[0]
 
   def self.auto_compact=(flag)
+    warn("GC.auto_compact is experimental, and may degrade performance and stability", uplevel: 0, category: :experimental) if flag
     AUTO_COMPACT[0] = flag ? true : false
     flag
   end

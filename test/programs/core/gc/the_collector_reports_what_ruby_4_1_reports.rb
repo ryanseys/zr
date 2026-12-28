@@ -1,4 +1,4 @@
-# ruby 4.1's GC surface: stat takes a scope and has new keys, start takes
+# ruby 4.1's GC surface: stat takes process: and has new keys, start takes
 # global:, stat_heap gains heap_allocatable_slots, latest_gc_info drops
 # retained_weak_references_count and says :sweeping after a lazy sweep,
 # and GC::Profiler numbers its records, keeps a bounded ring of them and
@@ -11,16 +11,17 @@ end
 
 show { GC.method(:start).parameters }
 show { GC.method(:stat).parameters }
-show { GC.stat(scope: :global).keys }
-show { GC.stat(scope: :local).keys == GC.stat.keys }
-show { GC.stat(scope: :ractor).keys == GC.stat.keys }
-show { GC.stat(scope: :all) }
-show { GC.stat(:count, scope: :global).is_a?(Integer) }
-show { GC.stat(:heap_live_slots, scope: :global) }
-show { %i[total_malloc_bytes total_free_bytes heap_allocatable_bytes global_gc_count page_pool_arenas page_pool_arenas_freed page_pool_total_pages page_pool_discarded_pages].map { |k| GC.stat(k).is_a?(Integer) } }
+show { GC.stat(process: true).keys }
+show { GC.stat(process: false).keys == GC.stat.keys }
+show { GC.stat(process: nil).keys == GC.stat.keys }
+show { GC.stat(scope: :ractor) }
+show { GC.stat(:count, process: true).is_a?(Integer) }
+show { GC.stat(:heap_live_slots, process: true) }
+show { %i[heap_allocatable_bytes global_gc_count global_gc_invocation_count collectible_wb_unprotected_objects].map { |k| GC.stat(k).is_a?(Integer) } }
+show { %i[page_pool_arenas page_pool_arenas_freed page_pool_total_pages page_pool_discarded_pages].map { |k| GC.stat(k, process: true).is_a?(Integer) } }
 show { GC.stat.key?(:heap_allocatable_slots) }
-show { GC.stat(:total_malloc_bytes) >= GC.stat(:total_free_bytes) }
-show { a = GC.stat(:total_malloc_bytes); x = "z" * 100_000; GC.stat(:total_malloc_bytes) > a }
+show { GC.stat(:total_malloc_bytes) }
+show { GC.stat(:page_pool_arenas) }
 show { GC.stat_heap(0).keys }
 show { GC.latest_gc_info.keys }
 show { GC.latest_gc_info(:retained_weak_references_count) }

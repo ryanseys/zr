@@ -55,12 +55,12 @@ module Signal
     end
 
     # The main ractor runs every handler, so a Proc from another ractor is
-    # isolated first, as sig_trap does.
+    # made shareable first, as sig_trap does.
     def isolated(command)
       Primitive.attr! :hidden
       return command unless Proc === command && !Ractor.main? && !Ractor.shareable?(command)
 
-      Ractor.send(:isolated, command)
+      Ractor.send(:shareable_copy, command, nil)
     end
 
     # trap_signm: a number below the system's NSIG, or a name, EXIT among

@@ -9,7 +9,7 @@ the ports stay correct.
 
 | Library | Role | In zr |
 |---|---|---|
-| prism 1.9.0 | the parser that ruby uses | a Ruby port in `lib/zr/runtime/ext/prism/ruby`, under prism's own Ruby half |
+| prism 2.3.0 | the parser that ruby uses | a Ruby port in `lib/zr/runtime/ext/prism/ruby`, under prism's own Ruby half |
 | Onigmo | CRuby's regular expression engine | a Ruby port: the pattern compiler in `lib/zr/runtime/core/regexp/onig/`, and the matcher in the kernel's typed Ruby in `lib/zr/runtime/kernel/onig_*.rb` |
 | zlib 1.3.1 | compression | a port in the kernel's typed Ruby, `lib/zr/runtime/kernel/zlib_*.rb` |
 
@@ -53,7 +53,7 @@ against ruby's own C, in one process, object by object:
 - `test/unit/prism_test.rb` compares every node, token, comment and
   diagnostic over prism's fixtures and zr's own source files, checks
   the writer of `Prism.dump` against the C byte for byte, and runs
-  prism 1.9.0's own test suite on the port.
+  prism 2.3.0's own test suite on the port.
 - `test/unit/regexp_diff_test.rb` compares errors, warnings and the
   offsets of every capture over a committed sample of collected and
   fuzzed patterns.

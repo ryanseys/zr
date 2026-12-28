@@ -16,6 +16,9 @@ module Zr::Kern
   ONIG_MATCH_CACHE_STATUS_DISABLED = 0 - 1
   ONIG_MATCH_CACHE_STATUS_ENABLED = 0
   ONIG_LONG_MAX_LIMIT = 1 << 62
+  # What the numbering of the cache points returns for a program that has
+  # too many: the match goes on without the cache.
+  ONIG_CACHE_TOO_MANY_POINTS = 1
   STK_MATCH_CACHE_POINT = 3328
   STK_ATOMIC_MATCH_CACHE_POINT = 3584
 
@@ -26,6 +29,7 @@ module Zr::Kern
     attr_accessor :outer_repeat_mem #: word
     attr_accessor :at_outer #: word
     attr_accessor :in_outer #: word
+    attr_accessor :of_outer_inc #: word
     attr_accessor :lookaround_nesting #: word
     attr_accessor :match_addr #: ptr
   end
@@ -107,27 +111,17 @@ module Zr::Kern
         upper = zr_onig_repeat_range(m, repeat_mem, 1)
         cell = Machine.slot(8)
         Machine.store64(cell, 0, Machine.word(p))
-        if lower == 0 && upper == 0
-          dummy = Machine.slot(8)
-          Machine.store64(dummy, 0, 0)
-          result = zr_onig_count_cache_opcodes(m, repeat_mem, lookaround_nesting, cell, dummy)
-          if result < 0 || Machine.load64(dummy, 0) < 0
-            Machine.store64(np, 0, n)
-            return result
-          end
-        else
-          if lower == 0
-            n += 1
-          end
-          Machine.store64(np, 0, n)
-          result = zr_onig_count_cache_opcodes(m, repeat_mem, lookaround_nesting, cell, np)
-          n = Machine.load64(np, 0)
-          if result < 0 || n < 0
-            return result
-          end
-          if lower < upper
-            n += 1
-          end
+        if lower == 0
+          n += 1
+        end
+        Machine.store64(np, 0, n)
+        result = zr_onig_count_cache_opcodes(m, repeat_mem, lookaround_nesting, cell, np)
+        n = Machine.load64(np, 0)
+        if result < 0 || n < 0
+          return result
+        end
+        if lower < upper
+          n += 1
         end
         p = Machine.ptr(Machine.load64(cell, 0))
       elsif op == OP_REPEAT_INC || op == OP_REPEAT_INC_NG
@@ -202,18 +196,17 @@ module Zr::Kern
     result
   end
 
-  # INC_CACHE_OPCODES: writes one cache opcode entry at the slot `cop` (0
-  # for a dry run) for the opcode at pbegin. Returns the next cache point.
+  # INC_CACHE_OPCODES: writes one cache opcode entry at the slot `cop` for
+  # the opcode at pbegin. Returns the next cache point.
   #: (ptr, ptr, word, word, word) -> word
   def zr_onig_cache_row(cop, pbegin, cache_point, current_repeat_mem, lookaround_nesting)
-    return cache_point if cop == 0
     row = Machine.ptr(Machine.load64(cop, 0))
-    return cache_point if row == 0
     OnigCacheOp[row].addr = pbegin
     OnigCacheOp[row].cache_point = cache_point
     OnigCacheOp[row].outer_repeat_mem = current_repeat_mem
     OnigCacheOp[row].at_outer = 0
     OnigCacheOp[row].in_outer = 0
+    OnigCacheOp[row].of_outer_inc = 0
     OnigCacheOp[row].lookaround_nesting = lookaround_nesting
     OnigCacheOp[row].match_addr = Machine.ptr(0)
     Machine.store64(cop, 0, Machine.word(row + OnigCacheOp.size))
@@ -236,8 +229,9 @@ module Zr::Kern
   end
 
   # init_cache_opcodes_inner: writes the entries from the slot `cop` (a
-  # pointer to the next entry, or 0 for a dry run). The slot `pp` steps
-  # through the code, and the slot `npoints` counts the cache points.
+  # pointer to the next entry). The slot `pp` steps through the code, and
+  # the slot `npoints` counts the cache points. Returns 0,
+  # ONIG_CACHE_TOO_MANY_POINTS, or an error.
   #: (ptr, word, word, ptr, ptr, ptr) -> word
   def zr_onig_init_cache_opcodes(m, current_repeat_mem, lookaround_nesting, cop, pp, npoints)
     p = Machine.ptr(Machine.load64(pp, 0))
@@ -273,39 +267,39 @@ module Zr::Kern
         upper = zr_onig_repeat_range(m, repeat_mem, 1)
         cell = Machine.slot(8)
         Machine.store64(cell, 0, Machine.word(p))
-        if lower == 0 && upper == 0
-          dummy = Machine.slot(8)
-          Machine.store64(dummy, 0, 0)
-          dummy_cop = Machine.slot(8)
-          Machine.store64(dummy_cop, 0, 0)
-          result = zr_onig_init_cache_opcodes(m, repeat_mem, lookaround_nesting, dummy_cop, cell, dummy)
-          return result if result != 0
-        else
-          if lower == 0
-            cache_point = zr_onig_cache_row(cop, pbegin, cache_point, current_repeat_mem, lookaround_nesting)
-          end
-          in_repeat = Machine.slot(8)
-          Machine.store64(in_repeat, 0, 0)
-          at_repeat = cache_point
-          first = Machine.ptr(Machine.load64(cop, 0))
-          result = zr_onig_init_cache_opcodes(m, repeat_mem, lookaround_nesting, cop, cell, in_repeat)
-          return result if result != 0
-          points_in_repeat = Machine.load64(in_repeat, 0)
-          if lower < upper
-            cache_point = zr_onig_cache_row(cop, pbegin, cache_point, current_repeat_mem, lookaround_nesting)
-            cache_point -= lookaround_nesting != 0 ? 2 : 1
-          end
-          repeat_bounds = upper == 2147483647 ? 1 : upper - lower
-          cache_point += (points_in_repeat * lower) + ((points_in_repeat + (lookaround_nesting != 0 ? 2 : 1)) * repeat_bounds)
-          row = first
-          stop = Machine.ptr(Machine.load64(cop, 0))
-          while row != 0 && row < stop
-            OnigCacheOp[row].at_outer = at_repeat
-            OnigCacheOp[row].in_outer = points_in_repeat
-            row = row + OnigCacheOp.size
-          end
+        if lower == 0
+          cache_point = zr_onig_cache_row(cop, pbegin, cache_point, current_repeat_mem, lookaround_nesting)
         end
+        in_repeat = Machine.slot(8)
+        Machine.store64(in_repeat, 0, 0)
+        at_repeat = cache_point
+        first = Machine.ptr(Machine.load64(cop, 0))
+        result = zr_onig_init_cache_opcodes(m, repeat_mem, lookaround_nesting, cop, cell, in_repeat)
+        return result if result != 0
+        points_in_repeat = Machine.load64(in_repeat, 0)
         p = Machine.ptr(Machine.load64(cell, 0))
+        # The entry of the OP_REPEAT_INC, whose point is the last in the
+        # repeat.
+        if lower < upper
+          zr_onig_cache_row(cop, p - 1 - ONIG_SIZE_MEMNUM, points_in_repeat, repeat_mem, lookaround_nesting)
+        end
+        points_of_inc = lookaround_nesting != 0 ? 2 : 1
+        repeat_bounds = upper == 2147483647 ? 1 : upper - lower
+        step = points_in_repeat + points_of_inc
+        rest = ONIG_LONG_MAX_LIMIT - cache_point
+        return ONIG_CACHE_TOO_MANY_POINTS if rest < 0
+        return ONIG_CACHE_TOO_MANY_POINTS if lower > 0 && points_in_repeat > rest / lower
+        rest -= points_in_repeat * lower
+        return ONIG_CACHE_TOO_MANY_POINTS if repeat_bounds > 0 && step > rest / repeat_bounds
+        cache_point += (points_in_repeat * lower) + (step * repeat_bounds)
+        row = first
+        stop = Machine.ptr(Machine.load64(cop, 0))
+        while row < stop
+          OnigCacheOp[row].at_outer = at_repeat
+          OnigCacheOp[row].in_outer = points_in_repeat
+          OnigCacheOp[row].of_outer_inc = points_of_inc
+          row = row + OnigCacheOp.size
+        end
       elsif op == OP_REPEAT_INC || op == OP_REPEAT_INC_NG
         p = p + ONIG_SIZE_MEMNUM
         break
@@ -324,9 +318,7 @@ module Zr::Kern
         return result if result != 0
         cache_point = Machine.load64(npoints, 0)
         p = Machine.ptr(Machine.load64(cell, 0))
-        if first != 0
-          zr_onig_cache_rows_match_addr(first, cop, p - 1)
-        end
+        zr_onig_cache_rows_match_addr(first, cop, p - 1)
       elsif op == OP_POP_POS || op == OP_FAIL_POS || op == OP_FAIL_LOOK_BEHIND_NOT || op == OP_POP_STOP_BT
         break
       elsif op == OP_REPEAT_INC_SG || op == OP_REPEAT_INC_NG_SG || op == OP_ABSENT_END || op == OP_ABSENT || op == OP_CALL || op == OP_RETURN || op == OP_CONDITION
@@ -395,6 +387,7 @@ module Zr::Kern
     return cache_point if outer == 0 - 1
     at_outer = OnigCacheOp[row].at_outer
     in_outer = OnigCacheOp[row].in_outer
+    of_inc = OnigCacheOp[row].of_outer_inc
     lower = zr_onig_repeat_range(m, outer, 0)
     upper = zr_onig_repeat_range(m, outer, 1)
     stkp = zr_onig_stk_at(m, Machine.load64(OnigMatch[m].repeat_stk + (outer * 8), 0))
@@ -403,9 +396,9 @@ module Zr::Kern
       return at_outer + (in_outer * count) + cache_point
     end
     if upper == 2147483647
-      return at_outer + (in_outer * (lower - (is_inc ? 1 : 0))) + (is_inc ? 0 : 1) + cache_point
+      return at_outer + (in_outer * (lower - (is_inc ? 1 : 0))) + (is_inc ? 0 : of_inc) + cache_point
     end
-    at_outer + (in_outer * (lower - 1)) + ((in_outer + 1) * (count - lower + 1)) + cache_point
+    at_outer + (in_outer * (lower - 1)) + ((in_outer + of_inc) * (count - lower + 1)) + cache_point
   end
 
   # check_extended_match_cache_point.
@@ -573,6 +566,11 @@ module Zr::Kern
         Libc.free(rows)
         return r
       end
+      if r == ONIG_CACHE_TOO_MANY_POINTS
+        Libc.free(rows)
+        OnigMatch[m].match_cache_status = ONIG_MATCH_CACHE_STATUS_DISABLED
+        return 0
+      end
       OnigMatch[m].num_cache_points = Machine.load64(cell, 0)
       OnigMatch[m].cache_opcodes = rows
     end
@@ -583,6 +581,8 @@ module Zr::Kern
       return ONIGERR_MEMORY if points / length != OnigMatch[m].num_cache_points
       return ONIGERR_MEMORY if points >= ONIG_LONG_MAX_LIMIT
       buf_len = (points >> 3) + ((points & 7) != 0 ? 1 : 0) + 1
+      # ruby takes a sparse table for more than 64 MB, which gives the
+      # same matches.
       buf = Libc.malloc(buf_len)
       return ONIGERR_MEMORY if buf == 0
       Libc.memset(buf, Machine.i32(0), buf_len)

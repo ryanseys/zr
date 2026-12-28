@@ -16,7 +16,7 @@ end
 try(:kernel_format)  { Kernel.public_send(:format, "%d", 7) }
 try(:kernel_send)    { Kernel.send(:format, "%d", 7) }
 try(:math_sqrt)      { Math.public_send(:sqrt, 4.0) }
-try(:class_allocate) { Class.public_send(:allocate).is_a?(Class) }
+try(:class_allocate) { Module.public_send(:allocate).is_a?(Module) }
 
 module MF
   module_function

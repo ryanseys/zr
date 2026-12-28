@@ -1,5 +1,6 @@
 # The mutable-handle initialize family: re-init genuinely re-seats the
-# receiver (Pathname/Dir/Enumerator family/File::Stat), oracle-pinned.
+# receiver (Pathname/Enumerator family/File::Stat), oracle-pinned.
+# A Dir opens once.
 def err(label)
   yield
   puts "#{label}: no error"
@@ -18,7 +19,7 @@ err("pathname nul") { Pathname.new("/a").send(:initialize, "b\0c") }
 
 # ---- Dir
 d = Dir.new(".")
-d.send(:initialize, "/")
+err("dir reinit") { d.send(:initialize, "/") }
 p d.path
 p d.entries.include?("..")
 

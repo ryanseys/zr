@@ -146,6 +146,18 @@ class ParallelTest < Minitest::Test
     assert_equal 6, pids.map(&:last).uniq.size
   end
 
+  # The resident size of a worker that macOS swaps out does not grow, so
+  # the limit reads the footprint.
+  def test_a_worker_whose_pages_are_swapped_out_retires
+    stub_method(Zr::Native::Resident, :bytes_of, 1 << 30) do
+      stub_method(Zr::Native::Resident, :footprint_of, 3 << 30) do
+        assert Parallel.retire?(1 << 30)
+        refute Parallel.retire?(5 << 29)
+      end
+      stub_method(Zr::Native::Resident, :footprint_of, nil) { refute Parallel.retire?(1 << 30) }
+    end
+  end
+
   def test_a_worker_that_ends_with_no_answer_raises
     error = assert_raises(RuntimeError) do
       Parallel.map((1..4).to_a, jobs: 2, weight: ->(x) { x }) { |x| x == 4 ? exit!(3) : x }

@@ -1,0 +1,4 @@
+[[RBS::AST::Declarations::Module::SingletonSelf, "singleton(B)"], [RBS::AST::Declarations::Module::Self, "_Each[Integer]"]]
+OqA
+a.rbs:1:21...1:22: Syntax error: expected one of class/module/constant name, token=`b` (tLIDENT)
+a.rbs:1:7...1:9: Syntax error: type parameter list cannot be empty, token=`[]` (pAREF_OPR)

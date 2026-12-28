@@ -66,7 +66,7 @@ module RBS
 
       IDENT_RUN = /[A-Za-z0-9_\x80]*/n
       INTEGER = /[-+]?[0-9][0-9_]*/n
-      DQSTRING = /"(?:\\u\h{4}|\\x[0-9a-f]|\\[^xu]|[^\\"])*+"/n
+      DQSTRING = /"(?:\\u\h{4}|\\x\h|\\[^xu]|[^\\"])*+"/n
       QIDENT = /`[^ :][^`]*`/n
       COMMENT = /#[^\n\x81]*/n
       SYMBOL = /:@{0,2}[A-Za-z_\x80][A-Za-z0-9_\x80]*[!?=]?/n

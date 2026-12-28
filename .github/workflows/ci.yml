@@ -211,7 +211,7 @@ jobs:
             /opt/zr/smoke/sum.wasm
             /opt/zr/smoke/sum.darwin.o
       - if: matrix.os == 'ubuntu-24.04-arm'
-        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: "4.0"
       - name: Install the gem on stock ruby 4.0, with a user cache
@@ -288,7 +288,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: .ruby-version
       - name: "Release: download the gem and each passed target's runtime, and build the platform gems"

@@ -399,39 +399,6 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
-  # The singleton class of `from`, given to `to`: an object that a ractor
-  # moves keeps its singleton methods (ractor.c moves the class with its
-  # object). The ractor numbered `owner` takes the class and the singleton
-  # classes above it (rb_class_take_ownership). Nothing happens when
-  # `from` has no singleton class.
-  #: (value, value, value) -> value
-  def zr_move_singleton_m(from, to, owner)
-    klass = RBasic[from].klass
-    if (RBasic[klass].flags & FL_SINGLETON) != 0
-      RBasic[to].klass = klass
-      RClass[klass].attached = to
-      zr_write_barrier(klass, to)
-      zr_methods_changed()
-      k = klass
-      while k != QNIL
-        ClassExt[RClass[k].ext].owner = zr_fix2long(owner)
-        k = zr_own_metaclass(k)
-      end
-    end
-    Machine.value(QNIL)
-  end
-
-  # rb_class_check_singleton_movable: the singleton class of `obj` moves
-  # with it, so it and the singleton classes above it may hold only
-  # shareable values.
-  #: (value) -> value
-  def zr_singleton_movable_m(obj)
-    if zr_special_p(obj) || !zr_singleton_p(RBasic[obj].klass)
-      return Machine.value(QNIL)
-    end
-    zr_class_tables_refuse(RBasic[obj].klass, Machine.id(:move_entry), 64)
-  end
-
   # Every instance variable name of `obj` as a Symbol, the runtime's
   # hidden ones too (a copy over a ractor's boundary carries them all),
   # but not its object id.
@@ -743,12 +710,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_class_allocate(recv)
     recv = zr_alloc_class(recv)
-    # The checks of CRuby's class_call_alloc_func, in the same order. A
-    # class's singleton class (make_metaclass) is never marked initialized.
-    metaclass = (RBasic[recv].flags & FL_SINGLETON) != 0 && !zr_special_p(RClass[recv].attached) && zr_type(RClass[recv].attached) == T_CLASS
-    if metaclass || (RClass[recv].superclass == QNIL && recv != zr_global(G_BASIC_OBJECT))
-      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("can't instantiate uninitialized class"), 37)
-    end
+    # The checks of CRuby's class_get_alloc_func, in the same order.
     if (RBasic[recv].flags & FL_SINGLETON) != 0
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("can't create instance of singleton class"), 40)
     end
@@ -790,11 +752,8 @@ module Zr::Kern
     if kind == ALLOC_OBJECT
       return zr_obj_alloc(recv)
     end
-    # A subclass of Class or Module allocates the same type as its
-    # ancestor, never a plain object.
-    if kind == ALLOC_CLASS
-      return zr_class_alloc(T_CLASS, Machine.value(QNIL), recv)
-    end
+    # A subclass of Module allocates the same type as its ancestor, never
+    # a plain object.
     if kind == ALLOC_MODULE
       return zr_class_alloc(T_MODULE, Machine.value(QNIL), recv)
     end
@@ -832,7 +791,6 @@ module Zr::Kern
   # keeps its superclass's type after the first lookup, because a class's
   # superclass never changes.
   ALLOC_OBJECT = 1
-  ALLOC_CLASS = 2
   ALLOC_MODULE = 3
   ALLOC_EXCEPTION = 4
   ALLOC_ARRAY = 5
@@ -866,8 +824,8 @@ module Zr::Kern
 
   # Whether a class of `kind` has no allocator that Ruby can call.
   # ALLOC_UNDEF is for a class that also has no `new` (Integer, Binding).
-  # ALLOC_NONE is for a class whose `new` is still Class#new
-  # (Zlib::ZStream).
+  # ALLOC_NONE is for a class that has a `new`: Class#new
+  # (Zlib::ZStream) or its own (Class).
   #: (word) -> bool
   def zr_alloc_undefined_p(kind)
     kind == ALLOC_UNDEF || kind == ALLOC_NONE || kind == ALLOC_NOTIMPLEMENT
@@ -881,9 +839,6 @@ module Zr::Kern
     end
     sup = zr_real_superclass(klass)
     if sup == QNIL
-      # A class from `Class.allocate` has no allocator until it gets its
-      # superclass, so this result is not kept. A subclass of it keeps the
-      # result, as in CRuby, also after the superclass is set.
       return klass == zr_global(G_BASIC_OBJECT) ? ALLOC_OBJECT : ALLOC_NONE
     end
     kind = zr_alloc_kind(sup)
@@ -901,7 +856,7 @@ module Zr::Kern
   # rb_undef_alloc_func), and their subclasses also have none.
   #: () -> void
   def zr_alloc_table
-    zr_alloc_record(G_CLASS, ALLOC_CLASS)
+    zr_alloc_record(G_CLASS, ALLOC_NONE)
     zr_alloc_record(G_MODULE, ALLOC_MODULE)
     zr_alloc_record(G_EXCEPTION, ALLOC_EXCEPTION)
     zr_alloc_record(G_ARRAY, ALLOC_ARRAY)
@@ -997,12 +952,39 @@ module Zr::Kern
     o
   end
 
-  # `Array.new` and `String.new`: `Class#new` as a method entry of each
-  # class, as CRuby defines them, so a backtrace from `initialize` includes
-  # it.
+  # `Array.new`: `Class#new` as a method entry of the class, as CRuby
+  # defines it, so a backtrace from `initialize` includes it.
   #: (value, word, ptr, value, value) -> value
   def zr_class_s_new(recv, argc, argv, cref, blk)
     zr_class_new_instance(recv, argc, argv, cref, blk)
+  end
+
+  # rb_hash_s_new: `Hash.new` when it is a call (opt_new runs most in
+  # place).
+  #: (value, word, ptr, value, value) -> value
+  def zr_hash_s_new(recv, argc, argv, cref, blk)
+    zr_class_new_instance(recv, argc, argv, cref, blk)
+  end
+
+  # rb_str_s_new: `String.new` when it is a call. String itself runs no
+  # `initialize`, a subclass its own.
+  #: (value, word, ptr, value, value) -> value
+  def zr_str_s_new(recv, argc, argv, cref, blk)
+    if recv != zr_global(G_STRING)
+      return zr_class_new_instance(recv, argc, argv, cref, blk)
+    end
+    o = zr_class_new_object(recv)
+    return o if o == QUNDEF
+    r = zr_send_for_caller(o, Machine.id(:zr_init), argc, argv, blk)
+    return r if r == QUNDEF
+    o
+  end
+
+  # Whether `fn` is a `new` that opt_new also runs in place: those of
+  # String and Hash, which CRuby allocates by their capacity.
+  #: (ptr) -> bool
+  def zr_class_new_estimate_p(fn)
+    fn == Machine.addr(:zr_str_s_new) || fn == Machine.addr(:zr_hash_s_new)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -2037,10 +2019,6 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_class_superclass(recv, argc, argv, cref, blk)
-    # A class from `Class.allocate` has no superclass until it is set up.
-    if RClass[recv].superclass == QNIL && recv != zr_global(G_BASIC_OBJECT)
-      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("uninitialized class"), 19)
-    end
     zr_real_superclass(recv)
   end
 
@@ -2085,6 +2063,13 @@ module Zr::Kern
   def zr_exc_set_message(recv, m)
     RException[recv].message = m
     m
+  end
+
+  # Whether the backtrace of an Exception is the runtime's own, which
+  # CRuby keeps as a Thread::Backtrace, and not what set_backtrace gave.
+  #: (value) -> value
+  def zr_exc_rows_p_m(e)
+    zr_bool(RException[e].rows != 0 && RException[e].bt == QNIL)
   end
 
   # The references of an Exception that are not instance variables: its

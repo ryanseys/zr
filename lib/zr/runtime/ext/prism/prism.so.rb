@@ -10,6 +10,7 @@ require_relative "ruby"
 # own Ruby part then finds Prism as it would after the C extension loads.
 module Prism
   VERSION = Ruby::Dump::VERSION.join(".").b.freeze
+  AST_VERSION = Ruby::Dump::AST_VERSION
 
   class << self
     def lex(...) = Ruby.lex(...)
@@ -32,9 +33,10 @@ module Prism
   end
 
   class StringQuery
-    def self.local?(string) = Ruby::StringQuery.local?(string)
-    def self.constant?(string) = Ruby::StringQuery.constant?(string)
-    def self.method_name?(string) = Ruby::StringQuery.method_name?(string)
+    def self.local?(...) = Ruby::StringQuery.local?(...)
+    def self.constant?(...) = Ruby::StringQuery.constant?(...)
+    def self.method_name?(...) = Ruby::StringQuery.method_name?(...)
+    def self.keyword?(...) = Ruby::StringQuery.keyword?(...)
   end
 
   # prism's C extension has its parser in C, so its Prism has no Ruby. The

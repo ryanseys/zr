@@ -48,7 +48,7 @@ module Zr
         log = IO.popen(env, argv, err: %i[child out], &:read)
         # `IO.popen` with a block waits for the child, so `$?` is set.
         status = $? #: Process::Status
-        [log, status.success?]
+        [log, status.success? || false]
       end
 
       # The developer directory that `xcode-select` chose: its link, else

@@ -1,0 +1,11 @@
+TypeError: no implicit conversion of nil into String
+#<Encoding:UTF-8>
+TypeError: no implicit conversion of nil into String
+TypeError: no implicit conversion of String into Integer
+ArgumentError: unknown keyword: :foo
+"abc"
+""
+#<Encoding:BINARY (ASCII-8BIT)>
+"abc"
+FrozenError: can't modify frozen String: "abc"
+FrozenError: can't modify frozen String: "abc"

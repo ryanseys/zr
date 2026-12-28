@@ -1,11 +1,5 @@
 module Zr::Kern
-  # The parts of darwin's libc that ruby behavior shows. qsort_r sets the
-  # order of equal elements in a sort. lib/zr/runtime/kernel/sort.rb copies
-  # Libc's BSD qsort.
-  #: (ptr, word) -> void
-  def zr_os_sort(st, n)
-    zr_sort_apple_all(st, n)
-  end
+  # The parts of darwin's libc that ruby behavior shows.
 
   # ruby_qsort: sorts `nel` records of `size` bytes at `base` with C's
   # `cmp(a, b, data)`, as ruby does on darwin: with libc's BSD qsort_r,

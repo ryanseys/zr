@@ -21,6 +21,31 @@ module Zr
         raise TypeError, "wrong argument type #{conversion_name(binding)} (expected binding)"
       end
 
+      # rb_f_eval's arguments after the binding: the source and the file as
+      # Strings, and the line as a C int. `plain` is true where no file is
+      # given, and an explicit nil is a TypeError.
+      def self.program(source, file, plain, line)
+        Primitive.attr! :hidden
+        source = Primitive.zr_str_operand(source)
+        file = named(Primitive.zr_str_operand(file)) unless plain
+        [source, file, line.equal?(1) ? 1 : Integer.__send__(:int_operand, line)]
+      end
+
+      # A file name goes to the parser as a C string (StringValueCStr).
+      def self.named(file)
+        Primitive.attr! :hidden
+        return file unless file.b.include?("\0")
+
+        unit = file.encoding.dummy? || file.encoding.ascii_compatible? ? "\0".b : "\0".encode(file.encoding).b
+        step = unit.bytesize
+        at = file.b.byteindex(unit)
+        at = file.b.byteindex(unit, at + 1) while at && at % step != 0
+        raise ArgumentError, "string contains null #{step == 1 ? "byte" : "char"}" if at
+
+        # A name in a wide encoding is its bytes from here.
+        file.b
+      end
+
       # eval_under's arguments, for class_eval and instance_eval with no
       # block: 1 to 3 of them, the source and the file as Strings, and the
       # line as a C int. Returns `[source, file, line]`, with nil for a
@@ -30,8 +55,9 @@ module Zr
         raise ArgumentError, wrong_arity(args.size, 1..3) unless (1..3).cover?(args.size)
 
         source, file, line = args
-        [Primitive.zr_str_operand(source), file.nil? ? nil : Primitive.zr_str_operand(file),
-         line.nil? ? 1 : Primitive.zr_index_operand_m(line)]
+        source = Primitive.zr_str_operand(source)
+        line = args.size > 2 ? Integer.__send__(:int_operand, line) : 1
+        [source, file.nil? ? nil : named(Primitive.zr_str_operand(file)), line]
       end
     end
   end

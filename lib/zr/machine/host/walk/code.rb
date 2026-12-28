@@ -27,6 +27,7 @@ module Zr
           # @rbs @jump_line: Integer?
           # @rbs @sites: Hash[untyped, Integer]
           # @rbs @cells: Hash[untyped, Hash[Symbol, Integer]]
+          # @rbs @path_cells: Hash[untyped, Hash[Array[Symbol], Integer]]
           # @rbs @once: Hash[untyped, untyped]
           # @rbs @tables: Hash[Array[Integer], Integer]
           # @rbs @boot_classes: Hash[Symbol, Integer]
@@ -325,8 +326,6 @@ module Zr
                 code(part, s)
               end
             end
-            return ->(f) { check(@kern.zr_obj_as_string(parts.first.call(f))) } if node.held
-
             lambda do |f|
               values = parts.map { |part| part.call(f) }
               slots(f) { check(@kern.zr_str_interp(values.size, argv(f, values))) }
@@ -490,7 +489,8 @@ module Zr
               return ->(_) { @kern.zr_global(slot) }
             end
 
-            at = cell(node, :cc, k::ConstCache.size)
+            path = node.path unless s.internal?
+            at = path ? path_cell(s, path) : cell(node, :cc, k::ConstCache.size)
             name = id(node.name)
             word = line_word(node, s)
             if node.scope.nil?
@@ -502,7 +502,9 @@ module Zr
             end
 
             scope = scope_class(node.scope, s)
-            entry = s.internal? ? :zr_const_get_at_cached : :zr_const_read_at_cached
+            entry = if s.internal? then :zr_const_get_at_cached
+                    else path ? :zr_const_read_path_cached : :zr_const_read_at_cached
+                    end
             lexical = s.internal? ? :zr_const_get_cached : :zr_const_read_cached
             nil_lexical = node.nil_lexical
             lambda do |f|
@@ -589,7 +591,7 @@ module Zr
           def gvar_read(node, s)
             name = node.name
             case name
-            when :$! then ->(_) { @kern.zr_errinfo }
+            when :$! then ->(_) { @kern.zr_gvar_errinfo }
             when :$~ then ->(_) { @kern.zr_backref_get }
             when :$_ then ->(_) { @kern.zr_lastline_get }
             when :$< then core_class(Hir::Core.new(:ARGF, node.line))
@@ -723,7 +725,7 @@ module Zr
             word = line_word(node, s)
             lambda do |f|
               line!(f, word)
-              @kern.zr_gvar_alias(new_name, old_name)
+              check(@kern.zr_gvar_alias(new_name, old_name))
               @qnil
             end
           end
@@ -761,6 +763,12 @@ module Zr
               @cells[node] = kinds
             end
             kinds[kind] ||= Memory.zeroed(bytes, 8)
+          end
+
+          # The constant cache of every read of `path` in the scope `s`.
+          #: (Scope s, Array[Symbol] path) -> Integer
+          def path_cell(s, path)
+            (@path_cells[s] ||= {})[path] ||= Memory.zeroed(k::ConstCache.size, 8)
           end
 
           # A static table of words: `[count, ids...]` and the like.

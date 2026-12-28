@@ -3,7 +3,7 @@
 
 A C extension that zr runs (`--native-ext`, see
 [How to use a C extension](../how-to/use-a-c-extension.md))
-calls ruby's C API, of the series that zr pins. zr's kernel gives 931 of its
+calls ruby's C API, of the series that zr pins. zr's kernel gives 933 of its
 functions and data words, each one a def or a word of kernel
 Ruby named after its C symbol, under `lib/zr/runtime/kernel/capi/`. This page lists
 them, one section for each file.
@@ -40,7 +40,7 @@ instruction sequences, as zr's code is not objects.
 
 The C API's Arrays.
 
-`rb_ary_new`, `rb_ary_new_capa`, `rb_ary_new_from_values`, `rb_ary_new_from_args`, `rb_ary_push`, `rb_ary_entry`, `rb_ary_store`, `rb_ary_replace`, `rb_ary_clear`, `rb_ary_unshift`, `rb_ary_pop`, `rb_ary_includes`, `rb_ary_resize`, `rb_assoc_new`, `rb_ary_join`, `rb_ary_shift`, `rb_ary_to_ary`, `rb_ary_subseq`, `rb_ary_aref`, `rb_ary_dup`, `rb_ary_concat`, `rb_ary_delete`, `rb_ary_delete_at`, `rb_ary_sort_bang`, `rb_ary_to_s`, `rb_ary_hidden_new`, `rb_ary_tmp_new`, `rb_ary_ptr_use_start`, `rb_ary_ptr_use_end`, `rb_mem_clear`, `rb_ary_cat`, `rb_ary_reverse`, `rb_ary_freeze`, `rb_enum_values_pack`
+`rb_ary_new`, `rb_ary_new_capa`, `rb_ary_new_from_values`, `rb_ary_new_from_args`, `rb_ary_push`, `rb_ary_entry`, `rb_ary_store`, `rb_ary_replace`, `rb_ary_clear`, `rb_ary_unshift`, `rb_ary_pop`, `rb_ary_includes`, `rb_ary_resize`, `rb_assoc_new`, `rb_ary_join`, `rb_ary_shift`, `rb_ary_to_ary`, `rb_ary_subseq`, `rb_ary_aref`, `rb_ary_dup`, `rb_ary_concat`, `rb_ary_delete`, `rb_ary_delete_at`, `rb_ary_sort_bang`, `rb_ary_to_s`, `rb_ary_hidden_new`, `rb_ary_tmp_new`, `rb_mem_clear`, `rb_ary_cat`, `rb_ary_reverse`, `rb_ary_freeze`, `rb_enum_values_pack`
 
 ## block
 
@@ -58,7 +58,7 @@ The C API's definitions: modules, classes and methods, as an extension's Init ma
 
 The C API's exceptions and its ways to stop an unwind in C: rb_raise and its kind leap out of C (zr_c_unwind); rb_protect, rb_ensure and rb_rescue call a C function in a C frame record of their own, so a leap inside it ends at them.
 
-`rb_exc_raise`, `rb_exc_new_str`, `rb_exc_new`, `rb_exc_new_cstr`, `rb_errinfo`, `rb_set_errinfo`, `rb_protect`, `rb_jump_tag`, `rb_ensure`, `rb_rescue`, `rb_rescue2`, `rb_catch_obj`, `rb_catch`, `rb_throw_obj`, `rb_throw`
+`ruby_stack_check`, `rb_exc_raise`, `rb_exc_new_str`, `rb_exc_new`, `rb_exc_new_cstr`, `rb_errinfo`, `rb_set_errinfo`, `rb_protect`, `rb_jump_tag`, `rb_ensure`, `rb_rescue`, `rb_rescue2`, `rb_catch_obj`, `rb_catch`, `rb_throw_obj`, `rb_throw`
 
 ## data
 
@@ -232,7 +232,7 @@ zr's symbol id of the C ID `id`: an ID that this API gave, or a character, which
 
 C that runs without the GVL: rb_thread_call_without_gvl and its kin.
 
-`rb_thread_call_without_gvl`, `rb_thread_call_without_gvl2`, `rb_nogvl`, `rb_thread_call_with_gvl`, `ruby_native_thread_p`, `ruby_thread_has_gvl_p`, `rb_thread_check_ints`, `rb_thread_current`, `rb_thread_schedule`, `rb_ext_ractor_safe`, `rb_ractor_local_storage_value_newkey`, `rb_ractor_local_storage_value_lookup`, `rb_ractor_local_storage_value`, `rb_ractor_local_storage_value_set`, `rb_ractor_local_storage_ptr_newkey`, `rb_ractor_local_storage_ptr`, `rb_ractor_local_storage_ptr_set`, `rb_nativethread_lock_initialize`, `rb_nativethread_lock_destroy`, `rb_nativethread_lock_lock`, `rb_nativethread_lock_unlock`, `rb_thread_io_blocking_region`, `rb_thread_create`, `rb_thread_alone`, `rb_thread_main`, `rb_thread_stop`, `rb_thread_run`, `rb_thread_wakeup`, `rb_thread_wakeup_alive`, `rb_thread_kill`, `rb_thread_local_aref`, `rb_thread_local_aset`, `rb_thread_sleep_forever`, `rb_thread_sleep_deadly`, `rb_thread_sleep`, `rb_thread_wait_for`, `rb_mutex_new`, `rb_mutex_lock`, `rb_mutex_unlock`, `rb_mutex_trylock`, `rb_mutex_locked_p`, `rb_mutex_sleep`, `rb_mutex_synchronize`, `rb_thread_lock_native_thread`, `rb_internal_thread_add_event_hook`, `rb_internal_thread_remove_event_hook`, `rb_internal_thread_specific_key_create`, `rb_internal_thread_specific_get`, `rb_internal_thread_specific_set`
+`rb_thread_call_without_gvl`, `rb_thread_call_without_gvl2`, `rb_nogvl`, `rb_thread_call_with_gvl`, `ruby_native_thread_p`, `ruby_thread_has_gvl_p`, `rb_thread_check_ints`, `rb_thread_current`, `rb_thread_schedule`, `rb_ext_ractor_safe`, `rb_ractor_make_shareable`, `rb_ractor_local_storage_value_newkey`, `rb_ractor_local_storage_value_lookup`, `rb_ractor_local_storage_value`, `rb_ractor_local_storage_value_set`, `rb_ractor_local_storage_ptr_newkey`, `rb_ractor_local_storage_ptr`, `rb_ractor_local_storage_ptr_set`, `rb_nativethread_lock_initialize`, `rb_nativethread_lock_destroy`, `rb_nativethread_lock_lock`, `rb_nativethread_lock_unlock`, `rb_thread_io_blocking_region`, `rb_thread_create`, `rb_thread_alone`, `rb_thread_main`, `rb_thread_stop`, `rb_thread_run`, `rb_thread_wakeup`, `rb_thread_wakeup_alive`, `rb_thread_kill`, `rb_thread_local_aref`, `rb_thread_local_aset`, `rb_thread_sleep_forever`, `rb_thread_sleep_deadly`, `rb_thread_sleep`, `rb_thread_wait_for`, `rb_mutex_new`, `rb_mutex_lock`, `rb_mutex_unlock`, `rb_mutex_trylock`, `rb_mutex_locked_p`, `rb_mutex_sleep`, `rb_mutex_synchronize`, `rb_thread_lock_native_thread`, `rb_internal_thread_add_event_hook`, `rb_internal_thread_remove_event_hook`, `rb_internal_thread_specific_key_create`, `rb_internal_thread_specific_get`, `rb_internal_thread_specific_set`
 
 ## time
 
@@ -250,5 +250,5 @@ The C API of ruby/debug.h for tracers: a C TracePoint is the Ruby TracePoint of 
 
 ruby/util.h: the digit tables and the scanners of digits.
 
-`ruby_hexdigits`, `ruby_version`, `ruby_digit36_to_number_table`, `ruby_scan_digits`, `ruby_strtoul`, `ruby_scan_hex`, `ruby_scan_oct`, `ruby_qsort`
+`ruby_hexdigits`, `ruby_version`, `ruby_digit36_to_number_table`, `ruby_scan_digits`, `ruby_strtoul`, `ruby_scan_hex`, `ruby_scan_oct`, `ruby_scan_float`, `ruby_format_float`, `ruby_qsort`
 

@@ -1,7 +1,7 @@
 true
 B
 [[:opt, :arg]]
-"#<UnboundMethod: A#foo(arg=...)>"
+"#<UnboundMethod: B(A)#foo(arg=...)>"
 [[:opt, :arg]]
 1
 [:foo]

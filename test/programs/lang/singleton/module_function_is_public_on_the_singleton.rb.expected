@@ -1,7 +1,7 @@
 [:kernel_format, "7"]
 [:kernel_send, "7"]
 [:math_sqrt, 2.0]
-[:class_allocate, true]
+[:class_allocate, :raised, "undefined method 'allocate' for class Module"]
 [:mf_public, :helped]
 [:mf_owner, MF]
 [:priv_cm, :raised, "private method 'hidden' called for class WithPriv"]

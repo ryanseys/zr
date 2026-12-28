@@ -27,7 +27,7 @@ Foo ok  @a ok  $b ok  a_b ok  _x ok  [:+@, NameError, "cannot make operator ID :
 "duplicate member: =="
 "cannot make operator ID :== attrset"
 "cannot make operator ID :== attrset"
-true
+false
 [:==]
 [:[]=, :<=]
 "invalid data member: foo="

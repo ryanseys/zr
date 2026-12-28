@@ -1,2 +1,18 @@
-lang/exceptions/retry_in_an_ensure_clause_is_a_syntax_error_before_the_program_runs.rb: 
-lang/exceptions/retry_in_an_ensure_clause_is_a_syntax_error_before_the_program_runs.rb:13: Invalid retry (SyntaxError)
+lang/exceptions/retry_in_an_ensure_clause_is_a_syntax_error_before_the_program_runs.rb: --> lang/exceptions/retry_in_an_ensure_clause_is_a_syntax_error_before_the_program_runs.rb
+
+Invalid retry without rescue
+
+   9  rescue
+  12    ensure
+> 13      retry
+  14    end
+  15  end
+
+lang/exceptions/retry_in_an_ensure_clause_is_a_syntax_error_before_the_program_runs.rb:13: syntax error found (SyntaxError)
+  11 |     nil
+  12 |   ensure
+> 13 |     retry
+     |     ^~~~~ Invalid retry after ensure
+  14 |   end
+  15 | end
+

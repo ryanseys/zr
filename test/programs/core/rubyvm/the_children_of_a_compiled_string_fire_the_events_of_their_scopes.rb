@@ -1,8 +1,8 @@
 # The code in a compiled string, as ruby's iseqs give it: each def,
 # block, class body, rescue and ensure clause is a child with its type
 # and label ("block (2 levels) in bar"), whose trace points open and
-# close with :call/:return, :b_call/:b_return or :class/:end (none for
-# a singleton class), and a rescue clause fires :rescue. A literal or
+# close with :call/:return, :b_call/:b_return or :class/:end (a
+# singleton class too), and a rescue clause fires :rescue. A literal or
 # a read whose value no one uses compiles to nothing, so it has no
 # :line event; an empty begin's event is its rescue clause's line.
 ISeq = RubyVM::InstructionSequence

@@ -6,20 +6,11 @@ class Array
   include Enumerable
 
   # rb_ary_find: the first element that the block accepts, else the
-  # value that `ifnone` returns. With no block, the arguments go to the
-  # enumerator: the arity check comes after RETURN_ENUMERATOR. Two
-  # optional parameters and `given`, the count of arguments, not a rest
-  # Array, so a call allocates nothing. More go to more_args.
-  def find(ifnone = (given = 0; nil), extra = (given ||= 1; nil))
-    Primitive.attr! :more_args
-    given ||= 2
+  # value that `ifnone` returns.
+  def find(ifnone = (omitted = true; nil))
     unless block_given?
-      return to_enum(__callee__) if given == 0
-      return to_enum(__callee__, ifnone) if given == 1
-
-      return to_enum(__callee__, ifnone, extra)
+      return omitted ? to_enum(__callee__) : to_enum(__callee__, ifnone)
     end
-    raise ArgumentError, +"wrong number of arguments (given 2, expected 0..1)" if given == 2
 
     i = 0
     while i < Primitive.zr_ary_len_m(self)
@@ -34,16 +25,10 @@ class Array
 
   # The last element that the block accepts, else the value that
   # `ifnone` returns. With no block, as in find.
-  def rfind(ifnone = (given = 0; nil), extra = (given ||= 1; nil))
-    Primitive.attr! :more_args
-    given ||= 2
+  def rfind(ifnone = (omitted = true; nil))
     unless block_given?
-      return to_enum(:rfind) if given == 0
-      return to_enum(:rfind, ifnone) if given == 1
-
-      return to_enum(:rfind, ifnone, extra)
+      return omitted ? to_enum(:rfind) : to_enum(:rfind, ifnone)
     end
-    raise ArgumentError, +"wrong number of arguments (given 2, expected 0..1)" if given == 2
 
     i = Primitive.zr_ary_len_m(self) - 1
     while i >= 0
@@ -58,11 +43,10 @@ class Array
     ifnone&.call
   end
 
-  # The calls of find, detect and rfind with more than two arguments
-  # (`Primitive.attr! :more_args`): with no block, the enumerator takes
-  # them all; with one, the count is wrong. inject and reduce have
-  # Enumerable's count, and fetch takes one or two, as rb_ary_fetch
-  # checks them in its own frame.
+  # The calls with more arguments than the parameters take
+  # (`Primitive.attr! :more_args`). inject and reduce have Enumerable's
+  # count, and fetch takes one or two, as rb_ary_fetch checks them in its
+  # own frame.
   def more_args(name, *args, &block)
     Primitive.attr! :hidden
     return inject_arity(args.size, block) if name == :inject || name == :reduce
@@ -190,9 +174,9 @@ class Array
   def join(sep = nil)
     # rb_ary_join_m: a join that falls back to `$,` warns that it did.
     Warning.send(:deprecated, "$, is set to non-nil value") if sep.nil? && !(sep = $,).nil?
-    return Primitive.zr_str_usascii(+"") if (Primitive.zr_ary_len_m(self) == 0)
-
     sep = sep.nil? ? +"" : Primitive.zr_str_operand(sep)
+    return Primitive.zr_str_usascii(+"") if Primitive.zr_ary_len_m(self) == 0
+
     # rb_ary_join: the first element that is not a String gets its
     # to_str before the join starts, and the join then reads the
     # elements again, as that to_str may change them.
@@ -263,12 +247,17 @@ class Array
     out
   end
 
-  def index(v = (omitted = true; nil))
-    return to_enum(:index) if omitted && !block_given?
+  # `offset:` is where the walk starts, from the end when negative.
+  def index(v = (omitted = true; nil), **options)
+    if omitted
+      return to_enum(:index, **options) unless block_given?
+    elsif block_given?
+      Primitive.zr_warn_here_m("given block not used")
+    end
 
-    Primitive.zr_warn_here_m("given block not used") if block_given? && !omitted
+    i = options.empty? ? 0 : walk_offset(**options)
+    return if i < 0
 
-    i = 0
     while i < Primitive.zr_ary_len_m(self)
       x = Primitive.zr_ary_aref1_m(self, i)
       return i if omitted ? yield(x) : Primitive.zr_rb_equal(x, v)
@@ -276,6 +265,14 @@ class Array
       i += 1
     end
     nil
+  end
+
+  # offset_option: where `index` or `rindex` starts its walk, less than
+  # 0 when that is before the first element.
+  def walk_offset(offset: nil)
+    Primitive.attr! :hidden
+    offset = Primitive.zr_index_operand_m(offset)
+    offset < 0 ? offset + Primitive.zr_ary_len_m(self) : offset
   end
 
   # Floats add with Kahan-Babuska compensation, as CRuby's sum does,
@@ -721,6 +718,8 @@ class Array
       i = 0
       while i < Primitive.zr_ary_len_m(self)
         return false unless Primitive.zr_rb_eql(Primitive.zr_ary_aref1_m(self, i), Primitive.zr_ary_aref1_m(other, i))
+        # recursive_eql: an element's eql? may change either length.
+        return false if Primitive.zr_ary_len_m(self) != other.size
 
         i += 1
       end
@@ -866,9 +865,9 @@ class Array
   def clear = Primitive.zr_ary_clear(self, nil)
 
   def replace(other)
-    # rb_ary_replace: the frozen check comes before the conversion.
-    Primitive.zr_frozen_error(self) if frozen?
+    # rb_ary_replace: the conversion comes before the frozen check.
     array = Primitive.zr_convert_type(other, Array, :to_ary)
+    Primitive.zr_frozen_error(self) if frozen?
     replaced(array)
   end
 
@@ -1121,7 +1120,12 @@ class Array
 
       last = ends[1].nil? ? olen - 1 : Primitive.zr_index_operand_m(ends[1])
       last += olen if last < 0
-      last -= 1 if i.exclude_end? && ends[1]
+      # The largest end has no next one, so it counts as excluded.
+      last -= 1 if (i.exclude_end? && ends[1]) || last == 0x7fff_ffff_ffff_ffff
+      # rb_get_values_at: the nils past the Array's end must fit.
+      padded = last + 1 - (olen > first ? olen : first)
+      raise IndexError, "index #{last} too big" if padded > Primitive.zr_ary_max_size - out.size
+
       (first..last).each { |j| out << Primitive.zr_ary_aref1_m(self, j) }
     end
     out
@@ -1439,6 +1443,7 @@ class Array
         v = yield(i)
         break if i >= Primitive.zr_ary_len_m(self)
 
+        Primitive.zr_frozen_error(self) if frozen?
         Primitive.zr_ary_aset_at(self, i, v)
       else
         Primitive.zr_ary_aset_at(self, i, value)
@@ -1459,11 +1464,16 @@ class Array
     replaced(sort_by { |x| yield(x) })
   end
 
-  def find_index(v = (omitted = true; nil))
-    return to_enum(:find_index) if omitted && !block_given?
+  def find_index(v = (omitted = true; nil), **options)
+    if omitted
+      return to_enum(:find_index, **options) unless block_given?
+    elsif block_given?
+      Primitive.zr_warn_here_m("given block not used")
+    end
 
-    Primitive.zr_warn_here_m("given block not used") if block_given? && !omitted
-    i = 0
+    i = options.empty? ? 0 : walk_offset(**options)
+    return if i < 0
+
     while i < Primitive.zr_ary_len_m(self)
       x = Primitive.zr_ary_aref1_m(self, i)
       return i if omitted ? yield(x) : Primitive.zr_rb_equal(x, v)
@@ -1473,22 +1483,25 @@ class Array
     nil
   end
 
-  def rindex(v = (omitted = true; nil))
-    return to_enum(:rindex) if omitted && !block_given?
-
-    Primitive.zr_warn_here_m("given block not used") if block_given? && !omitted
+  # `offset:` is where the walk starts, from the end when negative.
+  def rindex(v = (omitted = true; nil), **options)
+    if omitted
+      return to_enum(:rindex, **options) unless block_given?
+    elsif block_given?
+      Primitive.zr_warn_here_m("given block not used")
+    end
 
     i = Primitive.zr_ary_len_m(self) - 1
+    unless options.empty?
+      offset = walk_offset(**options)
+      i = offset if offset < (i = Primitive.zr_ary_len_m(self) - 1)
+    end
     while i >= 0
       return i if omitted ? yield(Primitive.zr_ary_aref1_m(self, i)) : Primitive.zr_rb_equal(Primitive.zr_ary_aref1_m(self, i), v)
 
       # rb_ary_rindex: a shorter array moves the walk to its new end.
       len = Primitive.zr_ary_len_m(self)
-      if i > len
-        break unless omitted
-
-        i = len
-      end
+      i = len if i > len
       i -= 1
     end
     nil

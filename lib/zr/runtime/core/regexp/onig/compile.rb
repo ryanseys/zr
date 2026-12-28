@@ -419,6 +419,8 @@ class Regexp
           len
         elsif qn.upper == 0 && qn.is_referred # /(?<n>..){0}/
           SIZE_OP_JUMP + tlen
+        elsif qn.upper == 0
+          0
         elsif !infinite && qn.greedy && (qn.upper == 1 || (tlen + SIZE_OP_PUSH) * qn.upper <= QUANTIFIER_EXPAND_LIMIT_SIZE)
           tlen * qn.lower + (SIZE_OP_PUSH + tlen) * (qn.upper - qn.lower)
         elsif !qn.greedy && qn.upper == 1 && qn.lower == 0 # '??'
@@ -480,6 +482,8 @@ class Regexp
         elsif qn.upper == 0 && qn.is_referred # /(?<n>..){0}/
           @code.add_opcode_rel_addr(JUMP, tlen)
           compile_tree(qn.target)
+        elsif qn.upper == 0
+          nil
         elsif !infinite && qn.greedy && (qn.upper == 1 || (tlen + SIZE_OP_PUSH) * qn.upper <= QUANTIFIER_EXPAND_LIMIT_SIZE)
           n = qn.upper - qn.lower
           compile_tree_n_times(qn.target, qn.lower)
@@ -694,6 +698,13 @@ class Regexp
       def ignorecase? = (@reg.options & Option::IGNORECASE) != 0
 
       def compile_length_tree(node)
+        len = node_length(node)
+        raise Error.new(Err::TOO_BIG_COMPILED_PROGRAM) if len > MAX_COMPILED_PROGRAM_SIZE
+
+        len
+      end
+
+      def node_length(node)
         case node.ntype
         when Node::LIST
           len = 0

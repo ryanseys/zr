@@ -1,7 +1,7 @@
 # A Hash of eight entries or fewer scans its entries; past eight it
 # indexes them. Every operation agrees across the border, with
 # deletes, a rehash, compare_by_identity, a copy and keys whose eql?
-# adds to the table on the way.
+# adds to the table once on the way (one that adds each time never ends).
 h = {}
 (1..12).each { |i| h["k#{i}"] = i; p [h.size, h["k1"], h["k#{i}"], h.key?("k0")] if [1, 8, 9, 12].include?(i) }
 9.times { |i| h.delete("k#{i + 1}") }
@@ -22,7 +22,7 @@ class Adder
   attr_reader :n
   def initialize(n, h) = (@n = n; @h = h)
   def hash = n.hash
-  def eql?(o) = (@h[Object.new] = 1; o.is_a?(Adder) && o.n == n)
+  def eql?(o) = (@h[Object.new] = 1 if @h.size < 2; o.is_a?(Adder) && o.n == n)
 end
 t = {}
 t[Adder.new(1, t)] = :one

@@ -6,7 +6,15 @@
 # task in this runtime is. A program that measures results, not
 # parallelism, gets the same results as ruby.
 class Ractor
-  class Error < RuntimeError; end
+  class Error < RuntimeError
+    # The message, then what the refusal went through to get to the object
+    # that is not shareable (ractor_error_detailed_message).
+    def detailed_message(*, **)
+      message = super
+      chain = Primitive.zr_hidden_get(self, :__reference_chain__)
+      chain ? "#{message}#{chain}" : message
+    end
+  end
   class IsolationError < Error; end
   class ClosedError < StopIteration; end
   class MovedError < Error; end
@@ -62,17 +70,19 @@ class Ractor
   # port is shareable, so it is frozen. Its queue is state kept next to
   # the object, not an instance variable of it.
   class Port
-    def initialize
+    Primitive.zr_undef_alloc(self)
+
+    # A new port of the current ractor. No `initialize` runs. A thread of
+    # an ended ractor, which still runs its ensure clauses, gets no port.
+    def self.new
       ractor = Ractor.current
-      # ractor_port_init: a thread of an ended ractor, which still runs
-      # its ensure clauses, gets no new port.
       raise ClosedError, "The ractor has terminated" if Primitive.zr_hidden_get(ractor, :__ended__)
 
-      seat(ractor)
+      of(ractor)
     end
 
-    # The default port of `ractor`, which its setup makes before the
-    # ractor is current anywhere.
+    # A port of `ractor`. Its setup makes the default port here before
+    # the ractor is current anywhere.
     def self.of(ractor)
       Primitive.attr! :hidden
       port = Primitive.zr_class_build(self)
@@ -81,16 +91,12 @@ class Ractor
     end
     private_class_method :of
 
-    # A port is frozen from its allocation, so ractor.c's copy never
-    # starts: init_copy refuses the frozen copy first.
-    def initialize_copy(_orig) = raise(TypeError, "[bug] frozen object (#{self.class}) allocated")
-
     # A message for the owner, copied over the boundary, or handed over
     # when the sender gives the graph up.
     def send(obj, move: false)
       raise ClosedError, "The port was already closed" if closed?
 
-      queue << (move ? Ractor.__send__(:hand_over, obj, owner) : Ractor.__send__(:copy, obj))
+      queue << (move ? Ractor.__send__(:hand_over, obj) : Ractor.__send__(:copy, obj))
       Thread.__send__(:rouse, waiters.dup)
       self
     end
@@ -178,22 +184,19 @@ class Ractor
   UNSHAREABLE = [Thread, Thread::Mutex, Thread::Queue, Thread::SizedQueue, Thread::ConditionVariable].freeze
   private_constant :UNSHAREABLE
 
-  # Every ractor of this process but the main one, by number, and the
-  # notice ruby prints once.
+  # Every ractor of this process but the main one, by number.
   RACTORS = {}
-  NOTICE = []
-  private_constant :RACTORS, :NOTICE
+  private_constant :RACTORS
 
-  # ractor_create's order: the name, the ractor's number, the isolated
-  # block, then each argument as a message of its own.
+  # ractor_create's order: the shareable copy of the block, the name, the
+  # ractor's number, then each argument as a message of its own.
   def self.new(*args, name: nil, &block)
     raise ArgumentError, "must be called with a block" unless block
 
-    notice
+    block = shareable_copy(block, nil)
     # The name is a String before anything starts, as ractor_init reads it.
     name = Primitive.zr_str_operand(name) unless name.nil?
     number = next_number
-    isolate(block)
     ractor = Primitive.zr_class_build(self)
     start(ractor, number, args.map { |arg| copy(arg) }, block, caller(1, 1)&.first)
     name!(ractor, name) unless name.nil?
@@ -201,7 +204,8 @@ class Ractor
   end
 
   # The number of a new ractor: one more than the last one, as
-  # ractor_next_id counts them. A Ractor.new that fails takes one too.
+  # ractor_next_id counts them. A Ractor.new that fails on an argument
+  # takes one too.
   def self.next_number
     Primitive.attr! :hidden
     number = (Primitive.zr_hidden_get(self, :__numbers__) || 1) + 1
@@ -210,51 +214,17 @@ class Ractor
   end
   private_class_method :next_number
 
-  # The experimental notice, once per process for any number of ractors,
-  # with the line that requested the first one.
-  def self.notice
+  # rb_proc_ractor_make_shareable on a copy of the block, with `receiver`
+  # as its self: what a ractor runs, and what a trap handler of a ractor
+  # other than the main one becomes. The block itself does not change.
+  def self.shareable_copy(block, receiver, lambda: false)
     Primitive.attr! :hidden
-    return nil unless NOTICE.empty?
-
-    NOTICE << true
-    Warning.experimental("Ractor API is experimental and may change in future versions of Ruby.")
+    walk = Walk.new(true)
+    copy = Primitive.zr_proc_copy_m(block, lambda)
+    walk.refuse! unless walk.share_proc(copy, receiver, block)
+    copy
   end
-  private_class_method :notice
-
-  # rb_proc_isolate_bang: a block that a ractor runs reaches nothing
-  # outside itself, and keeps no instance variable. Ruby decides this when
-  # the ractor is made, not when the block is written, and names what the
-  # block reaches. The block is shareable from then on.
-  def self.isolate(block)
-    Primitive.attr! :hidden
-    outer!(block, "isolate a Proc", Primitive.zr_proc_captures_m(block))
-    raise IsolationError, "can not isolate a Proc because it has instance variables" unless Primitive.zr_ivar_names_m(block).empty?
-
-    Primitive.zr_set_shareable_m(block)
-  end
-  private_class_method :isolate
-
-  # rb_proc_isolate, for a trap handler that a ractor other than the main
-  # one installs: a copy of the block that reaches no outer local, with nil
-  # as self. The block itself does not change.
-  def self.isolated(block)
-    Primitive.attr! :hidden
-    outer!(block, "isolate a Proc", Primitive.zr_proc_captures_m(block))
-    Primitive.zr_proc_isolate_m(block)
-  end
-  private_class_method :isolated
-
-  # proc_shared_outer_variables: the refusal of a block that reaches the
-  # outer locals `names`, or the method's block through `yield`.
-  def self.outer!(block, action, names)
-    Primitive.attr! :hidden
-    yields = Primitive.zr_proc_yields_m(block)
-    return if names.empty? && !yields
-    raise IsolationError, "can not #{action} because it uses 'yield'." if names.empty?
-
-    raise IsolationError, "can not #{action} because it accesses outer variables (#{names.join(", ")})#{" and uses 'yield'" if yields}."
-  end
-  private_class_method :outer!
+  private_class_method :shareable_copy
 
   # A copy of the block that any ractor can call: frozen, with `self:`
   # as its self (nil unless given), and no Binding to reach its scope.
@@ -271,38 +241,368 @@ class Ractor
     shareable(block, options, lambda: true)
   end
 
-  # Ruby's rules for a shareable block, in ruby's order. Its self must
-  # be shareable. It cannot write a local outside itself, nor use
-  # `yield`. Every local that it reads there must be bound once in its
-  # own scope, so the value that the block copies is the only value of
-  # the local. That value must be shareable.
-  #
-  # Ruby lists the locals in the order of its symbol table, which no
-  # other ruby can know; here they are in the order of their first
-  # declaration, and the read locals are checked from the last one.
+  # ractor_shareable_proc: the self must be shareable, and a Method's
+  # Proc has no self to replace.
   def self.shareable(block, options, lambda:)
     Primitive.attr! :hidden
     unknown = options.keys - [:self]
     raise ArgumentError, "unknown keyword#{"s" if unknown.size > 1}: #{unknown.map(&:inspect).join(", ")}" unless unknown.empty?
+    raise ArgumentError, "can not replace self of a Proc made by Method#to_proc" if options.key?(:self) && Primitive.zr_proc_method_m(block)
 
     receiver = options[:self]
-    raise IsolationError, "self should be shareable: #{receiver.inspect}" unless shareable?(receiver)
-
-    rows = Primitive.zr_proc_capture_rows_m(block)
-    outer!(block, "make a Proc shareable", rows.select { |_, write, _| write }.map(&:first))
-    scope = Primitive.zr_proc_scope(block) unless rows.empty?
-    rows.reverse_each do |name, _, rebound|
-      raise IsolationError, "cannot make a shareable Proc because the outer variable '#{name}' may be reassigned." if rebound
-
-      # An anonymous parameter (`*`, `**`, `&`) is a local that no
-      # Binding names, so its slot is read by place.
-      at = scope.send(:place, name.to_sym)
-      value = Primitive.zr_binding_get(scope, at[0], at[1])
-      raise IsolationError, "cannot make a shareable Proc because it can refer unshareable object #{value.inspect} from variable '#{name}'" unless shareable?(value)
-    end
-    Primitive.zr_proc_isolated_m(block, receiver, lambda)
+    walk = Walk.new(false)
+    walk.refuse!(IsolationError.new("self should be shareable: #{receiver}")) if walk.stop?(receiver)
+    shareable_copy(block, receiver, lambda: lambda)
   end
   private_class_method :shareable
+
+  # rb_obj_traverse: a walk over a graph that ends at the first object
+  # that is not shareable. A walk that makes the graph shareable freezes
+  # each object when it enters it. Every object of a graph that passes is
+  # then marked shareable, the parts before what holds them.
+  #
+  # The walk keeps the way from the refused object to the root, one line
+  # for each step, for the message of the error (rb_ractor_error_chain).
+  class Walk
+    # The most lines that a message shows whole, and what a longer way
+    # shows of its two ends.
+    WHOLE = 18
+    HEAD = 9
+    TAIL = 4
+
+    attr_reader :chain, :looped
+
+    # `outer` has the objects that a walk around this one is inside of.
+    # `plain` escapes what is not ASCII, as a walk under the VM lock does.
+    def initialize(making, outer: nil, plain: false)
+      Primitive.attr! :hidden
+      @making = making
+      @outer = outer
+      @plain = plain
+      @seen = {}.compare_by_identity
+      @passed = []
+      @chain = []
+      @looped = false
+      @failure = nil
+      @cause = nil
+    end
+
+    # Whether the whole graph passed; its objects are then shareable.
+    def pass?(obj)
+      Primitive.attr! :hidden
+      return false if stop?(obj)
+
+      @passed.each { |node| Primitive.zr_set_shareable_m(node) }
+      true
+    end
+
+    # Raises the refusal, with the way to the object that caused it.
+    def refuse!(error = @failure)
+      Primitive.attr! :hidden
+      Primitive.zr_hidden_set(error, :__reference_chain__, text) unless @chain.empty?
+      raise error, cause: @cause if @cause
+
+      raise error
+    end
+
+    def text
+      Primitive.attr! :hidden
+      return nil if @chain.empty?
+
+      lines = @chain
+      lines = [*lines.first(HEAD), "... #{lines.size - HEAD - TAIL} levels...", *lines.last(TAIL)] if lines.size > WHOLE
+      lines.map { |line| "\n  #{line}" }.join
+    end
+
+    # obj_traverse_i
+    def stop?(obj)
+      Primitive.attr! :hidden
+      return false if Ractor.__send__(:shared?, obj) || !stopped?(obj)
+
+      @looped = true if @outer&.key?(obj)
+      true
+    end
+
+    # rb_proc_ractor_make_shareable_continue: Ruby's rules for a shareable
+    # Proc, in ruby's order. Its self must be shareable. It cannot write a
+    # local outside itself, nor use `yield`. Every local that it reads
+    # there must be bound once in its own scope, so the value that the
+    # Proc copies is the only value of the local. That value must be
+    # shareable. A Method's Proc needs a shareable receiver, and no other
+    # Proc of the core can be shared but a Symbol's. A `receiver` replaces
+    # the self. `shown` is the Proc that the error names.
+    #
+    # Ruby lists the locals in the order of its symbol table, which no
+    # other ruby can know; here they are in the order of their first
+    # declaration, and the read locals are checked from the last one.
+    def share_proc(proc, receiver = (kept = true), shown = proc)
+      Primitive.attr! :hidden
+      return share_core_proc(proc, shown) if Primitive.zr_proc_core_m(proc)
+
+      Primitive.zr_proc_rebind_m(proc, receiver) unless kept
+      receiver = Primitive.zr_proc_self_m(proc)
+      unless nested?(receiver) { note("from block's self (an instance of #{class_name(receiver)})") }
+        return fail!(IsolationError.new("Proc's self is not shareable: #{shown}"))
+      end
+
+      share_locals(proc, shown) && Primitive.zr_proc_isolate_m(proc) && true
+    end
+
+    private
+
+    def note(line)
+      Primitive.attr! :hidden
+      @chain << line
+    end
+
+    def fail!(error, cause = nil)
+      Primitive.attr! :hidden
+      @failure = error
+      @cause = cause
+      false
+    end
+
+    # Whether `obj` is shareable, as a walk of its own sees it. If it is
+    # not, this walk takes the lines and the block adds one, unless the
+    # way comes back to an object that this walk is inside of.
+    def nested?(obj)
+      Primitive.attr! :hidden
+      walk = Walk.new(false, outer: @making ? @seen : @outer, plain: @plain)
+      return true if walk.pass?(obj)
+
+      unless walk.looped
+        @chain.concat(walk.chain)
+        yield
+      end
+      false
+    end
+
+    # The locals outside the Proc that it uses (env_copy).
+    def share_locals(proc, shown)
+      Primitive.attr! :hidden
+      rows = Primitive.zr_proc_capture_rows_m(proc)
+      written = rows.select { |_, write, _| write }.map(&:first)
+      yields = Primitive.zr_proc_yields_m(proc)
+      if yields || !written.empty?
+        note("from #{shown_value(shown)}")
+        return fail!(IsolationError.new("can not make a Proc shareable because it uses 'yield'.")) if written.empty?
+
+        return fail!(IsolationError.new("can not make a Proc shareable because it accesses outer variables " \
+                                        "(#{written.join(", ")})#{" and uses 'yield'" if yields}."))
+      end
+      return true if rows.empty?
+
+      scope = Primitive.zr_proc_scope(proc)
+      rows.reverse_each do |name, _, rebound|
+        if rebound
+          note("from #{shown_value(shown)}")
+          return fail!(IsolationError.new("cannot make a shareable Proc because the outer variable '#{name}' may be reassigned."))
+        end
+
+        # An anonymous parameter (`*`, `**`, `&`) is a local that no
+        # Binding names, so its slot is read by place.
+        at = scope.send(:place, name.to_sym)
+        value = Primitive.zr_binding_get(scope, at[0], at[1])
+        walk = Walk.new(false, outer: @making ? @seen : @outer, plain: @plain)
+        next if walk.pass?(value)
+
+        @chain.concat(walk.chain) unless walk.looped
+        note("from variable '#{name}' captured by #{shown_value(shown)}")
+        return fail!(IsolationError.new("cannot make a shareable Proc because it can refer to an unshareable instance of " \
+                                        "#{class_name(value)} from variable '#{name}'"))
+      end
+      true
+    end
+
+    # A Proc that the core makes, which CRuby writes in C: a Symbol's has
+    # nothing to share, and a Method's keeps a shareable Method.
+    def share_core_proc(proc, shown)
+      Primitive.attr! :hidden
+      method = Primitive.zr_proc_method_m(proc)
+      if method
+        receiver = method.receiver
+        unless nested?(receiver) { note("from Method receiver (an instance of #{class_name(receiver)})") }
+          return fail!(IsolationError.new("can not make a shareable Proc because the receiver of #{method.inspect} is not shareable"))
+        end
+
+        Primitive.zr_proc_rebind_m(proc, Primitive.zr_set_shareable_m(Primitive.zr_obj_clone(method, true)))
+      elsif Primitive.zr_proc_c_level_m(proc)
+        return fail!(IsolationError.new("can not make a shareable Proc from #{shown.inspect}"))
+      end
+      Primitive.zr_proc_isolate_m(proc)
+      true
+    end
+
+    # obj_traverse_body
+    def stopped?(obj)
+      Primitive.attr! :hidden
+      return true unless enter?(obj)
+      # A Method is shared or refused whole, and so is what #freeze shared.
+      # share_proc has just shared a Proc, but not its instance variables.
+      return false if @seen.key?(obj) || Method === obj || (!(Proc === obj) && Ractor.__send__(:shared?, obj))
+
+      @seen[obj] = true
+      return true if state_stopped?(obj) || parts_stopped?(obj)
+
+      @passed << obj
+      false
+    end
+
+    # The instance variables, and what CRuby keeps as variables that have
+    # no name: an Exception's message, cause and backtrace.
+    def state_stopped?(obj)
+      Primitive.attr! :hidden
+      if Exception === obj
+        message, cause, backtrace = Primitive.zr_exc_refs_m(obj)
+        backtrace = Primitive.zr_class_build(Thread::Backtrace) if Primitive.zr_exc_rows_p_m(obj)
+        if stop?(message) || stop?(cause) || stop?(backtrace)
+          note("from an instance of #{class_name(obj)}")
+          return true
+        end
+      end
+      Primitive.zr_ivar_names_m(obj).each do |name|
+        next unless stop?(Primitive.zr_hidden_get(obj, name))
+
+        note("from #{plain(name.name)} on an instance of #{class_name(obj)}")
+        return true
+      end
+      false
+    end
+
+    # What the class of the object itself stores, read as the C reads it,
+    # with no `each` of a subclass.
+    def parts_stopped?(obj)
+      Primitive.attr! :hidden
+      case obj
+      when Array then array_stopped?(obj)
+      when Hash then hash_stopped?(obj)
+      when Range then members_stopped?(obj, %i[begin end], [obj.begin, obj.end], "")
+      when Struct then members_stopped?(obj, STRUCT_MEMBERS.bind_call(obj), Ractor.__send__(:struct_values, obj), " (a Struct)")
+      when Data then members_stopped?(obj, DATA_MEMBERS.bind_call(obj), Ractor.__send__(:struct_values, obj), "")
+      # A Set's members are in its hidden table, as set.c's are in its struct.
+      when Set
+        obj.send(:table).each_key { |member| return true if stop?(member) }
+        false
+      when MatchData then stop?(obj.regexp)
+      else false
+      end
+    end
+
+    STRUCT_MEMBERS = Struct.instance_method(:members)
+    DATA_MEMBERS = Data.instance_method(:members)
+
+    def array_stopped?(obj)
+      Primitive.attr! :hidden
+      i = 0
+      while i < Primitive.zr_ary_len_m(obj)
+        if stop?(Primitive.zr_ary_at_m(obj, i))
+          note("from Array element at index #{i}")
+          return true
+        end
+        i += 1
+      end
+      false
+    end
+
+    def hash_stopped?(obj)
+      Primitive.attr! :hidden
+      if stop?(obj.default_proc || Primitive.zr_hash_default_value(obj))
+        note(obj.default_proc ? "from Hash default proc" : "from Hash default value")
+        return true
+      end
+      Primitive.zr_hash_foreach(obj) do |key, value|
+        if stop?(key)
+          note("from Hash key #{shown_value(key)}")
+          return true
+        end
+        if stop?(value)
+          note("from Hash value at key #{shown_value(key)}")
+          return true
+        end
+      end
+      false
+    end
+
+    def members_stopped?(obj, names, values, suffix)
+      Primitive.attr! :hidden
+      values.each_with_index do |value, i|
+        next unless stop?(value)
+
+        note("from member #{shown_value(names[i])} on an instance of #{class_name(obj)}#{suffix}")
+        return true
+      end
+      false
+    end
+
+    # Whether the walk may go on into `obj`: it is frozen (now, for a walk
+    # that makes the graph shareable), and of a kind that is shareable
+    # when frozen.
+    def enter?(obj)
+      Primitive.attr! :hidden
+      return Primitive.zr_frozen_p_m(obj) && (Method === obj ? nested?(obj.receiver) {} : !Ractor.unshareable?(obj)) unless @making
+      return share_method(obj) if Method === obj
+      return share_proc(obj) if Proc === obj
+      return fail!(Error.new("can not make shareable object for #{obj.inspect}")) if Ractor.unshareable?(obj)
+
+      frozen!(obj)
+    end
+
+    # make_shareable_check_shareable_freeze: the program's #freeze runs,
+    # and one that raises or leaves the object unfrozen is an error.
+    def frozen!(obj)
+      Primitive.attr! :hidden
+      return true if Primitive.zr_frozen_p_m(obj)
+
+      begin
+        obj.__send__(:freeze)
+      rescue StandardError => e
+        return fail!(Error.new("raised calling #freeze"), e)
+      end
+      Primitive.zr_frozen_p_m(obj) || fail!(Error.new("#freeze does not freeze object correctly"))
+    end
+
+    # A Method refers to its receiver but does not make it shareable
+    # (RUBY_TYPED_FROZEN_SHAREABLE_NO_REC): the receiver must be shareable
+    # already, and only the Method is frozen.
+    def share_method(obj)
+      Primitive.attr! :hidden
+      return fail!(Error.new("can not make shareable object for #{obj.inspect} because it refers unshareable objects")) unless Ractor.shareable?(obj.receiver)
+      return false unless frozen!(obj)
+
+      Primitive.zr_set_shareable_m(obj)
+      true
+    end
+
+    # rb_ractor_error_chain_class_name
+    def class_name(obj)
+      Primitive.attr! :hidden
+      plain(MODULE_TO_S.bind_call(Primitive.zr_real_class(obj)))
+    end
+
+    # chain_inspect_obj: a value in a line, with no method of the program.
+    def shown_value(obj)
+      Primitive.attr! :hidden
+      case obj
+      when Symbol, NilClass, TrueClass, FalseClass then plain(obj.inspect)
+      when Integer then obj.bit_length < 63 ? obj.to_s : ANY_TO_S.bind_call(obj)
+      when String then plain(STRING_INSPECT.bind_call(obj))
+      when Module then plain(MODULE_TO_S.bind_call(obj))
+      when Proc then plain(PROC_TO_S.bind_call(obj))
+      else plain(ANY_TO_S.bind_call(obj))
+      end
+    end
+
+    def plain(text)
+      Primitive.attr! :hidden
+      @plain && !text.ascii_only? ? text.dump[1..-2] : text
+    end
+
+    ANY_TO_S = Kernel.instance_method(:to_s)
+    MODULE_TO_S = Module.instance_method(:to_s)
+    STRING_INSPECT = String.instance_method(:inspect)
+    PROC_TO_S = Proc.instance_method(:to_s)
+  end
+  private_constant :Walk
 
   # The main ractor, which is the one the program starts in.
   def self.main
@@ -364,6 +664,7 @@ class Ractor
   # ractor to end, with what gave it. The ractors are watched through one
   # port of their own (made in the current ractor, as ractor.rb makes it),
   # which gets each one's exit token. A `timeout` that passes gives nil.
+  # Every port must belong to the current ractor.
   def self.select(*ports, timeout: nil)
     Primitive.attr! :sends_each
     raise ArgumentError, "specify at least one Ractor::Port or Ractor" if ports.empty?
@@ -375,7 +676,10 @@ class Ractor
       ports.each do |arg|
         case arg
         when Ractor then monitored << arg
-        when Port then others << arg
+        when Port
+          raise Error, "only allowed from the creating ractor" unless arg.__send__(:owner).equal?(current)
+
+          others << arg
         else raise ArgumentError, "should be Ractor::Port or Ractor"
         end
       end
@@ -398,15 +702,15 @@ class Ractor
   end
 
   # The first message of `ports`, with the port it came from, or nil when
-  # the deadline passes first. A closed port with nothing left ends the
-  # wait, as CRuby's does.
+  # the deadline passes first. A closed port ends the wait, also when
+  # another port has a message (ractor_selector_try_receive).
   def self.first_message(ports, deadline)
     Primitive.attr! :hidden
     loop do
-      ports.each do |port|
-        return [port, port.__send__(:take_now)] if port.__send__(:waiting?)
-        raise ClosedError, "The port was already closed" if port.closed?
-      end
+      raise ClosedError, "The port was already closed" if ports.any?(&:closed?)
+
+      port = ports.find { |one| one.__send__(:waiting?) }
+      return [port, port.__send__(:take_now)] if port
       return nil if passed?(deadline)
 
       parked(ports, deadline)
@@ -468,10 +772,8 @@ class Ractor
   def self.make_shareable(obj, copy: false)
     return make_shareable(copy(obj, true)) if copy
 
-    seen = {}.compare_by_identity
-    deep_freeze(obj, seen)
-    # Each object in the graph is shareable from now on.
-    seen.each_key { |node| Primitive.zr_set_shareable_m(node) }
+    walk = Walk.new(true)
+    walk.refuse! unless walk.pass?(obj)
     obj
   end
 
@@ -483,12 +785,29 @@ class Ractor
   # is never shareable. A frozen Method is shareable when its receiver is
   # (RUBY_TYPED_FROZEN_SHAREABLE_NO_REC).
   def self.shareable?(obj)
-    return true if moved?(obj) || immutable?(obj) || Primitive.zr_shareable_mark_p_m(obj)
-    return false unless Primitive.zr_frozen_p_m(obj) && !unshareable?(obj)
-    return shareable?(obj.receiver) if Method === obj
+    return true if shared?(obj)
 
-    each_reachable(obj) { |ref| return false unless shareable?(ref) }
+    Primitive.zr_frozen_p_m(obj) && Walk.new(false).pass?(obj)
   end
+
+  # Whether `obj` is shareable with no look at what it refers to.
+  def self.shared?(obj)
+    Primitive.attr! :hidden
+    moved?(obj) || immutable?(obj) || Primitive.zr_shareable_mark_p_m(obj)
+  end
+  private_class_method :shared?
+
+  # rb_ractor_raise_isolation_error_with_chain, for a value that another
+  # ractor reads from a class: the error names the way to what is not
+  # shareable in it.
+  def self.unreadable!(value, message)
+    Primitive.attr! :hidden
+    walk = Walk.new(false, plain: true)
+    return value if walk.pass?(value)
+
+    walk.refuse!(IsolationError.new(message))
+  end
+  private_class_method :unreadable!
 
   # The value a shareable constant takes, when the compiler cannot see
   # that the value is a literal. Ruby demands a value that is already
@@ -522,7 +841,7 @@ class Ractor
     Primitive.attr! :hidden
     return value if shareable?(value)
 
-    raise IsolationError, "can not access non-shareable objects in constant #{path(owner)}::#{name} of a class/module created by another Ractor."
+    unreadable!(value, "can not access non-shareable objects in constant #{path(owner)}::#{name} of a class/module created by another Ractor.")
   end
 
   def self.const_write!(_owner, _name, _value)
@@ -534,20 +853,19 @@ class Ractor
     Primitive.attr! :hidden
     return value if shareable?(value)
 
-    raise IsolationError, "can not get unshareable values from instance variables of classes/modules created by another Ractor " \
-                          "(#{name} from #{path(owner)})"
+    unreadable!(value, "can not get unshareable values from instance variables of classes/modules created by another Ractor (#{name} from #{path(owner)})")
   end
 
-  def self.class_ivar_write!(_owner, _name, _value)
+  def self.class_ivar_write!(owner, name, _value)
     Primitive.attr! :hidden
-    raise IsolationError, "can not set instance variables of classes/modules created by another Ractor"
+    raise IsolationError, "can not set instance variables of classes/modules created by another Ractor (#{name} from #{path(owner)})"
   end
 
   def self.cvar_read(owner, name, value)
     Primitive.attr! :hidden
     return value if shareable?(value)
 
-    raise IsolationError, "can not read non-shareable class variable #{name} of #{owner}, which was created by another Ractor"
+    unreadable!(value, "can not read non-shareable class variable #{name} of #{owner}, which was created by another Ractor")
   end
 
   def self.cvar_write!(owner, name, _value)
@@ -555,47 +873,42 @@ class Ractor
     raise IsolationError, "can not set class variable #{name} of #{owner}, which was created by another Ractor"
   end
 
-  # init_copy_owner_check: a copy of a class or module that another
-  # ractor made is the copying ractor's, so it takes no unshareable value.
-  def self.copy_entry(_owner, name, value)
+  # init_copy_owner_check. A clone copies the singleton class first, so a
+  # variable of that class that this ractor cannot read is the error.
+  def self.foreign_copy!(klass, clone, _value)
     Primitive.attr! :hidden
-    return if shareable?(value)
-
-    raise IsolationError, "can not copy a class/module created by another Ractor because " \
-                          "#{entry_kind(name)} #{name} refers to an unshareable object"
+    if clone
+      meta = SINGLETON_CLASS.bind_call(klass)
+      IVARS.bind_call(meta).each { |name| IVAR_GET.bind_call(meta, name) }
+      CVARS.bind_call(meta, false).each { |name| CVAR_GET.bind_call(meta, name) }
+    end
+    raise IsolationError, +"can not copy a class/module created by another Ractor"
   end
 
-  # rb_class_check_singleton_movable: the receiver of a moved object
-  # owns its singleton class, so the sender's unshareable values may not
-  # go with it.
-  def self.move_entry(_owner, name, value)
-    Primitive.attr! :hidden
-    return if shareable?(value)
-
-    raise IsolationError, "can not move an object whose singleton class has " \
-                          "#{entry_kind(name)} #{name} referring to an unshareable object"
-  end
-
-  def self.entry_kind(name)
-    Primitive.attr! :hidden
-    name.start_with?("@") ? "variable" : "constant"
-  end
-  private_class_method :copy_entry, :move_entry, :entry_kind
-
+  # A global that only the main ractor uses, or with nil, the table of them.
   def self.gvar_isolation!(name)
     Primitive.attr! :hidden
+    raise IsolationError, +"can not access global variables from non-main Ractors" if name.nil?
+
     raise IsolationError, "can not access global variable #{name} from non-main Ractor"
   end
 
   # rb_class_path: a module's name as its constant gives it, which no
   # `to_s` of the program changes; rb_any_to_s for any other object.
   MODULE_TO_S = Module.instance_method(:to_s)
+  # A singleton class has no such name, and shows its address.
   ANY_TO_S = Kernel.instance_method(:to_s)
-  private_constant :MODULE_TO_S, :ANY_TO_S
+  SINGLETON = Module.instance_method(:singleton_class?)
+  SINGLETON_CLASS = Kernel.instance_method(:singleton_class)
+  IVARS = Kernel.instance_method(:instance_variables)
+  IVAR_GET = Kernel.instance_method(:instance_variable_get)
+  CVARS = Module.instance_method(:class_variables)
+  CVAR_GET = Module.instance_method(:class_variable_get)
+  private_constant :MODULE_TO_S, :ANY_TO_S, :SINGLETON, :SINGLETON_CLASS, :IVARS, :IVAR_GET, :CVARS, :CVAR_GET
 
   def self.path(mod)
     Primitive.attr! :hidden
-    MODULE_TO_S.bind_call(mod)
+    (SINGLETON.bind_call(mod) ? ANY_TO_S : MODULE_TO_S).bind_call(mod)
   end
   private_class_method :path
 
@@ -619,45 +932,6 @@ class Ractor
     when Integer, Float, Symbol, Module, Encoding, NilClass, TrueClass, FalseClass then true
     else false
     end
-  end
-
-  def self.deep_freeze(obj, seen)
-    Primitive.attr! :hidden
-    return if immutable?(obj) || moved?(obj) || Primitive.zr_shareable_mark_p_m(obj) || seen.key?(obj)
-
-    raise Error, "can not make shareable object for #{obj.inspect}" if unshareable?(obj)
-
-    seen[obj] = true
-    return freeze_method(obj) if Method === obj
-
-    shareable_proc!(obj) if Proc === obj
-    # make_shareable_check_shareable_freeze: the program's #freeze runs,
-    # and one that leaves the object unfrozen is an error.
-    unless obj.frozen?
-      obj.send(:freeze)
-      raise Error, +"#freeze does not freeze object correctly" unless obj.frozen?
-    end
-    each_reachable(obj) { |ref| deep_freeze(ref, seen) }
-  end
-
-  # rb_proc_ractor_make_shareable: a Proc that the core makes (a Method's,
-  # a Hash's, a curry) is C in CRuby and cannot be made shareable. Any
-  # other keeps its self wherever it runs, so the self must be shareable.
-  def self.shareable_proc!(obj)
-    Primitive.attr! :hidden
-    raise RuntimeError, +"not supported yet" if Primitive.zr_proc_c_level_m(obj)
-    raise IsolationError, "Proc's self is not shareable: #{obj.inspect}" unless shareable?(Primitive.zr_proc_self_m(obj))
-  end
-
-  # A Method refers to its receiver but does not make it shareable
-  # (RUBY_TYPED_FROZEN_SHAREABLE_NO_REC): the receiver must be shareable
-  # already, and only the Method is frozen.
-  def self.freeze_method(obj)
-    Primitive.attr! :hidden
-    raise Error, "can not make shareable object for #{obj.inspect} because it refers unshareable objects" unless shareable?(obj.receiver)
-
-    obj.send(:freeze) unless obj.frozen?
-    nil
   end
 
   # The objects that CRuby keeps as C data that is not shareable when
@@ -707,29 +981,6 @@ class Ractor
     end
   end
   private_class_method :c_data?
-
-  # Gives each object that one object refers to, to the block: its parts,
-  # then its instance variables. A walk over a graph of Strings and
-  # numbers makes no Array a node. The return value is true, so a caller
-  # can `return` its own value out of the block. The parts are read as
-  # the C reads them, with no `each` of a subclass.
-  def self.each_reachable(obj)
-    Primitive.attr! :hidden
-    case obj
-    when Array then Primitive.zr_ary_len_m(obj).times { |i| yield Primitive.zr_ary_at_m(obj, i) }
-    when Hash
-      Primitive.zr_hash_foreach(obj) { |key, value| yield key; yield value }
-      yield obj.default
-    when Range
-      yield obj.begin
-      yield obj.end
-    when Struct, Data then struct_values(obj).each { |part| yield part }
-    # A Set's members are in its hidden table, as set.c's are in its struct.
-    when Set then obj.send(:table).each_key { |member| yield member }
-    end
-    Primitive.zr_ivar_names_m(obj).each { |name| yield Primitive.zr_hidden_get(obj, name) }
-    true
-  end
 
   # A value crossing the boundary (ractor_prepare_payload): a shareable
   # one by reference, any other as a copy of its whole graph. The whole
@@ -888,11 +1139,11 @@ class Ractor
   private_class_method :struct_values
 
   # A value that the sender gives up to `receiver`: the receiver gets the
-  # graph, with each node's singleton class, which it then owns, and every
-  # node that the sender still points at becomes a husk. A graph with an
+  # graph, with no singleton class in it, and every node that the sender
+  # still points at becomes a husk. A graph with an
   # unmovable object in it is refused before anything moves, so the
   # sender keeps what it had.
-  def self.hand_over(value, receiver)
+  def self.hand_over(value)
     Primitive.attr! :hidden
     return value if immutable?(value) || shareable?(value)
 
@@ -900,9 +1151,7 @@ class Ractor
     given = []
     seen = {}.compare_by_identity
     copy = cross(value, seen, false, given)
-    taker = receiver.equal?(main) ? 0 : Primitive.zr_hidden_get(receiver, :__number__)
     given.each do |node|
-      Primitive.zr_move_singleton_m(node, seen[node], taker)
       node.__send__(:moved_into, seen[node]) if IO === node
       Primitive.zr_moved_m(node, MovedObject)
     end
@@ -910,14 +1159,12 @@ class Ractor
   end
   private_class_method :hand_over
 
-  # move_preflight: C data moves only when it is an IO, and a singleton
-  # class moves with its object only when it holds shareable values.
+  # move_preflight: C data moves only when it is an IO.
   def self.unmovable!(value, seen)
     Primitive.attr! :hidden
     return if immutable?(value) || shareable?(value) || seen.key?(value) || location?(value)
 
     seen[value] = true
-    Primitive.zr_singleton_movable_m(value)
     raise Error, "can not move a #{Primitive.zr_real_class(value)} object" if c_data?(value) && !(IO === value)
 
     each_ref(value) { |ref| unmovable!(ref, seen) }
@@ -956,15 +1203,23 @@ class Ractor
     Ractor.__send__(:take, self)
   end
 
-  # Waits for the ractor to end, through a port of the current ractor.
-  # A ractor that failed raises its failure here, which takes the value.
+  # Whether the ractor's block still runs.
+  def alive? = !Primitive.zr_hidden_get(self, :__ended__) && Ractor.__send__(:live?, self)
+
+  # Waits for the ractor to end, through the reply port of the current
+  # ractor. A ractor that failed raises its failure here, which takes the
+  # value.
   def join
-    port = Port.new
-    monitor(port)
-    Ractor.__send__(:take, self) if port.receive[1] == :aborted
+    waiting = Ractor.current
+    port = Ractor.__send__(:reply_port, waiting)
+    begin
+      Ractor.__send__(:watch, self, port)
+      token = port.receive
+    ensure
+      Ractor.__send__(:release, waiting, port, token.nil?)
+    end
+    Ractor.__send__(:take, self) if token[1] == :aborted
     self
-  ensure
-    port&.close
   end
 
   # Sends `[ractor, :exited]` on `port` when the ractor ends and its
@@ -973,15 +1228,12 @@ class Ractor
   # false. A ractor whose end has sent its tokens counts as ended, also
   # while its task still reports the error that ended it.
   def monitor(port)
-    if Primitive.zr_hidden_get(self, :__ended__) || !Ractor.__send__(:live?, self)
-      port.send([self, Ractor.__send__(:token, self)])
-      return false
-    end
-    Primitive.zr_hidden_get(self, :__monitors__) << port
-    true
+    Ractor.__send__(:port!, port)
+    Ractor.__send__(:watch, self, port)
   end
 
   def unmonitor(port)
+    Ractor.__send__(:port!, port)
     Primitive.zr_hidden_get(self, :__monitors__).delete(port)
     self
   end
@@ -1146,6 +1398,52 @@ class Ractor
     monitors.clear
   end
   private_class_method :ended
+
+  # ractor_monitor_check_port
+  def self.port!(port)
+    Primitive.attr! :hidden
+    raise TypeError, "wrong argument type #{path(Primitive.zr_real_class(port))} (expected Ractor::Port)" unless Port === port
+  end
+  private_class_method :port!
+
+  # ractor_monitor_port
+  def self.watch(ractor, port)
+    Primitive.attr! :hidden
+    unless ractor.alive?
+      port.send([ractor, token(ractor)])
+      return false
+    end
+    Primitive.zr_hidden_get(ractor, :__monitors__) << port
+    true
+  end
+  private_class_method :watch
+
+  # ractor_reply_port_acquire: the port that `ractor` waits on in `join`,
+  # which it makes once. Another thread that waits at the same time gets
+  # a port of its own.
+  def self.reply_port(ractor)
+    Primitive.attr! :hidden
+    return Port.new if Primitive.zr_hidden_get(ractor, :__reply_busy__)
+
+    port = Primitive.zr_hidden_get(ractor, :__reply__) || Primitive.zr_hidden_set(ractor, :__reply__, Port.new)
+    Primitive.zr_hidden_set(ractor, :__reply_busy__, true)
+    port
+  end
+  private_class_method :reply_port
+
+  # ractor_reply_port_release: a port that may still get a token is not
+  # used again.
+  def self.release(ractor, port, pending)
+    Primitive.attr! :hidden
+    return port.close unless port.equal?(Primitive.zr_hidden_get(ractor, :__reply__))
+
+    Primitive.zr_hidden_set(ractor, :__reply_busy__, false)
+    return unless pending
+
+    Primitive.zr_hidden_set(ractor, :__reply__, nil)
+    port.close
+  end
+  private_class_method :release
 
   def self.live?(ractor)
     Primitive.attr! :hidden

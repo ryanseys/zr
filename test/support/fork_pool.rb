@@ -68,7 +68,11 @@ module Zr
         # `Process.warmup` collects, compacts and promotes the live objects
         # to the old generation. Thus the first major GC of a worker does
         # not mark (and so copy) the whole warmed compiler. Without it, the
-        # pages stay shared only until the first GC.
+        # pages stay shared only until the first GC. The GC before it frees
+        # a String whose allocation failed (Host::Memory.reserve asks for
+        # less until the system agrees): `Process.warmup` reads its bytes,
+        # and ruby crashes.
+        GC.start
         Process.warmup
         interrupt_workers
         @threads = Array.new(@size) { Thread.new { serve } }

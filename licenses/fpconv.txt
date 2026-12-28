@@ -1,7 +1,7 @@
 fpconv (https://github.com/night-shift/fpconv),
 Copyright (c) 2013 Andreas Samoljuk, under the MIT License.
 
-The json gem 3.0.2 ships an adapted copy (ext/json/ext/vendor/fpconv.c)
+The json gem 3.3.2 ships an adapted copy (ext/json/ext/vendor/fpconv.c)
 under the Boost Software License 1.0. lib/zr/runtime/kernel/fpconv.rb
 follows that copy. Both texts follow.
 

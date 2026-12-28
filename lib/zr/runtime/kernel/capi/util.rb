@@ -151,6 +151,84 @@ module Zr::Kern
     Machine.word(value)
   end
 
+  # ruby_scan_float: the Float that the text at `str` starts with, up to
+  # `len` bytes (to the NUL for a negative `len`): a sign, decimal digits,
+  # a fraction and an exponent, and no underscore, prefix or white space.
+  # `*retlen` gets the count of bytes read, 0 with no number.
+  #: (ptr, word, ptr) -> f64
+  def ruby_scan_float(str, len, retlen)
+    Machine.gates_enter
+    zr_c_entered()
+    stop = str + (Machine.sword(len) < 0 ? zr_cstr_len(str) : Machine.sword(len))
+    p = str
+    if p < stop && zr_capi_sign_p(p)
+      p += 1
+    end
+    first = p
+    p = zr_capi_skip_digits(p, stop)
+    if p == first
+      Machine.store64(retlen, 0, 0)
+      return Machine.f64(0)
+    end
+    if stop - p >= 2 && Machine.u8(Machine.load8(p, 0)) == 46 && zr_capi_skip_digits(p + 1, p + 2) == p + 2
+      p = zr_capi_skip_digits(p + 2, stop)
+    end
+    if p < stop && (Machine.u8(Machine.load8(p, 0)) | 32) == 101
+      digits = p + 1
+      if digits < stop && zr_capi_sign_p(digits)
+        digits += 1
+      end
+      after = zr_capi_skip_digits(digits, stop)
+      if after != digits
+        p = after
+      end
+    end
+    n = p - str
+    Machine.store64(retlen, 0, n)
+    # strtod reads up to the NUL, and errno stays.
+    errno = zr_os_errno()
+    text = zr_xmalloc(n + 1)
+    zr_memcpy(text, str, n)
+    Machine.store8(text + n, 0, Machine.i8(0))
+    value = Libc.strtod(text, Machine.ptr(0))
+    zr_xfree(text)
+    zr_os_set_errno(errno)
+    value
+  end
+
+  #: (ptr) -> bool
+  def zr_capi_sign_p(p)
+    b = Machine.u8(Machine.load8(p, 0))
+    b == 43 || b == 45
+  end
+
+  # The first byte from `p` to `stop` that is no decimal digit, or `stop`.
+  #: (ptr, ptr) -> ptr
+  def zr_capi_skip_digits(p, stop)
+    while p < stop && Machine.u8(Machine.load8(p, 0)) >= 48 && Machine.u8(Machine.load8(p, 0)) <= 57
+      p += 1
+    end
+    p
+  end
+
+  # ruby_format_float: writes `value` to `buf` as Float#to_s does, with no
+  # NUL, and returns the count of bytes; 0 when they do not fit in `size`.
+  #: (f64, ptr, word) -> word
+  def ruby_format_float(value, buf, size)
+    Machine.gates_enter
+    zr_c_entered()
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_float(b, value)
+    text = zr_buf_take_at(b, ENC_USASCII)
+    n = RString[text].len
+    if n > size
+      return 0
+    end
+    zr_memcpy(buf, RString[text].ptr, n)
+    n
+  end
+
   # ruby_qsort: sorts `nel` records of `size` bytes at `base` with
   # `cmp(a, b, data)`, with the C library's qsort_r as ruby does, so
   # equal records end where they end in ruby (zr_os_c_qsort).

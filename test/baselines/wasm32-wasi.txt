@@ -35,6 +35,7 @@ core/exception/location_source_range_in_an_eval_works_only_when_keep_script_line
 # callcc needs the whole stack, and a WASI module cannot reach it.
 core/array/iterators_raise_when_a_continuation_reenters_them.rb	callcc where the stack is out of reach is not implemented yet
 core/array/a_sort_that_a_continuation_reenters_raises_sort_reentered.rb	callcc where the stack is out of reach is not implemented yet
+core/array/a_sort_by_that_a_continuation_reenters_raises_sort_by_reentered.rb	callcc where the stack is out of reach is not implemented yet
 
 
 # zr's WASI libc has no crypt(3) yet (a port of musl's crypt_des and

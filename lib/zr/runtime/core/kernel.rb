@@ -150,13 +150,13 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
   # share.
   def self.required(name)
     Primitive.attr! :hidden
-    # rb_ractor_require: the main ractor calls `require` on nil.
+    feature = File.path(name)
+    # rb_ractor_require: the main ractor calls `require` on nil, unless
+    # the feature is loaded already (rb_feature_provided_ractor_safe).
     if Primitive.zr_ractor_task_p_m
-      path = File.path(name)
-      return Ractor.send(:on_main) { nil.send(:require, path) }
+      return Ractor.send(:on_main) { provided?(feature) ? false : nil.send(:require, feature) }
     end
 
-    feature = File.path(name)
     return false if preloaded?(feature) || parserless?(feature)
     return gems_loaded if gems_lazy?(feature)
 
@@ -170,6 +170,17 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     return gems_booted(path) if feature == GEM_BOOT
 
     load_file(path, feature, 0)
+  end
+
+  # Whether $LOADED_FEATURES has the file of `feature`, which no require is
+  # loading now. A name that is relative to the current directory is not
+  # looked for.
+  def self.provided?(feature)
+    Primitive.attr! :hidden
+    return false if feature.start_with?("./", "../")
+
+    listed = feature_listed(feature)
+    listed.is_a?(String) && Primitive.zr_feature_loader(listed).nil?
   end
 
   # RbConfig's DLEXT and rubyarchdir, which a require needs also where no
@@ -296,6 +307,21 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
   # its self is a clone of main that the module extends.
   def load(name, wrap = false)
     feature = File.path(name)
+    # rb_ractor_load: the main ractor loads the file for any other one.
+    if Primitive.zr_ractor_task_p_m
+      if wrap.is_a?(Module) && !Primitive.zr_class_owned_by_main_m(wrap)
+        raise Ractor::IsolationError, "Can not load into a module that was created by a non-main Ractor"
+      end
+
+      return Ractor.send(:on_main) { Kernel.load_entry(feature, wrap) }
+    end
+
+    Kernel.load_entry(feature, wrap)
+  end
+
+  # rb_load_entrypoint: a load's search and run.
+  def self.load_entry(feature, wrap)
+    Primitive.attr! :hidden
     path = Kernel.search(feature) || (Kernel.loadable?(feature) && File.expand_path(feature))
     return Kernel.load_file(path, feature, 2) unless wrap
 
@@ -312,7 +338,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
       top.define_singleton_method(name) do |*args, &block|
         return super(*args, &block) if args.empty? && name != :include
 
-        warn("main.#{name} in the wrapped load is effective only in wrapper module", uplevel: 0) if $VERBOSE
+        Warning.warn("#{Primitive.zr_warn_position}warning: main.#{name} in the wrapped load is effective only in wrapper module\n") if $VERBOSE
         mod.send(name, *args, &block)
       end
       top.singleton_class.send(:private, name)
@@ -418,7 +444,13 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
              elsif dir.start_with?("*") then linked_c?(name) ? nil : found_in(dir.delete_prefix("*"), name)
              else found_in(dir, name)
              end
-      return path if path
+      next unless path
+
+      # A gem whose C the program links and the runtime's own copy of its
+      # Ruby files: the copy that the program was compiled with runs.
+      return path unless ports.include?(dir) && !Primitive.zr_unit_for(path)
+
+      return (ports + libraries).filter_map { |root| compiled_in(root.delete_prefix("=").delete_prefix("*"), name) }.first || path
     end
     nil
   end
@@ -931,15 +963,18 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     # to_int under rb_protect: an error, a throw, a break or a return out
     # of it, or a value that is no Integer, passes on to to_str, then to
     # to_i.
-    converted = Primitive.zr_protect(nil) { value.to_int if value.respond_to?(:to_int) }
-    return converted if converted.is_a?(Integer)
+    whole = Primitive.zr_protect(nil) { value.to_int if value.respond_to?(:to_int) }
+    return whole if whole.is_a?(Integer)
 
     text = String.try_convert(value)
     return string_integer(text, base, exception) if text
 
     unless exception
       converted = Primitive.zr_protect(nil) { value.to_i if value.respond_to?(:to_i) }
-      return converted.is_a?(Integer) ? converted : nil
+      return converted if converted.is_a?(Integer)
+      raise TypeError, cant_convert_gives(value, "Integer", :to_int, whole) unless whole.nil?
+
+      return nil
     end
     raise TypeError, "can't convert #{conversion_name(value)} into Integer" unless value.respond_to?(:to_i)
 
@@ -1002,17 +1037,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
       forever ? scheduler.kernel_sleep : scheduler.kernel_sleep(duration)
       return Process.clock_gettime(Process::CLOCK_REALTIME, :second) - began
     end
-    # time_timespec: an object that is not a Numeric gives its seconds
-    # and their fraction from divmod(1).
-    if !duration.nil? && !duration.is_a?(Numeric) && duration.respond_to?(:divmod)
-      pair = Array.try_convert(duration.divmod(1))
-      duration = Integer.send(:int_operand, pair[0]) + Float(pair[1]) if pair
-    end
-    unless duration.nil?
-      raise TypeError, cant_convert(duration, "time interval") unless duration.is_a?(Numeric)
-      raise ArgumentError, +"time interval must not be negative" if duration < 0
-      raise RangeError, +"NaN out of Time range" if duration.is_a?(Float) && duration.nan?
-    end
+    duration = IO.send(:time_interval, duration)
     # The return value is whole seconds of the wall clock: time(2) after
     # minus time(2) before, as rb_f_sleep counts them.
     began = Process.clock_gettime(Process::CLOCK_REALTIME, :second)
@@ -1114,13 +1139,6 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
   # anything else.
   def parse_integer(text, base)
     Primitive.attr! :hidden
-    # A NUL is not a digit and `strip` would drop it, so the scan that
-    # follows would read a prefix and call the rest of the text good.
-    return nil if text.include?("\u0000")
-
-    base = -base if base < 0
-    raise ArgumentError, "invalid radix #{base}" if base == 1 || base > 36
-
     # rb_int_parse_cstr reads bytes, whatever the text's encoding says.
     s = text.b.strip
     sign = 1
@@ -1128,12 +1146,14 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
       sign = -1 if s.start_with?("-")
       s = s[1..]
     end
-    if base == 0
-      base = 10
+    # Any prefix gives the base in place of 0 or a negative one, which is
+    # the base of a number without a prefix.
+    if base <= 0
+      base = base < -1 ? -base : 10
       if s.start_with?("0x", "0X") then base = 16; s = s[2..]
       elsif s.start_with?("0b", "0B") then base = 2; s = s[2..]
       elsif s.start_with?("0o", "0O") then base = 8; s = s[2..]
-      elsif s.start_with?("0d", "0D") then s = s[2..]
+      elsif s.start_with?("0d", "0D") then base = 10; s = s[2..]
       elsif s.start_with?("0") && s.bytesize > 1 then base = 8
       end
     elsif base == 16 && s.start_with?("0x", "0X") then s = s[2..]
@@ -1141,6 +1161,9 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     elsif base == 8 && s.start_with?("0o", "0O") then s = s[2..]
     elsif base == 10 && s.start_with?("0d", "0D") then s = s[2..]
     end
+    raise ArgumentError, "invalid radix #{base}" if base == 1 || base > 36
+    # A NUL is not a digit, and `strip` drops one.
+    return nil if text.include?("\u0000")
     return nil if s.empty? || s.start_with?("_") || s.end_with?("_") || s.include?("__")
 
     n = 0
@@ -1250,6 +1273,8 @@ module Kernel
   # program assigned or aliased, then `$1`, `$2`... for each group of the
   # caller's `$~` that matched (rb_f_global_variables).
   def global_variables
+    raise Ractor::IsolationError, +"can not access global variables from non-main Ractors" if Primitive.zr_ractor_task_p_m
+
     names = Kernel.send(:builtin_globals) | Primitive.zr_global_variables
     match = $~
     return names if match.nil?
@@ -1512,15 +1537,27 @@ module Kernel
     nil
   end
 
-  # rb_check_id: a Symbol, or a String or what to_str gives.
+  # rb_obj_singleton_method: a method of the singleton class, if there is
+  # one, or of a module in it. A String that is the name of no Symbol gives
+  # a Method only when respond_to_missing? answers for it, and with no
+  # singleton class it is the name in the error too.
   def singleton_method(name)
+    names = Primitive.zr_singleton_method_names_m(self)
     unless name.is_a?(Symbol)
       text = String.try_convert(name) or raise TypeError, "#{name.inspect} is not a symbol nor a string"
-      name = text.to_sym
+      unless (name = Symbol.all_symbols.find { it.name == text })
+        name = names ? text.to_sym : text
+        names &&= [name]
+      end
     end
-    raise NameError.new("undefined singleton method '#{name}' for '#{inspect}'", name) unless Primitive.zr_singleton_method_names_m(self).include?(name)
+    found = names && begin
+      method(name)
+    rescue StandardError
+      nil
+    end
+    return found if found && names.include?(name)
 
-    method(name)
+    raise NameError.new("undefined singleton method '#{name}' for '#{inspect}'", name, receiver: self)
   end
 
   def exit!(status = false)
@@ -1566,6 +1603,9 @@ class Module
 end
 
 class Class
+  # rb_class_clone: Object#clone of a class.
+  def clone(freeze: nil) = Primitive.zr_obj_clone(self, freeze)
+
   def attached_object
     object = Primitive.zr_mod_attached(self)
     raise TypeError, "'#{inspect}' is not a singleton class" if object.nil?

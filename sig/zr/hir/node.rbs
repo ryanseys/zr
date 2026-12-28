@@ -422,6 +422,7 @@ module Zr
       attr_accessor name: Symbol
       attr_accessor line: Integer
       attr_accessor nil_lexical: bool?
+      def path: () -> Array[Symbol]?
     end
 
     class ConstWrite < Node

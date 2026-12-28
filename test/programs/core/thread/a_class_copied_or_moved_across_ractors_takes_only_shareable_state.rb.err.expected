@@ -1,0 +1,8 @@
+#<Thread:0xADDR run> terminated with exception (report_on_exception is true):
+core/thread/a_class_copied_or_moved_across_ractors_takes_only_shareable_state.rb:79:in 'Class#dup': can not copy a class/module created by another Ractor (Ractor::IsolationError)
+	from core/thread/a_class_copied_or_moved_across_ractors_takes_only_shareable_state.rb:79:in 'block (2 levels) in <main>'
+#<Thread:0xADDR run> terminated with exception (report_on_exception is true):
+core/thread/a_class_copied_or_moved_across_ractors_takes_only_shareable_state.rb:139:in 'block (2 levels) in <main>': undefined method 'hi' for #<Object:0xADDR> (NoMethodError)
+
+    [o.hi, o.bye, o.singleton_class::MORE]
+      ^^^

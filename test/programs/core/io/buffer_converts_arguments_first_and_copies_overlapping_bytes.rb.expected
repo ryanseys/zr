@@ -9,5 +9,11 @@
 0
 0
 [ArgumentError, "Specified offset+length is bigger than the buffer size!"]
+[IO::Buffer::LockedError, "Cannot transfer ownership of locked buffer!"]
+[IO::Buffer::LockedError, "Buffer is locked!"]
+[RuntimeError, "can't modify string; temporarily locked"]
 "Ciao! World"
 [IO::Buffer::AccessError, "Buffer is not writable!"]
+true
+false
+[TypeError, "wrong argument type String (expected IO::Buffer)"]

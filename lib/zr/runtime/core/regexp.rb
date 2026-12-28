@@ -238,12 +238,9 @@ class Regexp
 
   # rb_reg_prepare_re: the program that a match of `text` runs, or nil for
   # the pattern's own. The engine reads the pattern in one encoding at a
-  # time, first the pattern's own. A subject that needs another encoding
-  # compiles the pattern again under it, and that compile replaces the
-  # engine until a subject needs another (ruby overwrites the pattern's
-  # regex_t). The Regexp keeps each compile by encoding, with its
-  # warnings, or with its refusal, which each match that uses it raises
-  # again.
+  # time. A subject that needs another encoding than the pattern's
+  # compiles the pattern again under it. The Regexp keeps each compile by
+  # encoding, or its refusal, which each match that uses it raises again.
   def program_for(text)
     Primitive.attr! :hidden
     index = Primitive.zr_str_encoding_index_m(text)
@@ -251,60 +248,57 @@ class Regexp
     raise ArgumentError, "invalid byte sequence in #{Encoding.at(index)}" unless ascii || Primitive.zr_str_valid_p(text)
 
     # For a text like the last one (the same encoding, ASCII or not), the
-    # program is the one that call kept. A change of engine below drops
-    # it. A `scan` over a text calls this once per match, and the
-    # selection below costs a dozen sends.
+    # program is the one that call kept. A `scan` over a text calls this
+    # once per match, and the selection below costs a dozen sends.
     programs = Primitive.zr_regexp_alt(self)
     last = programs && programs[:last]
     return last[2] if last && last[0] == index && last[1] == ascii
 
     pattern
-    text_encoding = Encoding.at(index)
-    Primitive.zr_regexp_alt_set(self, programs = { engine: encoding }) unless programs
-    engine = programs[:engine]
-    warning = nil
-    unless engine == text_encoding || (ascii && engine == Encoding::US_ASCII)
-      enc, warning = Pattern.prepared_encoding(engine, encoding, options, text_encoding, ascii)
-      # A subject the pattern cannot read: the error in place of the
-      # warning, raised from this hidden frame.
-      raise warning if enc.nil?
+    enc, warning = Pattern.prepared_encoding(encoding, options, Encoding.at(index), ascii)
+    # A subject the pattern cannot read: the error in place of the
+    # warning, raised from this hidden frame.
+    raise warning if enc.nil?
 
-      Primitive.zr_warn_here_m(warning) if warning
-      unless enc == engine
-        program_in(enc, warns: true)
-        engine = enc
-        programs[:engine] = engine
-        programs.delete(:last)
-      end
-    end
-    program = engine == encoding ? nil : programs[engine][0]
+    Primitive.zr_warn_here_m(warning) if warning
+    program = program_in(enc)
     # A program that warns is not kept: ruby warns on every match with it.
-    programs[:last] = [index, ascii, program] unless warning
+    programs_kept[:last] = [index, ascii, program] unless warning
     program
   end
 
   # The program of the pattern compiled again for `enc` (nil for the
-  # encoding the pattern has), printing what that compile warned of
-  # when `warns`.
-  def program_in(enc, warns: false)
+  # encoding the pattern has). That compile prints its warnings once.
+  def program_in(enc)
     Primitive.attr! :hidden
     own = encoding
-    programs = Primitive.zr_regexp_alt(self)
-    Primitive.zr_regexp_alt_set(self, programs = { engine: own }) unless programs
     return nil if enc == own
 
-    entry = programs[enc] ||= begin
-      compiled, warnings = Pattern.recompile(pattern, options, own, enc)
-      [Onig::Program.pack(compiled).freeze, Regexp.send(:warning_rows, warnings)].freeze
-    rescue ArgumentError, RegexpError => e
-      [nil, e.class, e.message].freeze
+    programs = programs_kept
+    entry = programs[enc]
+    if entry.nil?
+      entry = begin
+        compiled, warnings = Pattern.recompile(pattern, options, own, enc)
+        [Onig::Program.pack(compiled).freeze].freeze
+      rescue ArgumentError, RegexpError => e
+        [nil, e.class, e.message].freeze
+      end
+      programs[enc] = entry
+      Regexp.send(:warn_of, Regexp.send(:warning_rows, warnings)) if warnings
     end
     raise entry[1], entry[2] if entry[0].nil?
 
-    Regexp.send(:warn_of, entry[1]) if warns
     entry[0]
   end
-  private :program_for, :program_in
+
+  # The programs of the pattern by encoding, and the :last one used.
+  def programs_kept
+    Primitive.attr! :hidden
+    programs = Primitive.zr_regexp_alt(self)
+    Primitive.zr_regexp_alt_set(self, programs = {}) unless programs
+    programs
+  end
+  private :program_for, :program_in, :programs_kept
 
   def self.compile(*args, **options) = new(*args, **options)
 
@@ -342,7 +336,9 @@ class Regexp
     while at < bytes.bytesize
       c, clen = onig.ascget(bytes, at, compat)
       if c.nil?
-        len = onig.mbclen(bytes, at)
+        len = onig.precise_mbclen(bytes, at)
+        raise RegexpError, +"invalid multibyte character" if len <= 0
+
         out << bytes.byteslice(at, len) if out
         at += len
         next
@@ -454,20 +450,11 @@ class Regexp
 
   def casefold? = options & IGNORECASE != 0
 
-  # reg_names_iter: each name in the encoding the engine reads the
-  # pattern in now, which a match of text in another encoding changes.
-  def names = name_rows.map { |name, _| name.b.force_encoding(engine_encoding) }
+  # reg_names_iter: each name in the pattern's encoding.
+  def names = name_rows.map { |name, _| name.b.force_encoding(encoding) }
 
   # reg_named_captures_iter writes each name as bytes.
   def named_captures = name_rows.to_h { |name, groups| [name.b, groups] }
-
-  # The encoding the engine reads the pattern in: the pattern's own
-  # until a match of text in another encoding compiles it again.
-  def engine_encoding
-    Primitive.attr! :hidden
-    programs = Primitive.zr_regexp_alt(self)
-    programs ? programs[:engine] : encoding
-  end
 
   def timeout = Regexp.send(:seconds, Primitive.zr_regexp_limit(self))
 
@@ -827,7 +814,7 @@ class MatchData
 
     regexp.send(:name_rows).to_h do |name, groups|
       value = groups.reverse.map { |g| group(g) }.find { |v| !v.nil? }
-      name = name.b.force_encoding(regexp.send(:engine_encoding))
+      name = name.b.force_encoding(regexp.encoding)
       [symbolize_names ? name.to_sym : name, value]
     end
   end
@@ -937,7 +924,7 @@ class MatchData
     b = begin_at(nth)
     return nil if b < 0
 
-    Primitive.zr_str_byteslice(text, b, end_at(nth) - b).b.send(:parsed_integer, base)
+    Primitive.zr_str_byteslice(text, b, end_at(nth) - b).b.send(:parsed_integer, base) || 0
   end
 
   def pre_match = Primitive.zr_str_byteslice(text, 0, begin_at(0))

@@ -5,36 +5,88 @@
 
 module Prism
   module Ruby
-    # pm_token_buffer_t, and with `regexp:` pm_regexp_token_buffer_t: the
-    # bytes of a string token whose escapes are read. Until the first escape
-    # the cursor is nil and the token is a slice of the source. After that,
-    # `bytes` contains the token up to the cursor, and for a regexp,
-    # `regexp_bytes` contains the source that the regexp engine reads.
+    # The parser's lex buffer and a token's cursor in it: the bytes of a
+    # string token whose escapes are read. Until the first escape the cursor
+    # is nil and the token is a slice of the source. After that, `bytes`
+    # contains the token up to the cursor.
     class TokenBuffer
-      attr_reader :bytes, :regexp_bytes
+      attr_reader :bytes
       attr_accessor :cursor
 
-      def initialize(regexp: false)
-        @regexp = regexp
-      end
-
-      def regexp? = @regexp
-
-      # The source from `start` to `finish`, into each buffer.
+      # The source from `start` to `finish`, into the buffer.
       def append(source, start, finish)
-        slice = source.byteslice(start, finish - start)
-        (@bytes ||= "".b) << slice
-        (@regexp_bytes ||= "".b) << slice if @regexp
+        (@bytes ||= "".b) << source.byteslice(start, finish - start)
       end
 
       def push(byte) = @bytes << byte
-      def push_regexp(byte) = @regexp_bytes << byte
     end
+
+    # pm_regexp_token_buffer_t: the source a regexp's engine reads, and
+    # pm_regexp_offsets_t, the places where it stops lining up with the
+    # program's source, as pairs of an offset in each. The regexp's own errors
+    # use them to say where they are.
+    class RegexpTokenBuffer < TokenBuffer
+      attr_reader :offsets
+
+      def initialize(base)
+        @offsets = RegexpOffsets.new(base)
+      end
+
+      # pm_regexp_token_buffer_resume: the content goes on at `cursor` in the
+      # source.
+      def cursor=(cursor)
+        super
+        @offsets.record(@bytes.bytesize, cursor)
+      end
+    end
+
+    # pm_regexp_offsets_t, with the offset in the source of its content's
+    # start.
+    class RegexpOffsets
+      def initialize(base)
+        @base = base
+        @contents = []
+        @sources = []
+      end
+
+      # pm_regexp_offsets_record: `content` is at `source` when their distance
+      # changed. Text that is dropped leaves two places at one offset, and only
+      # the second counts.
+      def record(content, source)
+        previous = @contents.empty? ? @base : @sources.last - @contents.last
+        return if source - content == previous
+
+        if @contents.last == content
+          @sources[-1] = source
+        else
+          @contents << content
+          @sources << source
+        end
+      end
+
+      # pm_regexp_offsets_map: where the content's offset is in the source,
+      # as the start of a range or as its end. The escape before a place wrote
+      # nothing at that offset, so a range that starts there starts at the
+      # escape.
+      def map(content, start)
+        low = @contents.bsearch_index { |place| place > content } || @contents.size
+        from = low
+        from -= 1 if start && from > 0 && @contents[from - 1] == content
+
+        source = from == 0 ? @base + content : @sources[from - 1] + (content - @contents[from - 1])
+        from < @contents.size && source > @sources[from] ? @sources[from] : source
+      end
+    end
+
+    # The size_t that a <<~ heredoc's lexer keeps its least indentation in; the
+    # parser reads it after the lexer has left the heredoc.
+    CommonWhitespace = Struct.new(:columns)
 
     # parser_lex's string, list, regexp and heredoc modes.
     class Parser
-      # The terminators of a regexp that keep their backslash when escaped.
-      REGEXP_ESCAPED_TERMINATORS = "$)*+.>?]^|}".bytes.freeze
+      # The punctuation a regexp keeps its backslash on, also as the regexp's
+      # terminator.
+      REGEXP_KEPT_ESCAPES = "$)*+.>?]^|}".bytes.freeze
 
       private
 
@@ -48,18 +100,10 @@ module Prism
         buffer.cursor = finish
       end
 
-      # pm_token_buffer_push_escaped: the character at @current_end as it is.
-      def token_buffer_push_escaped(buffer)
-        width = parser_char_width
-        character = @source.byteslice(@current_end, width)
-        buffer.bytes << character
-        buffer.regexp_bytes << character if buffer.regexp?
-        @current_end += width
-      end
-
       # pm_token_buffer_copy: the buffer is the token's string.
       def token_buffer_copy(buffer)
         @current_string = owned_string(buffer.bytes)
+        @current_regexp_offsets = buffer.offsets if buffer.is_a?(RegexpTokenBuffer)
       end
 
       # pm_token_buffer_flush: the token's string, a slice of the source when
@@ -67,6 +111,7 @@ module Prism
       def token_buffer_flush(buffer)
         if buffer.cursor.nil?
           @current_string = shared_string(@current_start, @current_end)
+          @current_regexp_offsets = buffer.offsets if buffer.is_a?(RegexpTokenBuffer)
         else
           buffer.append(@source, buffer.cursor, @current_end)
           token_buffer_copy(buffer)
@@ -80,10 +125,11 @@ module Prism
         lex_token(:STRING_CONTENT)
       end
 
-      # The content after the last breakpoint of a list, string or regexp:
-      # what was lexed so far, or else the rest of the source.
-      def lex_content_rest(buffer)
-        lex_content(buffer, @current_end > @current_start ? @current_end : @end)
+      # An escape that ended in a newline inside the line a heredoc starts on
+      # ends its token, and the lexer goes on after the heredoc's body.
+      def lex_escaped_content(buffer)
+        token_buffer_copy(buffer)
+        :STRING_CONTENT
       end
 
       # An escaped newline, with @current_end at the \n. Inside the line a
@@ -92,8 +138,7 @@ module Prism
       def escaped_newline(buffer)
         if @heredoc_end
           flush_heredoc_end
-          token_buffer_copy(buffer)
-          return :STRING_CONTENT
+          return lex_escaped_content(buffer)
         end
 
         newline_append(@current_end)
@@ -180,7 +225,7 @@ module Prism
 
         mode = @lex_mode
         whitespace =
-          if @heredoc_end
+          if @heredoc_end && mode.terminator != 0x0A
             inline = strspn_inline_whitespace(@current_end, @end)
             peek_offset(inline) == 0x0A ? inline + 1 : inline
           elsif mode.terminator == 0x0A
@@ -198,7 +243,7 @@ module Prism
           return lex_token(:WORDS_SEP)
         end
 
-        return lex_token(:EOF) if @current_end >= @end
+        return lex_token(:EOF) if @current_end >= @source_end
 
         # A list that starts with no whitespace still has a separator after
         # its opener; it goes to the lex callback alone.
@@ -210,7 +255,7 @@ module Prism
         end
 
         breakpoints = mode.breakpoints
-        breakpoint = strpbrk(@current_end, breakpoints, true)
+        breakpoint = strpbrk(@current_end, breakpoints, :string)
         buffer = TokenBuffer.new
 
         while breakpoint
@@ -226,7 +271,7 @@ module Prism
           if byte == mode.terminator
             if mode.nesting > 0
               @current_end = breakpoint + 1
-              breakpoint = strpbrk(@current_end, breakpoints, true)
+              breakpoint = strpbrk(@current_end, breakpoints, :string)
               mode.nesting -= 1
               next
             end
@@ -247,7 +292,9 @@ module Prism
 
             @current_end = breakpoint + 1
             # A newline delimiter still starts a line.
-            newline_append(breakpoint) if byte == 0x0A
+            if byte == 0x0A
+              @heredoc_end ? flush_heredoc_end : newline_append(breakpoint)
+            end
             lex_mode_pop
             @lex_state = STATE_END
             return lex_token(:STRING_END)
@@ -255,21 +302,25 @@ module Prism
 
           case byte
           when 0x00
-            breakpoint = strpbrk(breakpoint + 1, breakpoints, true)
+            breakpoint = strpbrk(breakpoint + 1, breakpoints, :string)
           when 0x5C
             @current_end = breakpoint + 1
             break if @current_end == @end
 
             token_buffer_escape(buffer)
+            newline = [0x0D, 0x0A].include?(peek)
             type = list_escape(buffer, mode)
-            return lex_token(type) if type
+            if type
+              mode.separated = false unless newline
+              return lex_token(type)
+            end
 
             buffer.cursor = @current_end
-            breakpoint = strpbrk(@current_end, breakpoints, true)
+            breakpoint = strpbrk(@current_end, breakpoints, :string)
           when 0x23
             type = lex_interpolation(breakpoint)
             if type.nil?
-              breakpoint = strpbrk(@current_end, breakpoints, true)
+              breakpoint = strpbrk(@current_end, breakpoints, :string)
               next
             end
 
@@ -278,12 +329,12 @@ module Prism
             return lex_token(type)
           else # the incrementor
             @current_end = breakpoint + 1
-            breakpoint = strpbrk(@current_end, breakpoints, true)
+            breakpoint = strpbrk(@current_end, breakpoints, :string)
             mode.nesting += 1
           end
         end
 
-        lex_content_rest(buffer)
+        lex_content(buffer, @end)
       end
 
       # The escape after a backslash in a list: its bytes into the buffer, or
@@ -308,10 +359,10 @@ module Prism
             buffer.push(peeked)
             @current_end += 1
           elsif mode.interpolation
-            escape_read(buffer.bytes, nil, ESCAPE_FLAG_NONE)
+            escape_read(buffer.bytes, ESCAPE_FLAG_NONE)
+            return lex_escaped_content(buffer) if @next_start
           else
             buffer.push(0x5C)
-            token_buffer_push_escaped(buffer)
           end
         end
         nil
@@ -330,14 +381,14 @@ module Prism
           @next_start = nil
         end
 
-        return lex_token(:EOF) if @current_end >= @end
+        return lex_token(:EOF) if @current_end >= @source_end
 
         mode = @lex_mode
         regexp = mode.mode == :regexp
-        validate = !regexp
+        validate = regexp ? :regexp : :string
         breakpoints = mode.breakpoints
         breakpoint = strpbrk(@current_end, breakpoints, validate)
-        buffer = TokenBuffer.new(regexp: regexp)
+        buffer = regexp ? RegexpTokenBuffer.new(@current_start) : TokenBuffer.new
 
         while breakpoint
           byte = @source.getbyte(breakpoint)
@@ -365,7 +416,11 @@ module Prism
               @current_end = breakpoint + 1
             else
               @current_end = breakpoint + eol_length
-              newline_append(@current_end - 1) if @heredoc_end.nil?
+              if @heredoc_end.nil?
+                newline_append(@current_end - 1)
+              elsif regexp
+                flush_heredoc_end
+              end
             end
 
             return regexp ? lex_regexp_end : lex_string_end(mode)
@@ -400,7 +455,19 @@ module Prism
             breakpoint = strpbrk(@current_end, breakpoints, validate)
           when 0x5C
             @current_end = breakpoint + 1
-            break if @current_end == @end
+            if @current_end == @end
+              if regexp
+                token_buffer_escape(buffer)
+                buffer.cursor = @end
+              end
+              break
+            end
+
+            if regexp && regexp_escape_kept?(peek, mode.terminator)
+              @current_end += 1
+              breakpoint = strpbrk(@current_end, breakpoints, validate)
+              next
+            end
 
             token_buffer_escape(buffer)
             type = regexp ? regexp_escape(buffer, mode) : string_escape(buffer, mode)
@@ -420,7 +487,8 @@ module Prism
           end
         end
 
-        lex_content_rest(buffer)
+        mode.joined_at_eof = @current_end > @current_start && @current_end < @end
+        lex_content(buffer, @end)
       end
 
       # Whether the byte at `breakpoint` is the terminator. A \r\n counts as a
@@ -452,7 +520,14 @@ module Prism
 
       # A regexp's end, with its option letters.
       def lex_regexp_end
-        @current_end += strspn_regexp_option(@current_end, @end)
+        if @next_start.nil?
+          @current_end += strspn_regexp_option(@current_end, @end)
+        elsif (options = strspn_regexp_option(@next_start, @end)) > 0
+          # The options are after the body of the heredoc on this line.
+          @current_start = @next_start - 1
+          @current_end = @next_start + options
+          @next_start = nil
+        end
         lex_mode_pop
         @lex_state = STATE_END
         lex_token(:REGEXP_END)
@@ -467,7 +542,7 @@ module Prism
           @current_end += 1
         when 0x0D, 0x0A
           if peeked == 0x0D && peek_offset(1) != 0x0A
-            buffer.push(0x5C) unless mode.interpolation
+            buffer.push(0x5C) unless mode.interpolation || mode.terminator == 0x0D
             buffer.push(0x0D)
             @current_end += 1
             return
@@ -481,26 +556,34 @@ module Prism
             buffer.push(peeked)
             @current_end += 1
           elsif mode.interpolation
-            escape_read(buffer.bytes, nil, ESCAPE_FLAG_NONE)
+            escape_read(buffer.bytes, ESCAPE_FLAG_NONE)
+            return lex_escaped_content(buffer) if @next_start
           else
             buffer.push(0x5C)
-            token_buffer_push_escaped(buffer)
           end
         end
         nil
       end
 
-      # The escape after a backslash in a regexp: the unescaped bytes and the
-      # regexp's source into the buffer, or the token type when an escaped
-      # newline ends the token. As in C, escape_read takes the regexp source
-      # as its buffer and the bytes as its regexp buffer.
+      # pm_regexp_escape_kept_p: whether the regexp's source keeps the escape
+      # as it is written.
+      def regexp_escape_kept?(peeked, terminator)
+        case peeked
+        when 0x0D, 0x0A, 0x63, 0x43, 0x4D, 0x75, 0x78 then false # \r \n c C M u x
+        when *REGEXP_KEPT_ESCAPES then true
+        else peeked < 0x80 && peeked != terminator
+        end
+      end
+
+      # The escape after a backslash in a regexp: the regexp's source into the
+      # buffer, or the token type when an escaped newline ends the token. A
+      # character past ASCII loses its backslash.
       def regexp_escape(buffer, mode)
         case (peeked = peek)
         when 0x0D, 0x0A
           if peeked == 0x0D && peek_offset(1) != 0x0A
             buffer.push(0x5C) if mode.terminator != 0x0D
             buffer.push(0x0D)
-            buffer.push_regexp(0x0D)
             @current_end += 1
             return
           end
@@ -508,19 +591,54 @@ module Prism
           @current_end += 1 if peeked == 0x0D
           return escaped_newline(buffer)
         when 0x63, 0x43, 0x4D, 0x75, 0x78 # c C M u x
-          escape_read(buffer.regexp_bytes, buffer.bytes, ESCAPE_FLAG_REGEXP)
+          if peeked == 0x75 && peek_offset(1) == 0x7B
+            regexp_braced_unicode(buffer, mode.terminator)
+          else
+            escape_read(buffer.bytes, ESCAPE_FLAG_REGEXP)
+          end
+          return lex_escaped_content(buffer) if @next_start
         else
           if peeked == mode.terminator
-            buffer.push(0x5C) if REGEXP_ESCAPED_TERMINATORS.include?(peeked)
             buffer.push(peeked)
-            buffer.push_regexp(peeked)
             @current_end += 1
-          else
-            buffer.push(0x5C) if peeked < 0x80
-            token_buffer_push_escaped(buffer)
           end
         end
         nil
+      end
+
+      # pm_regexp_lex_braced_unicode: a \u{...} in a regexp goes to its end as
+      # it is written, for the regexp's own check to read.
+      def regexp_braced_unicode(buffer, terminator)
+        start = @current_end - 1
+        cursor = @current_end + 2
+        stops = breakpoints([0x7D, 0x5C, 0x0A, terminator].uniq.pack("C*"))
+
+        while cursor < @end
+          cursor = strpbrk(cursor, stops, :regexp)
+          if cursor.nil?
+            cursor = @end
+            break
+          end
+
+          byte = @source.getbyte(cursor)
+          if byte == 0x7D
+            cursor += 1
+            break
+          end
+          break if byte == terminator
+
+          cursor += 1 if byte == 0x5C && cursor + 1 < @end && @source.getbyte(cursor + 1) < 0x80
+          byte = @source.getbyte(cursor)
+          cursor += 1
+          if byte == 0x0A
+            escape_consume_newline(cursor - @current_end)
+            break
+          end
+        end
+
+        buffer.bytes << @source.byteslice(start, cursor - start)
+        cursor -= 1 if terminator == 0x0A && @source.getbyte(cursor - 1) == 0x0D && peek_at(cursor) == 0x0A
+        @current_end = cursor
       end
 
       # -- PM_LEX_HEREDOC ---------------------------------------------------
@@ -541,7 +659,7 @@ module Prism
 
         # No terminator: an error, and the code after the heredoc's start
         # still lexes.
-        if @current_end >= @end
+        if @current_end >= @source_end
           err_heredoc_term(mode.ident_start, mode.ident_length)
           @next_start = mode.next_start
           @heredoc_end = @current_end
@@ -559,14 +677,8 @@ module Prism
               newline_append(newline) if newline
               @current_end = newline ? newline + 1 : @end
 
-              # After a line continuation at the heredoc's start, the lexer
-              # goes on after the terminator.
-              if @source.getbyte(mode.next_start) == 0x5C
-                @next_start = nil
-              else
-                @next_start = mode.next_start
-                @heredoc_end = @current_end
-              end
+              @next_start = mode.next_start
+              @heredoc_end = @current_end
 
               @lex_state = STATE_END
               lex_mode_pop
@@ -574,13 +686,13 @@ module Prism
             end
           end
 
-          whitespace, start = heredoc_indentation(start, mode.indent)
-          heredoc_common_whitespace(mode, whitespace, start)
+          heredoc_common_whitespace(mode, start) if mode.indent == :tilde
         end
 
         single_quote = mode.quote == 0x27
         breakpoints = single_quote ? Breakpoints::HEREDOC_SINGLE_QUOTE : Breakpoints::HEREDOC
-        breakpoint = strpbrk(@current_end, breakpoints, true)
+        validate = single_quote ? :raw : :string
+        breakpoint = strpbrk(@current_end, breakpoints, validate)
         buffer = TokenBuffer.new
         continued = false
 
@@ -592,12 +704,12 @@ module Prism
           case @source.getbyte(breakpoint)
           when 0x00
             @current_end = breakpoint + 1
-            breakpoint = strpbrk(@current_end, breakpoints, true)
+            breakpoint = strpbrk(@current_end, breakpoints, validate)
           when 0x0D, 0x0A
             if @source.getbyte(breakpoint) == 0x0D
               @current_end = breakpoint + 1
               if peek_at(breakpoint + 1) != 0x0A
-                breakpoint = strpbrk(@current_end, breakpoints, true)
+                breakpoint = strpbrk(@current_end, breakpoints, validate)
                 next
               end
 
@@ -610,6 +722,7 @@ module Prism
             # The line a later heredoc starts on ends inside this one.
             if @heredoc_end && @heredoc_end > breakpoint
               flush_heredoc_end
+              mode.line_continuation = after_continuation
               return lex_content(buffer, breakpoint + 1)
             end
 
@@ -621,17 +734,12 @@ module Prism
               return lex_content(buffer, breakpoint + 1)
             end
 
-            whitespace, start = heredoc_indentation(start, mode.indent)
-
             # A <<~ heredoc gives each line as a token, to remove its
             # indentation from.
-            if mode.indent == :tilde
-              heredoc_common_whitespace(mode, whitespace, start)
-              return lex_content(buffer, breakpoint + 1)
-            end
+            return lex_content(buffer, breakpoint + 1) if mode.indent == :tilde
 
             @current_end = breakpoint + 1
-            breakpoint = strpbrk(@current_end, breakpoints, true)
+            breakpoint = strpbrk(@current_end, breakpoints, validate)
           when 0x5C
             @current_end = breakpoint + 1
             break if @current_end == @end
@@ -661,17 +769,25 @@ module Prism
               next
             elsif single_quote
               buffer.push(0x5C)
-              token_buffer_push_escaped(buffer)
             else
-              escape_read(buffer.bytes, nil, ESCAPE_FLAG_NONE)
+              escape_read(buffer.bytes, ESCAPE_FLAG_NONE)
+              if @next_start
+                unless mode.indent == :tilde
+                  mode.line_continuation = true
+                  return lex_token(lex_escaped_content(buffer))
+                end
+
+                @current_end = @next_start
+                @next_start = nil
+              end
             end
 
             buffer.cursor = @current_end
-            breakpoint = strpbrk(@current_end, breakpoints, true)
+            breakpoint = strpbrk(@current_end, breakpoints, validate, @source_end)
           when 0x23
             type = lex_interpolation(breakpoint)
             if type.nil?
-              breakpoint = strpbrk(@current_end, breakpoints, true)
+              breakpoint = strpbrk(@current_end, breakpoints, validate)
               next
             end
 
@@ -680,7 +796,7 @@ module Prism
           end
         end
 
-        lex_content(buffer, @end)
+        lex_content(buffer, @source_end)
       end
 
       # A line continuation in a <<~ heredoc: the content up to the
@@ -688,7 +804,7 @@ module Prism
       # terminator.
       def lex_heredoc_line_continuation(buffer, mode, backslash)
         newline = @current_end
-        newline_append(newline) if @heredoc_end.nil?
+        @heredoc_end ? flush_heredoc_end : newline_append(newline)
 
         @current_end = backslash
         token_buffer_flush(buffer)
@@ -717,31 +833,21 @@ module Prism
           @source.byteslice(terminator_start, mode.ident_length) == @source.byteslice(mode.ident_start, mode.ident_length)
       end
 
-      # pm_heredoc_strspn_inline_whitespace: past the indentation at `cursor`
-      # that the heredoc's kind skips. Returns the columns it takes in a <<~
-      # heredoc (a tab to the next multiple of 8, else 0) and where it ends.
-      def heredoc_indentation(cursor, indent)
+      # pm_heredoc_update_common_whitespace: a <<~ heredoc's least indentation
+      # so far, in columns (a tab goes to the next multiple of 8), which blank
+      # lines do not count toward. The parser sets it before the body lexes;
+      # nil until then.
+      def heredoc_common_whitespace(mode, cursor)
+        common_whitespace = mode.common_whitespace
+        return if common_whitespace.nil? || common_whitespace.columns == 0
+
         columns = 0
-        case indent
-        when :dash
-          cursor += strspn_inline_whitespace(cursor, @end)
-        when :tilde
-          while cursor < @end && inline_whitespace?(byte = @source.getbyte(cursor))
-            columns = byte == 0x09 ? (columns / TAB_WHITESPACE_SIZE + 1) * TAB_WHITESPACE_SIZE : columns + 1
-            cursor += 1
-          end
+        while (byte = peek_at(cursor)) == 0x20 || byte == 0x09
+          columns = byte == 0x09 ? (columns / TAB_WHITESPACE_SIZE + 1) * TAB_WHITESPACE_SIZE : columns + 1
+          cursor += 1
         end
-        [columns, cursor]
-      end
 
-      # A <<~ heredoc's least indentation so far, which blank lines do not
-      # count toward. The parser sets it before the body lexes; nil until
-      # then.
-      def heredoc_common_whitespace(mode, whitespace, cursor)
-        return unless mode.indent == :tilde && mode.common_whitespace
-        return unless mode.common_whitespace > whitespace && peek_at(cursor) != 0x0A
-
-        mode.common_whitespace = whitespace
+        common_whitespace.columns = columns if columns < common_whitespace.columns && match_eol_at(cursor) == 0
       end
     end
   end

@@ -490,9 +490,13 @@ module OpenSSL
         Ossl.free_x509_stack(stack)
         raise Ossl.error(PKCS7Error)
       end
-      ok = Lib.PKCS7_verify(p7, stack, x509store, bio, out, flags)
-      Lib.BIO_free(bio) if bio
-      Ossl.free_x509_stack(stack)
+      begin
+        ok = Ossl.with_callbacks { Lib.PKCS7_verify(p7, stack, x509store, bio, out, flags) }
+      ensure
+        Lib.BIO_free(bio) if bio
+        Ossl.free_x509_stack(stack)
+        Lib.BIO_free(out) if ok.nil?
+      end
       @data = Ossl.membio2str(out)
       if ok != 1
         message = Lib.ERR_reason_error_string(Lib.ERR_peek_error)

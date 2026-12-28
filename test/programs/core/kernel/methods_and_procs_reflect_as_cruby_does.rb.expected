@@ -7,7 +7,7 @@
 7: true
 8: true
 9: A
-10: #<Method: A#foo() core/kernel/methods_and_procs_reflect_as_cruby_does.rb:23>
+10: nil
 11: A
-12: true
+12: false
 14: ArgumentError: Can't create Binding from C level Proc

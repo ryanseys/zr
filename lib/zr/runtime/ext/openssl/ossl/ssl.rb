@@ -9,6 +9,7 @@
 module OpenSSL
   Lib.attach_all(
     TLS_method: [[], :pointer],
+    DTLS_method: [[], :pointer],
     SSL_CTX_new: [%i[pointer], :pointer],
     SSL_CTX_free: [%i[pointer], :void],
     SSL_CTX_ctrl: [%i[pointer int long pointer], :long],
@@ -50,6 +51,9 @@ module OpenSSL
     SSL_CTX_add_session: [%i[pointer pointer], :int],
     SSL_CTX_remove_session: [%i[pointer pointer], :int],
     SSL_CTX_flush_sessions: [%i[pointer long], :void],
+    SSL_CTX_flush_sessions_ex: [%i[pointer long], :void],
+    SSL_CTX_set_info_callback: [%i[pointer pointer], :void],
+    SSL_CTX_set_tlsext_use_srtp: [%i[pointer string], :int],
     SSL_CTX_get_options: [%i[pointer], :uint64],
     SSL_CTX_set_options: [%i[pointer uint64], :uint64],
     SSL_CTX_clear_options: [%i[pointer uint64], :uint64],
@@ -59,11 +63,12 @@ module OpenSSL
     SSL_set_ex_data: [%i[pointer int pointer], :int],
     SSL_get_ex_data: [%i[pointer int], :pointer],
     SSL_get_ex_data_X509_STORE_CTX_idx: [[], :int],
-    SSL_set_info_callback: [%i[pointer pointer], :void],
     SSL_set_fd: [%i[pointer int], :int],
     SSL_get_rbio: [%i[pointer], :pointer],
+    SSL_set_bio: [%i[pointer pointer pointer], :void],
+    SSL_use_certificate: [%i[pointer pointer], :int],
+    SSL_use_PrivateKey: [%i[pointer pointer], :int],
     SSL_get_error: [%i[pointer int], :int],
-    SSL_shutdown: [%i[pointer], :int],
     SSL_is_server: [%i[pointer], :int],
     SSL_get_servername: [%i[pointer int], :string],
     SSL_set_SSL_CTX: [%i[pointer pointer], :pointer],
@@ -84,17 +89,35 @@ module OpenSSL
     SSL_get0_next_proto_negotiated: [%i[pointer buffer buffer], :void],
     SSL_get0_alpn_selected: [%i[pointer buffer buffer], :void],
     SSL_export_keying_material: [%i[pointer buffer size_t buffer size_t buffer size_t int], :int],
-    SSL_get0_group_name: [%i[pointer], :string]
+    SSL_get0_group_name: [%i[pointer], :string],
+    SSL_get_event_timeout: [%i[pointer buffer buffer], :int],
+    SSL_handle_events: [%i[pointer], :int],
+    SSL_get_selected_srtp_profile: [%i[pointer], :pointer],
+    SSL_SESSION_up_ref: [%i[pointer], :int],
+    X509_check_private_key: [%i[pointer pointer], :int],
+    BIO_int_ctrl: [%i[pointer int long int], :long],
+    BIO_get_new_index: [[], :int],
+    BIO_meth_new: [%i[int string], :pointer],
+    BIO_meth_set_write: [%i[pointer pointer], :int],
+    BIO_meth_set_read: [%i[pointer pointer], :int],
+    BIO_meth_set_ctrl: [%i[pointer pointer], :int],
+    BIO_set_data: [%i[pointer pointer], :void],
+    BIO_get_data: [%i[pointer], :pointer],
+    BIO_set_init: [%i[pointer int], :void],
+    BIO_set_flags: [%i[pointer int], :void],
+    BIO_clear_flags: [%i[pointer int], :void]
   )
   Lib.attach(:SSL_connect, %i[pointer], :int, errno: true, as: :SSL_connect_errno)
   Lib.attach(:SSL_accept, %i[pointer], :int, errno: true, as: :SSL_accept_errno)
   Lib.attach(:SSL_read, %i[pointer buffer int], :int, errno: true, as: :SSL_read_errno)
   Lib.attach(:SSL_write, %i[pointer buffer int], :int, errno: true, as: :SSL_write_errno)
+  Lib.attach(:SSL_shutdown, %i[pointer], :int, errno: true, as: :SSL_shutdown_errno)
 
   module Lib
     CRYPTO_EX_INDEX_SSL = 0 # crypto.h
     CRYPTO_EX_INDEX_SSL_CTX = 1
     SSL_CTRL_EXTRA_CHAIN_CERT = 14 # ssl.h
+    SSL_CTRL_SET_MTU = 17
     SSL_CTRL_SESS_NUMBER = 20
     SSL_CTRL_SESS_CONNECT = 21
     SSL_CTRL_SESS_CONNECT_GOOD = 22
@@ -140,9 +163,25 @@ module OpenSSL
     TLSEXT_NAMETYPE_host_name = 0
     SSL_CB_HANDSHAKE_START = 0x10 # ssl.h
     X509_V_ERR_HOSTNAME_MISMATCH = 62 # x509_vfy.h
+    BIO_TYPE_SOURCE_SINK = 0x0400 # bio.h
+    BIO_C_SET_FD = 104
+    BIO_NOCLOSE = 0
+    BIO_FLAGS_READ = 0x01
+    BIO_FLAGS_WRITE = 0x02
+    BIO_FLAGS_RWS = 0x07
+    BIO_FLAGS_SHOULD_RETRY = 0x08
+    BIO_FLAGS_IN_EOF = 0x800
 
-    # ERR_GET_LIB (err.h).
-    def self.ERR_GET_LIB(code) = code & ERR_SYSTEM_FLAG == 0 ? (code >> 23) & 0xff : 2
+    # BIO_clear_retry_flags, BIO_set_retry_read and BIO_set_retry_write
+    # (bio.h).
+    def self.BIO_clear_retry_flags(bio) = BIO_clear_flags(bio, BIO_FLAGS_RWS | BIO_FLAGS_SHOULD_RETRY)
+
+    def self.BIO_set_retry_read(bio) = BIO_set_flags(bio, BIO_FLAGS_READ | BIO_FLAGS_SHOULD_RETRY)
+
+    def self.BIO_set_retry_write(bio) = BIO_set_flags(bio, BIO_FLAGS_WRITE | BIO_FLAGS_SHOULD_RETRY)
+
+    # BIO_set_fd (bio.h).
+    def self.BIO_set_fd(bio, fd, close) = BIO_int_ctrl(bio, BIO_C_SET_FD, close, fd)
 
     %i[SSL_CTX_set_mode SSL_CTX_set_dh_auto].zip([SSL_CTRL_MODE, SSL_CTRL_SET_DH_AUTO]).each do |name, ctrl|
       define_singleton_method(name, &Ractor.make_shareable(proc { |ctx, value| SSL_CTX_ctrl(ctx, ctrl, value, nil) }))
@@ -180,24 +219,28 @@ module OpenSSL
     SSLCTX_EX_PTR_INDEX = Lib.CRYPTO_get_ex_new_index(Lib::CRYPTO_EX_INDEX_SSL_CTX, 0, "ossl_sslctx_ex_ptr_idx", nil, nil, nil)
     raise error(RuntimeError, "SSL_CTX_get_ex_new_index") if SSLCTX_EX_PTR_INDEX.negative?
 
-    SSL_CTX = DataType.new("OpenSSL/SSL/CTX", SSL::SSLContext, :SSL_CTX_free, alloc: lambda { |context|
-      ctx = Lib.SSL_CTX_new(Lib.TLS_method)
-      raise Ossl.error(SSL::SSLError, "SSL_CTX_new") if ctx.zero?
-
-      Lib.SSL_CTX_set_mode(ctx, Lib::SSL_MODE_ENABLE_PARTIAL_WRITE | Lib::SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER | Lib::SSL_MODE_RELEASE_BUFFERS)
-      Lib.SSL_CTX_set_dh_auto(ctx, 1)
-      Lib.SSL_CTX_set_ex_data(ctx, SSLCTX_EX_PTR_INDEX, Ossl.reference(context))
-      ctx
-    })
+    SSL_CTX = DataType.new("OpenSSL/SSL/CTX", SSL::SSLContext, :SSL_CTX_free, alloc: ->(context) { Ossl.sslctx_new(context, Lib.TLS_method) })
     SSL_CONNECTION = DataType.new("OpenSSL/SSL", OpenSSL::SSL::SSLSocket, :SSL_free, [RuntimeError, "SSL is not initialized"])
 
     # parse_proto_version's table.
     PROTOCOL_VERSIONS = [
       ["SSL2", 0x0200], ["SSL3", 0x0300], ["TLS1", 0x0301],
-      ["TLS1_1", 0x0302], ["TLS1_2", 0x0303], ["TLS1_3", 0x0304]
+      ["TLS1_1", 0x0302], ["TLS1_2", 0x0303], ["TLS1_3", 0x0304],
+      ["DTLS1", 0xfeff], ["DTLS1_2", 0xfefd]
     ].freeze
 
     class << self
+      # sslctx_alloc: a new SSL_CTX for `context`, of `method`'s protocols.
+      def sslctx_new(context, method)
+        ctx = Lib.SSL_CTX_new(method)
+        raise error(SSL::SSLError, "SSL_CTX_new") if ctx.zero?
+
+        Lib.SSL_CTX_set_mode(ctx, Lib::SSL_MODE_ENABLE_PARTIAL_WRITE | Lib::SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER | Lib::SSL_MODE_RELEASE_BUFFERS)
+        Lib.SSL_CTX_set_dh_auto(ctx, 1)
+        Lib.SSL_CTX_set_ex_data(ctx, SSLCTX_EX_PTR_INDEX, reference(context))
+        ctx
+      end
+
       # GetSSL.
       def ssl(object) = SSL_CONNECTION.fetch(object)
 
@@ -206,9 +249,35 @@ module OpenSSL
 
       def context_of(socket) = socket.instance_variable_get(:@context)
 
-      # What a callback raised, which the SSL call it ran under raises once
-      # the library returns.
-      def callback_failed(socket, exception) = Native.hidden_set(socket, :callback_state, exception)
+      # ossl_ssl_get_io: what the SSLSocket reads and writes: an IO, or
+      # an object with read_nonblock and write_nonblock.
+      def ssl_io(socket) = Native.hidden_get(socket, :io)
+
+      # ssl_cb_call: what `yield`, a callback's Ruby code, returns, or
+      # `failure` when it raises, or when a callback before it did. The SSL
+      # call that the callback runs under raises the exception once the
+      # library returns.
+      def ssl_callback(ssl, failure)
+        return failure if callback_state
+
+        errors = save_errors
+        begin
+          yield
+        rescue Exception => e
+          self.callback_state = e
+          failure
+        ensure
+          ssl_unset_closed_fd(ssl)
+          restore_errors(errors)
+        end
+      end
+
+      # ssl_unset_fd_if_closed: once a callback closes the IO, the library
+      # reads and writes no descriptor, as another file may have its number.
+      def ssl_unset_closed_fd(ssl)
+        io = ssl_io(ssl_socket(ssl))
+        Lib.BIO_set_fd(Lib.SSL_get_rbio(ssl), -1, Lib::BIO_NOCLOSE) if io.is_a?(IO) && IO_CLOSED.bind_call(io)
+      end
 
       # ossl_ssl_verify_callback.
       def ssl_verify(ok, ctx)
@@ -217,18 +286,17 @@ module OpenSSL
         context = context_of(socket)
         callback = context.instance_variable_get(:@verify_callback)
         if ok != 0 && context.instance_variable_get(:@verify_hostname) && Lib.SSL_is_server(ssl).zero? && Lib.X509_STORE_CTX_get_error_depth(ctx).zero?
-          begin
-            identity = verify_certificate_identity(socket, ctx)
-          rescue Exception => e
-            callback_failed(socket, e)
-            return 0
-          end
+          identity = ssl_callback(ssl, :failed) { verify_certificate_identity(socket, ctx) }
+          return 0 if identity == :failed
+
           unless identity == true
             ok = 0
             Lib.X509_STORE_CTX_set_error(ctx, Lib::X509_V_ERR_HOSTNAME_MISMATCH)
           end
         end
-        verify_cb_call(callback, ok, ctx)
+        answer = verify_cb_call(callback, ok, ctx)
+        ssl_unset_closed_fd(ssl)
+        answer
       end
 
       # call_verify_certificate_identity.
@@ -243,107 +311,98 @@ module OpenSSL
       end
 
       # ossl_client_cert_cb: the certificate and key the context's
-      # client_cert_cb gives, each with a reference of its own.
+      # client_cert_cb gives, each with a reference of its own; 0 when it
+      # gives none, and -1, which stops the handshake, when it raises.
       def client_cert(ssl, x509_out, pkey_out)
-        socket = ssl_socket(ssl)
-        pair = begin
+        ssl_callback(ssl, -1) do
+          socket = ssl_socket(ssl)
           callback = context_of(socket).instance_variable_get(:@client_cert_cb)
-          if callback.nil?
-            nil
-          else
-            answer = callback.call(socket)
-            check_array(answer)
-            certificate, key = answer
-            x509(certificate)
-            private_pkey(key)
-            [certificate, key]
-          end
-        rescue Exception
-          nil
-        end
-        return 0 if pair.nil?
+          answer = callback&.call(socket)
+          next 0 if answer.nil?
 
-        Lib.write(x509_out, [dup_x509(pair[0])].pack("J"))
-        Lib.write(pkey_out, [dup_pkey(pair[1])].pack("J"))
-        1
+          pair = Array.try_convert(answer)
+          raise TypeError, "client_cert_cb must return either nil or [cert, key]" if pair.nil? || pair.size != 2
+
+          x509 = x509(pair[0])
+          pkey = private_pkey(pair[1])
+          raise error(OpenSSL::SSL::SSLError, "X509_check_private_key") if Lib.X509_check_private_key(x509, pkey).zero?
+
+          Lib.write(x509_out, [dup_x509(pair[0])].pack("J"))
+          Lib.write(pkey_out, [dup_pkey(pair[1])].pack("J"))
+          1
+        end
       end
 
       # ossl_tmp_dh_callback: the DH the context's tmp_dh_callback gives.
       def tmp_dh(ssl, is_export, keylength)
-        socket = ssl_socket(ssl)
-        callback = context_of(socket).instance_variable_get(:@tmp_dh_callback)
-        return 0 if callback.nil?
+        ssl_callback(ssl, 0) do
+          socket = ssl_socket(ssl)
+          callback = context_of(socket).instance_variable_get(:@tmp_dh_callback)
+          next 0 if callback.nil?
 
-        dh = Lib.EVP_PKEY_get0_DH(pkey(callback.call(socket, is_export, keylength)))
-        clear_error if dh.zero?
-        dh
-      rescue Exception => e
-        callback_failed(socket, e)
-        0
+          dh = Lib.EVP_PKEY_get0_DH(pkey(callback.call(socket, is_export, keylength)))
+          clear_error if dh.zero?
+          dh
+        end
       end
 
       # ossl_sslctx_session_get_cb.
       def session_get(ssl, buffer, length, copy)
-        socket = ssl_socket(ssl)
-        session = begin
-          callback = socket.__send__(:session_get_cb)
-          callback&.call([socket, Lib.read(buffer, length)])
-        rescue Exception => e
-          callback_failed(socket, e)
-          return 0
+        address = ssl_callback(ssl, 0) do
+          socket = ssl_socket(ssl)
+          callback = context_of(socket).instance_variable_get(:@session_get_cb)
+          session = callback&.call([socket, Lib.read(buffer, length)])
+          session.instance_of?(OpenSSL::SSL::Session) ? SSL_SESSION.fetch(session) : 0
         end
-        return 0 unless session.instance_of?(OpenSSL::SSL::Session)
-
-        address = SSL_SESSION.fetch(session)
-        Lib.write(copy, [1].pack("l"))
+        Lib.write(copy, [1].pack("l")) unless address.zero?
         address
       end
 
       # ossl_sslctx_session_new_cb.
       def session_new(ssl, session)
-        socket = ssl_socket(ssl)
-        session = ssl_session_new(session)
-        begin
-          socket.__send__(:session_new_cb)&.call([socket, session])
-        rescue Exception => e
-          callback_failed(socket, e)
+        ssl_callback(ssl, nil) do
+          socket = ssl_socket(ssl)
+          context_of(socket).instance_variable_get(:@session_new_cb)&.call([socket, ssl_session_new(session)])
         end
         0
       end
 
       # ossl_sslctx_keylog_cb.
       def keylog(ssl, line)
-        socket = ssl_socket(ssl)
-        callback = context_of(socket).instance_variable_get(:@keylog_cb)
-        callback&.call(socket, Lib.string(line))
-        0
-      rescue Exception => e
-        callback_failed(socket, e)
+        ssl_callback(ssl, nil) do
+          socket = ssl_socket(ssl)
+          context_of(socket).instance_variable_get(:@keylog_cb)&.call(socket, Lib.string(line))
+        end
         0
       end
 
       # ossl_sslctx_session_remove_cb: nothing once the context itself is
-      # gone, as while the collector frees it.
+      # gone, as while the collector frees it. What the callback raises is
+      # lost (ossl_suppress).
       def session_remove(ctx, session)
         context = dereference(Lib.SSL_CTX_get_ex_data(ctx, SSLCTX_EX_PTR_INDEX))
         return 0 if context.nil?
 
-        session = ssl_session_new(session)
+        errors = save_errors
+        state = callback_end
         begin
-          context.instance_variable_get(:@session_remove_cb)&.call([context, session])
+          context.instance_variable_get(:@session_remove_cb)&.call([context, ssl_session_new(session)])
         rescue Exception
           nil
+        ensure
+          self.callback_state = state
+          restore_errors(errors)
         end
         0
       end
 
       # ssl_servername_cb.
       def servername(ssl, _alert, _arg)
-        name = Lib.SSL_get_servername(ssl, Lib::TLSEXT_NAMETYPE_host_name)
-        return Lib::SSL_TLSEXT_ERR_OK if name.nil?
+        ssl_callback(ssl, Lib::SSL_TLSEXT_ERR_ALERT_FATAL) do
+          name = Lib.SSL_get_servername(ssl, Lib::TLSEXT_NAMETYPE_host_name)
+          next Lib::SSL_TLSEXT_ERR_OK if name.nil?
 
-        socket = ssl_socket(ssl)
-        begin
+          socket = ssl_socket(ssl)
           callback = context_of(socket).instance_variable_get(:@servername_cb)
           answer = callback.call([socket, name])
           if answer.is_a?(OpenSSL::SSL::SSLContext)
@@ -355,20 +414,18 @@ module OpenSSL
             raise error(ArgumentError, "servername_cb must return an OpenSSL::SSL::SSLContext object or nil")
           end
           Lib::SSL_TLSEXT_ERR_OK
-        rescue Exception => e
-          callback_failed(socket, e)
-          Lib::SSL_TLSEXT_ERR_ALERT_FATAL
         end
       end
 
       # ssl_info_cb: a server's renegotiation_cb at the start of each
-      # handshake. What it raises leaves through the SSL call, as the C
-      # extension lets it.
+      # handshake.
       def ssl_info(ssl, where, _value)
-        return 0 unless !Lib.SSL_is_server(ssl).zero? && where & Lib::SSL_CB_HANDSHAKE_START != 0
+        return 0 unless where & Lib::SSL_CB_HANDSHAKE_START != 0 && !Lib.SSL_is_server(ssl).zero?
 
-        socket = ssl_socket(ssl)
-        context_of(socket).instance_variable_get(:@renegotiation_cb)&.call(socket)
+        ssl_callback(ssl, nil) do
+          socket = ssl_socket(ssl)
+          context_of(socket).instance_variable_get(:@renegotiation_cb)&.call(socket)
+        end
         0
       end
 
@@ -396,8 +453,7 @@ module OpenSSL
       # those the peer offers, which stays alive on the socket while the
       # library reads it.
       def select_protocol(ssl, ivar, out, outlen, input, input_length, arg)
-        socket = ssl_socket(ssl)
-        begin
+        selected = ssl_callback(ssl, nil) do
           callback = dereference(arg).instance_variable_get(ivar)
           offered = Lib.read(input, input_length)
           protocols = []
@@ -409,11 +465,12 @@ module OpenSSL
           end
           selected = string_value(callback.call(protocols))
           raise error(OpenSSL::SSL::SSLError, "Selected protocol name must have length 1..255") unless selected.bytesize.between?(1, 255)
-        rescue Exception => e
-          callback_failed(socket, e)
-          return Lib::SSL_TLSEXT_ERR_ALERT_FATAL
+
+          selected
         end
-        Native.hidden_set(socket, :selected_protocol, selected)
+        return Lib::SSL_TLSEXT_ERR_ALERT_FATAL if selected.nil?
+
+        Native.hidden_set(ssl_socket(ssl), :selected_protocol, selected)
         Lib.write(out, [Native.address(selected)].pack("J"))
         Lib.write(outlen, [selected.bytesize].pack("C"))
         Lib::SSL_TLSEXT_ERR_OK
@@ -431,12 +488,25 @@ module OpenSSL
           Lib.SSL_CTX_set_dh_auto(ctx, 0)
         end
         Lib.SSL_CTX_set_post_handshake_auth(ctx, 1)
+        ca_file = ivar.(:@ca_file)
+        ca_path = ivar.(:@ca_path)
         store = ivar.(:@cert_store)
         unless store.nil?
           x509store = x509store(store)
           Lib.SSL_CTX_set_cert_store(ctx, x509store)
           Lib.X509_STORE_up_ref(x509store)
+          unless ca_file.nil? && ca_path.nil?
+            warn("setting ca_file or ca_path together with cert_store is deprecated; " \
+                 "use OpenSSL::X509::Store#add_file or #add_path on the cert_store instead")
+          end
         end
+        ca_file = string_value(ca_file) unless ca_file.nil?
+        ca_path = string_value(ca_path) unless ca_path.nil?
+        ca_file = cstring_value(ca_file) unless ca_file.nil?
+        ca_path = cstring_value(ca_path) unless ca_path.nil?
+        raise error(OpenSSL::SSL::SSLError, "SSL_CTX_load_verify_file") if ca_file && Lib.SSL_CTX_load_verify_file(ctx, ca_file).zero?
+        raise error(OpenSSL::SSL::SSLError, "SSL_CTX_load_verify_dir") if ca_path && Lib.SSL_CTX_load_verify_dir(ctx, ca_path).zero?
+
         extra = ivar.(:@extra_chain_cert)
         extra&.each do |certificate|
           x509 = dup_x509(certificate)
@@ -460,13 +530,6 @@ module OpenSSL
             raise error(OpenSSL::SSL::SSLError, "SSL_CTX_add_client_CA") if Lib.SSL_CTX_add_client_CA(ctx, x509(ca)).zero?
           end
         end
-        ca_file = ivar.(:@ca_file)
-        ca_file = cstring_value(ca_file) unless ca_file.nil?
-        ca_path = ivar.(:@ca_path)
-        ca_path = cstring_value(ca_path) unless ca_path.nil?
-        raise error(OpenSSL::SSL::SSLError, "SSL_CTX_load_verify_file") if ca_file && Lib.SSL_CTX_load_verify_file(ctx, ca_file).zero?
-        raise error(OpenSSL::SSL::SSLError, "SSL_CTX_load_verify_dir") if ca_path && Lib.SSL_CTX_load_verify_dir(ctx, ca_path).zero?
-
         verify_mode = ivar.(:@verify_mode)
         Lib.SSL_CTX_set_verify(ctx, verify_mode.nil? ? 0 : int(verify_mode), SSL_VERIFY_CB)
         Lib.SSL_CTX_set_client_cert_cb(ctx, CLIENT_CERT_CB) if ivar.(:@client_cert_cb)
@@ -474,6 +537,7 @@ module OpenSSL
         Lib.SSL_CTX_set_timeout(ctx, long(timeout)) unless timeout.nil?
         depth = ivar.(:@verify_depth)
         Lib.SSL_CTX_set_verify_depth(ctx, int(depth)) unless depth.nil?
+        Lib.SSL_CTX_set_info_callback(ctx, INFO_CB) unless ivar.(:@renegotiation_cb).nil?
         protocols = ivar.(:@npn_protocols)
         unless protocols.nil?
           Native.hidden_set(context, :npn_protocols_encoded, encode_npn_protocols(protocols))
@@ -500,6 +564,19 @@ module OpenSSL
         true
       end
 
+      # get_cert_and_key: the X509 and EVP_PKEY of a certificate and its
+      # private key.
+      def certificate_and_key(cert, key)
+        x509 = x509(cert)
+        pkey = private_pkey(key)
+        public_key = Lib.X509_get_pubkey(x509)
+        Lib.EVP_PKEY_free(public_key) unless public_key.zero?
+        raise ArgumentError, "certificate does not contain public key" if public_key.zero?
+        raise ArgumentError, "public key mismatch" if Lib.EVP_PKEY_eq(public_key, pkey) != 1
+
+        [x509, pkey]
+      end
+
       # parse_proto_version.
       def proto_version(value)
         return 0 if value.nil?
@@ -507,7 +584,7 @@ module OpenSSL
 
         value = value.to_s if value.is_a?(Symbol)
         text = string_value(value)
-        PROTOCOL_VERSIONS.each { |name, version| return version if name.start_with?(text) }
+        PROTOCOL_VERSIONS.each { |name, version| return version if name == text }
         raise ArgumentError, "unrecognized version #{text.inspect}"
       end
 
@@ -533,29 +610,135 @@ module OpenSSL
         ssl = ssl(socket)
         return true if ssl_started?(ssl)
 
-        io = socket.instance_variable_get(:@io)
-        raise IOError, "uninitialized stream" unless io.is_a?(IO)
-        raise IOError, "closed stream" if io.closed?
+        io = ssl_io(socket)
+        if io.is_a?(IO)
+          fd = IO_FILENO.bind_call(io)
+          # rb_io_check_readable, rb_io_check_writable, rb_io_set_nonblock.
+          flags = IO_FCNTL.bind_call(io, F_GETFL)
+          raise IOError, "not opened for reading" if flags & File::WRONLY != 0
+          raise IOError, "not opened for writing" if flags & File::RDWR == 0
 
-        raise error(OpenSSL::SSL::SSLError, "SSL_set_fd") if Lib.SSL_set_fd(ssl, io.fileno).zero?
+          IO_FCNTL.bind_call(io, F_SETFL, flags | File::NONBLOCK) if flags & File::NONBLOCK == 0
+          raise error(OpenSSL::SSL::SSLError, "SSL_set_fd") if Lib.SSL_set_fd(ssl, fd).zero?
+        else
+          Native.hidden_set(socket, :bio_rbuf, "".b)
+          Native.hidden_set(socket, :bio_wbuf, "".b)
+          bio = Lib.BIO_new(IO_BIO_METHOD)
+          raise error(OpenSSLError, "BIO_new") if bio.zero?
 
+          Lib.BIO_set_data(bio, ssl)
+          Lib.BIO_set_init(bio, 1)
+          Lib.SSL_set_bio(ssl, bio, bio)
+        end
         true
       end
 
-      # A callback's exception, raised once the SSL call returns.
-      def raise_callback_state(socket, keep: false)
-        state = Native.hidden_get(socket, :callback_state)
-        return if state.nil?
+      # ssl_call_begin and ssl_call_end around `yield`, an SSL call that
+      # returns its answer and errno: raises what a callback under it
+      # raised. An object that is no IO leaves no errno.
+      def ssl_call(socket)
+        io = ssl_io(socket)
+        IO_FILENO.bind_call(io) if io.is_a?(IO)
+        callback_begin
+        raise error(OpenSSL::SSL::SSLError, "SSL call reentered") if Native.hidden_get(socket, :in_use)
 
-        Native.hidden_set(socket, :callback_state, nil) unless keep
-        clear_error
-        raise state
+        Native.hidden_set(socket, :in_use, true)
+        begin
+          answer, errno = yield
+        ensure
+          Native.hidden_set(socket, :in_use, nil)
+        end
+        state = callback_end
+        if state
+          clear_error
+          raise state
+        end
+        [answer, io.is_a?(IO) ? errno : 0]
+      end
+
+      # bio_call: `yield`, which reads or writes the object under the
+      # SSLSocket: its answer, or -1 when it raises. With an exception of a
+      # callback pending, as when the library sends an alert about it, that
+      # exception is the one being handled meanwhile.
+      def bio_call(bio)
+        socket = ssl_socket(Lib.BIO_get_data(bio))
+        Lib.BIO_clear_retry_flags(bio)
+        errors = save_errors
+        pending = callback_end
+        begin
+          if pending
+            begin
+              raise pending
+            rescue StandardError
+              yield socket, ssl_io(socket)
+            end
+          else
+            yield socket, ssl_io(socket)
+          end
+        rescue Exception => e
+          self.callback_state = e
+          -1
+        else
+          self.callback_state = pending
+        ensure
+          restore_errors(errors)
+        end
+      end
+
+      # bio_bwrite.
+      def bio_write(bio, data, length)
+        bio_call(bio) do |socket, io|
+          buffer = Native.hidden_get(socket, :bio_wbuf).replace(Lib.read(data, length))
+          case answer = io.__send__(:write_nonblock, buffer, exception: false)
+          when Integer
+            written = int(answer)
+            raise TypeError, "write_nonblock wrote too much data" unless written.between?(0, length)
+
+            written
+          else bio_wait(bio, answer, "write_nonblock must return an Integer, :wait_readable, or :wait_writable")
+          end
+        end
+      end
+
+      # bio_bread.
+      def bio_read(bio, data, length)
+        bio_call(bio) do |socket, io|
+          case answer = io.__send__(:read_nonblock, length, Native.hidden_get(socket, :bio_rbuf), exception: false)
+          when String
+            raise TypeError, "read_nonblock returned too much data" if answer.bytesize > length
+
+            Lib.write(data, answer)
+            answer.bytesize
+          when nil
+            Lib.BIO_set_flags(bio, Lib::BIO_FLAGS_IN_EOF) if BIO_KEEPS_EOF
+            0
+          else bio_wait(bio, answer, "read_nonblock must return a String, nil, :wait_readable, or :wait_writable")
+          end
+        end
+      end
+
+      # What the object waits for, as the BIO's flags.
+      def bio_wait(bio, answer, message)
+        if answer == :wait_readable then Lib.BIO_set_retry_read(bio)
+        elsif answer == :wait_writable then Lib.BIO_set_retry_write(bio)
+        else raise TypeError, message
+        end
+        -1
+      end
+
+      # bio_ctrl.
+      def bio_control(bio, command)
+        case command
+        when Lib::BIO_CTRL_EOF then BIO_KEEPS_EOF && !Lib.BIO_test_flags(bio, Lib::BIO_FLAGS_IN_EOF).zero? ? 1 : 0
+        when Lib::BIO_CTRL_FLUSH then 1
+        else 0
+        end
       end
 
       # peeraddr_ip_str.
       def peer_ip(io)
-        io.remote_address.inspect_sockaddr
-      rescue SystemCallError
+        io.__send__(:remote_address).__send__(:inspect_sockaddr)
+      rescue StandardError
         "(null)"
       end
 
@@ -563,12 +746,9 @@ module OpenSSL
       # handshake is done, or what it waits for; SSLSocket#connect and
       # #accept wait and call again.
       def start_ssl(socket, function, name)
-        Native.hidden_set(socket, :callback_state, nil)
         ssl = ssl(socket)
-        io = socket.instance_variable_get(:@io)
         loop do
-          answer, errno = Lib.public_send(function, ssl)
-          raise_callback_state(socket, keep: true)
+          answer, errno = ssl_call(socket) { Lib.public_send(function, ssl) }
           code = Lib.SSL_get_error(ssl, answer)
           case code
           when Lib::SSL_ERROR_NONE then return socket
@@ -593,7 +773,7 @@ module OpenSSL
           end
           raise error(OpenSSL::SSL::SSLError,
                       "#{name}#{" SYSCALL" if code == Lib::SSL_ERROR_SYSCALL} returned=#{code} errno=#{errno} " \
-                      "peeraddr=#{peer_ip(io)} state=#{Lib.SSL_state_string_long(ssl)}#{append}")
+                      "peeraddr=#{peer_ip(ssl_io(socket))} state=#{Lib.SSL_state_string_long(ssl)}#{append}")
         end
       end
 
@@ -605,13 +785,14 @@ module OpenSSL
         raise OpenSSL::SSL::SSLError, "SSL session is not started yet" unless ssl_started?(ssl)
 
         length = int(length)
+        raise ArgumentError, "negative length #{length} given" if length.negative?
+
         buffer = string_value(buffer)
         check_frozen(buffer)
         return buffer.clear if length.zero?
 
         out = Lib.buffer(length)
-        count, errno = Lib.SSL_read_errno(ssl, out, length)
-        raise_callback_state(socket)
+        count, errno = ssl_call(socket) { Lib.SSL_read_errno(ssl, out, length) }
         case Lib.SSL_get_error(ssl, count)
         when Lib::SSL_ERROR_NONE then buffer.replace(out.byteslice(0, count).force_encoding(buffer.encoding))
         when Lib::SSL_ERROR_ZERO_RETURN then nil
@@ -638,13 +819,12 @@ module OpenSSL
         ssl = ssl(socket)
         raise OpenSSL::SSL::SSLError, "SSL session is not started yet" unless ssl_started?(ssl)
 
-        data = string_value(data)
+        data = data.is_a?(String) ? data : "#{data}"
         length = int(data.bytesize)
         return 0 if length.zero?
 
         loop do
-          written, errno = Lib.SSL_write_errno(ssl, data, length)
-          raise_callback_state(socket)
+          written, errno = ssl_call(socket) { Lib.SSL_write_errno(ssl, data, length) }
           case Lib.SSL_get_error(ssl, written)
           when Lib::SSL_ERROR_NONE then return written
           when Lib::SSL_ERROR_WANT_WRITE then return :wait_writable
@@ -692,6 +872,15 @@ module OpenSSL
     end
 
     OBJECT_FREEZE = Object.instance_method(:freeze)
+    IO_FILENO = IO.instance_method(:fileno)
+    IO_CLOSED = IO.instance_method(:closed?)
+    IO_FCNTL = IO.instance_method(:fcntl)
+    F_GETFL = 3 # fcntl.h
+    F_SETFL = 4
+
+    # Whether a BIO tells the library itself that it is at its end, as
+    # before OpenSSL 4.
+    BIO_KEEPS_EOF = Lib.OpenSSL_version_num < 0x40000000
 
     SSL_VERIFY_CB = Lib.callback { |ok, ctx| ssl_verify(Lib::RETURNS[:int].(ok), ctx) }
     CLIENT_CERT_CB = Lib.callback { |ssl, x509, pkey| client_cert(ssl, x509, pkey) }
@@ -709,6 +898,18 @@ module OpenSSL
     ALPN_SELECT_CB = Lib.callback do |ssl, out, outlen, input, input_length, arg|
       select_protocol(ssl, :@alpn_select_cb, out, outlen, input, Lib::RETURNS[:uint].(input_length), arg)
     end
+
+    # ossl_ssl_bio_meth: the BIO of an SSLSocket over an object that is no
+    # IO.
+    index = Lib.BIO_get_new_index
+    raise "BIO_get_new_index" if index.negative?
+
+    IO_BIO_METHOD = Lib.BIO_meth_new(Lib::BIO_TYPE_SOURCE_SINK | index, "Ruby IO-like object")
+    raise "BIO_meth_new" if IO_BIO_METHOD.zero?
+
+    Lib.BIO_meth_set_write(IO_BIO_METHOD, Lib.callback { |bio, data, length| bio_write(bio, data, Lib::RETURNS[:int].(length)) })
+    Lib.BIO_meth_set_read(IO_BIO_METHOD, Lib.callback { |bio, data, length| bio_read(bio, data, Lib::RETURNS[:int].(length)) })
+    Lib.BIO_meth_set_ctrl(IO_BIO_METHOD, Lib.callback { |bio, command| bio_control(bio, Lib::RETURNS[:int].(command)) })
   end
 
   module SSL
@@ -811,6 +1012,23 @@ module OpenSSL
       end
       alias ecdh_curves= groups=
 
+      if Lib.respond_to?(:SSL_get_event_timeout)
+        def self.dtls
+          context = Native.allocate(self)
+          Ossl::SSL_CTX.set(context, Ossl.sslctx_new(context, Lib.DTLS_method))
+          context.__send__(:initialize)
+          context
+        end
+
+        def srtp_profiles=(profiles)
+          Ossl.check_frozen(self)
+          ctx = Ossl::SSL_CTX.get(self)
+          raise Ossl.error(SSLError, "SSL_CTX_set_tlsext_use_srtp") unless Lib.SSL_CTX_set_tlsext_use_srtp(ctx, Ossl.cstring_value(profiles)).zero?
+
+          profiles
+        end
+      end
+
       def security_level = Lib.SSL_CTX_get_security_level(Ossl::SSL_CTX.get(self))
 
       def security_level=(level)
@@ -829,17 +1047,11 @@ module OpenSSL
 
         ctx = Ossl::SSL_CTX.get(self)
         Ossl.check_frozen(self)
-        x509 = Ossl.x509(cert)
-        pkey = Ossl.private_pkey(key)
-        public_key = Lib.X509_get_pubkey(x509)
-        Lib.EVP_PKEY_free(public_key) unless public_key.zero?
-        raise ArgumentError, "certificate does not contain public key" if public_key.zero?
-        raise ArgumentError, "public key mismatch" if Lib.EVP_PKEY_eq(public_key, pkey) != 1
-
+        x509, pkey = Ossl.certificate_and_key(cert, key)
         chain = rest.empty? ? nil : Ossl.x509_ary2sk(rest.first)
         failure = if Lib.SSL_CTX_use_certificate(ctx, x509).zero? then "SSL_CTX_use_certificate"
                   elsif Lib.SSL_CTX_use_PrivateKey(ctx, pkey).zero? then "SSL_CTX_use_PrivateKey"
-                  elsif chain && Lib.SSL_CTX_ctrl(ctx, Lib::SSL_CTRL_CHAIN, 0, chain).zero? then "SSL_CTX_set0_chain"
+                  elsif Lib.SSL_CTX_ctrl(ctx, Lib::SSL_CTRL_CHAIN, 0, chain).zero? then "SSL_CTX_set0_chain"
                   end
         if failure
           Ossl.free_x509_stack(chain)
@@ -887,7 +1099,7 @@ module OpenSSL
                   elsif time.instance_of?(Time) then Ossl.long(time.to_i)
                   else raise Ossl.error(ArgumentError, "arg must be Time or nil")
                   end
-        Lib.SSL_CTX_flush_sessions(ctx, seconds)
+        Lib.respond_to?(:SSL_CTX_flush_sessions_ex) ? Lib.SSL_CTX_flush_sessions_ex(ctx, seconds) : Lib.SSL_CTX_flush_sessions(ctx, seconds)
         self
       end
 
@@ -904,33 +1116,32 @@ module OpenSSL
 
     class SSLSocket
       def initialize(io, *rest, **options)
-        Ossl.want_uninitialized(self, Ossl::SSL_CONNECTION)
         raise ArgumentError, wrong_arity(rest.size + 1, 1..2) if rest.size > 1
 
         unknown = options.keys - [:sync_close]
         raise ArgumentError, "unknown keyword#{"s" if unknown.size > 1}: #{unknown.map(&:inspect).join(", ")}" unless unknown.empty?
 
+        Ossl.want_uninitialized(self, Ossl::SSL_CONNECTION)
         context = rest.empty? ? SSLContext.new : rest.first
         @sync_close = options[:sync_close] if options.key?(:sync_close)
         ctx = Ossl::SSL_CTX.get(context)
         @context = context
         Ossl.sslctx_setup(context)
-        io.nonblock = true if io.respond_to?(:nonblock=)
-        raise TypeError, "wrong argument type #{conversion_name(io)} (expected File)" unless io.is_a?(IO)
-
-        @io = io
+        Native.hidden_set(self, :io, io)
         ssl = Lib.SSL_new(ctx)
         raise Ossl.error(SSLError) if ssl.zero?
 
         Ossl::SSL_CONNECTION.set(self, ssl)
         Lib.SSL_set_ex_data(ssl, Ossl::SSL_EX_PTR_INDEX, Ossl.reference(self))
-        Lib.SSL_set_info_callback(ssl, Ossl::INFO_CB)
         super()
       end
 
       # As rb_undef_method, a second load of this file undefines nothing.
 
       undef_method :initialize_copy if private_method_defined?(:initialize_copy)
+
+      def io = Ossl.ssl_io(self)
+      alias to_io io
 
       # The handshake, read and write calls: one call each, which
       # openssl/ssl.rb's connect, accept, sysread and syswrite wait for
@@ -954,6 +1165,25 @@ module OpenSSL
       private def ssl_read(length, buffer) = Ossl.ssl_read(self, length, buffer)
 
       private def ssl_write(data) = Ossl.ssl_write(self, data)
+
+      def ssl_shutdown
+        ssl = Ossl.ssl(self)
+        raise SSLError, "SSL session is not started yet" unless Ossl.ssl_started?(ssl)
+
+        answer, errno = Ossl.ssl_call(self) { Lib.SSL_shutdown_errno(ssl) }
+        return answer if answer >= 0
+
+        case Lib.SSL_get_error(ssl, answer)
+        when Lib::SSL_ERROR_WANT_WRITE then return :wait_writable
+        when Lib::SSL_ERROR_WANT_READ then return :wait_readable
+        when Lib::SSL_ERROR_SYSCALL
+          unless errno.zero?
+            Ossl.clear_error
+            raise SystemCallError.new("SSL_shutdown", errno)
+          end
+        end
+        raise Ossl.error(SSLError, "SSL_shutdown")
+      end
 
       def cert
         certificate = Lib.SSL_get_certificate(Ossl.ssl(self))
@@ -1012,6 +1242,39 @@ module OpenSSL
         @hostname = hostname
       end
 
+      def min_version=(version)
+        ssl = Ossl.ssl(self)
+        number = Ossl.proto_version(version)
+        raise Ossl.error(SSLError, "SSL_set_min_proto_version") if Lib.SSL_ctrl(ssl, Lib::SSL_CTRL_SET_MIN_PROTO_VERSION, number, nil).zero?
+
+        version
+      end
+
+      def max_version=(version)
+        ssl = Ossl.ssl(self)
+        number = Ossl.proto_version(version)
+        raise Ossl.error(SSLError, "SSL_set_max_proto_version") if Lib.SSL_ctrl(ssl, Lib::SSL_CTRL_SET_MAX_PROTO_VERSION, number, nil).zero?
+
+        version
+      end
+
+      def add_certificate(cert, key, *rest)
+        ssl = Ossl.ssl(self)
+        raise ArgumentError, wrong_arity(rest.size + 2, 2..3) if rest.size > 1
+
+        x509, pkey = Ossl.certificate_and_key(cert, key)
+        chain = rest.empty? ? nil : Ossl.x509_ary2sk(rest.first)
+        failure = if Lib.SSL_use_certificate(ssl, x509).zero? then "SSL_use_certificate"
+                  elsif Lib.SSL_use_PrivateKey(ssl, pkey).zero? then "SSL_use_PrivateKey"
+                  elsif Lib.SSL_ctrl(ssl, Lib::SSL_CTRL_CHAIN, 0, chain).zero? then "SSL_set0_chain"
+                  end
+        if failure
+          Ossl.free_x509_stack(chain)
+          raise Ossl.error(SSLError, failure)
+        end
+        self
+      end
+
       def finished_message = Ossl.finished_message(Ossl.ssl(self), :SSL_get_finished)
 
       def peer_finished_message = Ossl.finished_message(Ossl.ssl(self), :SSL_get_peer_finished)
@@ -1048,16 +1311,40 @@ module OpenSSL
       if Lib.respond_to?(:SSL_get0_group_name)
         def group = Lib.SSL_get0_group_name(Ossl.ssl(self))
       end
+    end
 
-      private
+    if Lib.respond_to?(:SSL_get_event_timeout)
+      class DTLSSocket < SSLSocket
+        def mtu=(mtu)
+          ssl = Ossl.ssl(self)
+          raise Ossl.error(SSLError, "SSL_set_mtu") if Lib.SSL_ctrl(ssl, Lib::SSL_CTRL_SET_MTU, Ossl.long(mtu), nil).zero?
 
-      def stop
-        ssl = Ossl.ssl(self)
-        return nil unless Ossl.ssl_started?(ssl)
+          mtu
+        end
 
-        answer = Lib.SSL_shutdown(ssl)
-        Ossl.clear_error unless answer.zero? || answer == 1
-        nil
+        def event_timeout
+          time = Lib.buffer(16)
+          infinite = Lib.buffer(4)
+          raise Ossl.error(SSLError, "SSL_get_event_timeout") if Lib.SSL_get_event_timeout(Ossl.ssl(self), time, infinite).zero?
+          return nil unless infinite.unpack1("l").zero?
+
+          # struct timeval: tv_usec has 32 bits on macOS.
+          seconds, microseconds = time.unpack("ql")
+          seconds.to_f + (microseconds.to_f / 1_000_000.0)
+        end
+
+        def handle_events
+          ssl = Ossl.ssl(self)
+          answer, = Ossl.ssl_call(self) { Lib.SSL_handle_events(ssl) }
+          raise Ossl.error(SSLError, "SSL_handle_events") if answer.zero?
+
+          nil
+        end
+
+        def srtp_profile
+          profile = Lib.SSL_get_selected_srtp_profile(Ossl.ssl(self))
+          profile.zero? ? nil : Lib.string(Lib.read_pointer(profile))
+        end
       end
     end
   end

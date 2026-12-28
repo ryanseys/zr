@@ -32,7 +32,7 @@ false
 "AC"
 67
 "AC"
-#<IndexError: index 5 out of string>
+#<FrozenError: can't modify frozen String: "x">
 #<TypeError: no implicit conversion of nil into Integer>
 #<TypeError: no implicit conversion of nil into Integer>
 #<TypeError: no implicit conversion of Object into Integer>

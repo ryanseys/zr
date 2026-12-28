@@ -6,7 +6,7 @@ inject_sym: Enumerable#inject
 sum: Array#sum
 min_by: Enumerable#min_by Array#each
 hash_each: Hash#each
-struct_new: #<Class:Struct>#new Class#inherited BasicObject#singleton_method_added BasicObject#singleton_method_added BasicObject#singleton_method_added BasicObject#singleton_method_added BasicObject#singleton_method_added Module#method_added Module#method_added Struct#initialize
+struct_new: #<Class:Struct>#new BasicObject#singleton_method_added BasicObject#singleton_method_added BasicObject#singleton_method_added BasicObject#singleton_method_added BasicObject#singleton_method_added Module#method_added Module#method_added Class#inherited Struct#initialize
 puts_obj: BasicObject#initialize BasicObject#singleton_method_added IO#write
 array_join: Array#join Integer#to_s
 uniq: Array#uniq

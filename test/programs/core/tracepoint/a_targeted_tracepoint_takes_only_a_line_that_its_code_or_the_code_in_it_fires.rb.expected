@@ -3,7 +3,7 @@ line6: [6]
 line8: [8, 8]
 line10: [10]
 line11: [11]
-line15: ArgumentError: can not enable any hooks
+line15: []
 line4: ArgumentError: can not enable any hooks
 line12: ArgumentError: can not enable any hooks
 line13: :inner

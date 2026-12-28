@@ -1,0 +1,3 @@
+TypeError: already initialized Dir
+TypeError: already initialized Dir
+FrozenError: can't modify frozen Dir: #<Dir:.>

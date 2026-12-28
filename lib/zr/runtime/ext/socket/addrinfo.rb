@@ -41,6 +41,17 @@ class Addrinfo
     end
   end
 
+  # A dup has the other's fields already, as instance variables.
+  def initialize_copy(other)
+    super
+    fields = other.__send__(:fields)
+    return self if equal?(other) || fields[0].nil? || fields[0].equal?(@sockaddr)
+    raise TypeError, "already initialized socket address" unless @sockaddr.nil?
+
+    @sockaddr, @pfamily, @socktype, @protocol, @canonname, @inspectname = fields
+    self
+  end
+
   def afamily = family_of(sockaddr_bytes)
 
   def pfamily
@@ -65,7 +76,10 @@ class Addrinfo
 
   def to_sockaddr = sockaddr_bytes.dup
 
-  alias to_s to_sockaddr
+  def to_s
+    warn("Addrinfo#to_s has been deprecated since 1.9.2; Use #to_sockaddr instead", uplevel: 0, category: :deprecated)
+    sockaddr_bytes.dup
+  end
 
   def ip? = [Socket::AF_INET, Socket::AF_INET6].include?(afamily)
 
@@ -394,6 +408,11 @@ class Addrinfo
   end
 
   private
+
+  def fields
+    Primitive.attr! :hidden
+    [@sockaddr, @pfamily, @socktype, @protocol, @canonname, @inspectname]
+  end
 
   def assign(sockaddr, pfamily, socktype, protocol, canonname, inspectname)
     Primitive.attr! :hidden

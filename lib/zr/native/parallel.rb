@@ -255,11 +255,13 @@ module Zr
       RETIRE_BYTES = 1 << 30
 
       # Whether this worker, which had `began` bytes at its fork, has
-      # grown past RETIRE_BYTES. False where the system does not give the
-      # resident size.
+      # grown past RETIRE_BYTES. False where the system does not give a
+      # process's memory. The measure is `Resident.charged_to`: a resident
+      # size stops growing when macOS starts to swap, so a worker on the
+      # 7 GB runner did not retire, took 16 GB and was killed.
       #: (Integer? began) -> bool
       def retire?(began)
-        now = began && Resident.bytes_of(Process.pid)
+        now = began && Resident.charged_to(Process.pid)
         !now.nil? && !began.nil? && now - began > RETIRE_BYTES
       end
 
@@ -271,7 +273,7 @@ module Zr
       # takes the rest.
       #: [Item] (Array[Item] items, IO queue, ^(Item) -> untyped work) { (Integer, Integer, Float, untyped) -> void } -> void
       def answered(items, queue, work)
-        grown_from = Resident.bytes_of(Process.pid)
+        grown_from = Resident.charged_to(Process.pid)
         while (word = queue.read(4))
           i = word.unpack1("L") #: Integer
           began = Timing.now

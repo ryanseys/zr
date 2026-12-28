@@ -4,7 +4,7 @@
 [2, ["1.0", "1.0", "NaN", "0.5", "1.4142135623730951", "Infinity"]]
 [-2, ["1.0", "1.0", "NaN+NaN*i", "-0.5", "0.0+1.4142135623730951i", "Infinity"]]
 [1180591620717411303424, ["1.0", "1.0", "NaN", "8.470329472543003e-22", "34359738368.0", "Infinity"]]
-[0, 2, 0, 0]
+[0, 2, 0, ZeroDivisionError, "divided by 0"]
 [0, 0, 0, ZeroDivisionError, "divided by 0"]
 [3, 2, 0, ZeroDivisionError, "divided by 0"]
 [3, -1, [], RangeError, "Integer#pow() 1st argument cannot be negative when 2nd argument specified"]

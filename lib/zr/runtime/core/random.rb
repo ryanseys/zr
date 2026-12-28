@@ -678,6 +678,8 @@ class Array
       j = Random.send(:limited_for, random, i - 1)
       i -= 1
       raise RuntimeError, +"modified during shuffle" if Primitive.zr_ary_len_m(self) != len
+
+      Primitive.zr_frozen_error(self) if frozen?
       held = Primitive.zr_ary_aref1_m(self, i)
       Primitive.zr_ary_aset_at(self, i, Primitive.zr_ary_aref1_m(self, j))
       Primitive.zr_ary_aset_at(self, j, held)
@@ -700,6 +702,8 @@ class Array
     n = Primitive.zr_index_operand_m(n)
     raise ArgumentError, +"negative sample number" if n < 0
 
+    # ary_sample: the length after the conversion of n.
+    len = Primitive.zr_ary_len_m(self)
     n = len if n > len
     draws = []
     if n <= 10

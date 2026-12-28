@@ -1,23 +1,5 @@
 module Zr::Kern
-  # The parts of glibc that ruby behavior shows. qsort_r sets the order of
-  # equal elements in a sort, and its algorithm changed between releases
-  # (a merge sort, then introsort in 2.37 and 2.38, then a merge sort
-  # again). So the sort calls the qsort_r of the glibc that the program
-  # runs on, as ruby does, and the order is that ruby's on the same system.
-  #: (ptr, word) -> void
-  def zr_os_sort(st, n)
-    Libc.qsort_r(Sort[st].base, n, Sort[st].stride, Machine.addr(:zr_glibc_qsort_cmp), Machine.word(st))
-  end
-
-  # qsort_r calls this C-entry def with two records and the sort. A
-  # comparison that raises does not unwind through glibc's frames: it
-  # marks the sort failed, and each later comparison answers 0
-  # (zr_sort_cmp_values).
-  #: (ptr, ptr, ptr) -> i32
-  def zr_glibc_qsort_cmp(a, b, st)
-    Machine.gates_enter
-    Machine.i32(zr_sort_cmp_values(st, Machine.value(Machine.load64(a, 0)), Machine.value(Machine.load64(b, 0))))
-  end
+  # The parts of glibc that ruby behavior shows.
 
   # ruby_qsort: glibc's qsort_r takes C's comparator, `cmp(a, b, data)`,
   # as ruby gives it.

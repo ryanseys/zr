@@ -17,11 +17,16 @@ def e
   :outer
 end
 p e
-def f = (class << self; class << self; return :deep; end; end; :outer)
-p f
 def g = (class << self; def h = :h; end; :after)
 p [g, h]
-pr = proc { class << self; return 1; end }
-pr.call rescue p $!
 def mk = proc { class << self; return 2; end }
 begin; mk.call; rescue LocalJumpError => e; p [e.message, e.reason, e.exit_value]; end
+
+# With no method around it, or in a second body, the parser refuses it.
+["class << self; return 1; end", "proc { class << self; return 1; end }",
+ "def f = (class << self; class << self; return :deep; end; end; :outer)",
+ "def f; class << self; def g = 1; end; return 3; end; p f"].each do |text|
+  eval(text)
+rescue SyntaxError => e
+  p e.message[/Invalid .*/]
+end

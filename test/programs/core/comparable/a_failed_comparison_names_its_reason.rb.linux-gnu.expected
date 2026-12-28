@@ -1,4 +1,4 @@
-comparison of NilClass with 1 failed: comparator returned nil
+comparison of Integer with nil failed: comparator returned nil
 comparison of String with 3 failed: comparator returned nil
 comparison of String with 3 failed: comparator returned nil
 comparison of Integer with String failed: comparator returned nil

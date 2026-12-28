@@ -1,5 +1,5 @@
-[:sample1, []]
-[:sample2, []]
+[:sample1, RangeError, "random number too big 49"]
+[:sample2, RangeError, "random number too big 8"]
 [:values_at, [10001, 0]]
 [:slice_range, []]
 [:slice_step, []]

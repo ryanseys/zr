@@ -1,0 +1,11 @@
+"2.3.0"
+true
+"__END__\nrest"
+[[:float_out_of_range, "Float 1e-400 out of range", "1e-400"], [:void_statement, "possibly useless use of a literal in void context", "1e-400"]]
+[[:regexp_parse_error, "premature end of char-class: /[/"]]
+Prism::RegularExpressionNode
+[Prism::AssocSplatNode, Prism::AssocSplatNode]
+TypeError
+"wrong argument type Integer (expected String)"
+ArgumentError
+"unknown encoding name - none-such"

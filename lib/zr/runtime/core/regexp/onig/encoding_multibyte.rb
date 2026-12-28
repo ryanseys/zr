@@ -283,11 +283,11 @@ class Regexp
         def apply_all_case_fold(_flag, &block) = apply_all_case_fold_with_map(@folds, false, &block)
 
         def left_adjust_char_head(s, start, p, e)
-          return p if p <= start
+          return p if p >= e || p <= start
 
           q = p
           q -= 1 while !eucjp_lead?(s.getbyte(q)) && q > start
-          adjust_tail(p, q, precise_len(s, q, e))
+          adjust_tail(p, q, enclen(s, q, e))
         end
 
         # eucjp_islead
@@ -364,7 +364,7 @@ class Regexp
         def wide_word?(_code) = true
 
         def left_adjust_char_head(s, start, p, e)
-          return p if p <= start
+          return p if p >= e || p <= start
 
           q = p
           if @trail.getbyte(s.getbyte(q)) != 0
@@ -376,7 +376,7 @@ class Regexp
               end
             end
           end
-          adjust_tail(p, q, precise_len(s, q, e))
+          adjust_tail(p, q, enclen(s, q, e))
         end
 
         def allowed_reverse_match?(s, p, _e) = @trail.getbyte(s.getbyte(p)) == 0
@@ -394,7 +394,7 @@ class Regexp
         def code_to_mbc(code) = mb2_code_to_mbc(code)
 
         def left_adjust_char_head(s, start, p, e)
-          return p if p <= start
+          return p if p >= e || p <= start
 
           q = p
           if @trail.getbyte(s.getbyte(q)) != 0
@@ -423,7 +423,7 @@ class Regexp
         def code_to_mbc(code) = mb2_code_to_mbc(code)
 
         def left_adjust_char_head(s, start, p, e)
-          return p if p <= start
+          return p if p >= e || p <= start
 
           q = p
           q -= 1 while !euckr_lead?(s.getbyte(q)) && q > start
@@ -447,7 +447,7 @@ class Regexp
         def code_to_mbc(code) = mb4_code_to_mbc(code)
 
         def left_adjust_char_head(s, start, p, e)
-          return p if p <= start
+          return p if p >= e || p <= start
 
           q = p
           q -= 1 while !euctw_lead?(s.getbyte(q)) && q > start
@@ -538,7 +538,9 @@ class Regexp
         AT_START = [0, 0, 0, 0, 1, 0, 1, 1, 1, 3, 3, 3, 1, 1, 3, 0, 2, 2, 0, 0, 2, 2, 0].freeze
 
         # gb18030_left_adjust_char_head
-        def left_adjust_char_head(s, start, p, _e)
+        def left_adjust_char_head(s, start, p, e)
+          return p if p >= e
+
           state = S_START
           q = p
           while q >= start
@@ -562,9 +564,10 @@ class Regexp
 
         def code_to_mbclen(code)
           if code < 0x80 then 1
-          elsif (code & 0xff000000) >= 0x80000000 then 4
-          elsif (code & 0xff0000) >= 0x800000 then 3
-          elsif (code & 0xff00) >= 0x8000 then 2
+          elsif code > 0xffffffff then 0
+          elsif (code & 0x80808080) == 0x80808080 then 4
+          elsif (code & 0xff808080) == 0x00808080 then 3
+          elsif (code & 0xffff8080) == 0x00008080 then 2
           else Err::INVALID_CODE_POINT_VALUE
           end
         end
@@ -578,25 +581,9 @@ class Regexp
           checked(bytes.pack("C*"))
         end
 
-        # mbc_case_fold: the bytes mbc_enc_len counts, as they are.
-        def mbc_case_fold(_flag, s, p, e)
-          c = s.getbyte(p)
-          return [ascii_lower(c).chr.b, 1] if c < 0x80
 
-          len = precise_len(s, p, e)
-          [len > 0 ? s.byteslice(p, len) : "".b, len]
-        end
-
-        # is_code_ctype: any code past ASCII of more than a byte is of
-        # every type.
-        def code_ctype?(code, ctype)
-          return ascii_code_ctype?(code, ctype) if code < 128
-
-          code_to_mbclen(code) > 1
-        end
-
-        def left_adjust_char_head(s, start, p, _e)
-          return p if p <= start
+        def left_adjust_char_head(s, start, p, e)
+          return p if p >= e || p <= start
 
           p -= 1 while s.getbyte(p) >= 0x9e && p > start
           p

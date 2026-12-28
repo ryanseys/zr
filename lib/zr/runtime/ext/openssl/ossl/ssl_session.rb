@@ -15,6 +15,8 @@ module OpenSSL
     SSL_SESSION_get_protocol_version: [%i[pointer], :int],
     SSL_SESSION_get_time: [%i[pointer], :long],
     SSL_SESSION_set_time: [%i[pointer long], :long],
+    SSL_SESSION_get_time_ex: [%i[pointer], :long],
+    SSL_SESSION_set_time_ex: [%i[pointer long], :long],
     SSL_SESSION_get_timeout: [%i[pointer], :long],
     SSL_SESSION_set_timeout: [%i[pointer long], :long],
     i2d_SSL_SESSION: [%i[pointer buffer], :int],
@@ -53,7 +55,7 @@ module OpenSSL
       def initialize(arg)
         Ossl.want_uninitialized(self, Ossl::SSL_SESSION)
 
-        session = if arg.instance_of?(SSLSocket)
+        session = if arg.is_a?(SSLSocket)
                     Lib.SSL_get1_session(Ossl.ssl(arg)).tap { |s| raise Ossl.error(SessionError, "no session available") if s.zero? }
                   else
                     bio, _arg = Ossl.obj2bio(arg)
@@ -95,21 +97,26 @@ module OpenSSL
       end
 
       def time
-        seconds = Lib.SSL_SESSION_get_time(Ossl::SSL_SESSION.fetch(self))
+        session = Ossl::SSL_SESSION.fetch(self)
+        seconds = Lib.respond_to?(:SSL_SESSION_get_time_ex) ? Lib.SSL_SESSION_get_time_ex(session) : Lib.SSL_SESSION_get_time(session)
         seconds.zero? ? nil : Time.at(seconds)
       end
 
       def time=(time)
         session = Ossl::SSL_SESSION.fetch(self)
         time = time.to_i if time.instance_of?(Time)
-        Lib.SSL_SESSION_set_time(session, Ossl.long(time))
+        seconds = Ossl.long(time)
+        function = Lib.respond_to?(:SSL_SESSION_get_time_ex) ? :SSL_SESSION_set_time_ex : :SSL_SESSION_set_time
+        raise Ossl.error(SessionError, function.name) if Lib.public_send(function, session, seconds) != seconds
+
         self.time
       end
 
       def timeout = Lib.SSL_SESSION_get_timeout(Ossl::SSL_SESSION.fetch(self))
 
       def timeout=(timeout)
-        Lib.SSL_SESSION_set_timeout(Ossl::SSL_SESSION.fetch(self), Ossl.long(timeout))
+        raise Ossl.error(SessionError, "SSL_SESSION_set_timeout") if Lib.SSL_SESSION_set_timeout(Ossl::SSL_SESSION.fetch(self), Ossl.long(timeout)) != 1
+
         self.timeout
       end
 

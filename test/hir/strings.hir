@@ -86,6 +86,7 @@
             (int 2)))))
     (send self puts
       (interp
+        (str "")
         (seq
           (send self wrap
             (int 1)))

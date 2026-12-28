@@ -1,34 +1,31 @@
 <%-
-  # The message table is C (templates/src/diagnostic.c.erb), not config.yml:
-  # read each `[PM_ERR_NAME] = { "text" PRIi32 "text", PM_ERROR_LEVEL_X }`
-  # row, joining the literal's pieces as the C compiler does.
-  table = File.read(File.join(upstream, "src/diagnostic.c.erb"))
-  messages = table.scan(/^\s*\[PM_((?:ERR|WARN)_\w+)\]\s*=\s*\{\s*((?:"(?:[^"\\]|\\.)*"|PRIi32|\s)+),\s*PM_(?:ERROR|WARNING)_LEVEL_(\w+)\s*\}/).to_h do |name, text, level|
-    pieces = text.scan(/"((?:[^"\\]|\\.)*)"|PRIi32/).map { |(piece)| piece.nil? ? "d" : piece.gsub(/\\(.)/, "\\1") }
-    [name, [pieces.join, level.downcase.to_sym]]
+  # A message as a format for Diagnostics.format: each substitution as the
+  # conversion that writes it.
+  conversions = { "slice" => "%s", "byte" => "%c", "hex" => "%X", "hex2" => "%02X", "line" => "%d" }
+  entry = lambda do |diagnostic|
+    message = diagnostic.literals.each_with_index.map do |literal, index|
+      format = diagnostic.formats[index]
+      "#{literal}#{conversions.fetch(format) if format}"
+    end
+    [message.join, diagnostic.level[/_LEVEL_(\w+)/, 1].downcase.to_sym]
   end
-  ids = errors.map { |error| "ERR_#{error.name}" } + warnings.map { |warning| "WARN_#{warning.name}" }
-  # Two ids have no row (ARGUMENT_BLOCK_FORWARDING, EXPECT_EXPRESSION_AFTER_QUESTION):
-  # C never reports them, since pm_diagnostic_message asserts a message.
-  raise "diagnostic.c.erb names ids config.yml does not" unless (messages.keys - ids).empty?
 -%>
 module Prism
   module Ruby
     # diagnostic.c: every error and warning prism reports, by the name
     # `ParseError#type` answers, with the message and the level
-    # pm_diagnostic_list_append gives it, or nil for an id C never reports.
-    # A message with conversions is a C format, which
-    # pm_diagnostic_list_append_format fills.
+    # pm_diagnostic_list_append gives it. Diagnostics.format fills a message
+    # that has conversions.
     module Diagnostics
       ERRORS = {
         <%- errors.each do |error| -%>
-        <%= error.name.downcase.to_sym.inspect %> => <%= messages["ERR_#{error.name}"].inspect %>,
+        <%= error.name.downcase.to_sym.inspect %> => <%= entry.(error).inspect %>,
         <%- end -%>
       }
 
       WARNINGS = {
         <%- warnings.each do |warning| -%>
-        <%= warning.name.downcase.to_sym.inspect %> => <%= messages["WARN_#{warning.name}"].inspect %>,
+        <%= warning.name.downcase.to_sym.inspect %> => <%= entry.(warning).inspect %>,
         <%- end -%>
       }
     end

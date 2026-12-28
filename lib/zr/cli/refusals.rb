@@ -151,7 +151,7 @@ module Zr
       # see.
       #: (String input, SyntaxError error, String warned) -> String
       def syntax_error_program(input, error, warned)
-        <<~RUBY
+        Hir::Build::Loader::REPORT + <<~RUBY
           # syntax_suggest's decorator requires its search as it runs.
           # The binary carries the search; running it now would load the
           # decorator before the first display, which ruby does not.

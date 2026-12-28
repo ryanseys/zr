@@ -1,1 +1,3 @@
+core/string/string_methods_check_arguments_as_cruby_does.rb:31: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/string/string_methods_check_arguments_as_cruby_does.rb:32: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
 core/string/string_methods_check_arguments_as_cruby_does.rb:35:in '<main>': can't modify frozen Regexp: /foo/ (FrozenError)

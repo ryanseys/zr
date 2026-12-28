@@ -1,4 +1,4 @@
-[[:e, 0, [[:block, :block]]], [:s, 0, []], [:r, 0, []]]
+[[:e, 0, []], [:s, 0, []], [:r, 0, []]]
 Set[3, 1, 2]
 Set[30, 10, 20]
 [ArgumentError, "wrong number of arguments (given 1, expected 0)"]

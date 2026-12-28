@@ -146,7 +146,7 @@ module Zr
         end
 
         def each_bucket
-          @entries.sort_by(&:last).each { |id, bytes, _| yield id, bytes }
+          @entries.sort_by { |_, bytes, start| [start, bytes.bytesize] }.each { |id, bytes, _| yield id, bytes }
         end
       end
 
@@ -155,38 +155,39 @@ module Zr
       # A Serialize::Loader that also keeps the encoding name as written
       # and the ids of the nodes whose integer is a negated zero.
       class Recorder < Serialize.const_get(:Loader)
-        attr_reader :encoding_name, :negative_zeros
+        attr_reader :encoding_name
 
         def initialize(source, serialized)
           super
-          @negative_zeros = []
-          @node_ids = []
+          @negated_zeros = []
         end
 
-        # Keeps the id of the node that is being read, for load_integer.
-        # The id follows the type byte.
-        def load_node(constant_pool, encoding, freeze)
-          at = io.pos
-          io.getbyte
-          @node_ids.push(load_varuint)
-          io.pos = at
-          super
-        ensure
-          @node_ids.pop
-        end
-
+        # Keeps whether each integer is a negated zero, in the order that they
+        # are read in: a node's children are read before it.
         def load_integer
-          at = io.pos
-          negative = io.getbyte != 0
-          io.pos = at
-          super.tap { |value| @negative_zeros << @node_ids.last if negative && value.zero? }
+          negative = io.string.getbyte(io.pos) != 0
+          super.tap { |value| @negated_zeros << (negative && value.zero?) }
         end
 
         def load_encoding
+          at = io.pos
           @encoding_name = io.read(load_varuint)
-          encoding = Encoding.find(@encoding_name)
-          @input = input.force_encoding(encoding).freeze
-          encoding
+          io.pos = at
+          super
+        end
+
+        # The ids of the nodes of the integers that are a negated zero.
+        def negative_zeros(root)
+          ids = []
+          index = 0
+          visit = lambda do |node|
+            node.compact_child_nodes.each(&visit)
+            count = { integer_node: 1, rational_node: 2 }.fetch(node.type, 0)
+            ids << node.node_id if @negated_zeros[index, count].any?
+            index += count
+          end
+          visit.call(root)
+          ids
         end
 
         # The steps of Serialize.load_parse. Returns the result, and the
@@ -197,11 +198,12 @@ module Zr
           loader = new(source, serialized)
           loader.load_header
           encoding = loader.load_encoding
-          start_line = loader.load_varsint
-          offsets = loader.load_line_offsets(false)
-          source.replace_start_line(start_line)
-          source.replace_offsets(offsets)
-          comments = loader.load_comments(false)
+          source.replace_encoding(encoding)
+          source.replace_start_line(loader.load_varsint)
+          source.replace_checksum(loader.load_uint64)
+          source.replace_offsets(loader.load_line_offsets(false))
+          loader.load_comments(source.comments, false)
+          loader.load_comment_attachments(source, false)
           magic_comments = loader.load_magic_comments(false)
           data_loc = loader.load_optional_location_object(false)
           errors = loader.load_errors(encoding, false)
@@ -209,10 +211,10 @@ module Zr
           continuable = loader.load_bool
           base = loader.load_uint32
           size = loader.load_varuint
-          node = loader.load_node(Serialize.const_get(:ConstantPool).new(serialized, base, size), encoding, false)
-          result = Prism::ParseResult.new(node, comments, magic_comments, data_loc, errors, warnings, continuable, source)
+          node = loader.load_nodes(Serialize.const_get(:ConstantPool).new(serialized, base, size), encoding, false, base)
+          result = Prism::ParseResult.new(node, magic_comments, data_loc, errors, warnings, continuable, source)
           [result, { encoding_name: loader.encoding_name, pool: RecordedPool.new(serialized, base, size),
-                     negative_zeros: loader.negative_zeros }]
+                     negative_zeros: loader.negative_zeros(node) }]
         end
       end
 

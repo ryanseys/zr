@@ -1,0 +1,2 @@
+core/string/string_edges_answer_as_ruby_does.rb:36: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+core/string/string_edges_answer_as_ruby_does.rb:37: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead

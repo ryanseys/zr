@@ -71,6 +71,7 @@ class Regexp
       INVALID_CHAR_PROPERTY_NAME = -223
       TOO_MANY_RANGE_REPEAT = -224
       TOO_MANY_NULL_CHECK = -225
+      TOO_BIG_COMPILED_PROGRAM = -226
       INVALID_CODE_POINT_VALUE = -400
       INVALID_WIDE_CHAR_VALUE = -400
       TOO_BIG_WIDE_CHAR_VALUE = -401
@@ -134,6 +135,7 @@ class Regexp
         TOO_MANY_RANGE_REPEAT => "too many range repeat",
         TOO_MANY_NULL_CHECK => "too many null check",
         TOO_MANY_CAPTURE_GROUPS => "too many capture groups are specified",
+        TOO_BIG_COMPILED_PROGRAM => "too big compiled program",
         INVALID_CODE_POINT_VALUE => "invalid code point value",
         TOO_BIG_WIDE_CHAR_VALUE => "too big wide-char value",
         NOT_SUPPORTED_ENCODING_COMBINATION => "not supported encoding combination",

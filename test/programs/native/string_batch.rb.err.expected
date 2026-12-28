@@ -1,0 +1,2 @@
+native/string_batch.rb:46: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead
+native/string_batch.rb:46: warning: String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead

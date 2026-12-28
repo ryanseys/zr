@@ -17,6 +17,7 @@ class Regexp
       IN_CALL = 1 << 4
       IN_RECCALL = 1 << 5
       IN_LOOK_BEHIND = 1 << 6
+      IN_ATOMIC = 1 << 7
 
       RECURSION_EXIST = 1
       RECURSION_INFINITE = 2
@@ -176,6 +177,13 @@ class Regexp
         r
       end
 
+      # case_fold_rem_string_min_len: the fewest bytes that the characters
+      # of the folded `s` can match, as one character can fold to three.
+      def case_fold_rem_string_min_len(enc, s)
+        n = enc.strlen(s, 0, s.bytesize)
+        enc.min_len * ((n + MAX_COMP_CASE_FOLD_CODE_LEN - 1) / MAX_COMP_CASE_FOLD_CODE_LEN)
+      end
+
       def min_match_length(node, env)
         min = 0
         case node.ntype
@@ -192,6 +200,7 @@ class Regexp
             tmin = min_match_length(env.mem_nodes[b], env)
             min = tmin if min > tmin
           end
+          min = env.enc.min_len if node.status?(Status::FOLD_VARLEN) && min > env.enc.min_len
         when Node::CALL
           if node.status?(Status::RECURSION)
             en = node.target
@@ -212,7 +221,8 @@ class Regexp
             min = tmin if n.equal?(node) || min > tmin
             n = n.cdr
           end
-        when Node::STR then min = node.s.bytesize
+        when Node::STR
+          min = node.str_dont_get_opt_info? ? case_fold_rem_string_min_len(env.enc, node.s) : node.s.bytesize
         when Node::CTYPE, Node::CCLASS, Node::CANY then min = 1
         when Node::QTFR
           if node.lower > 0
@@ -259,7 +269,8 @@ class Regexp
             max = tmax if max < tmax
             n = n.cdr
           end
-        when Node::STR then max = node.s.bytesize
+        when Node::STR
+          max = node.str_dont_get_opt_info? ? env.enc.max_len * env.enc.strlen(node.s, 0, node.s.bytesize) : node.s.bytesize
         when Node::CTYPE, Node::CCLASS, Node::CANY then max = env.enc.max_len
         when Node::BREF
           return INFINITE_DISTANCE if node.status?(Status::RECURSION)
@@ -270,6 +281,7 @@ class Regexp
             tmax = max_match_length(env.mem_nodes[b], env)
             max = tmax if max < tmax
           end
+          max = Onig.distance_multiply(max, env.enc.max_len) if node.status?(Status::FOLD_VARLEN)
         when Node::CALL
           max = node.status?(Status::RECURSION) ? INFINITE_DISTANCE : max_match_length(node.target, env)
         when Node::QTFR
@@ -317,6 +329,9 @@ class Regexp
             break if r != 0
 
             len = Onig.distance_add(len, tlen)
+            r = GET_CHAR_LEN_VARLEN if len > INT_MAX_LIMIT
+            break if r != 0
+
             n = n.cdr
           end
         when Node::ALT
@@ -346,6 +361,7 @@ class Regexp
           if node.lower == node.upper
             r, tlen = char_length_tree1(node.target, reg, level)
             len = Onig.distance_multiply(tlen, node.lower) if r == 0
+            r = GET_CHAR_LEN_VARLEN if len > INT_MAX_LIMIT
           else
             r = GET_CHAR_LEN_VARLEN
           end
@@ -761,8 +777,9 @@ class Regexp
       end
 
       # next_setup: what a greedy endless quantifier knows about what
-      # follows it, and a*b ==> (?>a*)b when a cannot start b.
-      def next_setup(node, next_node, reg)
+      # follows it, and a*b ==> (?>a*)b when a cannot start b. In an
+      # atomic group or a look-around, the match cache takes no other group.
+      def next_setup(node, next_node, reg, state)
         loop do
           if node.ntype == Node::QTFR
             qn = node
@@ -771,7 +788,7 @@ class Regexp
               qn.next_head_exact = n if !n.nil? && n.s.getbyte(0) != 0 # '\0': for UTF-16BE etc...
 
               # automatic possessification a*b ==> (?>a*)b
-              if qn.lower <= 1 && qn.target.simple?
+              if qn.lower <= 1 && (state & IN_ATOMIC) == 0 && qn.target.simple?
                 x = head_value_node(qn.target, false, reg)
                 unless x.nil?
                   y = head_value_node(next_node, false, reg)
@@ -816,8 +833,8 @@ class Regexp
         node
       end
 
-      def case_fold_variable_len?(items, slen)
-        items.any? { |byte_len, codes| byte_len != slen || codes.size != 1 }
+      def case_fold_variable_len?(items, slen, enc)
+        items.any? { |byte_len, codes| byte_len != slen || codes.size != 1 || enc.code_to_mbclen(codes[0]) != slen }
       end
 
       # expand_case_fold_string_alt: [varlen (0 or 1), the alternation node]
@@ -877,7 +894,7 @@ class Regexp
         while p < e
           items = reg.enc.case_fold_codes_by_str(reg.case_fold_flag, s, p, e)
           len = reg.enc.enclen(s, p, e)
-          varlen = case_fold_variable_len?(items, len)
+          varlen = case_fold_variable_len?(items, len, reg.enc)
           if items.empty? || !varlen || is_in_look_behind
             if snode.nil?
               if root.nil? && !prev_node.nil?
@@ -958,7 +975,7 @@ class Regexp
             n = node
             until n.nil?
               setup_tree(n.car, reg, state, env)
-              next_setup(prev, n.car, reg) unless prev.nil?
+              next_setup(prev, n.car, reg, state) unless prev.nil?
               prev = n.car
               n = n.cdr
             end
@@ -1039,7 +1056,7 @@ class Regexp
               setup_tree(en.target, reg, state, env)
             when Enclose::STOP_BACKTRACK
               target = en.target
-              setup_tree(target, reg, state, env)
+              setup_tree(target, reg, state | IN_ATOMIC, env)
               if target.ntype == Node::QTFR
                 tqn = target
                 if tqn.upper == REPEAT_INFINITE && tqn.lower <= 1 && tqn.greedy && tqn.target.simple?
@@ -1061,9 +1078,9 @@ class Regexp
             an = node
             case an.type
             when Anchor::PREC_READ
-              setup_tree(an.target, reg, state, env)
+              setup_tree(an.target, reg, state | IN_ATOMIC, env)
             when Anchor::PREC_READ_NOT
-              setup_tree(an.target, reg, state | IN_NOT, env)
+              setup_tree(an.target, reg, state | IN_NOT | IN_ATOMIC, env)
             when Anchor::LOOK_BEHIND
               raise Error.new(Err::INVALID_LOOK_BEHIND_PATTERN) if check_type_tree(an.target, ALLOWED_TYPE_IN_LB, ALLOWED_ENCLOSE_IN_LB, ALLOWED_ANCHOR_IN_LB)
               next if node.ntype != Node::ANCHOR # restart

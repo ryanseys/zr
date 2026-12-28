@@ -3,7 +3,7 @@
 # Derived from the C of CRuby and of its gems (Ruby or BSD-2-Clause); see
 # THIRD_PARTY_NOTICES.md.
 #
-# date_core, the C half of date 3.5.1, in Ruby. ruby's own date.rb
+# date_core, the C half of date 3.7.1, in Ruby. ruby's own date.rb
 # requires it, then adds Date::VERSION, Date::Infinity and #infinite?.
 #
 # Date and DateTime keep a chronological Julian day number, a second of
@@ -202,6 +202,7 @@ class Date
 
     jd, start = Date.send(:civil_day, year, month, day, start)
     setup(jd, 0, 0, 0, start, true)
+    check_date_fraction if day % 1 != 0
   end
 
   # d_lite_initialize_copy: a copy takes the other date's parts. A
@@ -303,19 +304,25 @@ class Date
   # A day outside the years of the reform is ignored for ITALY.
   def self.valid_start(start)
     Primitive.attr! :hidden
-    sg = case start
-         when Float then start
-         when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(start, "Float")
-         when Numeric then start.to_f
-         else raise TypeError, cant_convert(start, "Float")
-         end
-    return sg if sg.infinite? || sg.between?(REFORM_BEGIN_JD, REFORM_END_JD)
+    sg = float_operand(start)
+    return sg if sg.infinite? || !sg.nan? && sg.between?(REFORM_BEGIN_JD, REFORM_END_JD)
 
     warn("invalid start is ignored", uplevel: 1) if $VERBOSE
     ITALY.to_f
   end
 
-  private_class_method :numeric, :integer, :valid_start
+  # NUM2DBL.
+  def self.float_operand(value)
+    Primitive.attr! :hidden
+    case value
+    when Float then value
+    when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(value, "Float")
+    when Numeric then value.to_f
+    else raise TypeError, cant_convert(value, "Float")
+    end
+  end
+
+  private_class_method :numeric, :integer, :valid_start, :float_operand
 
   # date_core.c keeps a date in a C struct, so a program sees no
   # instance variable on one. Here its parts live in a hidden slot: the
@@ -365,7 +372,10 @@ class Date
   def ld = jd - 2_299_160
 
   def ajd
-    jd, df, sf = parts
+    jd, df, sf, _of, _start, simple = parts
+    # m_ajd adds no fraction at noon, so that day number is an Integer.
+    return jd if df == DAY / 2 && sf.zero? && !simple
+
     Rational((jd * DAY * NANOSECOND) - (DAY * NANOSECOND / 2) + (df * NANOSECOND) + sf, DAY * NANOSECOND)
   end
 
@@ -493,8 +503,11 @@ class Date
       Primitive.zr_warn_here_m(+"fraction of offset is ignored") if $VERBOSE && whole != seconds
       whole
     when String
-      seconds = zone_to_diff(offset)
-      seconds.is_a?(Integer) && seconds.between?(-DAY, DAY) ? seconds : nil
+      seconds, whole = zone_seconds(offset)
+      return nil unless seconds.is_a?(Integer) && seconds.between?(-DAY, DAY)
+
+      warn_decimal_hour if whole && seconds != whole
+      seconds
     when Rational
       seconds = offset * DAY
       whole = seconds.round
@@ -515,11 +528,48 @@ class Date
   def +(other)
     case other
     when Integer then days_later(other)
-    when Float then add_nanoseconds((Rational(other) * DAY * NANOSECOND).round)
-    when Numeric then add_nanoseconds(exact(Rational(other) * DAY * NANOSECOND))
+    when Float
+      check_date_fraction if other % 1 != 0
+      add_nanoseconds(float_nanoseconds(other))
+    when Numeric
+      days = Rational(other)
+      check_date_fraction if days.denominator != 1
+      add_nanoseconds(exact(days * DAY * NANOSECOND))
     else raise TypeError, "expected numeric"
     end
   end
+
+  # The nanoseconds of a Float of days, split as d_lite_plus splits it: days,
+  # seconds and nanoseconds each round on their own, and past a period of
+  # days, the periods are added even when the Float is negative.
+  def float_nanoseconds(days)
+    Primitive.attr! :hidden
+    size = days.abs
+    whole = (size / PERIOD).floor
+    fraction, = split_float(size)
+    jd = whole.zero? ? size.to_i : (split_float(size.floor.to_f / PERIOD)[0] * PERIOD).to_i
+    fraction, df = split_float(fraction * DAY)
+    rest = (((jd * DAY) + df) * NANOSECOND) + (fraction * NANOSECOND).round
+    (whole * PERIOD * DAY * NANOSECOND) + (days.positive? ? rest : -rest)
+  end
+  private :float_nanoseconds
+
+  # modf: the fraction, and the whole part.
+  def split_float(value)
+    Primitive.attr! :hidden
+    whole = value.to_i
+    [value - whole, whole]
+  end
+  private :split_float
+
+  # check_date_fraction: a plain Date has no time of day.
+  def check_date_fraction
+    Primitive.attr! :hidden
+    return if is_a?(DateTime)
+
+    warn("Date with fractional day is deprecated, use DateTime if you need a fractional day", uplevel: 0, category: :deprecated)
+  end
+  private :check_date_fraction
 
   # A Rational step keeps its fraction of a nanosecond, as date_core.c
   # keeps a Rational sf; a whole one is an Integer again.
@@ -552,9 +602,9 @@ class Date
 
   def -(other)
     case other
-    when Date then ajd - other.ajd
+    when Date then Rational(ajd - other.ajd)
     when Integer then days_later(-other)
-    when Numeric then add_nanoseconds(-(Rational(other) * DAY * NANOSECOND).round)
+    when Numeric then self + -other
     else raise TypeError, "expected numeric"
     end
   end
@@ -563,7 +613,7 @@ class Date
   def >>(months)
     y, m, d = civil
     y, m = ((y * 12) + (m - 1) + months).divmod(12)
-    m += 1
+    m = m.to_i + 1
     until (jd = self.class.send(:valid_civil_jd, y, m, d, reform))
       d -= 1
       raise Error, "invalid date" if d < 1
@@ -596,7 +646,9 @@ end
   def <=>(other)
     case other
     when Date then ajd <=> other.ajd
-    when Numeric then ajd <=> other
+    when Numeric
+      order = ajd <=> other
+      order.nil? ? nil : Primitive.zr_cmpint(order, self, other)
     else
       begin
         l, r = other.coerce(self)
@@ -630,14 +682,14 @@ end
     date = self
     sign = Primitive.zr_cmpint(step <=> 0, step, 0)
     if sign.negative?
-      while (date <=> limit) >= 0
+      while Primitive.zr_cmpint(date <=> limit, date, limit) >= 0
         yield date
         date += step
       end
     elsif sign.zero?
       loop { yield date }
     else
-      while (date <=> limit) <= 0
+      while Primitive.zr_cmpint(date <=> limit, date, limit) <= 0
         yield date
         date += step
       end
@@ -682,11 +734,16 @@ end
     keys.nil? ? all : all.slice(*keys)
   end
 
+  # CM_PERIOD: date_core.c counts the days within a period of this many,
+  # and the periods beside it.
+  PERIOD = 213_447_717
+  private_constant :PERIOD
+
   # d_lite_marshal_dump: the period count, the UTC day number, second
   # and nanosecond, the offset and the reform day as a Float.
   def marshal_dump
     jd, df, sf, of, sg = parts
-    [0, jd, df, sf, of, sg.to_f]
+    [*jd.divmod(PERIOD), df, sf, of, sg.to_f]
   end
 
   # d_lite_marshal_load: this form, or the older one of an astronomical
@@ -699,17 +756,54 @@ end
     when 2, 3
       ajd, of, sg = values.size == 2 ? [values[0] - Rational(1, 2), 0, values[1]] : values
       sg = sg ? GREGORIAN : JULIAN unless sg.is_a?(Numeric)
-      total = ((ajd + Rational(1, 2)) * DAY * NANOSECOND).round
+      ajd = Rational(ajd) if ajd.is_a?(Float)
+      total = exact((ajd + Rational(1, 2)).to_r * DAY * NANOSECOND)
       jd, rest = total.divmod(DAY * NANOSECOND)
       df, sf = rest.divmod(NANOSECOND)
-      of = (of * DAY).round
+      of, sg = self.class.send(:old_offset_and_start, of, sg)
     when 6
-      _, jd, df, sf, of, sg = values
+      jd, df, sf, of, sg = self.class.send(:loaded_parts, *values)
     else
       raise TypeError, "invalid size"
     end
     sg = sg.to_i if sg.is_a?(Float) && sg.finite?
     setup(jd, df, sf, of, sg, !is_a?(DateTime) && df.zero? && sf.zero? && of.zero?)
+  end
+
+  # old_to_new: the offset in seconds and the reform day of an older dump. One
+  # out of its range is left out, with a warning under -w.
+  private_class_method def self.old_offset_and_start(offset, start)
+    Primitive.attr! :hidden
+    seconds = offset * DAY
+    whole = seconds.round
+    warn("fraction of offset is ignored", uplevel: 1) if $VERBOSE && whole != seconds
+    whole = Integer.send(:int_operand, whole)
+    start = float_operand(start)
+    unless whole.between?(-DAY, DAY)
+      whole = 0
+      warn("invalid offset is ignored", uplevel: 1) if $VERBOSE
+    end
+    [whole, valid_start(start)]
+  end
+
+  # The six parts of a dump, each one checked, as [jd, df, sf, of, sg].
+  private_class_method def self.loaded_parts(nth, jd, df, sf, of, sg)
+    Primitive.attr! :hidden
+    jd = Integer.send(:int_operand, jd)
+    df = Integer.send(:int_operand, df)
+    of = Integer.send(:int_operand, of)
+    sg = float_operand(sg)
+    raise TypeError, "invalid nth (expected an Integer)" unless nth.is_a?(Integer)
+    raise Error, "invalid jd" unless jd.between?(-1, PERIOD + 38)
+    raise Error, "invalid day fraction" unless df.between?(0, DAY - 1)
+    unless sf.is_a?(Integer) || sf.is_a?(Rational)
+      raise TypeError, "invalid second fraction (expected an Integer or Rational)"
+    end
+    raise Error, "invalid second fraction" if sf < 0 || sf >= NANOSECOND
+    raise Error, "invalid offset" unless of.between?(-DAY, DAY)
+    raise Error, "invalid start" if sg.nan? || !(sg.infinite? || sg.between?(REFORM_BEGIN_JD, REFORM_END_JD))
+
+    [(nth * PERIOD) + jd, df, sf, of, sg]
   end
 
   def self._load(text) = allocate.tap { |date| date.marshal_load(Marshal.load(text)) }

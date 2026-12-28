@@ -3,12 +3,24 @@
 2
 [3]
 1
-(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: Invalid retry
-(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: Invalid retry
-(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: Invalid retry
-(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: Invalid retry
+(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: syntax error found
+> 1 | begin; rescue; [1].each { retry }; end
+    |                           ^~~~~ Invalid retry without rescue
+(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: syntax error found
+> 1 | begin; rescue; -> { retry }; end
+    |                     ^~~~~ Invalid retry without rescue
+(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: syntax error found
+> 1 | begin; rescue; for x in [1]; retry; end; end
+    |                              ^~~~~ Invalid retry without rescue
+(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: syntax error found
+> 1 | ... retry; end; end
+    |     ^~~~~ Invalid retry after ensure
 (eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: syntax error found
 > 1 | begin; ensure; retry; end
     |                ^~~~~ Invalid retry after ensure
-(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: Invalid retry
-:dead_code_compiles
+(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: syntax error found
+> 1 | begin; rescue; END { retry }; end
+    |                      ^~~~~ Invalid retry without rescue
+(eval at lang/exceptions/retry_is_valid_only_directly_in_a_rescue_clause.rb:72):1: syntax error found
+> 1 | ... retry }; end; end; :dead_code_compi ...
+    |     ^~~~~ Invalid retry without rescue

@@ -9,7 +9,7 @@ suite empty: RuntimeError: OSSL_HPKE_SUITE wasn't initialized!
 ancestry: [OpenSSL::OpenSSLError, OpenSSL::HPKE::Context, OpenSSL::HPKE::Context]
 round 16: [OpenSSL::PKey::EC, 65, true, [21, 17], "hello", "x", true, 1]
 round 32: [OpenSSL::PKey::PKey, 32, true, [21, 17], "hello", "x", true, 1]
-seal empty: OpenSSL::HPKE::HPKEError: could not seal: passed invalid argument
+seal empty: true
 export none: OpenSSL::HPKE::HPKEError: could not export: passed invalid argument
 export negative: ArgumentError: negative string size (or size too big)
 seal before encap: OpenSSL::HPKE::HPKEError: could not seal: passed invalid argument

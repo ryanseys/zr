@@ -466,7 +466,7 @@ module Zr
               ->(f) { truthy?(check(@kern.zr_ivar_defined(f.self_, name))) }
             when :gvar
               name = id(target)
-              ->(_) { truthy?(@kern.zr_gvar_defined(name)) }
+              ->(_) { truthy?(check(@kern.zr_gvar_defined(name))) }
             when :backref
               value = code(target, s)
               ->(f) { value.call(f) != @qnil }

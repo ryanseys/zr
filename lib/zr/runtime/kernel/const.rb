@@ -766,7 +766,7 @@ module Zr::Kern
     end
     i = 0
     while i < RArray[rows].len
-      if zr_autoload_waiting(rows, i) && zr_const_row(zr_ary_at(rows, i), zr_sym2id(zr_ary_at(rows, i + 1))) == e
+      if zr_const_row(zr_ary_at(rows, i), zr_sym2id(zr_ary_at(rows, i + 1))) == e && zr_autoload_waiting(rows, i)
         return false
       end
       i += AUTOLOAD_ROW
@@ -869,15 +869,18 @@ module Zr::Kern
         zr_exc_detail(exc, Machine.id(:receiver), recv)
         return zr_exc_raise(exc)
       end
-      if private < 0
-        CEntry[e].deprecated = 1
-      else
+      if private >= 0
         CEntry[e].private = private
         if private == 1 && core
           CEntry[e].concealed = 1
         end
       end
       zr_consts_changed()
+      # The stamp of the change: a cache entry from before it warns
+      # (zr_const_cache_read).
+      if private < 0 || CEntry[e].deprecated != 0
+        CEntry[e].deprecated = Machine.load64(Machine.static(:const_stamp, 8), 0)
+      end
       i += 1
     end
     recv
@@ -1556,9 +1559,14 @@ module Zr::Kern
   # own, but it stops counting: `autoload?` returns nil and
   # `const_defined?` returns false. The name is still declared, so the
   # constant is undefined here and hides a constant of the same name
-  # farther out. A record gets this kind where it is registered, or where
-  # `zr_autoload_provided` finds the require that provided its feature.
+  # farther out. A record gets this kind where it is registered.
   AUTOLOAD_DECLARED = 5
+  # Added to the kind of a record whose file is in $LOADED_FEATURES, where
+  # it is registered or where `zr_autoload_settle` finds the require that
+  # provided its feature. Such a record is declared only, until the program
+  # takes the file out of $LOADED_FEATURES: check_autoload_required asks
+  # rb_feature_provided each time.
+  AUTOLOAD_LISTED = 16
   # The autoloads whose file a task reads now, as rows of the task (a
   # Fixnum of its address), the autoload's own record, and the place where
   # `autoload` declared the name. A read of the name from another task
@@ -1566,21 +1574,12 @@ module Zr::Kern
   # autoload's mutex.
   G_AUTOLOADING = 68
   AUTOLOADING_ROW = AUTOLOAD_ROW + 2
-  # The features (as the program wrote them) that a read of an autoload
-  # has loaded. ruby shares one autoload record among all the names of a
-  # feature, and the first read gives it a mutex that stays. From then on,
-  # `check_autoload_required` (variable.c) counts each of these names as
-  # waiting, whether or not $LOADED_FEATURES has the file. So a require of
-  # the file does not make them declared only.
-  G_AUTOLOAD_READ = 73
   # What each require provided, as rows of AUTOLOAD_PROVIDED_ROW words:
-  # the feature as the program wrote it (or nil), the path of the file,
-  # and how many features G_AUTOLOAD_READ had then. A record reads the
-  # rows that it has not seen when it is asked whether it waits
-  # (`zr_autoload_settle`), and gets the answer that it would have had
-  # at each require.
+  # the feature as the program wrote it (or nil), and the path of the
+  # file. A record reads the rows that it has not seen when it is asked
+  # whether it waits (`zr_autoload_settle`).
   G_AUTOLOAD_PROVIDED = 38
-  AUTOLOAD_PROVIDED_ROW = 3
+  AUTOLOAD_PROVIDED_ROW = 2
   # The place in a row of G_AUTOLOADING. Until the file ends, other tasks
   # see this place, not the one where the file assigns the constant.
   AUTOLOADING_PLACE = AUTOLOAD_ROW + 1
@@ -1627,11 +1626,11 @@ module Zr::Kern
     # The compiler does the same check for a feature that the runtime
     # contains, which is in no table that a program can read.
     # A port is listed under ruby's name of its extension.
-    if kind != AUTOLOAD_DECLARED && !zr_autoload_read(feature)
+    if kind != AUTOLOAD_DECLARED
       listed = zr_port_feature(path)
       return listed if listed == QUNDEF
-      if zr_ary_has_bytes(zr_gvar_get(Machine.id(:$LOADED_FEATURES)), RString[listed].ptr, RString[listed].len)
-        kind = AUTOLOAD_DECLARED
+      if zr_autoload_listed(listed)
+        kind += AUTOLOAD_LISTED
       end
     end
     # The name is declared and the entry exists before the hook runs. Thus
@@ -1674,8 +1673,17 @@ module Zr::Kern
     if RString[feature].len == 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("empty feature name"), 18)
     end
-    zr_autoload(mod, id, feature, Machine.ptr(0), cref, loaded == QTRUE && !zr_autoload_read(feature) ? AUTOLOAD_DECLARED : AUTOLOAD_REQUIRE,
-                zr_special_p(file) ? feature : file)
+    path = zr_special_p(file) ? feature : file
+    zr_autoload(mod, id, feature, Machine.ptr(0), cref, loaded == QTRUE && !zr_autoload_listed(zr_port_feature(path)) ? AUTOLOAD_DECLARED : AUTOLOAD_REQUIRE, path)
+  end
+
+  # Whether $LOADED_FEATURES has `path`.
+  #: (value) -> bool
+  def zr_autoload_listed(path)
+    if zr_special_p(path)
+      return false
+    end
+    zr_ary_has_bytes(zr_gvar_get(Machine.id(:$LOADED_FEATURES)), RString[path].ptr, RString[path].len)
   end
 
   # A record goes in after the requires so far, which it does not see: the
@@ -1750,15 +1758,23 @@ module Zr::Kern
 
   # Whether the autoload record at `i` still waits for its file. A record
   # whose feature another require provided does not wait:
-  # `check_autoload_required` (variable.c:3035) returns 0 for it, so
+  # `check_autoload_required` (variable.c) returns 0 for it, so
   # `autoload?` returns nil and `const_defined?` returns false, and ruby
-  # keeps the record. Here that record has the kind AUTOLOAD_DECLARED, set
-  # where it was registered or by `zr_autoload_settle`.
+  # keeps the record. Here that record has the kind AUTOLOAD_DECLARED, or
+  # AUTOLOAD_LISTED on its kind. It waits again once its file leaves
+  # $LOADED_FEATURES.
   #: (value, word) -> bool
   def zr_autoload_waiting(rows, i)
     zr_autoload_settle(rows, i)
-    if zr_fix2long(zr_ary_at(rows, i + 4)) == AUTOLOAD_DECLARED
+    kind = zr_fix2long(zr_ary_at(rows, i + 4))
+    if kind == AUTOLOAD_DECLARED
       return false
+    end
+    if kind >= AUTOLOAD_LISTED
+      if zr_autoload_listed(zr_port_feature(zr_ary_at(rows, i + 5)))
+        return false
+      end
+      zr_ary_store(rows, i + 4, zr_fix(kind - AUTOLOAD_LISTED))
     end
     # The file is loading in this task, and defines the name as it runs, as
     # autoload_load_needed declines for the thread that loads the feature.
@@ -1809,26 +1825,24 @@ module Zr::Kern
   # name `feature`. Every autoload record for either string stops waiting.
   #
   # ruby calls `rb_feature_provided` on the feature of the record each time
-  # it checks whether the record is pending. Here the answer is fixed at
-  # the require, as if each record were checked then. The kernel cannot do
-  # the check later, because the resolution of a feature to a file is the
-  # work of `Kernel.feature_path` and uses $LOAD_PATH. It compares both
+  # it checks whether the record is pending. The kernel cannot do that,
+  # because the resolution of a feature to a file is the work of
+  # `Kernel.feature_path` and uses $LOAD_PATH. So the record takes the path
+  # of the require that provided it, and then asks $LOADED_FEATURES for
+  # that path. It compares both
   # strings because a record keeps the feature as written and the file that
   # it resolved to at registration. If $LOAD_PATH grew between the two, only
   # the feature can match.
   #: (value, value) -> value
   def zr_autoload_provided(feature, path)
     provided = zr_global_list(G_AUTOLOAD_PROVIDED)
-    read = zr_global(G_AUTOLOAD_READ)
     zr_ary_push(provided, feature)
     zr_ary_push(provided, path)
-    zr_ary_push(provided, zr_fix(zr_special_p(read) ? 0 : RArray[read].len))
     Machine.value(QNIL)
   end
 
   # The record at `i` reads the requires that it has not seen. A require
-  # of its feature or its path makes it AUTOLOAD_DECLARED, unless a read of
-  # an autoload had loaded its feature before that require.
+  # of its feature or its path puts AUTOLOAD_LISTED on its kind.
   #: (value, word) -> void
   def zr_autoload_settle(rows, i)
     provided = zr_global(G_AUTOLOAD_PROVIDED)
@@ -1843,41 +1857,20 @@ module Zr::Kern
     kept = zr_ary_at(rows, i + 2)
     # A port's file is provided under ruby's name for it (zr_require_run).
     listed = zr_port_feature(zr_ary_at(rows, i + 5))
-    while seen < n && zr_fix2long(zr_ary_at(rows, i + 4)) != AUTOLOAD_DECLARED
-      if (zr_autoload_names(kept, zr_ary_at(provided, seen)) || zr_autoload_names(listed, zr_ary_at(provided, seen + 1))) &&
-         !zr_autoload_read_in(kept, zr_fix2long(zr_ary_at(provided, seen + 2)))
-        zr_ary_store(rows, i + 4, zr_fix(AUTOLOAD_DECLARED))
+    while seen < n && zr_fix2long(zr_ary_at(rows, i + 4)) < AUTOLOAD_DECLARED
+      by_name = zr_autoload_names(kept, zr_ary_at(provided, seen))
+      path = zr_ary_at(provided, seen + 1)
+      if by_name || zr_autoload_names(listed, path)
+        kind = zr_fix2long(zr_ary_at(rows, i + 4))
+        # The path of a computed feature serves the comparison only.
+        if by_name && kind == AUTOLOAD_REQUIRE && !zr_special_p(path)
+          zr_ary_store(rows, i + 5, path)
+        end
+        zr_ary_store(rows, i + 4, zr_fix(kind + AUTOLOAD_LISTED))
       end
       seen += AUTOLOAD_PROVIDED_ROW
     end
     zr_ary_store(rows, i + 7, zr_fix(n))
-  end
-
-  # Whether a read of an autoload has loaded `feature` (G_AUTOLOAD_READ).
-  #: (value) -> bool
-  def zr_autoload_read(feature)
-    read = zr_global(G_AUTOLOAD_READ)
-    if zr_special_p(read)
-      return false
-    end
-    zr_autoload_read_in(feature, RArray[read].len)
-  end
-
-  # The same, among the first `n` features that autoloads read.
-  #: (value, word) -> bool
-  def zr_autoload_read_in(feature, n)
-    read = zr_global(G_AUTOLOAD_READ)
-    if zr_special_p(read)
-      return false
-    end
-    i = 0
-    while i < n
-      if zr_autoload_names(zr_ary_at(read, i), feature)
-        return true
-      end
-      i += 1
-    end
-    false
   end
 
   # Whether the `kept` string of the record is `asked`. A record registered
@@ -2001,7 +1994,7 @@ module Zr::Kern
       # its feature, so a require of it now would return false and define
       # nothing. The loop skips it, and the name stays undefined, as in ruby:
       # `rb_autoload_load` declines, and the read raises at that name.
-      if zr_autoload_waiting(rows, i) && zr_const_row(mod, id) == e
+      if zr_const_row(mod, id) == e && zr_autoload_waiting(rows, i)
         feature = zr_ary_at(rows, i + 2)
         fn = Machine.ptr(zr_fix2long(zr_ary_at(rows, i + 3)))
         kind = zr_fix2long(zr_ary_at(rows, i + 4))
@@ -2014,9 +2007,6 @@ module Zr::Kern
         path = zr_ary_at(rows, i + 5)
         table = zr_ary_at(rows, i + 6)
         zr_ary_splice(rows, zr_fix(i), zr_fix(AUTOLOAD_ROW), zr_ary_new(0))
-        if !zr_autoload_read(feature)
-          zr_ary_push(zr_global_list(G_AUTOLOAD_READ), feature)
-        end
         busy = zr_global_list(G_AUTOLOADING)
         zr_ary_push(busy, zr_fix(Machine.word(zr_task())))
         zr_autoload_push(busy, mod, id, feature, fn, kind, path, table)

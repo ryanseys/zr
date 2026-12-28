@@ -59,7 +59,7 @@ p(Ractor.new do
   given = 1.method(:+).to_proc
   Signal.trap(:USR2, given)
   kept = Signal.trap(:USR2, "DEFAULT")
-  [kept.equal?(given), kept.call(2), kept.lambda?, kept.frozen?, Ractor.shareable?(kept), kept.binding.class]
+  [kept.equal?(given), kept.call(2), kept.lambda?, kept.frozen?, Ractor.shareable?(kept), (kept.binding rescue $!)]
 end.value)
 p(Ractor.new do
   given = :upcase.to_proc

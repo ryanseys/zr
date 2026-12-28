@@ -9,15 +9,16 @@
 # CRuby's ec->trace_arg does.
 class TracePoint
   EVENTS = {
-    line: 0x1, class: 0x2, end: 0x4, call: 0x8, return: 0x10, c_call: 0x20, c_return: 0x40, raise: 0x80,
-    b_call: 0x100, b_return: 0x200, thread_begin: 0x400, thread_end: 0x800, fiber_switch: 0x1000,
-    script_compiled: 0x2000, rescue: 0x4000, a_call: 0x128, a_return: 0x250
+    line: 0x1, class: 0x2, end: 0x4, call: 0x8, return: 0x10, c_call: 0x20, c_return: 0x40, raise: 0x10000,
+    b_call: 0x100, b_return: 0x200, thread_begin: 0x20000, thread_end: 0x40000, fiber_switch: 0x80000,
+    script_compiled: 0x100000, rescue: 0x4000, a_call: 0x128, a_return: 0x250
   }.freeze
   NAMES = EVENTS.first(15).to_h(&:reverse).freeze
-  ALL = 0x7fff
+  # RUBY_EVENT_TRACEPOINT_ALL: bits 10 and 11 are ruby's own.
+  ALL = 0x1ff3ff
   C_EVENTS = 0x60
   # RUBY_INTERNAL_EVENT_NEWOBJ and FREEOBJ: only C points hear them.
-  INTERNAL_OBJECT_EVENTS = 0x300000
+  INTERNAL_OBJECT_EVENTS = 0xc00000
   # The events that a set_trace_func hook takes, by their names there.
   HOOK_NAMES = {
     line: "line", class: "class", end: "end", call: "call", return: "return",
@@ -243,7 +244,7 @@ class TracePoint
       mask = 0
       enabled.each { |point| mask |= Primitive.zr_hidden_get(point, :__events__) }
       Primitive.zr_hidden_set(self, :__armed__, mask)
-      builtin_places if (mask & 0xf9).nonzero?
+      builtin_places if (mask & 0x10079).nonzero?
       # The C points that hear internal events, which the kernel calls
       # itself (kernel/internal_events.rb). A core method that zr writes in
       # Ruby (filter_map) would fire the events of its own calls while
@@ -338,6 +339,8 @@ class TracePoint
       return if known.nil?
       return known[:only] if known[:only] && only_call?(known, shape)
 
+      known = given_lines(known, shape)
+
       shape.odd? ? known[:block] : known[:bare]
     end
 
@@ -349,7 +352,14 @@ class TracePoint
       Primitive.attr! :hidden
       known = place[4] || {}
       line = known[:raise_only] if only_call?(known, shape)
-      line || known[:raise] || place[1]
+      line || given_lines(known, shape)[:raise] || place[1]
+    end
+
+    # What BUILTIN_LINES knows of a call of `shape`: a body that tests
+    # whether an optional argument was given has its own lines for that.
+    def given_lines(known, shape)
+      Primitive.attr! :hidden
+      known.key?(:given) && shape >> 2 > known[:lead] ? known[:given] : known
     end
 
     # Whether a call of `shape` runs the body that CRuby compiles for a
@@ -406,7 +416,7 @@ class TracePoint
           only = known&.key?(:lead) && only_call?(known, row[1])
           row[3] = known&.key?(:lead) && !only ? place[3] : place[1]
           lines = body_lines(known, row[1])
-          first = lines&.first || (known[:first] unless known.nil? || only)
+          first = lines&.first || (given_lines(known, row[1])[:first] unless known.nil? || only)
           row[1] = nil
         end
         # The method has no frame of its own here: its binding stands on the

@@ -136,6 +136,7 @@ class Regexp
         node.state = 0
         node.back_num = backrefs.size
         node.state |= Status::NAME_REF if by_name
+        node.state |= Status::FOLD_VARLEN if env.ignorecase? && env.enc.max_len != env.enc.min_len
         if exist_level
           node.state |= Status::NEST_LEVEL
           node.nest_level = nest_level
@@ -614,7 +615,17 @@ class Regexp
         @mem_nodes = [nil]
         @unset_addr_list = nil
         @parse_depth = 0
+        @cclass_size = 0
         @warnings_flag = 0
+      end
+
+      # count_cclass_size: a pattern whose classes are too big is refused
+      # before it makes its byte code.
+      def count_cclass_size(node)
+        return if node.mbuf.nil?
+
+        @cclass_size += (node.mbuf.size + 1) * 4
+        raise Error.new(Err::TOO_BIG_COMPILED_PROGRAM) if @cclass_size > MAX_COMPILED_PROGRAM_SIZE
       end
 
       def pattern_end = @pattern.bytesize

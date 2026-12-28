@@ -73,6 +73,10 @@ class Date
       Primitive.attr! :hidden
       seconds = found.delete(:seconds) or return
 
+      fraction = found[:sec_fraction]
+      if fraction && seconds.is_a?(Integer)
+        seconds = seconds.negative? ? seconds - fraction : seconds + fraction
+      end
       seconds += found[:offset] if found[:offset]
       days, rest = seconds.divmod(86_400)
       hour, rest = rest.divmod(3600)

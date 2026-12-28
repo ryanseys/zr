@@ -6,7 +6,7 @@ true
 true
 String
 true
-"boom"
+"raised calling #freeze"
 false
 true
 true

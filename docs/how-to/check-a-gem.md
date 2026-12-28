@@ -43,7 +43,7 @@ The tool gets the newest release from rubygems.org, and the gems that it
 needs, as `bundle install` would pick them. It takes only releases for
 the `ruby` platform: a precompiled platform gem holds native code. A gem
 that zr has already (its standard library, and the gems whose C zr
-ports, such as json 3.0.2) is not fetched. The fetched gems are in
+ports, such as json 3.3.2) is not fetched. The fetched gems are in
 `tmp/gems`, a gem home as `gem install` leaves one (`gems/`,
 `specifications/`, `cache/`), so `GEM_PATH=tmp/gems ruby` reads them too.
 

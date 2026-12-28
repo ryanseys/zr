@@ -19,6 +19,7 @@ class Set
   end
 
   def initialize(enum = nil, &block)
+    Primitive.zr_frozen_error(self) if frozen?
     raise RuntimeError, +"cannot reinitialize set" if Primitive.zr_hidden_get(self, :__initialized__)
 
     Primitive.zr_state_set(self, :__initialized__, true)

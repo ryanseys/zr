@@ -165,7 +165,7 @@ module Zr
         key = cache&.key("file", path, source, @runtime.tracing?)
         @count += 1
         name = key ? "zr_load_#{key[0, 16]}" : "zr_load_#{@count}"
-        Timing.phase("compiling #{path}", "compiled #{File.basename(path)}") do
+        Timing.phase("compiling #{path}", "compiled #{File.basename(path.b)}") do
           # While Coverage measures, the file gets its :line events, its def
           # sites and its branch counters, after those of the program, and
           # Coverage learns which of its lines can run, where each of its

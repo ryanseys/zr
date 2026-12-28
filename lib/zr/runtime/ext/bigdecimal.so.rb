@@ -34,7 +34,7 @@ class BigDecimal < Numeric
   SIGN_NEGATIVE_FINITE = -2
   SIGN_POSITIVE_INFINITE = 3
   SIGN_NEGATIVE_INFINITE = -3
-  VERSION = "4.1.3"
+  VERSION = "4.1.4"
 
   # Ruby keeps its digits nine at a time, in base a thousand million.
   BASE = 1_000_000_000
@@ -842,7 +842,9 @@ end
   # below both: it can then only push the rounding, as it does exactly
   # (the C's optimization for a large exponent difference).
   def combine(other, op, digits = nil)
-    them = cast(other, digits || 0) or return digits ? not_coercible(other) : coerced(other, op)
+    kept = digits || 0
+    kept = rational_digits(other, kept) if other.is_a?(Rational) && kept.positive?
+    them = cast(other, kept) or return digits ? not_coercible(other) : coerced(other, op)
   
     them = them.negated if op == :-
     return sum_special(them) if @special || them.special
@@ -859,6 +861,25 @@ end
     mine.send(:align, them) { |a, b, at| sum(a + b, at) }
   end
   
+  # GetRationalCoercePrecForAddSub: the digits that a Rational operand of
+  # a sum takes, where the sum keeps `digits`. One close to this value can
+  # cancel its first digits, so it takes as many more. The sum is a
+  # multiple of one over the Rational's denominator and this value's
+  # scale, so no more than those can cancel.
+  def rational_digits(other, digits)
+    least = [digits, 2 * DOUBLE_FIG].max
+    return least if !finite? || zero? || other.zero?
+
+    bits = other.numerator.abs.bit_length - other.denominator.bit_length
+    log10 = 0.30102999566398120
+    lowest = ((bits - 1) * log10).floor + 1
+    highest = ((bits + 1) * log10).floor + 1
+    return least if highest < @exp - 1 || lowest > @exp + 1
+
+    scale = [(word_count - ((@exp - 1).div(9) + 1)) * 9, 0].max
+    [highest + scale + (other.denominator.bit_length * log10).ceil + digits + 9, least].max
+  end
+
   # The exponent below which another operand cannot reach the digits that
   # a sum with this one keeps to `digits`.
   def far_below(digits) = [@exp - n_significant_digits, @exp - digits].min - 2

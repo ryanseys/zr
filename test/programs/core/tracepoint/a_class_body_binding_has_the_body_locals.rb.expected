@@ -10,6 +10,8 @@
 [:line, 18, [:_lv], nil, true]
 [:end, 19, [:_lv], :mod, true]
 [:line, 20, [:out, :tp, :_lv], :top, true]
+[:class, 20, [:_lv, :z], nil, true]
 [:line, 21, [:_lv, :z], nil, true]
 [:line, 22, [:_lv, :z], :sing, true]
+[:end, 23, [:_lv, :z], :sing, true]
 [:line, 24, [:out, :tp, :_lv], :top, true]

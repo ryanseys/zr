@@ -207,27 +207,22 @@ module Zr
         private
 
         # As Regexp#program_for: [program, reg] for the subject's encoding.
-        # Each recompile changes the engine's encoding.
         def program_for(compiled, subject)
           raise ArgumentError, "invalid byte sequence in #{subject.encoding}" unless subject.ascii_only? || subject.valid_encoding?
 
-          engine = compiled.programs.fetch(:engine, compiled.encoding)
-          unless engine == subject.encoding || (subject.ascii_only? && engine == Encoding::US_ASCII)
-            enc, refusal = @pattern.prepared_encoding(engine, compiled.encoding, compiled.options, subject.encoding, subject.ascii_only?)
-            raise refusal if enc.nil?
+          enc, refusal = @pattern.prepared_encoding(compiled.encoding, compiled.options, subject.encoding, subject.ascii_only?)
+          raise refusal if enc.nil?
+          return [compiled.program, compiled.reg] if enc == compiled.encoding
 
-            unless enc == engine || enc == compiled.encoding
-              entry = compiled.programs[enc] ||= begin
-                reg, = @pattern.recompile(compiled.source, compiled.options, compiled.encoding, enc)
-                [@jit.program(reg), reg]
-              rescue ArgumentError, RegexpError => e
-                e
-              end
-              raise entry.class, entry.message if entry.is_a?(Exception)
-            end
-            engine = compiled.programs[:engine] = enc
+          entry = compiled.programs[enc] ||= begin
+            reg, = @pattern.recompile(compiled.source, compiled.options, compiled.encoding, enc)
+            [@jit.program(reg), reg]
+          rescue ArgumentError, RegexpError => e
+            e
           end
-          engine == compiled.encoding ? [compiled.program, compiled.reg] : compiled.programs[engine]
+          raise entry.class, entry.message if entry.is_a?(Exception)
+
+          entry
         end
       end
 

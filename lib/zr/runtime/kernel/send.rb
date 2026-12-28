@@ -829,7 +829,7 @@ module Zr::Kern
       skip = meta
     end
     k = zr_super_from(rec, recv, owner, entry != 0)
-    checked = zr_super_self_check(rec, recv, owner, k, entry != 0)
+    checked = zr_super_self_check(recv, owner, k)
     if checked == QUNDEF
       zr_kw_take()
       return checked
@@ -840,6 +840,11 @@ module Zr::Kern
     t = zr_task()
     traced = zr_trace_sends_p() && zr_trace_program_frame_p(rec)
     if cc != 0 && !traced && k != QNIL && SuperCache[cc].node == k && SuperCache[cc].mid == mid && SuperCache[cc].stamp == Machine.load64(Machine.static(:mcache_stamp, 8), 0) && Task[t].refine == QNIL
+      checked = zr_super_above_check(recv, k, SuperCache[cc].found)
+      if checked == QUNDEF
+        zr_kw_take()
+        return checked
+      end
       return Method.call(SuperCache[cc].fn, recv, argc, argv, SuperCache[cc].entry, blk, SuperCache[cc].found)
     end
     kw = zr_kw_take()
@@ -859,12 +864,15 @@ module Zr::Kern
     if e == 0
       return zr_method_missing(recv, mid, argc, argv, blk, kw, MISS_SUPER)
     end
+    found = zr_entry_found(e)
+    checked = zr_super_above_check(recv, k, found)
+    return checked if checked == QUNDEF
     if cc != 0 && !refined && Task[t].refine == QNIL && Machine.load64(Machine.static(:mcache_mode, 8), 0) == 0 && !zr_imports_running_p() && MEntry[e].imported == 0
       SuperCache[cc].node = k
       SuperCache[cc].mid = mid
       SuperCache[cc].stamp = Machine.load64(Machine.static(:mcache_stamp, 8), 0)
       SuperCache[cc].entry = e
-      SuperCache[cc].found = zr_entry_found(e)
+      SuperCache[cc].found = found
       SuperCache[cc].fn = zr_entry_fn(e)
     end
     # A super from the program into a C method fires :c_call and
@@ -942,31 +950,46 @@ module Zr::Kern
   # vm_search_super_method: `self` must still be a kind of the method's
   # class, which an instance_eval in the method can change. That class is
   # the node `k` where the method was found (a clone's singleton class or
-  # a dup's copy, which the meta's owner is not), else the owner. The
-  # message names a module's method by the class that includes it. A
-  # refinement, and a module's method that bind_call runs (its class is
-  # the module, not a proxy), make no check. Returns undef after the
-  # raise, else nil.
-  #: (ptr, value, value, value, bool) -> value
-  def zr_super_self_check(rec, recv, owner, k, bmethod)
+  # a dup's copy, which the meta's owner is not), else the owner. A
+  # module's method makes no check here, but one of the method that its
+  # `super` finds (zr_super_above_check). Returns undef after the raise,
+  # else nil.
+  #: (value, value, value) -> value
+  def zr_super_self_check(recv, owner, k)
     cls = k == QNIL ? owner : k
     if zr_type(cls) == T_ICLASS
       cls = RClass[cls].attached
     end
-    # The common case first: it needs no walk of the frames.
-    if zr_is_a(recv, cls)
+    if zr_type(cls) == T_MODULE || zr_is_a(recv, cls)
       return Machine.value(QNIL)
     end
-    defined = Machine.value(QNIL)
-    if zr_type(cls) == T_MODULE
-      if ClassExt[RClass[cls].ext].refined != QNIL || bmethod
-        return Machine.value(QNIL)
-      end
-      defined = zr_frame_defined(rec)
-      if defined == QNIL || zr_type(defined) != T_ICLASS
-        return Machine.value(QNIL)
-      end
+    zr_super_wrong_self(recv, cls)
+  end
+
+  # vm_super_check_self: the method that `super` in a module's or a
+  # refinement's method found at `found` runs on `self` only when that is
+  # a kind of the class that has the method.
+  #: (value, value, value) -> value
+  def zr_super_above_check(recv, k, found)
+    if zr_special_p(k) || zr_special_p(found)
+      return Machine.value(QNIL)
     end
+    below = zr_type(k) == T_ICLASS ? RClass[k].attached : k
+    if zr_type(below) != T_MODULE
+      return Machine.value(QNIL)
+    end
+    above = zr_type(found) == T_ICLASS ? RClass[found].attached : found
+    if zr_type(above) == T_MODULE
+      above = ClassExt[RClass[above].ext].refined
+    end
+    if above == QNIL || zr_type(above) == T_MODULE || zr_is_a(recv, above)
+      return Machine.value(QNIL)
+    end
+    zr_super_wrong_self(recv, above)
+  end
+
+  #: (value, value) -> value
+  def zr_super_wrong_self(recv, expected)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     # Both classes show through their own to_s, as %PRIsVALUE writes them.
@@ -977,7 +1000,7 @@ module Zr::Kern
       return shown
     end
     zr_buf_push(b, Machine.bytes(" (expected "), 11)
-    shown = zr_obj_as_string(zr_type(cls) == T_MODULE ? zr_super_includer(rec, defined) : cls)
+    shown = zr_obj_as_string(expected)
     if shown == QUNDEF
       zr_buf_free(b)
       return shown
@@ -985,26 +1008,6 @@ module Zr::Kern
     zr_buf_str(b, shown)
     zr_buf_byte(b, 41)
     zr_raise_buf(zr_global(G_TYPE_ERROR), b)
-  end
-
-  # The class whose ancestor list holds the module proxy `node`, read from
-  # the receiver that the method frame was called on (RCLASS_INCLUDER).
-  #: (ptr, value) -> value
-  def zr_super_includer(rec, node)
-    meta = zr_method_meta_of(rec)
-    r = rec
-    while r != 0 && Frame[r].meta != meta
-      r = Frame[r].prev
-    end
-    k = zr_class_of(Frame[r].self)
-    last = k
-    while k != QNIL && k != node
-      if zr_type(k) != T_ICLASS
-        last = k
-      end
-      k = RClass[k].superclass
-    end
-    last
   end
 
   # Returns the ancestor list node where the lookup found the frame's

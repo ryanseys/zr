@@ -30,7 +30,7 @@ module Zr
       # Whether `node` reads the rest parameter `name` only as `*name` or
       # `**name` among the arguments of a send, a super or a yield, or in
       # an Array or Hash literal. Each of these copies the elements into a
-      # new Array or Hash (`Function#gather`, `zr_hash_coerce`), so the
+      # new Array or Hash (`Function#gather`, `Function#hash_literal`), so the
       # rest itself never escapes. Nor does a primitive that reads only its
       # length (`LENGTHS`) keep it. `Primitive.x(*name)` passes the Array
       # itself, so it keeps the value, as every other use does.

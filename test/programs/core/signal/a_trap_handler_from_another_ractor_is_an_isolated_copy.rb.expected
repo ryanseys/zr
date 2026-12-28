@@ -1,14 +1,14 @@
-[Ractor::IsolationError, "can not isolate a Proc because it accesses outer variables (count)."]
-[Ractor::IsolationError, "can not isolate a Proc because it uses 'yield'."]
 "DEFAULT"
+[Ractor::IsolationError, "can not make a Proc shareable because it uses 'yield'."]
+#<Proc:0xADDR core/signal/a_trap_handler_from_another_ractor_is_an_isolated_copy.rb:15>
 "DEFAULT"
 handler self: nil, main: true
-[false, Proc, nil, Ractor, false, true]
+[false, Proc, nil, Ractor, true, true]
 [Handler, :handler]
 [false, true, 42]
-[false, 3, true, false, true, Binding]
-[false, "A", false, true]
-[[Ractor::IsolationError, "can't modify instance variables of a shareable Proc"], true, false, false]
+[false, 3, true, true, true, #<ArgumentError: Can't create Binding from isolated Proc>]
+[false, "A", true, true]
+[[FrozenError, "can't modify frozen Proc: #<Proc:0xADDR core/signal/a_trap_handler_from_another_ractor_is_an_isolated_copy.rb:73>"], true, false, true]
 [[], [:@note]]
 [true, false, true, true]
 false

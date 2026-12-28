@@ -407,6 +407,7 @@ class LoadError < ScriptError
   end
 end
 class NotImplementedError < ScriptError; end
+class AbstractMethodError < ScriptError; end
 class SyntaxError < ScriptError
   # The file the error was read from, which only ruby's own parser
   # fills in, where a program sees it.
@@ -753,8 +754,6 @@ class Thread
 
     def clone = super()
     def dup = raise(NotImplementedError, +"dup() function is unimplemented on this machine")
-
-    private def initialize_copy(_original) = nil
 
     # One row of `caller_locations`, parsed from its `file:line:in
     # 'label'` form.

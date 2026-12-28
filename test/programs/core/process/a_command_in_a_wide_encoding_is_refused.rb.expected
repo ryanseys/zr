@@ -1,0 +1,5 @@
+ArgumentError: wide char encoding: UTF-16LE
+ArgumentError: wide char encoding: UTF-16LE
+ArgumentError: wide char encoding: UTF-16LE
+ArgumentError: wide char encoding: UTF-16LE
+ArgumentError: string contains null byte

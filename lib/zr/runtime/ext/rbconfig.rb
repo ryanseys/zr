@@ -196,8 +196,8 @@ module RbConfig
     "COMMON_MACROS" => "",
     "COMMON_LIBS" => "",
     "RUBY_PROGRAM_VERSION" => RUBY_VERSION.dup,
-    "UNICODE_VERSION" => "17.0.0",
-    "UNICODE_EMOJI_VERSION" => "17.0",
+    "UNICODE_VERSION" => "18.0.0",
+    "UNICODE_EMOJI_VERSION" => "18.0",
     "UNIVERSAL_ARCHNAMES" => "",
     "universal" => "",
 

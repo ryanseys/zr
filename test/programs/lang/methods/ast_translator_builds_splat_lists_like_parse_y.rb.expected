@@ -49,8 +49,9 @@ SCOPE 1,0-1,30
           INTEGER 1,13-1,14
             1
           nil
-        VCALL 1,17-1,18
-          :y
+        SPLAT 1,16-1,18
+          VCALL 1,17-1,18
+            :y
       INTEGER 1,24-1,25
         1
       nil
@@ -68,8 +69,9 @@ SCOPE 1,0-1,33
             INTEGER 1,13-1,14
               1
             nil
-          VCALL 1,17-1,18
-            :y
+          SPLAT 1,16-1,18
+            VCALL 1,17-1,18
+              :y
         INTEGER 1,20-1,21
           2
       INTEGER 1,27-1,28

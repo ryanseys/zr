@@ -326,6 +326,9 @@ module Zr::Kern
   # line.
   #: (value) -> value
   def zr_proc_binding(p)
+    if (RBasic[p].flags & FL_ISOLATED) != 0
+      return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("Can't create Binding from isolated Proc"), 39)
+    end
     # proc_binding of a Method's Proc: an empty scope (an empty iseq in
     # CRuby) whose self is the method's receiver.
     if RProc[p].fn == Machine.addr(:zr_method_block)
@@ -363,9 +366,6 @@ module Zr::Kern
     # CRuby, and have no binding either.
     if RProc[p].meta == 0 || RProc[p].meta == zr_anonymous_meta() || RProc[p].meta == zr_anonymous_meta1()
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("Can't create Binding from C level Proc"), 38)
-    end
-    if (RBasic[p].flags & FL_ISOLATED) != 0
-      return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("Can't create Binding from isolated Proc"), 39)
     end
     zr_proc_scope(p)
   end

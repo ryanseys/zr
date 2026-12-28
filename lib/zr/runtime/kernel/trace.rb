@@ -23,16 +23,16 @@ module Zr::Kern
   # method that CRuby writes in C, and a method that CRuby writes in Ruby
   # (120 | TRACE_BUILTIN_LINES | TRACE_BUILTIN_RAISE).
   TRACE_SENDS = 51_539_607_672
-  TRACE_RAISE = 128
-  TRACE_RESCUE = 16384
+  TRACE_RAISE = 65_536
+  TRACE_RESCUE = 16_384
   # Events that the machine fires, not a frame. The two thread events
   # fire from lib/zr/runtime/core/thread.rb, where the thread body starts and
   # ends. The fiber event fires here, at each of the four places where
   # control arrives after a switch.
-  TRACE_FIBER_SWITCH = 4096
+  TRACE_FIBER_SWITCH = 524_288
   # Fires when a string of Ruby, or a file that a require loads, is
   # compiled and is about to run.
-  TRACE_SCRIPT_COMPILED = 8192
+  TRACE_SCRIPT_COMPILED = 1_048_576
   # A block's :b_call and :b_return carry this bit when the block is a
   # lambda, which its parameters show (rb_tracearg_parameters).
   TRACE_LAMBDA = 1 << 32

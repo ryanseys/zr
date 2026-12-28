@@ -36,6 +36,7 @@ module Prism
         "ensure" => [STATE_BEG, :KEYWORD_ENSURE, nil], "module" => [STATE_BEG, :KEYWORD_MODULE, nil],
         "rescue" => [STATE_MID, :KEYWORD_RESCUE, :KEYWORD_RESCUE_MODIFIER], "return" => [STATE_MID, :KEYWORD_RETURN, nil],
         "unless" => [STATE_BEG, :KEYWORD_UNLESS, :KEYWORD_UNLESS_MODIFIER],
+        "defined?" => [STATE_ARG, :KEYWORD_DEFINED, nil],
         "__LINE__" => [STATE_END, :KEYWORD___LINE__, nil], "__FILE__" => [STATE_END, :KEYWORD___FILE__, nil],
         "__ENCODING__" => [STATE_END, :KEYWORD___ENCODING__, nil]
       }.to_h { |text, row| [text.b.freeze, row.freeze] }.freeze
@@ -47,24 +48,19 @@ module Prism
 
       # -- identifier characters ---------------------------------------------
 
+      # pm_encoding_ascii_alnum_p
+      def ascii_alnum?(byte) = byte < 0x80 && Encodings.ascii_alnum?(byte)
+
       # char_is_identifier_start
       def identifier_start_width(at)
         n = @end - at
         return 0 if n <= 0
 
         byte = @source.getbyte(at)
-        if @encoding_changed
-          if (width = @encoding.alpha_char(@source, at, n)) != 0
-            width
-          elsif byte == 0x5F
-            1
-          elsif byte >= 0x80
-            @encoding.char_width(@source, at, n)
-          else
-            0
-          end
-        elsif byte < 0x80
-          Encodings::UNICODE_TABLE.getbyte(byte).anybits?(Encodings::ALPHABETIC) || byte == 0x5F ? 1 : 0
+        if byte < 0x80
+          byte == 0x5F || Encodings.ascii_alpha?(byte) ? 1 : 0
+        elsif @encoding_changed
+          @encoding.char_width(@source, at, n)
         else
           Encodings::UTF_8.char_width(@source, at, n)
         end
@@ -77,7 +73,7 @@ module Prism
 
         byte = @source.getbyte(at)
         if byte < 0x80
-          byte == 0x5F || Encodings::UNICODE_TABLE.getbyte(byte).anybits?(Encodings::ALPHANUMERIC) ? 1 : 0
+          byte == 0x5F || Encodings.ascii_alnum?(byte) ? 1 : 0
         else
           Encodings::UTF_8.char_width(@source, at, n)
         end
@@ -87,18 +83,9 @@ module Prism
       def identifier_width(at)
         n = @end - at
         return 0 if n <= 0
-        return identifier_width_utf8(at) unless @encoding_changed
+        return @encoding.char_width(@source, at, n) if @encoding_changed && @source.getbyte(at) >= 0x80
 
-        byte = @source.getbyte(at)
-        if (width = @encoding.alnum_char(@source, at, n)) != 0
-          width
-        elsif byte == 0x5F
-          1
-        elsif byte >= 0x80
-          @encoding.char_width(@source, at, n)
-        else
-          0
-        end
+        identifier_width_utf8(at)
       end
 
       # char_is_global_name_punctuation
@@ -112,7 +99,9 @@ module Prism
       end
 
       # current_token_starts_line
-      def current_token_starts_line? = @current_start == 0 || @source.getbyte(@current_start - 1) == 0x0A
+      def current_token_starts_line?
+        @current_start == 0 || @source.getbyte(@current_start - 1) == 0x0A || (@current_start == 3 && @source.getbyte(0) == 0xEF && @source.getbyte(1) == 0xBB && @source.getbyte(2) == 0xBF)
+      end
 
       # pm_token_is_numbered_parameter: /\A_[1-9]\z/.
       def numbered_parameter?(start, finish)
@@ -242,22 +231,20 @@ module Prism
             @integer_base = INTEGER_BASE_HEXADECIMAL
           when 0x2E, 0x65, 0x45 # 0.x 0ex
             type, seen_e = lex_optional_float_suffix
+          else
+            @integer_value = 0
+            @integer_start = @current_start
           end
         else
           digits_start = @current_end - 1
           @current_end += decimal_number_inline_validate(@current_end)
 
-          # The C keeps a decimal's value from the lexer when it fits in 32
-          # bits. The parser reads it after it lexes the next token, so the
-          # value of an integer right after can take its place (`1 2;`).
-          value = @source.byteslice(digits_start, @current_end - digits_start).delete("_").to_i
-          if value <= 0xFFFF_FFFF
-            @integer_value = value
-            @integer_lexed = true
-          end
+          # The parser takes a decimal's value from the lexer when the node's
+          # token is the one that it is for.
+          @integer_value = @source.byteslice(digits_start, @current_end - digits_start).delete("_").to_i
+          @integer_start = @current_start
 
           type, seen_e = lex_optional_float_suffix
-          @integer_lexed = false if type != :INTEGER
         end
 
         # A second fractional part, 1.2.3, is an error on the extra part.
@@ -275,7 +262,6 @@ module Prism
       def lex_numeric
         type = :INTEGER
         @integer_base = INTEGER_BASE_DECIMAL
-        @integer_lexed = false
         return type unless @current_end < @end
 
         type, seen_e = lex_numeric_prefix
@@ -413,7 +399,7 @@ module Prism
           return :KEYWORD_DO_LAMBDA
         end
         return :KEYWORD_DO_LOOP if do_loop_stack?
-        return :KEYWORD_DO_BLOCK unless accepts_block_stack?
+        return :KEYWORD_DO_BLOCK if !accepts_block_stack? && previous_lex_state.nobits?(STATE_CMDARG)
 
         :KEYWORD_DO
       end
@@ -431,6 +417,7 @@ module Prism
           end
         end
         width = @current_end - start
+        method_name = false
 
         if @current_end < @end
           if (@current_end + 1 >= @end || @source.getbyte(@current_end + 1) != 0x3D) && (match(0x21) || match(0x3F))
@@ -445,18 +432,10 @@ module Prism
               return :LABEL
             end
 
-            if @lex_state != STATE_DOT && width == 8 && @source.byteslice(start, 8) == "defined?"
-              return lex_keyword(STATE_ARG, :KEYWORD_DEFINED, nil)
-            end
-
-            return :METHOD_NAME
-          end
-
-          if lex_state?(STATE_FNAME) && peek_offset(1) != 0x7E && peek_offset(1) != 0x3E && (peek_offset(1) != 0x3D || peek_offset(2) == 0x3E) && match(0x3D)
+            method_name = true
+          elsif lex_state?(STATE_FNAME) && peek_offset(1) != 0x7E && peek_offset(1) != 0x3E && (peek_offset(1) != 0x3D || peek_offset(2) == 0x3E) && match(0x3D)
             return :IDENTIFIER
-          end
-
-          if label_position?(previous_command_start) && peek == 0x3A && peek_offset(1) != 0x3A
+          elsif label_position?(previous_command_start) && peek == 0x3A && peek_offset(1) != 0x3A
             @lex_state = STATE_ARG | STATE_LABELED
             match(0x3A)
             @explicit_encoding = nil
@@ -471,8 +450,9 @@ module Prism
 
           return found
         end
+        return :METHOD_NAME if method_name
 
-        upper = @encoding_changed ? @encoding.isupper_char(@source, start, @end - start) : Encodings::UTF_8.isupper_char(@source, start, @end - start)
+        upper = @encoding_changed ? @encoding.isupper_char(@source, start, @end - start, @version) : Encodings::UTF_8.isupper_char(@source, start, @end - start, @version)
         upper ? :CONSTANT : :IDENTIFIER
       end
 
@@ -503,10 +483,10 @@ module Prism
 
         comment = [:embdoc, @current_start, @current_end]
 
-        while @current_end + 4 <= @end
+        while @current_end < @end
           @current_start = @current_end
 
-          if @source.byteslice(@current_end, 4) == "=end" &&
+          if @end - @current_end >= 4 && @source.byteslice(@current_end, 4) == "=end" &&
              (@current_end + 4 == @end || whitespace?(following = @source.getbyte(@current_end + 4)) || following == 0x00 || following == 0x04 || following == 0x1A)
             newline = next_newline(@current_end)
             if newline.nil?

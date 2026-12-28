@@ -598,7 +598,8 @@ module Zr::Kern
     if stop < 0
       stop += n
     end
-    if high != QNIL && zr_ivar_get(range, Machine.id(:excl)) != QTRUE
+    # The largest end has no next one, so it stays as it is.
+    if high != QNIL && zr_ivar_get(range, Machine.id(:excl)) != QTRUE && stop != 0x7fff_ffff_ffff_ffff
       stop += 1
     end
     len = stop - beg
@@ -737,6 +738,9 @@ module Zr::Kern
     out = Machine.slot(8)
     r = zr_ary_count(argc, argv, n, out)
     return r if r == QUNDEF
+    if zr_modify_frozen_p(recv)
+      return zr_frozen_error(recv)
+    end
     k = Machine.load64(out, 0)
     taken = zr_ary_of(k, RArray[recv].ptr + ((n - k) * 8))
     RArray[recv].len = n - k

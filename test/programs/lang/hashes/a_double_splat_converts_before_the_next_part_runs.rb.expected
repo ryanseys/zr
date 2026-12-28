@@ -1,0 +1,25 @@
+**bad, s:: "no implicit conversion of true into Hash" []
+**bad, s:, u:: "no implicit conversion of true into Hash" []
+z:, **bad, k:: "no implicit conversion of true into Hash" [1]
+**h, **bad, k:: "no implicit conversion of true into Hash" []
+**bad, **h: "no implicit conversion of true into Hash" []
+**bad, k:, **h: "no implicit conversion of true into Hash" []
+z:, **h, k:, **bad, m:: "no implicit conversion of true into Hash" [1, 2]
+{**bad, s:}: "no implicit conversion of true into Hash" []
+{**h, Key => v}: {a: 1, Key1 => 1, Key2 => 2} [1, 2, "hash 1", "hash 2"]
+{Key => v, Key => v}: {Key1 => 1, Key2 => 2} [1, 2, "hash 1", "hash 2"]
+{**Pairs, **h}: {z: 26, a: 1} ["to_hash", {a: 1}]
+{**h, **Pairs}: {a: 1, z: 26} [{a: 1}, "to_hash"]
+{**Pairs, k:}: {z: 26, k: 1} ["to_hash", 1]
+{**bad, **h}: "no implicit conversion of true into Hash" [true]
+nil
+nil
+nil
+NilClass
+nil
+NilClass
+false
+false
+false
+{}
+{a: 1}

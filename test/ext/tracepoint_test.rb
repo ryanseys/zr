@@ -126,8 +126,8 @@ class CExtTracepointTest < Minitest::Test
   PROGRAM = <<~'RUBY'
     require "tracer"
 
-    LINE, CLASS, END_, CALL, RETURN, C_CALL, C_RETURN, RAISE = 0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80
-    B_CALL, B_RETURN, THREAD_BEGIN, THREAD_END, RESCUE = 0x100, 0x200, 0x400, 0x800, 0x4000
+    LINE, CLASS, END_, CALL, RETURN, C_CALL, C_RETURN, RAISE = 0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x10000
+    B_CALL, B_RETURN, THREAD_BEGIN, THREAD_END, RESCUE = 0x100, 0x200, 0x20000, 0x40000, 0x4000
 
     module Helper
       def help(x) = x + 1

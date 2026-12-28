@@ -105,11 +105,12 @@ class String
   # The index converts as getbyte's index does and is checked first.
   # Then the byte converts as rb_to_int converts one, and its low eight
   # bits are written. The return value is the byte as it was given.
-  # rb_str_setbyte: the index, then the byte, convert before the range
-  # check.
+  # rb_str_setbyte: the index, then the byte, convert before the frozen
+  # check, and the range check is last.
   def setbyte(i, byte)
     at = Primitive.zr_index_operand_m(i)
     value = to_integer(byte) & 0xff
+    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     size = Primitive.zr_str_bytesize(self)
     raise IndexError, "index #{at} out of string" if at >= size || at < -size
 
@@ -199,6 +200,9 @@ class String
 
   def delete_suffix(suffix)
     suffix = Primitive.zr_str_operand(suffix)
+    # deleted_suffix_length: a broken suffix comes off no text.
+    return copied unless Primitive.zr_str_valid_p(suffix)
+
     OWN[:end_with?].bind_call(self, suffix) ? byteslice_of(0, Primitive.zr_str_bytesize(self) - suffix.bytesize) : copied
   end
 
@@ -244,8 +248,9 @@ class String
     value = args.pop
 
     # rb_str_aset_m: the replacement converts only after the place it
-    # goes is found, as rb_str_subpat_set and rb_str_update check it; a
-    # frozen String is refused last, when the bytes change.
+    # goes is found, as rb_str_subpat_set and rb_str_update check it.
+    # rb_str_update refuses a frozen String before all its other checks;
+    # rb_str_subpat_set does it last, when the bytes change.
     index = args[0]
     count = Primitive.zr_str_length_m(self)
     if Regexp === index
@@ -268,6 +273,7 @@ class String
     elsif args.size == 2
       index = Primitive.zr_index_operand_m(index)
       length = Primitive.zr_index_operand_m(args[1])
+      Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
       raise IndexError, "negative length #{length}" if length < 0
 
       value = Primitive.zr_str_operand(value)
@@ -280,6 +286,7 @@ class String
     else
       case index
       when Integer
+        Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
         value = Primitive.zr_str_operand(value)
         buf_incompatible(Encoding.at(Primitive.zr_str_encoding_index_m(self)), Encoding.at(Primitive.zr_str_encoding_index_m(value))) unless Encoding.compatible?(self, value)
         start = index < 0 ? index + count : index
@@ -290,11 +297,13 @@ class String
         start, length = range_span(index, count)
         raise RangeError, "#{index.inspect} out of range" unless start
 
+        Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
         value = Primitive.zr_str_operand(value)
       when String
         start = OWN[:index].bind_call(self, index)
         raise IndexError, +"string not matched" unless start
 
+        Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
         length = index.size
         value = Primitive.zr_str_operand(value)
       else
@@ -581,6 +590,12 @@ class String
       s = s.byteslice_of(0, s.bytesize - (s.end_with?("\r\n") ? 2 : 1)) while s.end_with?("\n")
       return s.equal?(self) ? copied : s
     end
+    # chompped_length: a broken separator comes off no text.
+    return copied if separator.bytesize > Primitive.zr_str_bytesize(self)
+
+    joined(separator)
+    return copied unless Primitive.zr_str_valid_p(separator)
+
     OWN[:end_with?].bind_call(self, separator) ? byteslice_of(0, Primitive.zr_str_bytesize(self) - separator.bytesize) : copied
   end
 
@@ -762,20 +777,20 @@ class String
     rslen = rs_bytes.bytesize
     pend = Primitive.zr_str_bytesize(bytes)
     out = []
-    at = 0
-    while at < pend
-      hit = Primitive.zr_str_find_from(bytes, rs_bytes, at)
+    at = from = 0
+    while from < pend
+      hit = Primitive.zr_str_find_from(bytes, rs_bytes, from)
       break unless hit
 
-      adjusted = onig.right_adjust_char_head(bytes, at, hit, pend)
+      adjusted = onig.right_adjust_char_head(bytes, from, hit, pend)
       if hit != adjusted
-        at = adjusted
+        from = adjusted
         next
       end
       stop = hit += rslen
       stop = newline ? chomp_newline(bytes, at, stop, onig, enc.ascii_compatible?) : stop - rslen if chomp
       out << byteslice_of(at, stop - at)
-      at = hit
+      at = from = hit
     end
     # A broken last character of a wide encoding can leave `at` past the
     # end (ruby 4.1).
@@ -783,7 +798,8 @@ class String
       if chomp
         if newline
           pend = chomp_newline(bytes, at, pend, onig, enc.ascii_compatible?)
-        elsif pend - at >= rslen && Primitive.zr_str_find_from(bytes, rs_bytes, pend - rslen) == pend - rslen
+        elsif pend - at >= rslen && Primitive.zr_str_find_from(bytes, rs_bytes, pend - rslen) == pend - rslen &&
+              onig.right_adjust_char_head(bytes, at, pend - rslen, pend) == pend - rslen
           pend -= rslen
         end
       end
@@ -1126,13 +1142,12 @@ class String
   end
 
   # str_rindex: the last start at or before byte `s` where `sub`'s bytes
-  # sit at a character's start. A hit inside a character skips that
-  # whole character, as CRuby's search does.
+  # sit at a character's start. A hit inside a character moves the search
+  # to the start of that character.
   def str_rindex(sub, s, enc)
     Primitive.attr! :hidden
     slen = sub.bytesize
     return s if slen == 0
-    return s if byteslice_of(s, slen).b == sub
 
     bytes = OWN[:b].bind_call(self)
     onig = Regexp.encoder(enc)
@@ -1145,9 +1160,13 @@ class String
       break if hit < 0
 
       adjusted = onig.left_adjust_char_head(bytes, 0, hit, e)
-      return hit if hit == adjusted && bytes.byteslice(hit, slen) == sub
+      if hit != adjusted
+        searchlen = adjusted + 1
+        next
+      end
+      return hit if bytes.byteslice(hit, slen) == sub
 
-      searchlen = adjusted
+      searchlen = hit
     end
     nil
   end
@@ -1199,14 +1218,116 @@ class String
   # rb_str_tr: a copy, which tr_trans changes.
   # The bit operations of ruby 4.1 (Feature #22118) take the bytes as a
   # string of bits, numbered from the least significant bit of each byte,
-  # or from the most with `lsb_first: false`. Reads clamp to the bits
+  # or from the most with `lsb_first: false`. A count clamps to the bits
   # there are; writes raise for bits past the end.
+  #
+  # `bit_get` reads one bit, or `length` bits from an offset or a Range of
+  # them as one Integer. Bits past the end give nil. The first bit is the
+  # Integer's lowest, or its highest with `lsb_first: false`.
   def bit_get(*args, **opts)
-    bit = bit_at(args, opts)
-    bit.nil? ? nil : (bit ? 1 : 0)
+    raise ArgumentError, wrong_arity(args.size, 1..2) unless args.size.between?(1, 2)
+
+    lsb = bit_lsb_first(opts)
+    if args.size == 1 && !args[0].is_a?(Range)
+      bit = bit_read(bit_offset(args[0]), lsb)
+      return bit.nil? ? nil : (bit ? 1 : 0)
+    end
+    total = Primitive.zr_str_bytesize(self) * 8
+    if args[0].is_a?(Range)
+      raise ArgumentError, +"bit length not allowed with a Range" if args.size == 2
+
+      region = bit_region(args[0], total)
+      return nil unless region
+
+      beg, len = region
+    else
+      beg = bit_offset(args[0])
+      len = bit_length(args[1])
+      return nil if beg > total
+    end
+    return nil if len > total - beg
+    return 0 if len == 0
+
+    word, drop = bit_window(beg, len, lsb)
+    (word >> drop) & ((1 << len) - 1)
   end
 
   def bit_set?(*args, **opts) = bit_at(args, opts)
+
+  # rb_str_bit_put: the bits of an Integer, as many as the bits at an
+  # offset (one, or `length`) or in a Range. An Integer with more bits is
+  # a RangeError.
+  def bit_put(*args, **opts)
+    raise ArgumentError, wrong_arity(args.size, 2..3) unless args.size.between?(2, 3)
+
+    lsb = bit_lsb_first(opts)
+    target = args[0]
+    if target.is_a?(Range)
+      raise ArgumentError, +"bit length not allowed with a Range" if args.size == 3
+
+      bounds = bit_range_bounds(target)
+    else
+      beg = bit_offset(target)
+      len = args.size == 3 ? bit_length(args[1]) : 1
+    end
+    value = implicit_integer(args.last)
+    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
+    beg, len = bit_target(target, bounds, beg, len, args.size == 2)
+    if value < 0 || value >> len != 0
+      raise RangeError, "#{Primitive.zr_fixnum_p_m(value) ? value : "bignum"} out of #{len}-bit range"
+    end
+    return self if len == 0
+
+    word, drop = bit_window(beg, len, lsb)
+    word = (word & ~(((1 << len) - 1) << drop)) | (value << drop)
+    first = beg / 8
+    last = (beg + len - 1) / 8
+    (first..last).each { |i| OWN[:setbyte].bind_call(self, i, (word >> (8 * (lsb ? i - first : last - i))) & 255) }
+    self
+  end
+
+  # rb_str_bit_index: the offset of the first bit that is `bit` (0 or 1),
+  # in the whole String, from an offset, in `length` bits from it, or in a
+  # Range.
+  def bit_index(*args, **opts)
+    raise ArgumentError, wrong_arity(args.size, 1..3) unless args.size.between?(1, 3)
+
+    lsb = bit_lsb_first(opts)
+    bit = implicit_integer(args[0])
+    unless bit == 0 || bit == 1
+      raise ArgumentError, Primitive.zr_fixnum_p_m(bit) ? "expected 0 or 1 as bit: #{bit}" : +"expected 0 or 1 as bit"
+    end
+
+    total = Primitive.zr_str_bytesize(self) * 8
+    if args[1].is_a?(Range)
+      raise ArgumentError, +"bit length not allowed with a Range" if args.size == 3
+
+      region = bit_region(args[1], total)
+      return nil unless region
+
+      beg, len = region
+    else
+      beg = args.size > 1 ? bit_offset(args[1]) : 0
+      len = bit_length(args[2]) if args.size == 3
+      return nil if beg >= total
+
+      len ||= total - beg
+    end
+    stop = len > total - beg ? total : beg + len
+    # A byte with no such bit is passed whole.
+    none = bit == 1 ? 0 : 255
+    while beg < stop
+      byte = Primitive.zr_str_byte_at(self, beg / 8)
+      if byte == none
+        beg += 8 - (beg % 8)
+        next
+      end
+      return beg if (byte >> (lsb ? beg % 8 : 7 - (beg % 8))) & 1 == bit
+
+      beg += 1
+    end
+    nil
+  end
 
   def bit_set(*args, **opts) = bit_mutate(args, opts, 0)
 
@@ -1472,19 +1593,19 @@ class String
   def delete_suffix!(suffix)
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     suffix = Primitive.zr_str_operand(suffix)
-    OWN[:end_with?].bind_call(self, suffix) ? mutate(delete_suffix(suffix)) : nil
+    Primitive.zr_str_valid_p(suffix) && OWN[:end_with?].bind_call(self, suffix) ? mutate(delete_suffix(suffix)) : nil
   end
 
   # Bytes and Strings appended as they are, whatever the encodings.
   # rb_str_append_as_bytes: every part is checked before any byte goes
   # in, and the String must be modifiable even with no parts.
   def append_as_bytes(*parts)
+    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     parts.each do |part|
       next if part.is_a?(Integer) || part.is_a?(String)
 
       raise TypeError, "wrong argument type #{Primitive.zr_real_class(part)} (expected String or Integer)"
     end
-    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     # The length is set once at the end, so self appends its first bytes.
     size = Primitive.zr_str_bytesize(self)
     parts.each do |part|
@@ -1498,13 +1619,14 @@ class String
   end
 
   def crypt(salt)
+    Warning.to_remove("String#crypt is deprecated and will be removed in Ruby 4.2; use the string-crypt gem instead")
+    salt = Primitive.zr_str_operand(salt)
     # mustnot_wchar of the text, then of the salt.
     wide = Encoding.at(Primitive.zr_str_encoding_index_m(self))
     raise ArgumentError, "wide char encoding: #{wide}" if Encoding.wide?(wide)
-    salt = Primitive.zr_str_operand(salt)
     raise ArgumentError, "wide char encoding: #{salt.encoding}" if Encoding.wide?(salt.encoding)
-    raise ArgumentError, +"salt too short (need >=2 bytes)" if salt.bytesize < 2
-    raise ArgumentError, +"string contains null byte" if OWN[:include?].bind_call(self, "\0") || salt.include?("\0")
+    raise ArgumentError, +"string contains null byte" if OWN[:include?].bind_call(self, "\0")
+    raise ArgumentError, +"salt too short (need >=2 bytes)" if salt.bytesize < 2 || salt.getbyte(0) == 0 || salt.getbyte(1) == 0
 
     Primitive.zr_str_set_binary(Primitive.zr_str_crypt(self, salt))
   end
@@ -1532,6 +1654,7 @@ class String
   # Both sides are checked as str_check_beg_len checks them, on character
   # boundaries of each string.
   def bytesplice(*args)
+    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     n = args.size
     raise ArgumentError, wrong_arity(n, 2..5) unless (2..5).cover?(n)
     raise ArgumentError, "wrong number of arguments (given #{n}, expected 2, 3, or 5)" if n == 4
@@ -1791,7 +1914,7 @@ class String
   # back as the same bytes: a whole character as \u, a stray byte as
   # \x.
   def dump
-    return "#{OWN[:b].bind_call(self).dump}.dup.force_encoding(#{Encoding.at(Primitive.zr_str_encoding_index_m(self)).name.dump})" unless Encoding.at(Primitive.zr_str_encoding_index_m(self)).ascii_compatible?
+    return "#{OWN[:b].bind_call(self).dump}.dup.force_encoding(#{Encoding.at(Primitive.zr_str_encoding_index_m(self)).name.dump})".b unless Encoding.at(Primitive.zr_str_encoding_index_m(self)).ascii_compatible?
 
     # A character past ASCII shows its code point in UTF-8 alone; any
     # other encoding shows its bytes.
@@ -2373,29 +2496,43 @@ class String
   # With no source the String keeps its bytes, unless a capacity is
   # given, which discards the bytes. In both cases it keeps its
   # encoding. A new String is binary because `allocate` made it so.
-  def initialize(source = (none = true), encoding: (same = true; nil), capacity: nil)
-    # A frozen String takes no argument, as CRuby's rb_str_init checks;
-    # with none there is nothing to change.
-    if frozen?
-      return self if none && same && capacity.nil?
+  def initialize(string = (none = true), encoding: (same = true), capacity: 0)
+    Primitive.attr! :ruby
+    zr_fill(string, none, encoding, same, capacity)
+  end
 
-      Primitive.zr_frozen_error(self)
-    end
-    if capacity
-      # A capacity no allocator can supply is a NoMemoryError, as ruby
-      # reserves the capacity it is given.
-      capacity = Primitive.zr_index_operand_m(capacity)
-      raise NoMemoryError, +"failed to allocate memory" if capacity > 268_435_456 && !Primitive.zr_memory_for_p(capacity)
-    end
+  # A `String.new` that is a call (rb_str_s_new) runs this, with no frame
+  # of `initialize`.
+  def zr_init(string = (none = true), encoding: (same = true), capacity: 0)
+    Primitive.attr! :hidden
+    zr_fill(string, none, encoding, same, capacity)
+  end
+
+  # str_init
+  def zr_fill(string, none, encoding, same, capacity)
+    Primitive.attr! :hidden
+    string = Primitive.zr_str_operand(string) unless none
+    capacity = Primitive.zr_index_operand_m(capacity)
+    encoding = Encoding.find(encoding) || Encoding::BINARY unless same
+    # A frozen String takes nothing that would change it, as CRuby's
+    # rb_str_init checks.
+    return self if none && same && capacity <= 0
+
+    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
+    # A capacity no allocator can supply is a NoMemoryError, as ruby
+    # reserves the capacity it is given.
+    raise NoMemoryError, +"failed to allocate memory" if capacity > 268_435_456 && !Primitive.zr_memory_for_p(capacity)
+
     if none
-      Primitive.zr_str_discard(self) if capacity
+      Primitive.zr_str_discard(self) if capacity > 0
     else
-      Primitive.zr_str_initialize_m(self, Primitive.zr_str_operand(source))
+      Primitive.zr_str_initialize_m(self, string)
     end
-    Primitive.zr_str_reserve_m(self, capacity) if capacity
+    Primitive.zr_str_reserve_m(self, capacity) if capacity > 0
     OWN[:force_encoding].bind_call(self, encoding) unless same
     self
   end
+  private :zr_init, :zr_fill
 
   # str_encode_bang: the frozen check comes before the arguments.
   def encode!(*args, **options)
@@ -2544,19 +2681,15 @@ class String
     self
   end
 
-  # Whether byte `at` starts a character (or ends the text). A
-  # continuation byte is inside a character only when the nearest lead
-  # byte before it, at most three back, starts a sequence that reaches it;
-  # a stray one is a character of its own.
+  # at_char_boundary: whether byte `at` starts a character (or ends the
+  # text). In UTF-8 a continuation byte starts none, also a stray one,
+  # except as the first byte.
   def char_boundary?(at)
     Primitive.attr! :hidden
     head = Primitive.zr_str_char_head_m(self, at)
     return head unless head.nil?
-    return true if at >= Primitive.zr_str_bytesize(self) || (Primitive.zr_str_byte_at(self, at) & 0xC0) != 0x80
 
-    lead = at - 1
-    lead -= 1 while lead > 0 && at - lead < 3 && (Primitive.zr_str_byte_at(self, lead) & 0xC0) == 0x80
-    lead < 0 || Primitive.zr_str_char_len_at_m(self, lead) <= at - lead
+    at <= 0 || at >= Primitive.zr_str_bytesize(self) || (Primitive.zr_str_byte_at(self, at) & 0xC0) != 0x80
   end
 
   # rb_str_byteindex_m: the offset is checked before the needle converts.
@@ -2830,6 +2963,7 @@ class String
       end
       nil while trnext(trrepl, to, coder, enc)
       last = trrepl[2]
+      singlebyte = false if tr_codelen(last, coder, enc) != 1
       trans.map! { |t| t.nil? ? nil : last }
     else
       while (c = trnext(trsrc, from, coder, enc))
@@ -2903,10 +3037,55 @@ class String
     raise ArgumentError, wrong_arity(args.size, 1) unless args.size == 1
 
     lsb = bit_lsb_first(opts)
-    offset = bit_offset(args[0])
+    bit_read(bit_offset(args[0]), lsb)
+  end
+
+  def bit_read(offset, lsb)
+    Primitive.attr! :hidden
     return nil if offset / 8 >= Primitive.zr_str_bytesize(self)
 
     (Primitive.zr_str_byte_at(self, offset / 8) >> (lsb ? offset % 8 : 7 - (offset % 8))) & 1 == 1
+  end
+
+  # The bytes that hold `len` bits from `beg` as one Integer, the first
+  # byte lowest (highest when the most significant bit is the first), and
+  # the count of its low bits that are outside those bits.
+  def bit_window(beg, len, lsb)
+    Primitive.attr! :hidden
+    first = beg / 8
+    last = (beg + len - 1) / 8
+    hex = +""
+    (first..last).each do |i|
+      byte = Primitive.zr_str_byte_at(self, lsb ? first + last - i : i)
+      hex << "0123456789abcdef".byteslice(byte >> 4) << "0123456789abcdef".byteslice(byte & 15)
+    end
+    [hex.to_i(16), lsb ? beg % 8 : 7 - ((beg + len - 1) % 8)]
+  end
+
+  # The bits that a write changes, [beg, len], once they are known to be
+  # in the String. `single` is a write of one bit at an offset.
+  def bit_target(target, bounds, beg, len, single)
+    Primitive.attr! :hidden
+    total = Primitive.zr_str_bytesize(self) * 8
+    if bounds
+      beg, len = bit_resolve(bounds, total)
+      bit_range_out!(target) if beg.nil? || len > total - beg
+      return [beg, len]
+    end
+    raise IndexError, "bit offset #{beg} out of string" if beg > total || (single && beg == total)
+    raise IndexError, "bit offset #{beg} with length #{len} out of string" if len > total - beg
+
+    [beg, len]
+  end
+
+  # str_bit_range_out_of_string: the Range is in the message when its two
+  # ends are numbers that a bit offset can have.
+  def bit_range_out!(range)
+    Primitive.attr! :hidden
+    shown = range.send(:bounds).first(2).all? do |bound|
+      bound.nil? || Primitive.zr_fixnum_p_m(bound) || (bound.is_a?(Integer) && bound.between?(0, 0xFFFF_FFFF_FFFF_FFFF))
+    end
+    raise IndexError, shown ? "bit range #{range.inspect} out of string" : +"bit range out of string"
   end
 
   # str_mutate_bit: one bit, `length` bits from an offset, or a Range of
@@ -2921,7 +3100,7 @@ class String
     if args.size == 1 && !target.is_a?(Range)
       offset = bit_offset(target)
       Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-      raise IndexError, +"bit index out of range" if offset / 8 >= Primitive.zr_str_bytesize(self)
+      raise IndexError, "bit offset #{offset} out of string" if offset / 8 >= Primitive.zr_str_bytesize(self)
 
       return Primitive.zr_str_bit_mutate_m(self, offset, 1, lsb, op)
     end
@@ -2934,9 +3113,7 @@ class String
       len = bit_length(args[1])
     end
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    total = Primitive.zr_str_bytesize(self) * 8
-    beg, len = bit_resolve(bounds, total) || [total + 1, 0] if bounds
-    raise IndexError, +"bit range out of range" if beg > total || len > total - beg
+    beg, len = bit_target(target, bounds, beg, len, false)
     return self if len == 0
 
     Primitive.zr_str_bit_mutate_m(self, beg, len, lsb, op)
@@ -2950,18 +3127,24 @@ class String
       raise ArgumentError, "unknown keyword#{"s" if unknown.size > 1}: #{unknown.map(&:inspect).join(", ")}"
     end
     lsb = opts.fetch(:lsb_first, true)
-    raise ArgumentError, +"lsb_first must be true or false" unless true.equal?(lsb) || false.equal?(lsb)
+    raise ArgumentError, "expected true or false as lsb_first: #{lsb.inspect}" unless true.equal?(lsb) || false.equal?(lsb)
 
     lsb
   end
 
-  # str_bit_offset_from_index: an offset that to_int gives, from 0 to the
-  # largest 64-bit one.
-  def bit_offset(index)
+  # str_bit_offset_convert: an offset that to_int gives, from 0 to the
+  # largest 64-bit one. `range` is the Range that it is an end of.
+  def bit_offset(index, range = nil)
     Primitive.attr! :hidden
     offset = implicit_integer(index)
-    raise IndexError, +"bit index out of range" if offset < 0
-    raise ArgumentError, +"bit index out of representable range" if offset > 0xFFFF_FFFF_FFFF_FFFF
+    what = range ? "range" : "offset"
+    if offset < 0
+      raise IndexError, "bit #{what} out of string" unless Primitive.zr_fixnum_p_m(offset)
+
+      bit_range_out!(range) if range
+      raise IndexError, "bit offset #{offset} out of string"
+    end
+    raise ArgumentError, "bit #{what} out of representable range" if offset > 0xFFFF_FFFF_FFFF_FFFF
 
     offset
   end
@@ -2971,7 +3154,7 @@ class String
   def bit_length(value)
     Primitive.attr! :hidden
     len = implicit_integer(value)
-    raise ArgumentError, +"negative bit length" if len < 0
+    raise ArgumentError, "negative bit length#{" #{len}" if Primitive.zr_fixnum_p_m(len)}" if len < 0
     raise ArgumentError, +"bit length out of representable range" if len > 0xFFFF_FFFF_FFFF_FFFF
 
     len
@@ -2982,10 +3165,10 @@ class String
   def bit_range_bounds(range)
     Primitive.attr! :hidden
     low, high, excl = range.send(:bounds)
-    beg = low.nil? ? 0 : bit_offset(low)
+    beg = low.nil? ? 0 : bit_offset(low, range)
     return [beg, nil] if high.nil?
 
-    high = bit_offset(high)
+    high = bit_offset(high, range)
     [beg, excl || high == 0xFFFF_FFFF_FFFF_FFFF ? high : high + 1]
   end
 
@@ -3012,13 +3195,11 @@ class String
   def bitwise_with(other, op, bang)
     Primitive.attr! :hidden
     other = Primitive.zr_str_operand(other)
+    Primitive.zr_frozen_error(self) if bang && Primitive.zr_modify_frozen_m(self)
     if Primitive.zr_str_bytesize(self) != Primitive.zr_str_bytesize(other)
       raise ArgumentError, "operands must have the same length (#{Primitive.zr_str_bytesize(self)} vs #{Primitive.zr_str_bytesize(other)})"
     end
-    return Primitive.zr_str_bitwise_m(OWN[:b].bind_call(self), other, op) unless bang
-
-    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    Primitive.zr_str_bitwise_m(self, other, op)
+    Primitive.zr_str_bitwise_m(bang ? self : OWN[:b].bind_call(self), other, op)
   end
 
   # tr_trans_pairs (ruby 4.1): each key of `pairs`, a String of one
@@ -3036,16 +3217,28 @@ class String
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     return false if Primitive.zr_str_bytesize(self) == 0 || pairs.empty?
 
-    ascii = Primitive.zr_str_ascii_only_m(self)
     rows = []
-    pairs.each do |key, value|
-      key = Primitive.zr_str_operand(key)
-      value = Primitive.zr_str_operand(value)
-      raise ArgumentError, +"keys must be of size 1" unless Primitive.zr_str_bytesize(key) == 1 || key.length == 1
+    pairs.each { |key, value| rows << Primitive.zr_str_operand(key) << Primitive.zr_str_operand(value) }
+    # A conversion can change this String, so its checks run again.
+    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
+    raise ArgumentError, "invalid byte sequence in #{enc}" unless Primitive.zr_str_valid_p(self)
+
+    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
+    return false if Primitive.zr_str_bytesize(self) == 0
+
+    ascii = Primitive.zr_str_ascii_only_m(self)
+    i = 0
+    while i < rows.size
+      key = rows[i]
+      value = rows[i + 1]
+      [key, value].each do |part|
+        raise ArgumentError, "invalid byte sequence in #{Encoding.at(Primitive.zr_str_encoding_index_m(part))}" unless Primitive.zr_str_valid_p(part)
+      end
+      raise ArgumentError, +"keys must be of size 1" unless Primitive.zr_str_bytesize(key) == 1 || Primitive.zr_str_length_m(key) == 1
 
       enc, ascii = tr_pair_encoding(enc, ascii, key)
       enc, ascii = tr_pair_encoding(enc, ascii, value)
-      rows << key << value
+      i += 2
     end
     coder = Regexp.encoder(enc)
     table = {}
@@ -3240,7 +3433,6 @@ class String
         i += 2
       elsif base == -10
         base = 8
-        i += 1
       end
     end
     base = -base if base < 0
@@ -3446,8 +3638,7 @@ class String
 
   # rb_str_split_m by a String in a multibyte encoding other than UTF-8,
   # where a match need not start a character: one that does not moves the
-  # search on to the next character head, and the last piece starts where
-  # the search stopped, as the C does.
+  # search on to the next character head.
   def headed_split_by(pattern, limit, coder)
     Primitive.attr! :hidden
     bytes = OWN[:b].bind_call(self)
@@ -3465,7 +3656,7 @@ class String
       ptr = start = found + sep.bytesize
       break if limit > 0 && limit <= (count += 1)
     end
-    split_tail(out, ptr, limit)
+    split_tail(out, start, limit)
     # With no limit, empty pieces at the end are dropped.
     out.pop while limit == 0 && !out.empty? && out.last.empty?
     out
@@ -3803,7 +3994,11 @@ class String
     encoding = Encoding.at(Primitive.zr_str_encoding_index_m(self))
     raise Encoding::CompatibilityError, "incompatible encoding with this operation: #{encoding}" if encoding.dummy?
     # UTF-16, UTF-32 and CESU-8 case as the same characters do in UTF-8.
-    return OWN[:encode].bind_call(self, Encoding::UTF_8).send(:mapped_case, kind, mode).encode(encoding) if Encoding.wide?(encoding) || encoding.name == +"CESU-8"
+    if Encoding.wide?(encoding) || encoding.name == +"CESU-8"
+      raise ArgumentError, +"input string invalid" unless mode == :ascii || Primitive.zr_str_valid_p(self)
+
+      return OWN[:encode].bind_call(self, Encoding::UTF_8).send(:mapped_case, kind, mode).encode(encoding)
+    end
     # UTF8-MAC and the carriers' UTF-8 hold the same bytes UTF-8 does.
     return copied.force_encoding(Encoding::UTF_8).send(:mapped_case, kind, mode).force_encoding(encoding) if Encoding.send(:utf8_like?, encoding)
     return recoded_case(kind, mode) if Encoding.cased?(encoding) && !Primitive.zr_str_ascii_only_m(self)
@@ -3877,6 +4072,10 @@ class String
   def recased_char(char, kind, mode, target)
     Primitive.attr! :hidden
     wide = char.encode(Encoding::UTF_8)
+    # The lower case table of each single-byte encoding with a dotted
+    # capital I gives a plain i, where Unicode adds a combining dot.
+    return "i".b if wide == "\u0130" && !%i[up title].include?(kind)
+
     wide.send(:mapped_case, kind, mode).encode(target).b
   rescue Encoding::UndefinedConversionError
     nil
@@ -3913,8 +4112,9 @@ class String
     nil
   end
 
-  # rb_str_justify: `pad` (nil for the one space byte) repeated on the
-  # sides, whole copies and then the characters of it that fit.
+  # rb_str_justify: `pad` (nil for one space, in the encoding of the
+  # text) repeated on the sides, whole copies and then the characters of
+  # it that fit.
   def justify(width, pad, side)
     Primitive.attr! :hidden
     enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
@@ -3926,7 +4126,7 @@ class String
       fclen = Primitive.zr_str_length_m(pad)
       raise ArgumentError, +"zero width padding" if fill.empty? || fclen == 0
     else
-      fill = " ".b
+      fill = enc.ascii_compatible? || enc.dummy? ? " ".b : tr_mbcput(0x20, Regexp.encoder(enc))
       fclen = 1
     end
     len = Primitive.zr_str_length_m(self)
@@ -3936,14 +4136,13 @@ class String
     llen = side == :left ? 0 : (side == :right ? n : n / 2)
     rlen = n - llen
     size = Primitive.zr_str_bytesize(self)
-    llen2 = fill.bytesize > 1 ? Primitive.zr_str_char_offset_m(pad, llen % fclen) : 0
-    rlen2 = fill.bytesize > 1 ? Primitive.zr_str_char_offset_m(pad, rlen % fclen) : 0
+    llen2 = pad && fill.bytesize > 1 ? Primitive.zr_str_char_offset_m(pad, llen % fclen) : 0
+    rlen2 = pad && fill.bytesize > 1 ? Primitive.zr_str_char_offset_m(pad, rlen % fclen) : 0
     raise ArgumentError, +"argument too big" if ((llen / fclen) + (rlen / fclen)) * fill.bytesize + llen2 + rlen2 + size >= 1 << 63
 
     out = padding(fill, llen, fclen, llen2) << OWN[:b].bind_call(self) << padding(fill, rlen, fclen, rlen2)
     OWN[:force_encoding].bind_call(out, enc)
-    # The result keeps the text's coderange, and the pad's, unscanned:
-    # a space byte in UTF-32 still reads as valid.
+    # The result keeps the text's coderange, and the pad's, unscanned.
     Primitive.zr_str_mark_valid_m(out) if Primitive.zr_str_valid_p(self) && (pad.nil? || Primitive.zr_str_valid_p(pad))
     out
   end
@@ -3960,7 +4159,7 @@ class String
   # redefinition of one does not change what another reaches.
   OWN = %i[[] each_char each_byte each_codepoint end_with? start_with? index rindex lstrip strip rstrip succ reverse capitalize
            downcase upcase swapcase delete squeeze chomp chop sub scrub tr tr_s count lines each_line scan include?
-           unicode_normalize encode force_encoding b grapheme_clusters <=> ==].to_h { |name| [name, instance_method(name)] }.freeze
+           unicode_normalize encode force_encoding b grapheme_clusters setbyte <=> ==].to_h { |name| [name, instance_method(name)] }.freeze
   # The encodings whose characters rb_enc_unicode_p says are Unicode.
   GRAPHEMES = %w[UTF-8 UTF-16BE UTF-16LE UTF-32BE UTF-32LE UTF8-MAC CESU-8 UTF8-DoCoMo UTF8-KDDI UTF8-SoftBank].freeze
   private_constant :OWN, :GRAPHEMES

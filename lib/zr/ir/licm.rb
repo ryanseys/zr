@@ -49,6 +49,13 @@ module Zr
 
       include Regions
 
+      # The most instructions that leave one loop. Each moved value is live
+      # through the full loop, so past the registers it costs a reload at
+      # each use, and a compile pays for it in every block of the loop.
+      # Prism's `load_nodes` is one loop of 48,000 blocks: with 2,320 moved
+      # values its wasm took 110 s to write and more than 5 GB to compile.
+      LIMIT = 128
+
       #: (Function f) -> Function
       def self.run(f) = new(f).run
 
@@ -91,12 +98,15 @@ module Zr
         @in = @body.fetch(loop)
         survey
         pre = nil #: Block?
+        left = LIMIT
         # The loop's own reachable blocks, in reverse postorder.
         @in.each_key.select { |name| @rank.key?(name) }.sort_by! { |name| @rank.fetch(name) }.each do |name|
           insts = @block.fetch(name).insts
           # `while`: a moved instruction leaves `insts`.
           n = 0
           while n < insts.size
+            return if left.zero?
+
             i = insts[n]
             unless invariant?(i, name)
               n += 1
@@ -106,6 +116,7 @@ module Zr
             insts.delete_at(n)
             into = pre ||= preheader(loop, loops)
             into.insts.insert(-2, i)
+            left -= 1
             i.results.each { |v| @variant.delete(v) }
           end
         end

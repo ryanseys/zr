@@ -5,5 +5,5 @@
 [true, false, true, false, true, true, true, false]
 [true, false, false, true, true, false, true, true, true, true, true, true, true, true, false]
 [true, false, false, :ne, false, :g, false, true, :h, true, :yes, :c]
-[true, true, false, TypeError, true, true, false]
+[true, true, false, NoMethodError, true, true, false]
 250000

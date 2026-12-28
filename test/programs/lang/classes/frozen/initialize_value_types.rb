@@ -51,7 +51,7 @@ mx = Mutex.new
 p mx.send(:initialize)
 p Mutex.new.freeze.send(:initialize)
 sq = SizedQueue.new(3)
-sq.send(:initialize, 5)
+begin; sq.send(:initialize, 5); rescue RuntimeError => e; p e; end
 p sq.max
 p ConditionVariable.new.send(:initialize)
 

@@ -10,11 +10,12 @@ Object.send(:native_module, :JSON)
 # own: an explicit stack of the containers still open, a phase for what
 # the innermost one expects next, and the same error at the same byte.
 #
-# The port serves json 2.20 and 2.21 too, whose parser.c has 3.0's
+# The port serves json 2.20 to 3.2 too. The parser.c of 2.x has 3.0's
 # interface: there a duplicate key and a comment, unless an option allows
 # or refuses them, give a deprecation warning (five at most in one parse)
 # where 3.0 raises, an unknown option is ignored, a lone trailing
-# surrogate is read as its bytes, and an error keeps no path.
+# surrogate is read as its bytes, and an error keeps no path. Before 3.1
+# a column counts bytes, and before 3.3 max_nesting may be negative.
 require "json/common"
 
 module JSON
@@ -25,22 +26,23 @@ module JSON
       # 2.x until an option sets them: JSON_DEPRECATED, which warns.
       Fields = Struct.new(:on_load_proc, :decimal_class, :decimal_method, :max_nesting, :allow_comments, :allow_duplicate_key,
                           :allow_nan, :allow_trailing_comma, :allow_control_characters, :allow_invalid_escape,
-                          :symbolize_names, :freeze, :json2)
-      # Whether the gem's own ruby is json 2.x's.
-      JSON2 = JSON::VERSION.to_i < 3
-      private_constant :Fields, :JSON2
+                          :symbolize_names, :freeze, :since)
+      # The version of the gem's own ruby, as 303 for 3.3.
+      SINCE = JSON::VERSION.split(".").then { |major, minor| (major.to_i * 100) + minor.to_i }
+      JSON2 = SINCE < 300
+      private_constant :Fields, :SINCE, :JSON2
 
       def self.fields_for(opts)
         Primitive.attr! :hidden
         allow = JSON2 ? nil : false
-        fields = Fields.new(nil, nil, nil, 100, allow, allow, false, false, false, false, false, false, JSON2)
+        fields = Fields.new(nil, nil, nil, 100, allow, allow, false, false, false, false, false, false, SINCE)
         return fields if opts.nil?
         raise TypeError, "wrong argument type #{conversion_name(opts)} (expected Hash)" unless opts.is_a?(Hash)
 
         unknown = []
         Primitive.zr_hash_foreach(opts) do |key, val|
           case key
-          when :max_nesting then fields.max_nesting = val ? Primitive.zr_index_operand_m(val) : 0
+          when :max_nesting then fields.max_nesting = val ? max_nesting(val) : 0
           when :allow_nan then fields.allow_nan = val ? true : false
           when :allow_trailing_comma then fields.allow_trailing_comma = val ? true : false
           when :allow_comments then fields.allow_comments = val ? true : false
@@ -48,7 +50,7 @@ module JSON
           when :allow_invalid_escape then fields.allow_invalid_escape = val ? true : false
           when :symbolize_names then fields.symbolize_names = val ? true : false
           when :freeze then fields.freeze = val ? true : false
-          when :on_load then fields.on_load_proc = val || nil
+          when :on_load then fields.on_load_proc = val ? on_load(val) : nil
           when :allow_duplicate_key then fields.allow_duplicate_key = val ? true : false
           when :decimal_class then decimal(fields, val) if val
           else unknown << key
@@ -58,6 +60,30 @@ module JSON
         raise ArgumentError, "unknown keyword: #{unknown[0]}" if unknown.size == 1
 
         raise ArgumentError, "unknown keywords: #{unknown.join(', ')}"
+      end
+
+      # max_nesting_config
+      def self.max_nesting(val)
+        Primitive.attr! :hidden
+        value = Primitive.zr_index_operand_m(val)
+        return value if SINCE < 303
+
+        unless value.between?(-0x8000_0000, 0x7fff_ffff)
+          raise RangeError, "integer #{value} too #{value.negative? ? 'small' : 'big'} to convert to 'int'"
+        end
+        raise ArgumentError, "max_nesting must be >= 0 (got #{value})" if value.negative?
+
+        value
+      end
+
+      def self.on_load(val)
+        Primitive.attr! :hidden
+        return val if SINCE < 301 || val.is_a?(Proc)
+
+        proc = val.__send__(:to_proc) if val.respond_to?(:to_proc, true)
+        raise TypeError, "on_load must be a Proc" unless proc.is_a?(Proc)
+
+        proc
       end
 
       # A decimal class converts a number's text through try_convert, new,
@@ -81,9 +107,17 @@ module JSON
           end
         end
       end
-      private_class_method :fields_for, :decimal
+      private_class_method :fields_for, :max_nesting, :on_load, :decimal
 
       def parse(source) = Walk.new(fields, source).run
+
+      def initialize_copy(orig)
+        Primitive.zr_frozen_error(self) if frozen?
+        return self if equal?(orig)
+
+        Primitive.zr_state_set(self, :__fields__, orig.send(:fields).dup)
+        self
+      end
 
       private
 
@@ -218,19 +252,17 @@ module JSON
       def partial
         return nil if @values.empty?
 
-        values = @values.dup
-        values << nil if @types[-1] == OBJECT && (@phases[-1] == VALUE || @phases[-1] == OBJECT_COLON)
-        (@types.size - 1).downto(1) do |depth|
-          items = values.pop(values.size - @heads[depth])
-          value = if @types[depth] == ARRAY
-                    items
-                  else
-                    items.each_slice(2).to_h
-                  end
-          value = @fields.on_load_proc.call(value) if @fields.on_load_proc
-          values << value
+        kept = [@values, @types, @phases, @heads, @starts]
+        @values, @types, @phases, @heads, @starts = kept.map(&:dup)
+        @values << nil if @types[-1] == OBJECT && (@phases[-1] == VALUE || @phases[-1] == OBJECT_COLON)
+        while @types.size > 1
+          count = @values.size - @heads[-1]
+          push(@types[-1] == ARRAY ? array(count) : object(count))
+          drop_frame
         end
-        values[-1]
+        @values[-1]
+      ensure
+        @values, @types, @phases, @heads, @starts = kept if kept
       end
 
       private
@@ -251,7 +283,6 @@ module JSON
       def walk
         phase = @phases[-1]
         loop do
-          @mark = @cursor
           case phase
           when VALUE
             whitespace(true)
@@ -291,7 +322,7 @@ module JSON
               raise_error("unexpected end of input, expected closing \"") if value.equal?(Walk)
             when 0x5b
               @cursor += 1
-              whitespace(true)
+              whitespace(true, start)
               suspend if at_end?
               if peek == 0x5d
                 @cursor += 1
@@ -303,7 +334,7 @@ module JSON
               end
             when 0x7b
               @cursor += 1
-              whitespace(true)
+              whitespace(true, start)
               suspend if at_end?
               if peek == 0x7d
                 @cursor += 1
@@ -361,10 +392,9 @@ module JSON
               phase = @phases[-1] = VALUE
             elsif byte == 0x5d
               @cursor += 1
-              @nesting -= 1
-              count = @values.size - @heads[-1]
-              push(array(count))
+              value = array(@values.size - @heads[-1])
               leave
+              push(value)
               phase = @phases[-1] = @types[-1]
               return true if phase == DONE
             else
@@ -379,14 +409,18 @@ module JSON
               phase = @phases[-1] = OBJECT_KEY
             elsif byte == 0x7d
               @cursor += 1
-              @nesting -= 1
               count = @values.size - @heads[-1]
-              final = @cursor
-              @cursor = @starts[-1]
-              value = object(count)
-              @cursor = final
-              push(value)
+              if @resumable
+                value = object(count)
+              else
+                # A duplicate key is reported at the object's own start.
+                final = @cursor
+                @cursor = @starts[-1]
+                value = object(count)
+                @cursor = final
+              end
               leave
+              push(value)
               phase = @phases[-1] = @types[-1]
               return true if phase == DONE
             else
@@ -397,10 +431,10 @@ module JSON
       end
 
       def enter(type, phase, start)
-        @nesting += 1
         max = @fields.max_nesting
-        raise NestingError, "nesting of #{@nesting} is too deep" if max != 0 && max < @nesting
+        raise NestingError, "nesting of #{@nesting + 1} is too deep" if max != 0 && max <= @nesting
 
+        @nesting += 1
         @types << type
         @phases << phase
         @heads << @values.size
@@ -408,6 +442,11 @@ module JSON
       end
 
       def leave
+        @nesting -= 1
+        drop_frame
+      end
+
+      def drop_frame
         @types.pop
         @phases.pop
         @heads.pop
@@ -427,13 +466,14 @@ module JSON
 
       def object(count)
         object = {}
-        pairs = count.zero? ? [] : @values.pop(count)
+        pairs = @values.last(count)
         i = 0
         while i < count
           object[pairs[i]] = pairs[i + 1]
           i += 2
         end
         duplicate_key(pairs) if object.size < count / 2
+        @values.pop(count)
         @fields.freeze ? object.freeze : object
       end
 
@@ -464,16 +504,22 @@ module JSON
         false
       end
 
-      # json_eat_whitespace, and a comment where the walk takes one.
-      def whitespace(comments)
+      # json_eat_whitespace, and a comment where the walk takes one. A
+      # resumable walk that suspends goes back to what follows, or to a
+      # comment without its end, or to the bracket at `bracket` that no
+      # frame has yet.
+      def whitespace(comments, bracket = nil)
         loop do
           case @src.getbyte(@cursor)
           when 0x20, 0x0a, 0x09, 0x0d then @cursor += 1
           when 0x2f
             return unless comments
 
+            @mark = bracket || @cursor
             comment
-          else return
+          else
+            @mark = bracket || @cursor
+            return
           end
         end
       end
@@ -634,16 +680,17 @@ module JSON
               syntax_error_at("invalid surrogate pair at %s", p) unless (low & 0xFC00) == 0xDC00
               code = ((code & 0x3F) << 10) | ((((code >> 6) & 0xF) + 1) << 16) | (low & 0x3FF)
               pe += 5
-            elsif (code & 0xFC00) == 0xDC00 && !@fields.json2
+            elsif (code & 0xFC00) == 0xDC00 && @fields.since >= 300
               syntax_error_at("unpaired trailing surrogate at %s", p)
             end
             out << [code].pack("U").b
             p = pe + 1
-          when 0, nil
-            return Walk
           else
+            return Walk if byte == 0 && @fields.since < 303
+
             if byte < 0x20 && !@fields.allow_control_characters
               syntax_error_at("Invalid unescaped newline character (\\n) in string: %s", at) if byte == 0x0a
+              syntax_error_at("Invalid unescaped NULL character (\\0) in string: %s", at) if byte == 0
               syntax_error_at("invalid ASCII control character in string: %s", at)
             end
             syntax_error_at("invalid escape character in string: %s", at) unless @fields.allow_invalid_escape
@@ -695,7 +742,7 @@ module JSON
         error = ParserError.new(message)
         error.instance_variable_set(:@line, line)
         error.instance_variable_set(:@column, column)
-        error.instance_variable_set(:@json_path, json_path(duplicate)) unless @fields.json2
+        error.instance_variable_set(:@json_path, json_path(duplicate)) if @fields.since >= 300
         error
       end
 
@@ -750,6 +797,14 @@ module JSON
           return rest[0, rest.index("\0") || rest.bytesize]
         end
 
+        if @fields.since >= 301
+          # Only a character that the limit splits loses its bytes.
+          if len == 32
+            len -= 1 while len.positive? && (byte = @src.getbyte(@cursor + len)) && byte >= 0x80 && byte < 0xC0
+          end
+          return "'#{@src.byteslice(@cursor, len)}'"
+        end
+
         bytes = @src.byteslice(@cursor, len).bytes
         bytes.pop while !bytes.empty? && bytes[-1] >= 0x80 && bytes[-1] < 0xC0
         bytes.pop if !bytes.empty? && bytes[-1] >= 0xC0
@@ -757,8 +812,16 @@ module JSON
       end
 
       # cursor_position: the line counts every newline before the cursor,
-      # and the column the bytes since the last one.
+      # and the column the characters since the last one, or the bytes
+      # before json 3.1.
       def position
+        if @fields.since >= 301
+          newline = @cursor.positive? ? @src.byterindex("\n", @cursor - 1) : nil
+          line = newline ? newline + 1 : 0
+          text = @src.byteslice(line, @cursor - line).force_encoding(Encoding::UTF_8)
+          return [1 + @src.byteslice(0, line).count("\n"), text.size + 1]
+        end
+
         newline = @src.byterindex("\n", @cursor)
         return [1, @cursor + 1] unless newline
 
@@ -771,23 +834,30 @@ module JSON
   # parser.c's ResumableParser: a walk that takes its source in pieces
   # and gives out each document when it is complete.
   class ResumableParser
-    def initialize(opts = nil)
-      Primitive.zr_frozen_error(self) if frozen?
+    undef initialize_copy
 
-      @fields = Ext::ParserConfig.send(:fields_for, opts)
+    def initialize(*opts)
+      Primitive.zr_frozen_error(self) if frozen?
+      raise TypeError, "already initialized parser" if @initialized
+
+      @initialized = true
+      extra = opts.size - (opts[-1].is_a?(Hash) ? 1 : 0)
+      raise ArgumentError, wrong_arity(extra, 0) if extra.positive?
+
+      @fields = Ext::ParserConfig.send(:fields_for, opts[0])
       clear
     end
 
     def <<(text)
       Primitive.zr_frozen_error(self) if frozen?
-      raise ArgumentError, "ResumableParser can't be used recursively" if @in_use
+      idle!
 
       @walk.feed(text)
       self
     end
 
     def parse
-      raise ArgumentError, "ResumableParser can't be used recursively" if @in_use
+      idle!
 
       if @complete
         @parsed_bytes = 0
@@ -795,12 +865,12 @@ module JSON
       end
       @in_use = true
       from = @walk.cursor
+      result = true
       begin
-        @complete = @walk.resume
-      rescue ParserError
-        @complete = true
-        raise
+        result = @walk.resume
       ensure
+        # A parse that raises counts as complete.
+        @complete = result
         @parsed_bytes += @walk.cursor - from unless @walk.cursor < from
         @incomplete_bytes = @complete ? 0 : @walk.send(:size_left)
         @walk.settle
@@ -808,21 +878,48 @@ module JSON
       end
     end
 
-    def value? = @walk.value?
-    def value = @walk.take
-    def partial_value = @walk.partial
+    def value?
+      idle!
+      @walk.value?
+    end
+
+    def value
+      idle!
+      @walk.take
+    end
+
+    def partial_value
+      idle!
+
+      @in_use = true
+      begin
+        @walk.partial
+      ensure
+        @in_use = false
+      end
+    end
+
     def partial_value? = @walk.partial?
     def rest = @walk.rest
     def eos? = @walk.eos?
     def parsed_bytes = @parsed_bytes + @incomplete_bytes
 
     def clear
+      idle!
       @walk = Ext.const_get(:Walk).new(@fields, nil, resumable: true)
       @complete = true
       @parsed_bytes = 0
       @incomplete_bytes = 0
       @in_use = false
       self
+    end
+
+    private
+
+    # ResumableParser_acquire, which refuses a parser that runs.
+    def idle!
+      Primitive.attr! :hidden
+      raise ArgumentError, "ResumableParser can't be used recursively" if @in_use
     end
   end
 end

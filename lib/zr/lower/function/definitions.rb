@@ -168,10 +168,12 @@ module Zr
           return nil_lexical_const(scope, id) if scope && node.nil_lexical && !report_hit
 
           # `scope` is nil exactly when the node has no scope.
+          path = node.path unless @l.internal?
           if scope
-            cached_const(scope, @l.internal? ? "zr_const_get_at_cached" : "zr_const_read_at_cached", id, report_hit: report_hit)
+            lookup = path ? "zr_const_read_path_cached" : "zr_const_read_at_cached"
+            cached_const(scope, @l.internal? ? "zr_const_get_at_cached" : lookup, id, path: path, report_hit: report_hit)
           else
-            cached_const(@cref, @l.internal? ? "zr_const_get_cached" : "zr_const_read_cached", id, report_hit: report_hit)
+            cached_const(@cref, @l.internal? ? "zr_const_get_cached" : "zr_const_read_cached", id, path: path, report_hit: report_hit)
           end
         end
 
@@ -191,16 +193,18 @@ module Zr
           result
         end
 
-        # A constant read through the site's own cell (lib/zr/runtime/kernel/cache.rb).
+        # A constant read through a cell (lib/zr/runtime/kernel/cache.rb): one
+        # for all reads of the constant `path` in this scope, as CRuby gives
+        # them one inline cache, else the site's own.
         # The cell keeps the kernel's value for `key` (the cref or the
         # scope) at a constant stamp. If both still match, read the value
         # here. Else call the kernel's lookup, which fills the cell. With
         # `report_hit`, also return 1 for a read from the cell, else 0.
-        #: (String key, String lookup, String id, ?report_hit: false) -> String
-        #: (String key, String lookup, String id, report_hit: true) -> [String, String]
-        #: (String key, String lookup, String id, report_hit: bool) -> (String | [String, String])
-        def cached_const(key, lookup, id, report_hit: false)
-          cc = cache("cc", "ConstCache")
+        #: (String key, String lookup, String id, ?path: Array[Symbol]?, ?report_hit: false) -> String
+        #: (String key, String lookup, String id, ?path: Array[Symbol]?, report_hit: true) -> [String, String]
+        #: (String key, String lookup, String id, ?path: Array[Symbol]?, report_hit: bool) -> (String | [String, String])
+        def cached_const(key, lookup, id, path: nil, report_hit: false)
+          cc = path ? path_cache(path) : cache("cc", "ConstCache")
           cell = @l.layout("ConstCache")
           fast = @f.label
           slow = @f.label
@@ -216,6 +220,13 @@ module Zr
           @f.jump(merge, report_hit ? [value, imm(0)] : [value])
           switch(merge)
           report_hit ? [result, hit] : result
+        end
+
+        # The cell of the constant `path` in the scope that runs here: this
+        # function's own, or an inlined block's (`Iterators`).
+        #: (Array[Symbol] path) -> String
+        def path_cache(path)
+          @f.symbol_value(@f.symbol(@l.path_cell(@inline_scope || self, path, @l.layout("ConstCache").size)))
         end
 
         # Set the line to the constant's location. A later incorrect

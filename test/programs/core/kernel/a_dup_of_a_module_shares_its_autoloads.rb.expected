@@ -8,9 +8,9 @@ nil
 [nil, [:U], nil, []]
 :autoload_u
 :autoload_v
-[nil, [:V], :waits, [:V]]
+[nil, [:V], nil, [:V]]
 "uninitialized constant M::V"
-[]
+[:V]
 [:Y]
 [:Z]
 2

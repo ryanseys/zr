@@ -449,6 +449,11 @@ class Time
       raise ArgumentError, +"min out of range" if min > (hour == 24 ? 0 : 59)
       raise ArgumentError, +"sec out of range" if sec > (hour == 24 ? 0 : 60)
 
+      # vtm_normalize_month_mday: a day past the end of its month is a day of
+      # the next one.
+      last = month_days(year, month)
+      month, day = month + 1, day - last if day > last
+
       unless usec.nil?
         raise ArgumentError, +"subsecx out of range" if usec < 0 || usec >= 1_000_000
 
@@ -468,20 +473,18 @@ class Time
       needs!(kind, :local_to_utc)
       case kind
       when :utc then [local_ns, :utc, (kept_row(year, month, day, hour, min, sec) if kept)]
-      when Integer, Rational
-        at = local_ns - (kind * NS)
-        # vtm_add_offset moves the 31st on to the 32nd, which the 5 bits of
-        # mday hold as 0: the day before the 1st of its month.
-        at -= 32 * 86_400 * NS if day == 31 && offset_carry(hour, min, sec, sec_ns, kind) == 1 && month_days(year, month) < 31
-        [at, kind]
+      when Integer, Rational then [local_ns - (kind * NS), kind]
       when :local then [local_ns - local_offset_for(local_ns.div(NS), dst) * NS, :local]
-      else [(zone_utc_seconds(kind, local_ns.div(NS)) * NS) + (local_ns % NS), kind]
+      else
+        # zone_timelocal: the Time keeps the fields that it was given.
+        local = local_ns.div(NS)
+        utc = zone_utc_seconds(kind, local)
+        [(utc * NS) + (local_ns % NS), kind, (kept_row(year, month, day, hour, min, sec) if kept), local - utc]
       end
     end
 
     # The fields that time_init_vtm keeps for a Time in UTC, after
-    # vtm_day_wraparound: hour 24 is hour 0 of the next day, which
-    # vtm_add_day counts without a check that the day is in its month.
+    # vtm_day_wraparound: hour 24 is hour 0 of the next day.
     # Their wday is 7 and their yday 0: unknown (see Time#filled).
     def kept_row(year, month, day, hour, min, sec)
       yday = 0
@@ -492,47 +495,10 @@ class Time
         elsif day == month_days(year, month)
           month, day = month + 1, 1
         else
-          day = (day + 1) & 31
+          day += 1
         end
       end
       [year, month, day, hour, min, sec, 7, yday]
-    end
-
-    # The day that vtm_add_offset carries when it takes `offset` from
-    # the fields: -1, 0 or 1. It carries a unit only where the offset
-    # has one, so an hour of 24 with no hours in the offset stays.
-    def offset_carry(hour, min, sec, sec_ns, offset)
-      sign = offset.negative? ? 1 : -1
-      off, subsec = offset.abs.divmod(1)
-      off, off_sec = off.divmod(60)
-      off_hour, off_min = off.divmod(60)
-      off_hour %= 24
-      carry_sec = 0
-      unless subsec.zero?
-        sub = sec_ns + (sign * subsec * NS)
-        carry_sec = -1 if sub.negative?
-        carry_sec = 1 if sub >= NS
-      end
-      carry_min = carry_hour = 0
-      total_sec = (sign * off_sec) + carry_sec
-      unless total_sec.zero?
-        total_sec += sec
-        carry_min = -1 if total_sec.negative?
-        carry_min = 1 if total_sec >= 60
-      end
-      total_min = (sign * off_min) + carry_min
-      unless total_min.zero?
-        total_min += min
-        carry_hour = -1 if total_min.negative?
-        carry_hour = 1 if total_min >= 60
-      end
-      total_hour = (sign * off_hour) + carry_hour
-      return 0 if total_hour.zero?
-
-      total_hour += hour
-      return -1 if total_hour.negative?
-
-      total_hour >= 24 ? 1 : 0
     end
 
     def month_days(year, month)
@@ -723,15 +689,8 @@ class Time
     end
   end
 
-  # zone_set_dst: a timezone object answers through its own dst?, which
-  # takes the time in UTC; one without dst? is never daylight time.
-  def dst?
-    zone = kind
-    return local_dst if zone == :local
-    return false unless Time.send(:zone_object?, zone) && zone.respond_to?(:dst?)
-
-    zone.dst?(Time.send(:zone_tm, ns.div(NS))) ? true : false
-  end
+  # A timezone object answered as the Time was made (`set`).
+  def dst? = kind == :local ? local_dst : Primitive.zr_hidden_get(self, :__dst__)
   alias isdst dst?
 
   # time_to_a fills only a row with no yday: a kept row's wday stays 7.
@@ -766,6 +725,8 @@ class Time
   # time_zonelocal changes it, and a frozen one refuses.
   def localtime(zone = nil)
     return local_filled if zone.nil? && kind == :local
+    # A Time in the zone of an object is in local time already.
+    return self if zone.nil? && Time.send(:zone_object?, self.kind)
 
     kind = zone.nil? ? :local : self.class.send(:parse_zone, zone)
     Time.send(:needs!, kind, :utc_to_local)
@@ -974,7 +935,7 @@ class Time
     raise TypeError, +"uninitialized Time" unless Primitive.zr_hidden_get(self, :__built__)
   end
 
-  def set(at, of_kind, row = nil)
+  def set(at, of_kind, row = nil, offset = nil)
     Primitive.attr! :hidden
     Primitive.zr_hidden_set(self, :__built__, true)
     Primitive.zr_hidden_set(self, :__ns__, Time.send(:canonical, at))
@@ -982,8 +943,13 @@ class Time
     Primitive.zr_hidden_set(self, :__fields__, row)
     if Time.send(:zone_object?, of_kind)
       # zone_localtime: the object gives the offset; `zone` is the object.
-      Primitive.zr_hidden_set(self, :__offset__, Time.send(:zone_offset_at, of_kind, at.div(NS)))
-      Primitive.zr_hidden_set(self, :__dst__, false)
+      # zone_timelocal took `offset` from it already.
+      seconds = at.div(NS)
+      Primitive.zr_hidden_set(self, :__offset__, offset || Time.send(:zone_offset_at, of_kind, seconds))
+      # zone_set_dst: its own dst? takes the time in UTC, or the wall clock
+      # that the Time was made from. One without dst? has no daylight time.
+      dst = of_kind.respond_to?(:dst?) && of_kind.dst?(Time.send(:zone_tm, seconds + (offset || 0)))
+      Primitive.zr_hidden_set(self, :__dst__, dst ? true : false)
       Primitive.zr_hidden_set(self, :__zone__, of_kind)
     else
       Primitive.zr_hidden_set(self, :__offset__, nil)
@@ -1138,9 +1104,8 @@ class Time
     when "p" then put_word(out, hour < 12 ? "AM" : "PM", width, padding, left, swap ? :down : (:up if upper))
     when "P" then put_word(out, hour < 12 ? "AM" : "PM", width, padding, left, upper ? :up : (:down unless swap))
     when "Z" then put_word(out, utc? ? "UTC" : zone_word(out, zone_abbreviation, box), width, padding, left, swap ? :down : (:up if upper))
-    # range(1, mday, 31): a kept row's day 0 shows as 1.
-    when "d" then put_number(out, day.clamp(1, 31), "0", 2, width, padding, left)
-    when "e" then put_number(out, day.clamp(1, 31), " ", 2, width, padding, left)
+    when "d" then put_number(out, day, "0", 2, width, padding, left)
+    when "e" then put_number(out, day, " ", 2, width, padding, left)
     when "H" then put_number(out, hour, "0", 2, width, padding, left)
     when "k" then put_number(out, hour, " ", 2, width, padding, left)
     when "I" then put_number(out, (hour + 11) % 12 + 1, "0", 2, width, padding, left)
@@ -1454,15 +1419,42 @@ class Time
     (digits.getbyte(0) >> 4) * 100 + (digits.getbyte(0) & 0xf) * 10 + (digits.getbyte(1).to_i >> 4)
   end
   private_class_method :sub_nanoseconds
+
+  # time_timespec: a number, or an object that responds to `divmod(1)`,
+  # as [seconds, nanoseconds] that fit in a timespec. An `interval` is not
+  # negative.
+  def self.timespec(num, interval)
+    Primitive.attr! :hidden
+    case num
+    when Float
+      raise ArgumentError, +"time interval must not be negative" if interval && num < 0
+      raise RangeError, "#{Kernel.format("%f", num)} out of Time range" unless num.finite?
+
+      seconds = num.floor
+      nanoseconds = ((num - seconds) * 1e9 + 0.5).to_i
+      seconds, nanoseconds = seconds + 1, 0 if nanoseconds >= 1_000_000_000
+      raise RangeError, "#{Kernel.format("%f", num)} out of Time range" unless seconds.between?(-2**63, 2**63 - 1)
+
+      return [seconds, nanoseconds]
+    when Integer
+      pair = [num, nil]
+    else
+      pair = Array.try_convert(num.divmod(1)) if num.respond_to?(:divmod)
+      raise TypeError, cant_convert(num, interval ? "time interval" : "time") if pair.nil?
+    end
+    seconds = Primitive.zr_index_operand_m(pair[0])
+    raise ArgumentError, +"time interval must not be negative" if interval && seconds < 0
+
+    [seconds, num.is_a?(Integer) ? 0 : Primitive.zr_index_operand_m(pair[1] * 1_000_000_000)]
+  end
+  private_class_method :timespec
 end
 
 class Time
   # Time::tm (Init_tm): the time that the methods of a timezone object
   # get, an Object, not a Time, that answers as a Time does through the
   # one it keeps. `from_time` keeps a UTC time with no subsecond, as
-  # tm_from_time does. `new` keeps the instant of Time.utc of its fields
-  # but answers in local time, as tm_initialize's time does; +, - and
-  # #utc keep that zone.
+  # tm_from_time does, and `new` keeps Time.utc of its fields.
   tm = Class.new do
     class << self
       def from_time(time)
@@ -1484,7 +1476,10 @@ class Time
     def initialize(*fields)
       raise ArgumentError, "wrong number of arguments (given #{fields.size}, expected 1..7)" unless fields.size.between?(1, 7)
 
-      Primitive.zr_hidden_set(self, :__time__, Time.utc(*fields.first(6)).localtime)
+      Primitive.zr_frozen_error(self) if frozen?
+      raise TypeError, "already initialized #{self.class}" if Primitive.zr_hidden_get(self, :__time__)
+
+      Primitive.zr_hidden_set(self, :__time__, Time.utc(*fields.first(6)))
     end
 
     %i[sec min hour mday day mon month year isdst dst? zone gmtoff gmt_offset utc_offset utc? gmt? to_s inspect to_a
@@ -1501,6 +1496,13 @@ class Time
     alias_method :to_time, :utc
 
     private
+
+    # A copy has no time, as a Time::tm has no initialize_copy of its own.
+    def initialize_copy(_other)
+      Primitive.attr! :hidden
+      Primitive.zr_hidden_set(self, :__time__, nil)
+      self
+    end
 
     def time
       Primitive.attr! :hidden

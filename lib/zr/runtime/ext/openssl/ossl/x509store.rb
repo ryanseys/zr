@@ -116,31 +116,30 @@ module OpenSSL
 
       # ossl_verify_cb_call: `proc`'s verdict on the chain the library
       # built so far, as a StoreContext over `ctx` for the length of the
-      # call. An exception in the callback counts as a rejection.
+      # call. An exception in the callback is a rejection, and the method
+      # that started the verification raises it.
       def verify_cb_call(proc, ok, ctx)
-        return ok if proc.nil?
-
         answer = false
-        begin
-          context = X509_STORE_CTX.borrow(Native.allocate(X509::StoreContext), ctx)
-        rescue Exception
-          warn("StoreContext initialization failure")
-        else
+        unless callback_state
+          return ok if proc.nil?
+
+          errors = save_errors
           begin
+            context = X509_STORE_CTX.borrow(Native.allocate(X509::StoreContext), ctx)
             answer = proc.call(ok != 0, context)
-          rescue Exception
-            warn("exception in verify_callback is ignored")
+          rescue Exception => e
+            self.callback_state = e
           ensure
-            X509_STORE_CTX.take(context)
+            restore_errors(errors)
+            X509_STORE_CTX.take(context) if context
           end
         end
         if answer == true
           Lib.X509_STORE_CTX_set_error(ctx, Lib::X509_V_OK)
-          1
-        else
-          Lib.X509_STORE_CTX_set_error(ctx, Lib::X509_V_ERR_CERT_REJECTED) if Lib.X509_STORE_CTX_get_error(ctx) == Lib::X509_V_OK
-          0
+          return 1
         end
+        Lib.X509_STORE_CTX_set_error(ctx, Lib::X509_V_ERR_CERT_REJECTED) if Lib.X509_STORE_CTX_get_error(ctx) == Lib::X509_V_OK
+        0
       end
 
       # x509store_verify_cb: the StoreContext's callback, else its
@@ -202,13 +201,15 @@ module OpenSSL
 
       def purpose=(purpose)
         value = Ossl.int(purpose)
-        Lib.X509_STORE_set_purpose(Ossl.x509store(self), value)
+        raise Ossl.error(StoreError, "X509_STORE_set_purpose") if Lib.X509_STORE_set_purpose(Ossl.x509store(self), value).zero?
+
         purpose
       end
 
       def trust=(trust)
         value = Ossl.int(trust)
-        Lib.X509_STORE_set_trust(Ossl.x509store(self), value)
+        raise Ossl.error(StoreError, "X509_STORE_set_trust") if Lib.X509_STORE_set_trust(Ossl.x509store(self), value).zero?
+
         trust
       end
 
@@ -287,6 +288,8 @@ module OpenSSL
           Ossl.free_x509_stack(stack)
           raise Ossl.error(StoreError, "X509_STORE_CTX_init")
         end
+        # The Store lives as long as its context.
+        Native.hidden_set(self, :store, store)
         @verify_callback = store.instance_variable_get(:@verify_callback)
         @cert = cert
         self
@@ -299,7 +302,7 @@ module OpenSSL
       def verify
         ctx = Ossl::X509_STORE_CTX.fetch(self)
         Lib.X509_STORE_CTX_set_ex_data(ctx, Ossl::STCTX_VERIFY_CB_INDEX, Ossl.reference(@verify_callback))
-        case Lib.X509_verify_cert(ctx)
+        case Ossl.with_callbacks { Lib.X509_verify_cert(ctx) }
         when 1 then true
         when 0
           Ossl.clear_error
@@ -348,13 +351,15 @@ module OpenSSL
 
       def purpose=(purpose)
         value = Ossl.int(purpose)
-        Lib.X509_STORE_CTX_set_purpose(Ossl::X509_STORE_CTX.fetch(self), value)
+        raise Ossl.error(StoreError, "X509_STORE_CTX_set_purpose") if Lib.X509_STORE_CTX_set_purpose(Ossl::X509_STORE_CTX.fetch(self), value).zero?
+
         purpose
       end
 
       def trust=(trust)
         value = Ossl.int(trust)
-        Lib.X509_STORE_CTX_set_trust(Ossl::X509_STORE_CTX.fetch(self), value)
+        raise Ossl.error(StoreError, "X509_STORE_CTX_set_trust") if Lib.X509_STORE_CTX_set_trust(Ossl::X509_STORE_CTX.fetch(self), value).zero?
+
         trust
       end
 

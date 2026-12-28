@@ -275,14 +275,14 @@ class ConfigTest < Minitest::Test
     other = Zr::Target::ALL.find { |target| target.triple != host.triple } || skip("no other target")
 
     Zr::Config.with(ZR_NATIVE_EXT: nil) do |config|
-      assert_equal ["3.0.2", false], Zr::Ext.wanted(config, host).fetch("json")
+      assert_equal ["3.3.2", false], Zr::Ext.wanted(config, host).fetch("json")
       refute Zr::Ext.wanted(config, other).key?("json")
     end
     Zr::Config.with(ZR_NATIVE_EXT: "-json msgpack") do |config|
       wanted = Zr::Ext.wanted(config, host)
       refute wanted.key?("json")
       assert_equal [nil, true], wanted.fetch("msgpack")
-      assert_equal ["3.2.1.dev", false], wanted.fetch("stringio")
+      assert_equal ["3.2.3", false], wanted.fetch("stringio")
     end
   end
 end

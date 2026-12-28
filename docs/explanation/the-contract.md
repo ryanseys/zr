@@ -21,7 +21,7 @@ Thus zr treats every visible difference as a bug: the order of hash
 keys, `Float#to_s`, the text of an `ArgumentError`, the lines of a
 backtrace, `nil.object_id`, the order of a tied `sort`. For this
 reason, the runtime copies CRuby's value tagging, ports CRuby's
-`ruby_qsort`, and ports Onigmo and prism in place of new engines.
+merge sort, and ports Onigmo and prism in place of new engines.
 
 ## Why a refusal is better than a guess
 

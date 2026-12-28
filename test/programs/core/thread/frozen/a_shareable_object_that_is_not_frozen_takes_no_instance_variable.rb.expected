@@ -14,19 +14,19 @@ peek inside: nil
 read main from a ractor: [nil, nil]
 write main from a ractor: Ractor::RemoteError: thrown by remote Ractor. (cause Ractor::IsolationError: can't modify instance variables of a shareable Ractor)
 env write from a ractor: Ractor::RemoteError: thrown by remote Ractor. (cause Ractor::IsolationError: can't modify instance variables of a shareable Object)
-proc with ivar: Ractor::IsolationError: can not isolate a Proc because it has instance variables
-frozen proc with ivar: Ractor::IsolationError: can not isolate a Proc because it has instance variables
-isolated proc: [true, false]
-isolated proc ivar: Ractor::IsolationError: can't modify instance variables of a shareable Proc
-isolated proc read: nil
-isolated proc make_shareable: true
-isolated lambda read from a ractor: nil
-yield: Ractor::IsolationError: can not isolate a Proc because it uses 'yield'.
-nested yield: Ractor::IsolationError: can not isolate a Proc because it uses 'yield'.
-yield and outer: Ractor::IsolationError: can not isolate a Proc because it accesses outer variables (x) and uses 'yield'.
+proc with ivar: #<Ractor:#6 core/thread/frozen/a_shareable_object_that_is_not_frozen_takes_no_instance_variable.rb:40 running>
+frozen proc with ivar: #<Ractor:#7 core/thread/frozen/a_shareable_object_that_is_not_frozen_takes_no_instance_variable.rb:41 running>
+isolated proc: [false, false]
+isolated proc ivar: 1
+isolated proc read: 1
+isolated proc make_shareable: Ractor::IsolationError: Proc's self is not shareable: #<Proc:0xADDR core/thread/frozen/a_shareable_object_that_is_not_frozen_takes_no_instance_variable.rb:42>
+isolated lambda read from a ractor: Ractor::Error: can not copy Proc object.
+yield: Ractor::IsolationError: can not make a Proc shareable because it uses 'yield'.
+nested yield: Ractor::IsolationError: can not make a Proc shareable because it uses 'yield'.
+yield and outer: Ractor::IsolationError: can not make a Proc shareable because it uses 'yield'.
 shareable_proc yield: Ractor::IsolationError: can not make a Proc shareable because it uses 'yield'.
 shareable_proc yield and write: Ractor::IsolationError: can not make a Proc shareable because it accesses outer variables (v) and uses 'yield'.
-outer: Ractor::IsolationError: can not isolate a Proc because it accesses outer variables (o).
+outer: #<Ractor:#11 core/thread/frozen/a_shareable_object_that_is_not_frozen_takes_no_instance_variable.rb:64 running>
 frozen method shareable: true
 frozen method, unshareable receiver: false
 unfrozen method: false

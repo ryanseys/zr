@@ -11,7 +11,7 @@ deflate.close
 inflate = Zlib::Inflate.new
 p inflate.instance_variables
 p inflate.add_dictionary("foo").equal?(inflate)
-p inflate.add_dictionary("bar").instance_variable_get(:@dictionaries).keys.sort
+p inflate.add_dictionary("bar").instance_variables
 p inflate.inflate(compressed)
 begin
   Zlib::Inflate.new.inflate(compressed)

@@ -1,17 +1,6 @@
 module Zr::Kern
-  # Sorting. ruby's `Array#sort` uses the C library's `qsort_r`, so the
-  # order of equal elements comes from that routine. `zr_os_sort` refers to
-  # the OS's routine. For macOS, this file has the Bentley-McIlroy
-  # algorithm, on records of `stride` bytes whose first word is the Value
-  # to compare. It uses indexes in place of pointers. musl's smoothsort,
-  # which the musl targets and WASI sort with, is in
-  # lib/zr/runtime/kernel/libc/musl/smoothsort.rb. On glibc,
-  # the sort calls glibc's own qsort_r
-  # (lib/zr/runtime/kernel/os/linux/libc/glibc/libc.rb).
-  #
-  # The macOS sort is derived from FreeBSD's qsort.c and heapsort.c, as
-  # Apple Libc-1752 ships them (BSD-3-Clause); see THIRD_PARTY_NOTICES.md
-  # and licenses/freebsd-libc.txt.
+  # Sorting: the merge sort of ruby's `Array#sort` (rb_ary_merge_sort), on
+  # records of `stride` bytes whose first word is the Value to compare.
   #
   # The comparator runs Ruby. After a comparison raises, every later
   # comparison returns 0 and runs no Ruby. The sort finishes on its copy,
@@ -23,11 +12,17 @@ module Zr::Kern
     attr_accessor :base #: ptr
     attr_accessor :stride #: word
     attr_accessor :blk #: value
+    # 0, or how a comparison ended the sort: SORT_RAISED or SORT_REENTERED.
     attr_accessor :failed #: word
     attr_accessor :plain #: word
-    # The Array that a block sort sorts, frozen while it runs, or nil.
+    # The Array that the sort's records are in, frozen while it runs.
     attr_accessor :owner #: value
+    # The Array of Array#sort!, which a comparison must not freeze, or nil.
+    attr_accessor :receiver #: value
   end
+
+  SORT_RAISED = 1
+  SORT_REENTERED = 2
 
   # Converts the result of `x <=> y` to -1, 0 or 1, as CRuby does. For an
   # Integer, it uses the sign. For other values, it tries `> 0`, then
@@ -105,31 +100,25 @@ module Zr::Kern
     zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
   end
 
-  #: (ptr, word) -> value
-  def zr_sort_at(st, i)
-    Machine.value(Machine.load64(Sort[st].base + (i * Sort[st].stride), 0))
+  # Copies a record: one word, or a key and its element.
+  #: (ptr, ptr, word) -> void
+  def zr_sort_copy(to, from, stride)
+    Machine.store64(to, 0, Machine.load64(from, 0))
+    if stride > 8
+      Machine.store64(to, 8, Machine.load64(from, 8))
+    end
   end
 
-  #: (ptr, word, word) -> void
-  def zr_sort_swap(st, i, j)
-    a = Sort[st].base + (i * Sort[st].stride)
-    b = Sort[st].base + (j * Sort[st].stride)
+  inline :zr_sort_copy
+
+  #: (ptr, ptr, word) -> void
+  def zr_sort_swap(a, b, stride)
     off = 0
-    while off < Sort[st].stride
+    while off < stride
       t = Machine.load64(a + off, 0)
       Machine.store64(a + off, 0, Machine.load64(b + off, 0))
       Machine.store64(b + off, 0, t)
       off += 8
-    end
-  end
-
-  #: (ptr, word, word, word) -> void
-  def zr_sort_vecswap(st, i, j, n)
-    while n > 0
-      zr_sort_swap(st, i, j)
-      i += 1
-      j += 1
-      n -= 1
     end
   end
 
@@ -164,13 +153,13 @@ module Zr::Kern
     zr_core_cmp_p(G_INTEGER) && zr_core_cmp_p(G_STRING) ? 1 : 0
   end
 
-  # Compares the elements at `i` and `j` with the block, or with `<=>`.
+  # Compares the records at `a` and `b` with the block, or with `<=>`.
   # Two fixnums compare here, with no call, while `zr_sort_cmp_values`
   # would compare them the same way.
-  #: (ptr, word, word) -> word
-  def zr_sort_cmp(st, i, j)
-    x = zr_sort_at(st, i)
-    y = zr_sort_at(st, j)
+  #: (ptr, ptr, ptr) -> word
+  def zr_sort_cmp(st, a, b)
+    x = Machine.value(Machine.load64(a, 0))
+    y = Machine.value(Machine.load64(b, 0))
     if zr_fixnum_p(x) && zr_fixnum_p(y) && Sort[st].plain != 0 && Sort[st].blk == QNIL && Sort[st].failed == 0
       return x < y ? 0 - 1 : (x > y ? 1 : 0)
     end
@@ -184,6 +173,9 @@ module Zr::Kern
   #: (ptr, value, value) -> word
   def zr_sort_cmp_values(st, x, y)
     if Sort[st].failed != 0
+      return 0
+    end
+    if zr_sort_reentered_p(st)
       return 0
     end
     if Sort[st].blk == QNIL
@@ -202,367 +194,128 @@ module Zr::Kern
       r = zr_send(x, Machine.id(:<=>), 1, slot)
     else
       r = zr_yield2(Sort[st].blk, x, y)
-      if r != QUNDEF && (RBasic[Sort[st].owner].flags & FL_FREEZE) == 0
-        r = zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("sort reentered"), 14)
-      end
     end
     if r != QUNDEF
       r = zr_cmpint(r, x, y)
     end
+    # sort_cmpint: a comparison that froze the receiver ends the sort.
+    if r != QUNDEF && Sort[st].receiver != QNIL && zr_modify_frozen_p(Sort[st].receiver)
+      r = zr_raise_msg(zr_global(G_FROZEN_ERROR), Machine.bytes("array frozen during sort"), 24)
+    end
     if r == QUNDEF
-      Sort[st].failed = 1
+      # A comparison of a sort that already ended raises too: its buffer is
+      # free already.
+      Sort[st].failed = (RBasic[Sort[st].owner].flags & FL_FREEZE) != 0 ? SORT_RAISED : SORT_REENTERED
+      return 0
+    end
+    if zr_sort_reentered_p(st)
       return 0
     end
     zr_fix2long(r)
   end
 
-  #: (ptr, word, word, word) -> word
-  def zr_sort_med3(st, a, b, c)
-    if zr_sort_cmp(st, a, b) < 0
-      if zr_sort_cmp(st, b, c) < 0
-        return b
-      end
-      if zr_sort_cmp(st, a, c) < 0
-        return c
-      end
-      return a
-    end
-    if zr_sort_cmp(st, b, c) > 0
-      return b
-    end
-    if zr_sort_cmp(st, a, c) < 0
-      return a
-    end
-    c
-  end
-
-  #: (ptr, word, word) -> void
-  def zr_sort_insertion(st, a, n)
-    pm = a + 1
-    while pm < a + n
-      pl = pm
-      while pl > a && zr_sort_cmp(st, pl - 1, pl) > 0
-        zr_sort_swap(st, pl, pl - 1)
-        pl -= 1
-      end
-      pm += 1
-    end
-  end
-
-  # Sorts `n` elements from index `a`, in the same order of work as
-  # CRuby's mmkubo sort: each split sorts its left part, then its right
-  # part. A right part waits on a separate stack, not the machine stack.
-  # Thus the sort cannot overflow the stack, even with bad pivots.
-  #: (ptr, word, word) -> void
-  def zr_sort_range(st, a, n)
-    parts = Machine.slot(16)
-    waiting = Machine.value(QNIL)
-    while true
-      left = 0
-      if zr_sort_partition(st, a, n, parts)
-        left = Machine.load64(parts, 0)
-        right = Machine.load64(parts, 8)
-        if right > 1
-          if waiting == QNIL
-            waiting = zr_ary_new(16)
-          end
-          zr_ary_push(waiting, zr_fix(a + n - right))
-          zr_ary_push(waiting, zr_fix(right))
-        end
-      end
-      if left > 1
-        n = left
-      else
-        if waiting == QNIL || RArray[waiting].len == 0
-          return
-        end
-        n = zr_fix2long(zr_ary_at(waiting, RArray[waiting].len - 1))
-        a = zr_fix2long(zr_ary_at(waiting, RArray[waiting].len - 2))
-        RArray[waiting].len = RArray[waiting].len - 2
-      end
-    end
-  end
-
-  # Splits `n` elements from index `a`. Returns true and writes the sizes
-  # of the left part (from `a`) and the right part (to `a + n`) to
-  # `parts`. Returns false when the range is already sorted.
-  #: (ptr, word, word, ptr) -> bool
-  def zr_sort_partition(st, a, n, parts)
-    # @type var c: word
-    if n < 7
-      zr_sort_insertion(st, a, n)
+  # sort_reentered and sort_by_reentered: a comparison after the sort
+  # returned raises.
+  #: (ptr) -> bool
+  def zr_sort_reentered_p(st)
+    if (RBasic[Sort[st].owner].flags & FL_FREEZE) != 0
       return false
     end
-    swapped = 0
-    pm = a + (n / 2)
-    if n > 7
-      pl = a
-      pn = a + n - 1
-      if n > 40
-        d = n / 8
-        pl = zr_sort_med3(st, pl, pl + d, pl + (2 * d))
-        pm = zr_sort_med3(st, pm - d, pm, pm + d)
-        pn = zr_sort_med3(st, pn - (2 * d), pn - d, pn)
-      end
-      pm = zr_sort_med3(st, pl, pm, pn)
+    if Sort[st].stride == Pair.size
+      zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("sort_by reentered"), 17)
+    else
+      zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("sort reentered"), 14)
     end
-    zr_sort_swap(st, a, pm)
-    pa = a + 1
-    pb = a + 1
-    pc = a + n - 1
-    pd = a + n - 1
-    while true
-      while pb <= pc
-        c = zr_sort_cmp(st, pb, a)
-        break if c > 0
-        if c == 0
-          swapped = 1
-          zr_sort_swap(st, pa, pb)
-          pa += 1
-        end
-        pb += 1
-      end
-      while pb <= pc
-        c = zr_sort_cmp(st, pc, a)
-        break if c < 0
-        if c == 0
-          swapped = 1
-          zr_sort_swap(st, pc, pd)
-          pd -= 1
-        end
-        pc -= 1
-      end
-      break if pb > pc
-      zr_sort_swap(st, pb, pc)
-      swapped = 1
-      pb += 1
-      pc -= 1
-    end
-    if swapped == 0
-      zr_sort_insertion(st, a, n)
-      return false
-    end
-    pn = a + n
-    r = pa - a
-    if pb - pa < r
-      r = pb - pa
-    end
-    zr_sort_vecswap(st, a, pb - r, r)
-    r = pd - pc
-    if pn - pd - 1 < r
-      r = pn - pd - 1
-    end
-    zr_sort_vecswap(st, pb, pn - r, r)
-    Machine.store64(parts, 0, pb - pa)
-    Machine.store64(parts, 8, pd - pc)
+    Sort[st].failed = SORT_REENTERED
     true
   end
 
-  # Apple Libc-1752's qsort_r (stdlib/FreeBSD/qsort.c), which darwin's
-  # ruby calls: an insertion sort for 7 elements or fewer, else a split
-  # around the pseudomedian. A split that swaps nothing tries an insertion
-  # sort with a limit of 1 + n / 4 swaps, and goes on from where it
-  # stopped if that is not enough. The smaller part is sorted first, and
-  # past a depth of 2 * floor(log2 n) splits, heapsort finishes the range.
+  # The elements that ary_merge_sort sorts by insertion
+  # (ARY_SORT_INSERTION_MAX).
+  SORT_INSERTION_MAX = 4
+
+  # rb_ary_merge_sort: sorts the `n` records of the sort `st`. ruby sorts
+  # with this stable merge sort on every system, so equal elements keep
+  # their order, and the comparisons come in ruby's order. While a merge
+  # compares, every record is still in its place, and the ones written to
+  # the buffer are copies. Thus the collector does not have to see them.
+  #
+  # The Array that holds the records is frozen while the sort runs, as
+  # CRuby hides its sort's temporary Array. A continuation that a
+  # comparison took can enter a comparison again after the sort returned;
+  # the Array is not frozen then, and the comparison raises. The sort that
+  # returned freed the buffer.
   #: (ptr, word) -> void
-  def zr_sort_apple_all(st, n)
-    depth = 0
-    m = n
-    while m > 1
-      depth += 2
-      m = m / 2
-    end
-    zr_sort_apple(st, 0, n, depth)
-  end
-
-  #: (ptr, word, word, word) -> void
-  def zr_sort_apple(st, a, n, depth)
-    # @type var c: word
-    while true
-      if depth <= 0
-        zr_sort_heap(st, a, n)
-        return
-      end
-      depth -= 1
-      if n <= 7
-        zr_sort_isort(st, a, n, 0)
-        return
-      end
-      pl = a
-      pm = a + (n / 2)
-      pn = a + n - 1
-      if n > 40
-        d = n / 8
-        pl = zr_sort_med3(st, pl, pl + d, pl + (2 * d))
-        pm = zr_sort_med3(st, pm - d, pm, pm + d)
-        pn = zr_sort_med3(st, pn - (2 * d), pn - d, pn)
-      end
-      pm = zr_sort_med3(st, pl, pm, pn)
-      zr_sort_swap(st, a, pm)
-      swapped = 0
-      pa = a + 1
-      pb = a + 1
-      pc = a + n - 1
-      pd = a + n - 1
-      while true
-        while pb <= pc
-          c = zr_sort_cmp(st, pb, a)
-          break if c > 0
-          if c == 0
-            swapped = 1
-            zr_sort_swap(st, pa, pb)
-            pa += 1
-          end
-          pb += 1
-        end
-        while pb <= pc
-          c = zr_sort_cmp(st, pc, a)
-          break if c < 0
-          if c == 0
-            swapped = 1
-            zr_sort_swap(st, pc, pd)
-            pd -= 1
-          end
-          pc -= 1
-        end
-        break if pb > pc
-        zr_sort_swap(st, pb, pc)
-        swapped = 1
-        pb += 1
-        pc -= 1
-      end
-      pn = a + n
-      r = pa - a
-      if pb - pa < r
-        r = pb - pa
-      end
-      zr_sort_vecswap(st, a, pb - r, r)
-      r = pd - pc
-      if pn - pd - 1 < r
-        r = pn - pd - 1
-      end
-      zr_sort_vecswap(st, pb, pn - r, r)
-      if swapped == 0 && zr_sort_isort(st, a, n, 1 + (n / 4))
-        return
-      end
-      d1 = pb - pa
-      d2 = pd - pc
-      if d1 <= d2
-        if d1 > 1
-          zr_sort_apple(st, a, d1, depth)
-        end
-        if d2 <= 1
-          return
-        end
-        a = pn - d2
-        n = d2
-      else
-        if d2 > 1
-          zr_sort_apple(st, pn - d2, d2, depth)
-        end
-        if d1 <= 1
-          return
-        end
-        n = d1
+  def zr_sort_records(st, n)
+    owner = Sort[st].owner
+    RBasic[owner].flags = RBasic[owner].flags | FL_FREEZE
+    if n <= SORT_INSERTION_MAX
+      zr_sort_merge(st, Sort[st].base, n, Machine.ptr(0))
+    else
+      buffer = zr_xmalloc(n * Sort[st].stride)
+      zr_sort_merge(st, Sort[st].base, n, buffer)
+      if Sort[st].failed != SORT_REENTERED
+        zr_xfree(buffer)
       end
     end
+    RBasic[owner].flags = RBasic[owner].flags & (0 - FL_FREEZE - 1)
   end
 
-  # _isort: an insertion sort that stops, returning false, after `limit`
-  # swaps when `limit` is not 0.
-  #: (ptr, word, word, word) -> bool
-  def zr_sort_isort(st, a, n, limit)
-    count = 0
-    pm = a + 1
-    while pm < a + n
-      pl = pm
-      while pl > a && zr_sort_cmp(st, pl - 1, pl) > 0
-        zr_sort_swap(st, pl, pl - 1)
-        if limit != 0
-          count += 1
-          if count > limit
-            return false
-          end
+  # ary_merge_sort: the `n` records at `ptr`, with a buffer for as many.
+  # It stops where a comparison ends the sort.
+  #: (ptr, ptr, word, ptr) -> void
+  def zr_sort_merge(st, ptr, n, buffer)
+    stride = Sort[st].stride
+    if n <= SORT_INSERTION_MAX
+      i = 1
+      while i < n
+        at = ptr + (i * stride)
+        while at > ptr && zr_sort_cmp(st, at - stride, at) > 0
+          zr_sort_swap(at - stride, at, stride)
+          at -= stride
         end
-        pl -= 1
+        i += 1
       end
-      pm += 1
-    end
-    true
-  end
-
-  # The address of element `i` (from 1) of the `n` elements at `a`, as
-  # heapsort numbers them.
-  #: (ptr, word, word) -> ptr
-  def zr_sort_heap_at(st, a, i)
-    Sort[st].base + ((a + i - 1) * Sort[st].stride)
-  end
-
-  # heapsort (stdlib/FreeBSD/heapsort.c): build the heap, then move the
-  # top to the end and sift the displaced element back in. The displaced
-  # element waits in an Array, where the collector sees it while the block
-  # runs.
-  #: (ptr, word, word) -> void
-  def zr_sort_heap(st, a, n)
-    # @type var par: word
-    # @type var child: word
-    if n <= 1
       return
     end
-    stride = Sort[st].stride
-    keep = zr_ary_new(2)
-    zr_ary_push(keep, Machine.value(QNIL))
-    zr_ary_push(keep, Machine.value(QNIL))
-    k = RArray[keep].ptr
-    l = n / 2
-    while l > 0
-      par = l
-      child = par * 2
-      while child <= n
-        if child < n && zr_sort_cmp(st, a + child - 1, a + child) < 0
-          child += 1
-        end
-        if zr_sort_cmp(st, a + child - 1, a + par - 1) <= 0
-          break
-        end
-        zr_sort_swap(st, a + par - 1, a + child - 1)
-        par = child
-        child = par * 2
-      end
-      l -= 1
+    half = n / 2
+    left = ptr
+    right = ptr + (half * stride)
+    left_end = right
+    right_end = ptr + (n * stride)
+    zr_sort_merge(st, left, half, buffer)
+    zr_sort_merge(st, right, n - half, buffer)
+    # Already in order.
+    if zr_sort_cmp(st, right - stride, right) <= 0
+      return
     end
-    while n > 1
-      zr_memcpy(k, zr_sort_heap_at(st, a, n), stride)
-      zr_memcpy(zr_sort_heap_at(st, a, n), zr_sort_heap_at(st, a, 1), stride)
-      n -= 1
-      par = 1
-      child = 2
-      while child <= n
-        if child < n && zr_sort_cmp(st, a + child - 1, a + child) < 0
-          child += 1
+    out = buffer
+    while left < left_end && right < right_end
+      if zr_sort_cmp(st, left, right) <= 0
+        if Sort[st].failed != 0
+          return
         end
-        zr_memcpy(zr_sort_heap_at(st, a, par), zr_sort_heap_at(st, a, child), stride)
-        par = child
-        child = par * 2
+        zr_sort_copy(out, left, stride)
+        left += stride
+      else
+        zr_sort_copy(out, right, stride)
+        right += stride
       end
-      while true
-        child = par
-        par = child / 2
-        if child == 1 || zr_sort_cmp_values(st, Machine.value(Machine.load64(k, 0)), zr_sort_at(st, a + par - 1)) < 0
-          zr_memcpy(zr_sort_heap_at(st, a, child), k, stride)
-          break
-        end
-        zr_memcpy(zr_sort_heap_at(st, a, child), zr_sort_heap_at(st, a, par), stride)
-      end
+      out += stride
     end
-    RArray[keep].len = 0
+    # The rest of the right side is already in place, but the rest of the
+    # left side has to move to the end.
+    rest = left_end - left
+    zr_memmove(right - rest, left, rest)
+    zr_memcpy(ptr, buffer, out - buffer)
   end
 
   # Sorts `ary` in place. `ary` is a copy that the caller made. Thus a
   # comparison that raises does not change the original, and the copy
   # keeps every element reachable while the block runs.
-  #: (value, value) -> value
-  def zr_ary_sort_copy(ary, blk)
+  # `receiver` is the Array of Array#sort!, or nil.
+  #: (value, value, value) -> value
+  def zr_ary_sort_into(ary, blk, receiver)
     n = RArray[ary].len
     if n < 2
       return ary
@@ -573,18 +326,18 @@ module Zr::Kern
     Sort[st].blk = blk
     Sort[st].failed = 0
     Sort[st].plain = blk == QNIL ? zr_sort_plain() : 0
-    # The copy that a block sorts is frozen while the sort runs, as CRuby
-    # hides its sort's temporary Array. A continuation that a block took
-    # can enter a comparison again after the sort returned; the copy is
-    # not frozen then, and the comparison raises (sort_reentered).
-    Sort[st].owner = blk == QNIL ? Machine.value(QNIL) : ary
-    RBasic[ary].flags = RBasic[ary].flags | FL_FREEZE
-    zr_os_sort(st, n)
-    RBasic[ary].flags = RBasic[ary].flags & (0 - FL_FREEZE - 1)
+    Sort[st].owner = ary
+    Sort[st].receiver = receiver
+    zr_sort_records(st, n)
     if Sort[st].failed != 0
       return Machine.value(QUNDEF)
     end
     ary
+  end
+
+  #: (value, value) -> value
+  def zr_ary_sort_copy(ary, blk)
+    zr_ary_sort_into(ary, blk, Machine.value(QNIL))
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -600,13 +353,10 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    tmp = zr_ary_sort_copy(zr_ary_of(RArray[recv].len, RArray[recv].ptr), blk)
+    tmp = zr_ary_sort_into(zr_ary_of(RArray[recv].len, RArray[recv].ptr), blk, recv)
     return tmp if tmp == QUNDEF
-    # sort_returned: a comparison that froze the Array leaves it as it
-    # is. CRuby checks after each comparison; the copy is what changes.
-    if zr_modify_frozen_p(recv)
-      return zr_raise_msg(zr_global(G_FROZEN_ERROR), Machine.bytes("array frozen during sort"), 24)
-    end
+    # rb_ary_modify: only an Integer or String comparison, which freezes
+    # nothing, can come after a check.
     n = RArray[tmp].len
     zr_ary_reserve(recv, n)
     zr_memcpy(RArray[recv].ptr, RArray[tmp].ptr, n * 8)
@@ -617,7 +367,7 @@ module Zr::Kern
 
   # The records of `sort_by`: a key and its element, in an Array of
   # pairs. When every key is a fixnum or a Float, CRuby sorts with its own
-  # introsort in place of `qsort_r`, and the order of equal keys comes from
+  # introsort in place of the merge sort, and the order of equal keys comes from
   # that routine.
   class Pair < Layout
     attr_accessor :key #: value
@@ -893,8 +643,9 @@ module Zr::Kern
       Sort[st].blk = Machine.value(QNIL)
       Sort[st].failed = 0
       Sort[st].plain = zr_sort_plain()
-      Sort[st].owner = Machine.value(QNIL)
-      zr_os_sort(st, n)
+      Sort[st].owner = pairs
+      Sort[st].receiver = Machine.value(QNIL)
+      zr_sort_records(st, n)
       if Sort[st].failed != 0
         return Machine.value(QUNDEF)
       end

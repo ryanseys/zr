@@ -11,10 +11,11 @@
 # subclass sees only the calls hash.c makes by dispatch.
 class Hash
   # hash.rb's: a default value or a default proc, and room for
-  # `capacity` pairs.
-  def initialize(ifnone = (ifnone_unset = true), capacity: 0, &block)
+  # `capacity` pairs. The block is read from the frame, so it is no
+  # parameter, as in ruby's own.
+  def initialize(ifnone = (ifnone_unset = true), capacity: 0)
     Primitive.attr! :ruby
-    Primitive.zr_hash_init(self, capacity, ifnone_unset ? true : false, ifnone, block)
+    Primitive.zr_hash_init(self, capacity, ifnone_unset ? true : false, ifnone)
   end
 
   include Enumerable
@@ -318,10 +319,11 @@ class Hash
   # in CRuby's order of refusals; a Hash replaced by itself stays.
   def replace(other)
     Primitive.zr_frozen_error(self) if frozen?
-    return self if equal?(other)
+    hash = Primitive.zr_convert_type(other, Hash, :to_hash)
+    Primitive.zr_frozen_error(self) if frozen?
+    return self if equal?(hash)
     raise RuntimeError, +"can't replace hash during iteration" if Primitive.zr_hash_iterating_p(self)
 
-    hash = Primitive.zr_convert_type(other, Hash, :to_hash)
     Primitive.zr_hash_replace_m(self, hash)
   end
 
@@ -334,6 +336,7 @@ class Hash
   def default_proc = Primitive.zr_hash_default_proc(self)
 
   def default_proc=(pr)
+    Primitive.zr_frozen_error(self) if frozen?
     pr = pr.to_proc if !pr.nil? && !pr.is_a?(Proc) && pr.respond_to?(:to_proc)
     unless pr.nil? || pr.is_a?(Proc)
       raise TypeError, "wrong default_proc type #{pr.class} (expected Proc)"

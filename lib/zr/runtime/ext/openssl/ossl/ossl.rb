@@ -21,6 +21,16 @@ module OpenSSL
     ERR_lib_error_string: [%i[ulong], :string],
     ERR_error_string: [%i[ulong pointer], :string],
     ERR_clear_error: [[], :void],
+    ERR_peek_error: [[], :ulong],
+    ERR_new: [[], :void],
+    ERR_set_debug: [%i[string int string], :void],
+    ERR_set_error: [%i[int int pointer], :void],
+    ERR_set_error_data: [%i[pointer int], :void],
+    OSSL_ERR_STATE_new: [[], :pointer],
+    OSSL_ERR_STATE_save: [%i[pointer], :void],
+    OSSL_ERR_STATE_restore: [%i[pointer], :void],
+    OSSL_ERR_STATE_free: [%i[pointer], :void],
+    CRYPTO_strdup: [%i[string string int], :pointer],
     EVP_default_properties_is_fips_enabled: [%i[pointer], :int],
     EVP_default_properties_enable_fips: [%i[pointer int], :int],
     PEM_def_callback: [%i[pointer int int pointer], :int],
@@ -34,8 +44,12 @@ module OpenSSL
     # ERR_GET_REASON (err.h).
     def self.ERR_GET_REASON(code) = code & ERR_SYSTEM_FLAG == 0 ? code & ERR_REASON_MASK : code & 0x7fff_ffff
 
+    # ERR_GET_LIB (err.h).
+    def self.ERR_GET_LIB(code) = code & ERR_SYSTEM_FLAG == 0 ? (code >> 23) & 0xff : 2
+
     OPENSSL_VERSION = 0 # crypto.h
-    ERR_TXT_STRING = 0x02 # err.h
+    ERR_TXT_MALLOCED = 0x01 # err.h
+    ERR_TXT_STRING = 0x02
     PEM_BUFSIZE = 1024 # pem.h
 
     # OPENSSL_free (crypto.h).
@@ -180,6 +194,87 @@ module OpenSSL
           warn("error on stack: #{entry}") if debug
           into&.push(entry)
         end
+      end
+
+      # ossl_err_state_save: takes the error queue's entries out of it,
+      # for #restore_errors to put back, so that Ruby code a callback runs
+      # neither sees nor changes them.
+      def save_errors
+        if Lib.respond_to?(:OSSL_ERR_STATE_new)
+          return nil if Lib.ERR_peek_error.zero?
+
+          state = Lib.OSSL_ERR_STATE_new
+          if state.zero?
+            Lib.ERR_clear_error
+            return nil
+          end
+          Lib.OSSL_ERR_STATE_save(state)
+          return state
+        end
+
+        entries = []
+        file, line, func, data, flags = Array.new(5) { Lib.buffer(8) }
+        # The queue has 16 entries (err.h's ERR_NUM_ERRORS).
+        while entries.size < 16
+          code = Lib.ERR_get_error_all(file, line, func, data, flags)
+          break if code.zero?
+
+          names = [file, func].map { |name| Lib.pointer_at(name).then { |address| address.zero? ? nil : Lib.string(address) } }
+          text = Lib.string(Lib.pointer_at(data)) if flags.unpack1("l") & Lib::ERR_TXT_STRING != 0 && !Lib.pointer_at(data).zero?
+          entries << [code, names[0], line.unpack1("l"), names[1], text]
+        end
+        Lib.ERR_clear_error
+        entries
+      end
+
+      # ossl_err_state_restore.
+      def restore_errors(state)
+        Lib.ERR_clear_error
+        case state
+        when Integer
+          Lib.OSSL_ERR_STATE_restore(state)
+          Lib.OSSL_ERR_STATE_free(state)
+        when Array
+          state.each do |code, file, line, func, text|
+            Lib.ERR_new
+            Lib.ERR_set_debug(file, line, func)
+            Lib.ERR_set_error(Lib.ERR_GET_LIB(code), Lib.ERR_GET_REASON(code), nil)
+            Lib.ERR_set_error_data(Lib.CRYPTO_strdup(text, "", 0), Lib::ERR_TXT_MALLOCED | Lib::ERR_TXT_STRING) if text
+          end
+        end
+      end
+
+      # ossl_cb_state_get and ossl_cb_state_set: what a callback raised
+      # that the library call it ran under has yet to raise, where C keeps
+      # the number of the jump, under the same name in the Fiber.
+      def callback_state = Thread.current[:__ossl_cb_state__]
+
+      def callback_state=(exception)
+        Thread.current[:__ossl_cb_state__] = exception
+      end
+
+      # ossl_cb_state_begin.
+      def callback_begin
+        raise "BUG: ossl_cb_state_begin() called while jump is pending" if callback_state
+      end
+
+      # ossl_cb_state_end.
+      def callback_end
+        state = callback_state
+        self.callback_state = nil if state
+        state
+      end
+
+      # Runs `yield`, a library call that may run callbacks, and raises
+      # what one of them raised once the library returns.
+      def with_callbacks
+        callback_begin
+        answer = yield
+        state = callback_end
+        return answer if state.nil?
+
+        clear_error
+        raise state
       end
 
       # rb_check_frozen.
@@ -483,6 +578,9 @@ module OpenSSL
         check(object)
         !Native.hidden_get(object, :data).nil?
       end
+
+      # A new struct that no object owns yet.
+      def make = @create.call
 
       # A new struct in `object`, as its initialize makes one.
       def create(object)

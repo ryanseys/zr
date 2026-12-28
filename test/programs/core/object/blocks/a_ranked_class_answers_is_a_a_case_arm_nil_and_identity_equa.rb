@@ -40,9 +40,9 @@ class I; def self.===(o) = :i; end
 p [E.new == E.new, E.new != E.new, E.new.equal?(E.new), F.new != F.new, F.new == F.new, G.new.nil?, a.nil?, nil.nil?, H.new.is_a?(A), a.is_a?(A), (case 1 when I then :yes else :no end), kind(c)]
 s = Class.new(A)
 t = Class.new(s)
-k = Class.allocate
+k = Class.new(BasicObject)
 u = Class.new
-p [t.new.is_a?(A), s === t.new, B === t.new, (k.new rescue $!.class), u.new.is_a?(Object), u === u.new, u.new.nil?]
+p [t.new.is_a?(A), s === t.new, B === t.new, (k.new.nil? rescue $!.class), u.new.is_a?(Object), u === u.new, u.new.nil?]
 n = 0
 i = 0
 while i < 100_000

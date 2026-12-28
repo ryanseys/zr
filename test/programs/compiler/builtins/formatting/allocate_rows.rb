@@ -1,7 +1,7 @@
 # `allocate` -- a blank instance with no `initialize`. zr raised
 # "allocator undefined" for `Object`, `BasicObject`, `Range` and every
-# exception class, and `Class.allocate` (ruby declares it on `Class`'s OWN
-# singleton) answered off the generic row.
+# exception class. ruby declares `new` and `allocate` for Class itself on
+# `Class`'s own singleton, and its allocate refuses.
 
 def show(label)
   print label, ": "
@@ -12,18 +12,12 @@ end
 
 p Class.singleton_methods(false).sort
 
-# `Class.allocate` is a class with NO superclass -- not one whose superclass is
-# `BasicObject`. Nothing can come of it until `initialize` runs.
-c = Class.allocate
-show("class") { c.class }
-show("is_a") { [c.is_a?(Class), c.is_a?(Module)] }
-show("name") { c.name }
-show("ancestors") { c.ancestors == [c] }
-show("instance_methods") { c.instance_methods }
-show("superclass") { c.superclass }
-show("new") { c.new }
-show("allocate") { c.allocate }
-show("distinct") { Class.allocate.equal?(Class.allocate) }
+# A class is never without its superclass, so Class has no blank instance.
+show("Class") { Class.allocate }
+show("Module") { Module.allocate.class }
+show("Class subclass") { Class.new(Class) }
+show("Class initialize") { Class.new.send(:initialize) }
+show("Class instance_method") { Class.instance_method(:initialize) }
 
 # The value classes answer their empty value.
 show("String") { String.allocate }

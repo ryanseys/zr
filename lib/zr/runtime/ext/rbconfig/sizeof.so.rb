@@ -11,7 +11,8 @@ module RbConfig
   # for agrees on them.
   sizeof = {
     "int" => 4, "short" => 2, "long long" => 8, "__int128" => 16, "off_t" => 8,
-    "float" => 4, "double" => 8, "time_t" => 8, "clock_t" => 8, "dev_t" => 4,
+    "float" => 4, "double" => 8, "time_t" => 8, "clock_t" => 8,
+    "rb_pid_t" => 4, "rb_uid_t" => 4, "rb_gid_t" => 4,
     "int8_t" => 1, "uint8_t" => 1, "int16_t" => 2, "uint16_t" => 2,
     "int32_t" => 4, "uint32_t" => 4, "int64_t" => 8, "uint64_t" => 8,
     "int128_t" => 16, "uint128_t" => 16,
@@ -23,6 +24,10 @@ module RbConfig
     "float _Complex" => 8, "double _Complex" => 16, "long double _Complex" => 16
   }
 
+  # A device number and a file mode have the widths of the target's libc.
+  sizeof["dev_t"] = RUBY_PLATFORM.include?("darwin") ? 4 : 8
+  sizeof["rb_mode_t"] = RUBY_PLATFORM.include?("darwin") ? 2 : 4
+
   # The pointer family. wasm32 is an ILP32 ABI, where a pointer, a
   # `long` and a `size_t` are four bytes; every other target zr emits
   # for is LP64.
@@ -32,7 +37,8 @@ module RbConfig
   # In the order the C extension writes them, so a program that prints
   # the table prints ruby's.
   ORDER = %w[
-    int short long long\ long __int128 off_t void* float double time_t clock_t size_t ptrdiff_t dev_t
+    int short long long\ long __int128 off_t void* float double time_t clock_t
+    rb_pid_t rb_uid_t rb_gid_t dev_t rb_mode_t size_t ptrdiff_t
     int8_t uint8_t int16_t uint16_t int32_t uint32_t int64_t uint64_t int128_t uint128_t
     intptr_t uintptr_t ssize_t
     int_least8_t int_least16_t int_least32_t int_least64_t
@@ -54,6 +60,8 @@ module RbConfig
   # A Fixnum here is a tagged 63-bit machine word on every target, two
   # bits of which are the tag, so its range is the same everywhere.
   limits["FIXNUM_MAX"], limits["FIXNUM_MIN"] = signed[8].map { |n| n >> 1 }
+  limits["RB_LEN_MAX"], limits["RB_LEN_MIN"] = signed[SIZEOF["rb_len_t"]]
+  limits["RB_ULEN_MAX"] = unsigned[SIZEOF["rb_len_t"]]
   limits["CHAR_MAX"], limits["CHAR_MIN"] = signed[1]
   limits["SCHAR_MAX"], limits["SCHAR_MIN"] = signed[1]
   limits["UCHAR_MAX"] = unsigned[1]

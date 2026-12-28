@@ -11,7 +11,7 @@ a debug level checked first: TypeError: no implicit conversion of String into In
 an Integer debug level: RubyVM::InstructionSequence
 compile_file with keywords: [true, false]
 compile_file with a Hash: [[false, false], [true, false]]
-a File at its end: ["foo", "1foo"]
-new of a File: ["foo", "1foo"]
-a closed File: ["foo", "1foo"]
+a File at its end: nil
+new of a File: nil
+a closed File: IOError: closed stream
 a UTF-8 file under US-ASCII: [[#<Encoding:UTF-8>], {"\u00DE" => "Th", "\u00DF" => "ss"}]

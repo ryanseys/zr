@@ -289,6 +289,7 @@ module Zr::Kern
       len = zr_onig_mbc_case_fold(OnigMatch[m].enc, OnigMatch[m].case_fold, cell, e, lowbuf)
       s = Machine.ptr(Machine.load64(cell, 0))
       return ONIG_OP_FAIL if s > e
+      return ONIG_OP_FAIL if len != zr_onig_enclen(OnigMatch[m].enc, p, OnigMatch[m].code + OnigProg[OnigMatch[m].prog].code_len)
       q = lowbuf
       while len > 0
         return ONIG_OP_FAIL if Machine.load8(p, 0) != Machine.load8(q, 0)
@@ -314,7 +315,7 @@ module Zr::Kern
         Machine.store64(cell, 0, Machine.word(s))
         len = zr_onig_mbc_case_fold(OnigMatch[m].enc, OnigMatch[m].case_fold, cell, e, lowbuf)
         s = Machine.ptr(Machine.load64(cell, 0))
-        return ONIG_OP_FAIL if s > e
+        return ONIG_OP_FAIL if s > e || len > Machine.word(endp - p)
         q = lowbuf
         while len > 0
           return ONIG_OP_FAIL if Machine.load8(p, 0) != Machine.load8(q, 0)
@@ -694,9 +695,26 @@ module Zr::Kern
     ONIGERR_UNDEFINED_BYTECODE
   end
 
+  # SPREV_AFTER_BACKREF: sets sprev to the last character of a back
+  # reference that matched start..s. An empty one leaves sprev. `approx`
+  # selects enclen_approx.
+  #: (ptr, ptr, ptr, bool) -> void
+  def zr_onig_sprev_after_backref(m, start, s, approx)
+    return if start >= s
+    enc = OnigMatch[m].enc
+    e = OnigMatch[m].aend
+    sprev = start
+    while true
+      len = approx ? zr_onig_enclen_approx(enc, sprev, e) : zr_onig_enclen(enc, sprev, e)
+      break if sprev + len >= s
+      sprev = sprev + len
+    end
+    OnigMatch[m].sprev = sprev
+  end
+
   # Matches the capture of group `mem` at s, bytewise or case-folded.
   # Returns the position after it, or 0. It sets sprev to the last matched
-  # character.
+  # character. A case-folded text can have another length than the group.
   #: (ptr, word, word) -> ptr
   def zr_onig_backref_one(m, mem, ic)
     s = OnigMatch[m].s
@@ -708,12 +726,12 @@ module Zr::Kern
     pstart = zr_onig_mem_start_ptr(m, mem)
     pend = zr_onig_mem_end_ptr(m, mem)
     n = Machine.word(pend - pstart)
-    return Machine.ptr(0) if s + n > e
-    sprev = s
+    start = s
     if ic != 0
       s = zr_onig_string_cmp_ic(enc, OnigMatch[m].case_fold, pstart, s, n, e)
       return Machine.ptr(0) if s == 0
     else
+      return Machine.ptr(0) if s + n > e
       q = pstart
       while n > 0
         return Machine.ptr(0) if Machine.load8(q, 0) != Machine.load8(s, 0)
@@ -722,12 +740,7 @@ module Zr::Kern
         n -= 1
       end
     end
-    while true
-      len = zr_onig_enclen_approx(enc, sprev, e)
-      break if sprev + len >= s
-      sprev = sprev + len
-    end
-    OnigMatch[m].sprev = sprev
+    zr_onig_sprev_after_backref(m, start, s, true)
     s
   end
 
@@ -764,8 +777,7 @@ module Zr::Kern
           pstart = zr_onig_mem_start_ptr(m, mem)
           pend = zr_onig_mem_end_ptr(m, mem)
           n = Machine.word(pend - pstart)
-          if s + n <= e
-            sprev = s
+          if op == OP_BACKREF_MULTI_IC || s + n <= e
             if op == OP_BACKREF_MULTI_IC
               swork = zr_onig_string_cmp_ic(enc, OnigMatch[m].case_fold, pstart, s, n, e)
             else
@@ -782,15 +794,9 @@ module Zr::Kern
               end
             end
             if swork != 0
-              s = swork
-              while true
-                len = op == OP_BACKREF_MULTI_IC ? zr_onig_enclen(enc, sprev, e) : zr_onig_enclen_approx(enc, sprev, e)
-                break if sprev + len >= s
-                sprev = sprev + len
-              end
-              OnigMatch[m].sprev = sprev
+              zr_onig_sprev_after_backref(m, s, swork, op == OP_BACKREF_MULTI)
               OnigMatch[m].pc = p + (ONIG_SIZE_MEMNUM * (tlen - i - 1))
-              OnigMatch[m].s = s
+              OnigMatch[m].s = swork
               return ONIG_OP_NEXT
             end
           end
@@ -804,17 +810,12 @@ module Zr::Kern
       level = zr_onig_get_i32(p + 4)
       tlen = zr_onig_get_i32(p + 8)
       p = p + 12
-      sprev = s
       cell = Machine.slot(8)
       Machine.store64(cell, 0, Machine.word(s))
       if zr_onig_backref_at_nested_level(m, ic, level, tlen, p, cell, e)
+        start = s
         s = Machine.ptr(Machine.load64(cell, 0))
-        while true
-          len = zr_onig_enclen(enc, sprev, e)
-          break if sprev + len >= s
-          sprev = sprev + len
-        end
-        OnigMatch[m].sprev = sprev
+        zr_onig_sprev_after_backref(m, start, s, false)
         OnigMatch[m].pc = p + (ONIG_SIZE_MEMNUM * tlen)
         OnigMatch[m].s = s
         return ONIG_OP_NEXT
@@ -830,7 +831,8 @@ module Zr::Kern
     p = OnigMatch[m].pc
     s = OnigMatch[m].s
     if op == OP_KEEP
-      OnigMatch[m].pkeep = s
+      # A look-behind can move s before the start.
+      OnigMatch[m].pkeep = s < OnigMatch[m].sstart ? OnigMatch[m].sstart : s
       return ONIG_OP_NEXT
     end
     mem = zr_onig_get_memnum(p)
@@ -969,7 +971,7 @@ module Zr::Kern
       r = zr_onig_check_match_cache(m, p - 5)
       return ONIG_OP_FAIL if r == 1
       return ONIG_OP_NEXT if r == 2
-      if Machine.load8(p, 0) == Machine.load8(s, 0)
+      if s < OnigMatch[m].aend && Machine.load8(p, 0) == Machine.load8(s, 0)
         p = p + 1
         zr_onig_push(m, STK_ALT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
         OnigMatch[m].pc = p

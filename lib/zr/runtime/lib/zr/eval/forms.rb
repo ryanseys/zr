@@ -10,7 +10,8 @@ module Kernel
   # cref of the calling frame, as an eval with no binding gets. The
   # receiver is self, which is that frame's own self unless a `send`
   # gave another.
-  def eval(source, binding = nil, file = nil, line = 1)
+  def eval(source, binding = nil, file = (plain = true; nil), line = 1)
+    source, file, line = Zr::Eval::Arguments.program(source, file, plain, line)
     using = Primitive.zr_eval_using
     unless binding.nil?
       Zr::Eval::Arguments.binding!(binding)
@@ -36,7 +37,8 @@ end
 
 class Binding
   # Ruby run in this binding's scope, as Kernel#eval given it runs.
-  def eval(source, file = nil, line = 1)
+  def eval(source, file = (plain = true; nil), line = 1)
+    source, file, line = Zr::Eval::Arguments.program(source, file, plain, line)
     name = file || Primitive.zr_eval_source_name
     using = Primitive.zr_binding_using_m(self)
     code = Zr::Eval.current.compile(source, name, line, Primitive.zr_binding_scopes(self), Primitive.zr_binding_parameters(self),

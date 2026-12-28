@@ -10,7 +10,8 @@
 module Kernel
   # Ruby run at the position of this call: over the locals and under the
   # cref of the calling frame, with the receiver as self.
-  def eval(source, binding = nil, file = nil, line = 1)
+  def eval(source, binding = nil, file = (plain = true; nil), line = 1)
+    source, file, line = Zr::Eval::Arguments.program(source, file, plain, line)
     unless binding.nil?
       Zr::Eval::Arguments.binding!(binding)
       name = file || Primitive.zr_eval_source_name
@@ -32,7 +33,8 @@ end
 
 class Binding
   # Ruby run in this binding's scope, as Kernel#eval given it runs.
-  def eval(source, file = nil, line = 1)
+  def eval(source, file = (plain = true; nil), line = 1)
+    source, file, line = Zr::Eval::Arguments.program(source, file, plain, line)
     name = file || Primitive.zr_eval_source_name
     Primitive.zr_trace_script_compiled(source, name, line)
     Zr::Eval::Interpreter.evaluate(source, self, file: name, line: line, self_: Primitive.zr_binding_receiver(self),

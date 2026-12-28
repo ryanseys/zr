@@ -265,9 +265,7 @@ module Zr::Kern
     Machine.store64(argv, 8, Machine.word(str))
     Machine.store64(argv, 16, Machine.word(region))
     Machine.store64(argv, 24, args)
-    RRegexp[reg].usecnt = RRegexp[reg].usecnt + 1
     returned = zr_call_c_returned(match, argv, 4)
-    RRegexp[reg].usecnt = RRegexp[reg].usecnt - 1
     if regs == 0
       zr_capi_region_free(own, false)
     end

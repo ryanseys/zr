@@ -8,7 +8,7 @@ require "etc_names"
 
 module Etc
   # The version of the etc gem whose C this file ports.
-  VERSION = "1.5.0"
+  VERSION = "1.5.1"
 
   # The rows' members are the OS's own (etc_names). The two database
   # cursors are spelled on the row class as ruby spells them:

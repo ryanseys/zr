@@ -11,10 +11,13 @@ Object.send(:native_module, :JSON)
 # the fields that generator.c keeps in its struct, its accessors, and
 # the walk that writes a document.
 #
-# The port serves json 2.20 and 2.21 too, whose generator.c has 3.0's
+# The port serves json 2.20 to 3.2 too. The generator.c of 2.x has 3.0's
 # interface and escape_slash besides: there a hash with a String and a
 # Symbol for one key warns, unless an option allows or refuses it, and
-# an unknown option is ignored.
+# an unknown option is ignored. Before 3.1 a binary String that is UTF-8
+# is written with a warning; before 3.2 script_safe escapes `/` and the
+# two line separators; before 3.3 max_nesting may be negative, and indent
+# is written with no newline before it.
 require "json/common"
 
 module JSON
@@ -37,25 +40,46 @@ module JSON
       end
       private_class_method :convert_type
 
+      # json_num2size
+      def self.num2size(num, name)
+        Primitive.attr! :hidden
+        value = Primitive.zr_index_operand_m(num)
+        unless value.between?(-0x8000_0000, 0x7fff_ffff)
+          raise RangeError, "integer #{value} too #{value.negative? ? 'small' : 'big'} to convert to 'int'"
+        end
+        raise ArgumentError, "#{name} must be >= 0 (got #{value})" if value.negative?
+
+        value
+      end
+      private_class_method :num2size
+
       class State
         # generator.c's JSON_Generator_State. A State keeps it out of the
         # program's sight, as the C struct is, so `to_h` lists only the
         # instance variables a program set.
         Fields = Struct.new(:indent, :space, :space_before, :object_nl, :array_nl, :as_json, :max_nesting, :depth,
-                            :buffer_initial_length, :allow_duplicate_key, :as_json_single_arg, :allow_nan, :ascii_only,
-                            :script_safe, :strict, :sort_keys)
+                            :buffer_initial_length, :allow_duplicate_key, :allow_nan, :ascii_only,
+                            :script_safe, :strict, :sort_keys, :rfc8785)
         # The C string escapes, and the bytes each class of escape reads.
         ESCAPES = { '"' => '\\"', "\\" => "\\\\", "/" => "\\/", "\b" => "\\b", "\f" => "\\f", "\n" => "\\n", "\r" => "\\r",
                     "\t" => "\\t" }.freeze
+        # The version of the gem's own ruby, as 303 for 3.3.
+        SINCE = JSON::VERSION.split(".").then { |major, minor| (major.to_i * 100) + minor.to_i }
+        JSON2 = SINCE < 300
         BASIC = /["\\\x00-\x1f]/
-        SCRIPT_SAFE = %r{["\\/\x00-\x1f\u2028\u2029]}
         ASCII_ONLY = /["\\\x00-\x1f]|[^\x00-\x7f]/
-        ASCII_ONLY_SCRIPT_SAFE = %r{["\\/\x00-\x1f]|[^\x00-\x7f]}
+        if SINCE < 302
+          SCRIPT_SAFE = %r{["\\/\x00-\x1f\u2028\u2029]}
+          ASCII_ONLY_SCRIPT_SAFE = %r{["\\/\x00-\x1f]|[^\x00-\x7f]}
+        else
+          # unsafe_html_tag_p: a `<` that opens a comment or a script tag. It
+          # sets a bit of each byte to compare, which also takes 0x0f for `/`.
+          SCRIPT_SAFE = %r{["\\\x00-\x1f]|<(?=!--|[/\x0f]?[sS][cC][rR][iI][pP][tT])}
+          ASCII_ONLY_SCRIPT_SAFE = Regexp.union(SCRIPT_SAFE, /[^\x00-\x7f]/)
+        end
         FBUFFER_INITIAL_LENGTH_DEFAULT = 1024
-        # Whether the gem's own ruby is json 2.x's.
-        JSON2 = JSON::VERSION.to_i < 3
         private_constant :Fields, :ESCAPES, :BASIC, :SCRIPT_SAFE, :ASCII_ONLY, :ASCII_ONLY_SCRIPT_SAFE,
-                         :FBUFFER_INITIAL_LENGTH_DEFAULT, :JSON2
+                         :FBUFFER_INITIAL_LENGTH_DEFAULT, :JSON2, :SINCE
 
         class << self
           # cState_from_state_s
@@ -68,13 +92,40 @@ module JSON
 
           def default_sort_keys_proc=(proc)
             raise TypeError, "sort_key_proc must be a Proc" unless proc.is_a?(Proc)
+            raise ArgumentError, "sort_key_proc can only be set once" if @default_sort_keys_proc
 
             @default_sort_keys_proc = proc
+          end
+
+          if SINCE >= 301
+            def rfc8785_number_formatter_proc=(proc)
+              raise TypeError, "rfc8785_number_formatter_proc must be a Proc" unless proc.is_a?(Proc)
+              raise ArgumentError, "rfc8785_number_formatter_proc can only be set once" if @rfc8785_number_formatter_proc
+
+              @rfc8785_number_formatter_proc = proc
+            end
+
+            def rfc8785_sort_keys_proc=(proc)
+              raise TypeError, "rfc8785_sort_keys_proc must be a Proc" unless proc.is_a?(Proc)
+              raise ArgumentError, "rfc8785_sort_keys_proc can only be set once" if @rfc8785_sort_keys_proc
+
+              @rfc8785_sort_keys_proc = proc
+            end
           end
 
           def default_sort_keys_proc
             Primitive.attr! :hidden
             Primitive.zr_hidden_get(State, :default_sort_keys_proc)
+          end
+
+          def rfc8785_number(num)
+            Primitive.attr! :hidden
+            Primitive.zr_hidden_get(State, :rfc8785_number_formatter_proc).call(num)
+          end
+
+          def rfc8785_sort_keys(hash, strict, as_json)
+            Primitive.attr! :hidden
+            Primitive.zr_hidden_get(State, :rfc8785_sort_keys_proc).call(hash, strict, as_json)
           end
 
           # cState_m_generate: a document from `opts`, with no State made
@@ -100,12 +151,13 @@ module JSON
           def configured(opts)
             Primitive.attr! :hidden
             fields = fresh_fields
-            State.send(:configure_fields, fields, opts)
+            State.send(:configure_fields, fields, opts, nil)
             fields
           end
 
-          # configure_state
-          def configure_fields(fields, config)
+          # configure_state, for the State `owner` when one has the fields:
+          # what converts an option may freeze it.
+          def configure_fields(fields, config, owner)
             Primitive.attr! :hidden
             return unless config
             raise TypeError, "wrong argument type #{conversion_name(config)} (expected Hash)" unless config.is_a?(Hash)
@@ -119,26 +171,47 @@ module JSON
               when :space_before then fields.space_before = string_config(val)
               when :object_nl then fields.object_nl = string_config(val)
               when :array_nl then fields.array_nl = string_config(val)
-              when :max_nesting then fields.max_nesting = long_config(val)
+              when :max_nesting
+                max = max_nesting_config(val)
+                Primitive.zr_frozen_error(owner) if owner&.frozen?
+                fields.max_nesting = max
               when :allow_nan then fields.allow_nan = val ? true : false
               when :ascii_only then fields.ascii_only = val ? true : false
-              when :depth then fields.depth = depth_config(val)
+              when :depth
+                depth = depth_config(val)
+                Primitive.zr_frozen_error(owner) if owner&.frozen?
+                fields.depth = depth
               when :buffer_initial_length then initial_length(fields, val)
               when :script_safe then fields.script_safe = val ? true : false
               when :strict then fields.strict = val ? true : false
               when :allow_duplicate_key then fields.allow_duplicate_key = val ? true : false
               when :as_json
-                proc = val ? JSON::Ext::Generator.send(:convert_type, val, Proc, :to_proc) : false
-                fields.as_json_single_arg = proc && proc.arity == 1
+                proc = val ? as_json_config(val) : false
+                Primitive.zr_frozen_error(owner) if owner&.frozen?
                 fields.as_json = proc
               when :sort_keys then fields.sort_keys = sort_keys_config(val)
-              else unknown << key
+              else
+                if key == :rfc8785 && SINCE >= 301
+                  fields.rfc8785 = val ? true : false
+                else
+                  unknown << key
+                end
               end
             end
-            return if unknown.empty? || JSON2
-            raise ArgumentError, "unknown keyword: #{unknown[0]}" if unknown.size == 1
+            unless unknown.empty? || JSON2
+              raise ArgumentError, "unknown keyword: #{unknown[0]}" if unknown.size == 1
 
-            raise ArgumentError, "unknown keywords: #{unknown.join(', ')}"
+              raise ArgumentError, "unknown keywords: #{unknown.join(', ')}"
+            end
+            validate_rfc8785(fields)
+          end
+
+          def validate_rfc8785(fields)
+            Primitive.attr! :hidden
+            return unless fields.rfc8785
+
+            option = %i[indent space space_before object_nl array_nl ascii_only script_safe allow_nan].find { |name| fields[name] }
+            raise ArgumentError, "#{option} cannot be used with rfc8785" if option
           end
 
           def string_config(config)
@@ -149,14 +222,28 @@ module JSON
             config.empty? ? false : String.new(config).freeze
           end
 
-          def long_config(num)
+          def as_json_config(value)
             Primitive.attr! :hidden
-            num ? Primitive.zr_index_operand_m(num) : 0
+            return JSON::Ext::Generator.send(:convert_type, value, Proc, :to_proc) if SINCE < 301
+            return value if value.is_a?(Proc)
+
+            proc = value.__send__(:to_proc) if value.respond_to?(:to_proc, true)
+            raise TypeError, "as_json must be a Proc" unless proc.is_a?(Proc)
+
+            proc
+          end
+
+          def max_nesting_config(num)
+            Primitive.attr! :hidden
+            return 0 unless num
+
+            SINCE < 303 ? Primitive.zr_index_operand_m(num) : Generator.send(:num2size, num, "max_nesting")
           end
 
           def depth_config(num)
             Primitive.attr! :hidden
             return 0 unless num
+            return Generator.send(:num2size, num, "depth") if SINCE >= 303
 
             depth = Primitive.zr_index_operand_m(num)
             raise ArgumentError, "depth must be >= 0 (got #{depth})" if depth.negative?
@@ -189,6 +276,7 @@ module JSON
         alias initialize initialize
 
         def initialize_copy(orig)
+          Primitive.zr_frozen_error(self) if frozen?
           return self if equal?(orig)
 
           Primitive.zr_state_set(self, :__fields__, orig.send(:fields).dup)
@@ -229,14 +317,18 @@ module JSON
         def as_json = fields.as_json
 
         def as_json=(as_json)
-          fields!.as_json = Generator.send(:convert_type, as_json, Proc, :to_proc)
+          fields!
+          proc = State.send(:as_json_config, as_json)
+          fields!.as_json = proc
           nil
         end
 
         def max_nesting = fields.max_nesting
 
         def max_nesting=(depth)
-          fields!.max_nesting = State.send(:long_config, depth)
+          fields!
+          depth = State.send(:max_nesting_config, depth)
+          fields!.max_nesting = depth
           nil
         end
 
@@ -281,7 +373,9 @@ module JSON
         def depth = fields.depth
 
         def depth=(depth)
-          fields!.depth = State.send(:depth_config, depth)
+          fields!
+          depth = State.send(:depth_config, depth)
+          fields!.depth = depth
           nil
         end
 
@@ -308,13 +402,20 @@ module JSON
 
         def sort_keys=(value)
           fields!.sort_keys = State.send(:sort_keys_config, value)
-          nil
+        end
+
+        if SINCE >= 301
+          def rfc8785? = fields.rfc8785
+
+          def rfc8785=(value)
+            fields!.rfc8785 = value ? true : false
+          end
         end
 
         private
 
         def _configure(opts)
-          State.send(:configure_fields, fields!, opts)
+          State.send(:configure_fields, fields!, opts, self)
           self
         end
 
@@ -346,53 +447,64 @@ module JSON
 
           # generate_json_try: the document, or the IO it went to.
           def run(obj)
+            State.send(:validate_rfc8785, @fields)
             value(obj, @fallback)
             return @out unless @io
 
             @io.write(@out)
-            @io.flush
+            @io.flush if SINCE < 303 || @io.respond_to?(:flush)
             @io
           end
 
           private
 
           # generate_json_general: a native value written as itself, and
-          # anything else through `general`.
+          # anything else through its to_json, or as_json in strict mode.
           def value(obj, fallback)
             as_json_called = false
+            # Whether `obj` is a String to write, whatever its class.
+            text = false
             loop do
-              case obj
-              when nil then return @out << "null"
-              when false then return @out << "false"
-              when true then return @out << "true"
-              when Integer then return @out << obj.to_s
-              when Symbol
-                return fallback(obj) unless @fields.strict
+              unless text
+                case obj
+                when nil then return @out << "null"
+                when false then return @out << "false"
+                when true then return @out << "true"
+                when Integer then return @fields.rfc8785 ? canonical(obj) : @out << obj.to_s
+                when Symbol
+                  obj = @fields.strict ? obj.name : own_json(obj)
+                  return unless obj
 
-                obj = obj.name
-                next
-              when Float then return float(obj)
-              when Hash
-                return object(obj) unless fallback && !obj.instance_of?(Hash)
-              when Array
-                return array(obj) unless fallback && !obj.instance_of?(Array)
-              when String
-                unless fallback && !obj.instance_of?(String)
-                  return raw_string(obj) if valid_string?(obj)
-                  raise_error(obj, "source sequence is illegal/malformed utf-8") if as_json_called
-
-                  obj = valid_encoding(obj, false, false)
-                  as_json_called = true
-                  next
+                  text = true
+                when Float then return float(obj)
+                when Hash
+                  return object(obj) unless fallback && !obj.instance_of?(Hash)
+                when Array
+                  return array(obj) unless fallback && !obj.instance_of?(Array)
+                when String
+                  text = !fallback || obj.instance_of?(String)
+                when Fragment
+                  return fragment(obj) if obj.instance_of?(Fragment)
                 end
-              when Fragment
-                return fragment(obj) if obj.instance_of?(Fragment)
               end
-              return fallback(obj) unless @fields.strict
-              raise_error(obj, "#{obj.class} not allowed in JSON") unless @fields.as_json && !as_json_called
+              if text
+                return raw_string(obj) if valid_string?(obj)
+                raise_error(obj, "source sequence is illegal/malformed utf-8") if as_json_called
 
-              obj = call_as_json(obj, false)
-              as_json_called = true
+                obj = valid_encoding(obj, false, false)
+                as_json_called = true
+                text = false
+              elsif @fields.strict
+                raise_error(obj, "#{Class === obj ? obj.singleton_class : Primitive.zr_class_of(obj)} not allowed in JSON") unless @fields.as_json && !as_json_called
+
+                obj = call_as_json(obj, false)
+                as_json_called = true
+              else
+                obj = own_json(obj)
+                return unless obj
+
+                text = true
+              end
             end
           end
 
@@ -411,18 +523,26 @@ module JSON
             @out << text
           end
 
-          def fallback(obj)
-            if obj.respond_to?(:to_json)
-              text = call_to_json(obj)
-              raise TypeError, "wrong argument type #{conversion_name(text)} (expected String)" unless text.is_a?(String)
+          # generate_call_to_json: writes what the object's to_json gives.
+          # Returns the object's to_s, to write, when it has no to_json.
+          def own_json(obj)
+            return json_to_s(obj) unless obj.respond_to?(:to_json)
 
-              @out << text
-            else
-              text = obj.to_s
-              raise TypeError, "wrong argument type #{conversion_name(text)} (expected String)" unless text.is_a?(String)
+            text = call_to_json(obj)
+            raise TypeError, "wrong argument type #{conversion_name(text)} (expected String)" unless text.is_a?(String)
 
-              raw_string(valid_encoding(text, false, false))
-            end
+            @out << text
+            nil
+          end
+
+          def json_to_s(obj) = Primitive.zr_str_operand(obj.to_s)
+
+          # generate_json_rfc8785_number
+          def canonical(num)
+            text = State.send(:rfc8785_number, num)
+            raise TypeError, "wrong argument type #{conversion_name(text)} (expected String)" unless text.is_a?(String)
+
+            @out << text
           end
 
           # json_call_to_json: the object's own to_json, given a State that
@@ -464,7 +584,7 @@ module JSON
                 return coerced
               end
             end
-            if str.encoding == Encoding::BINARY
+            if SINCE < 301 && str.encoding == Encoding::BINARY
               utf8 = str.dup.force_encoding(Encoding::UTF_8)
               return utf8 if utf8.ascii_only?
 
@@ -474,10 +594,15 @@ module JSON
               end
             end
             begin
-              str.encode(Encoding::UTF_8)
+              text = str.encode(Encoding::UTF_8)
             rescue StandardError => e
               raise_error(str, e.message)
             end
+            return text if SINCE < 301
+            raise TypeError, "wrong argument type #{conversion_name(text)} (expected String)" unless text.is_a?(String)
+
+            raise_error(text, "source sequence is illegal/malformed utf-8") unless valid_string?(text)
+            text
           end
 
           # raw_generate_json_string: the escapes that the state requests.
@@ -512,21 +637,25 @@ module JSON
           end
 
           def increase_depth
-            @depth += 1
             max = @fields.max_nesting
-            if max != 0 && @depth > max
-              @depth -= 1
-              raise NestingError, "nesting of #{@depth} is too deep. Did you try to serialize objects with circular references?"
+            if max != 0 && @depth >= max
+              deep = SINCE < 301 ? @depth : @depth + 1
+              raise NestingError, "nesting of #{deep} is too deep. Did you try to serialize objects with circular references?"
             end
-            @depth
+            @depth += 1
           end
 
-          def indent(depth)
-            @out << (@fields.indent * depth) if @fields.indent
+          # What starts a line `depth` deep, where a newline `nl` does. Before
+          # json 3.3 an entry is indented with no newline too.
+          def indent(depth, newline)
+            @out << (@fields.indent * depth) if @fields.indent && (newline || SINCE < 303)
           end
 
           def object(obj)
-            if @fields.sort_keys
+            if @fields.rfc8785
+              obj = State.send(:rfc8785_sort_keys, obj, @fields.strict, @fields.as_json || nil)
+              raise TypeError, "wrong argument type #{conversion_name(obj)} (expected Hash)" unless obj.is_a?(Hash)
+            elsif @fields.sort_keys
               obj = @fields.sort_keys.call(obj)
               raise TypeError, "wrong argument type #{conversion_name(obj)} (expected Hash)" unless obj.is_a?(Hash)
             end
@@ -550,12 +679,8 @@ module JSON
                 @out << ","
               end
               @out << @fields.object_nl if @fields.object_nl
-              indent(depth)
-              if (type == :string || type == :symbol) && first_type != type && !mixed
-                mixed = true
-                mixed_keys(obj) unless @fields.allow_duplicate_key
-              end
-              key(key, type)
+              indent(depth, @fields.object_nl)
+              mixed = key(key, type, obj, first_type, mixed)
               @out << @fields.space_before if @fields.space_before
               @out << ":"
               @out << @fields.space if @fields.space
@@ -564,7 +689,7 @@ module JSON
             depth = (@depth -= 1)
             if @fields.object_nl
               @out << @fields.object_nl
-              indent(depth)
+              indent(depth, true)
             end
             @out << "}"
           end
@@ -577,28 +702,32 @@ module JSON
             end
           end
 
-          def key(key, type)
+          # The key's text. `first_type` is what the first key of `hash` is, and
+          # `mixed` whether JSON has seen the hash for its mixed keys; returns
+          # whether it has now.
+          def key(key, type, hash, first_type, mixed)
             as_json_called = false
             loop do
-              case type
-              when :string
-                text = key.instance_of?(String) ? key : string_of(key)
-              when :symbol
-                text = key.name
-              else
-                if @fields.strict
-                  raise_error(key, "#{key.class} not allowed as object key in JSON") unless @fields.as_json && !as_json_called
+              if type == :other && @fields.strict
+                raise_error(key, "#{key.class} not allowed as object key in JSON") unless @fields.as_json && !as_json_called
 
-                  key = call_as_json(key, true)
-                  type = key_type(key)
-                  as_json_called = true
-                  next
-                end
-                text = Generator.send(:convert_type, key, String, :to_s)
+                key = call_as_json(key, true)
+                type = key_type(key)
+                as_json_called = true
+                next
               end
+              if !mixed && (type == :other ? SINCE >= 302 : first_type != type)
+                mixed = true
+                mixed_keys(hash) unless @fields.allow_duplicate_key
+              end
+              text = case type
+                     when :string then key.instance_of?(String) ? key : string_of(key)
+                     when :symbol then key.name
+                     else Generator.send(:convert_type, key, String, :to_s)
+                     end
               text = valid_encoding(text, as_json_called, true)
               text.instance_of?(String) ? raw_string(text) : value(text, true)
-              return
+              return mixed
             end
           end
 
@@ -626,14 +755,14 @@ module JSON
                 @out << ","
                 @out << @fields.array_nl if @fields.array_nl
               end
-              indent(depth)
+              indent(depth, @fields.array_nl)
               value(Primitive.zr_ary_at_m(obj, i), true)
               i += 1
             end
             @depth = (depth -= 1)
             if @fields.array_nl
               @out << @fields.array_nl
-              indent(depth)
+              indent(depth, true)
             end
             @out << "]"
           end
@@ -650,11 +779,13 @@ module JSON
                     return
                   end
                 end
-                raise_error(obj, "#{obj} not allowed in JSON")
+                raise_error(obj, "#{json_to_s(obj)} not allowed in JSON")
               end
-              @out << obj.to_s
+              @out << json_to_s(obj)
               return
             end
+            return canonical(obj) if @fields.rfc8785
+
             @out << Primitive.zr_fpconv_dtoa(obj)
           end
         end

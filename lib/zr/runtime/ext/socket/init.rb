@@ -20,15 +20,18 @@ class Socket < BasicSocket
   end
 
   class << self
-    # rsock_raise_resolution_error: the resolver's result, in its own
-    # words; a failure in a system call is that call's error.
-    def resolution_error(reason, code)
+    # rsock_raise_resolution_error_for_host: the resolver's result, in its
+    # own words, and the host that it was for; a failure in a system call
+    # is that call's error.
+    def resolution_error(reason, code, host = nil)
       Primitive.attr! :hidden
       # The kernel gives the errno of EAI_SYSTEM past every resolver code
       # (zr_sock_gai_failed's GAI_ERRNO).
       raise SystemCallError.new(reason, code - 65_536) if code >= 65_536
 
-      error = ResolutionError.new("#{reason}: #{Primitive.zr_sock_gai_message(code)}")
+      message = "#{reason}: #{Primitive.zr_sock_gai_message(code)}"
+      message << " #{host.inspect}" if host
+      error = ResolutionError.new(message)
       Primitive.zr_hidden_set(error, :error_code, code)
       raise error
     end
@@ -313,10 +316,12 @@ class Socket < BasicSocket
         end
         return rows unless rows.empty?
 
-        resolution_error("getaddrinfo", EAI_NONAME)
+        resolution_error("getaddrinfo", EAI_NONAME, host)
       end
 
-      rows = if DARWIN
+      # ruby_getaddrinfo__port_range: glibc would cut a port to 16 bits.
+      rows = if service&.match?(/\A\d+\z/) && service.to_i > 65_535 then EAI_SERVICE
+      elsif DARWIN
         darwin_getaddrinfo(node, service, family, socktype, protocol, flags)
       else
         Primitive.zr_sock_getaddrinfo(node, service, family, socktype, protocol, flags)
@@ -325,7 +330,7 @@ class Socket < BasicSocket
 
       raise SocketError, "newline at the end of hostname" if node&.end_with?("\n")
 
-      resolution_error("getaddrinfo", rows)
+      resolution_error("getaddrinfo", rows, host)
     end
 
     # ruby's getaddrinfo is ruby_getaddrinfo__darwin on darwin alone.

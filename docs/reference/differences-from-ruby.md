@@ -105,12 +105,12 @@ version of each port, and `vendor/vendor.lock` gives the version of each
 gem that zr carries.
 
 A Gemfile.lock, a newer installed gem or a `gem` line can select another version of a port's gem
-when the port implements its C interface: json 2.20 and 2.21 run on
+when the port implements its C interface: json 2.20 and later 2.x run on
 the json port, which then warns where json 2.x warns (a duplicate key, a
 comment) and takes `escape_slash`, as json 2.x's own C part does.
 
 ffi 1.17.4 is also a port; ruby does not ship ffi. The other
-ports (psych, digest, openssl, fiddle, racc, date, stringio, strscan,
+ports (json, prism, bigdecimal, rbs, nkf, syslog, debug, psych, digest, openssl, fiddle, racc, date, stringio, strscan,
 zlib, io-console, etc, fcntl) are at the pinned ruby's versions.
 
 ## The locale

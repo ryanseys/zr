@@ -2,6 +2,6 @@
 [:return, :times, "<internal:numeric>", 266, Integer]
 [:call, :tap, "<internal:kernel>", 79, Kernel]
 [:return, :tap, "<internal:kernel>", 83, Kernel]
-[:call, :Integer, "<internal:kernel>", 278, Kernel]
-[:return, :Integer, "<internal:kernel>", 283, Kernel]
+[:call, :Integer, "<internal:kernel>", 280, Kernel]
+[:return, :Integer, "<internal:kernel>", 285, Kernel]
 [:call, :disable, "<internal:trace_point>", 297, TracePoint]

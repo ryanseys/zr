@@ -34,56 +34,52 @@ module Prism
       # The Breakpoints of a charset, made once per parse.
       def breakpoints(bytes) = @breakpoints[bytes] ||= Breakpoints.new(bytes)
 
-      # pm_strpbrk: the offset of the first breakpoint at or after `from`,
-      # or nil. A character past ASCII is stepped over whole in the source's
-      # encoding, so a breakpoint byte inside it does not stop the scan. With
-      # `validate`, bytes that form no character are an error, and in an
-      # encoding other than UTF-8 such a character fixes the literal's
-      # encoding.
-      def strpbrk(from, breakpoints, validate)
+      # pm_strpbrk: the offset of the first breakpoint at or after `from` and
+      # before `limit`, or nil. A character past ASCII is stepped over whole in
+      # the source's encoding, so a breakpoint byte inside it does not stop the
+      # scan. Bytes that form no character are an error, except in :raw (a
+      # heredoc with a single-quoted identifier): in a :string one for the
+      # whole run of them, in a :regexp one for each. A :string's character past
+      # ASCII, in an encoding other than UTF-8, fixes its encoding.
+      def strpbrk(from, breakpoints, mode, limit = @end)
         utf8 = !@encoding_changed
         binary = !utf8 && @encoding == Encodings::ASCII_8BIT
-        multibyte = utf8 || (!binary && @encoding.multibyte?)
-        pattern = breakpoints.pattern(multibyte || validate)
+        explicit = !utf8 && mode == :string
+        single_byte = !utf8 && !binary && !@encoding.multibyte?
+        pattern = breakpoints.pattern(binary || single_byte ? mode != :raw : true)
         encoding = utf8 ? Encodings::UTF_8 : @encoding
         index = from
 
-        while index < @end
-          index = @source.byteindex(pattern, index) or return
+        while index < limit
+          index = @source.byteindex(pattern, index)
+          return if index.nil? || index >= limit
           return index if breakpoints.include?(@source.getbyte(index))
 
           # A byte past ASCII.
           if binary
-            strpbrk_explicit_encoding(from, 1)
+            explicit_encoding_set(index, index + 1) if explicit
             index += 1
             next
           end
 
-          width = encoding.char_width(@source, index, @end - index)
-          strpbrk_explicit_encoding(from, width) if validate && !utf8
+          width = encoding.char_width(@source, index, limit - index)
+          explicit_encoding_set(index, index + (width == 0 ? 1 : width)) if explicit
 
           if width > 0
             index += width
-          elsif !validate
+          elsif mode == :raw
+            index += 1
+          elsif mode == :regexp
+            err(index, index + 1, :invalid_multibyte_char, encoding.name)
             index += 1
           else
-            # One error for the whole run of bytes that are no character.
             start = index
             index += 1
-            index += 1 while index < @end && encoding.char_width(@source, index, @end - index) == 0
+            index += 1 while index < limit && encoding.char_width(@source, index, limit - index) == 0
             err(start, index, :invalid_multibyte_character, @source.getbyte(start))
           end
         end
         nil
-      end
-
-      # pm_strpbrk_explicit_encoding_set: the literal is in the source's
-      # encoding, which conflicts with a \u escape read before.
-      def strpbrk_explicit_encoding(from, width)
-        if @explicit_encoding == Encodings::UTF_8 && @encoding != Encodings::UTF_8
-          err(from, from + width, :mixed_encoding, @encoding.name)
-        end
-        @explicit_encoding = @encoding
       end
     end
   end

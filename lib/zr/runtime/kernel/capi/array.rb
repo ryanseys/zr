@@ -300,24 +300,6 @@ module Zr::Kern
     ary
   end
 
-  # rb_ary_ptr_use_start and rb_ary_ptr_use_end (RARRAY_PTR_USE): the
-  # elements, which C may store to with no write barrier, so the Array
-  # leaves the barrier's protection, as RARRAY_PTR makes it.
-  #: (value) -> ptr
-  def rb_ary_ptr_use_start(ary)
-    Machine.gates_enter
-    zr_c_entered()
-    zr_write_barrier_all(ary)
-    zr_unprotected_add(ary)
-    RArray[ary].ptr
-  end
-
-  #: (value) -> void
-  def rb_ary_ptr_use_end(ary)
-    Machine.gates_enter
-    zr_c_entered()
-  end
-
   # rb_mem_clear: `n` nils at `mem`.
   #: (ptr, word) -> void
   def rb_mem_clear(mem, n)

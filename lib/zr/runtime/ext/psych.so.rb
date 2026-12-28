@@ -413,7 +413,7 @@ module Psych
       emitter = glue.native_emitter(self)
       glue.check_fixnum(encoding)
 
-      glue.emit(emitter, LibYAML::Events.stream_start(glue.num2int(encoding)))
+      glue.emit(emitter, LibYAML::Events.stream_start(glue.num2int(encoding)), "stream start")
 
       self
     end
@@ -421,7 +421,7 @@ module Psych
     # End a stream emission
     def end_stream
       glue = LibYAML::Glue
-      glue.emit(glue.native_emitter(self), LibYAML::Events.stream_end)
+      glue.emit(glue.native_emitter(self), LibYAML::Events.stream_end, "stream end")
 
       self
     end
@@ -458,7 +458,7 @@ module Psych
       end
 
       event = LibYAML::Events.document_start(version_directive, tag_directives, glue.c_truth(imp))
-      glue.emit(emitter, event)
+      glue.emit(emitter, event, "document start")
 
       self
     end
@@ -466,7 +466,7 @@ module Psych
     # End a document emission with an +implicit+ ending.
     def end_document(imp)
       glue = LibYAML::Glue
-      glue.emit(glue.native_emitter(self), LibYAML::Events.document_end(glue.c_truth(imp)))
+      glue.emit(glue.native_emitter(self), LibYAML::Events.document_end(glue.c_truth(imp)), "document end")
 
       self
     end
@@ -499,7 +499,7 @@ module Psych
         glue.c_truth(quoted),
         glue.num2int(style)
       )
-      glue.emit(emitter, event)
+      glue.emit(emitter, event, "scalar")
 
       self
     end
@@ -512,7 +512,7 @@ module Psych
       emitter = glue.native_emitter(self)
 
       event = LibYAML::Events.sequence_start(anchor, tag, glue.c_truth(implicit), glue.num2int(style))
-      glue.emit(emitter, event)
+      glue.emit(emitter, event, "sequence start")
 
       self
     end
@@ -520,7 +520,7 @@ module Psych
     # End sequence emission.
     def end_sequence
       glue = LibYAML::Glue
-      glue.emit(glue.native_emitter(self), LibYAML::Events.sequence_end)
+      glue.emit(glue.native_emitter(self), LibYAML::Events.sequence_end, "sequence end")
 
       self
     end
@@ -533,7 +533,7 @@ module Psych
       anchor, tag = glue.anchor_and_tag(anchor, tag)
 
       event = LibYAML::Events.mapping_start(anchor, tag, glue.c_truth(implicit), glue.num2int(style))
-      glue.emit(emitter, event)
+      glue.emit(emitter, event, "mapping start")
 
       self
     end
@@ -541,7 +541,7 @@ module Psych
     # Emit the end of a mapping.
     def end_mapping
       glue = LibYAML::Glue
-      glue.emit(glue.native_emitter(self), LibYAML::Events.mapping_end)
+      glue.emit(glue.native_emitter(self), LibYAML::Events.mapping_end, "mapping end")
 
       self
     end
@@ -557,7 +557,7 @@ module Psych
       end
 
       event = anchor.nil? ? nil : LibYAML::Events.alias(glue.c_string_value(anchor).b)
-      glue.emit(emitter, event)
+      glue.emit(emitter, event, "alias")
 
       self
     end
@@ -619,11 +619,11 @@ module Psych
         Primitive.zr_hidden_set(owner, :__libyaml_emitter, emitter)
       end
 
-      # psych_emitter.c's emit. An event that libyaml refused to build
-      # (its strings were not UTF-8) reaches the emitter zeroed, as the
-      # uninitialized event does in C.
-      def emit(emitter, event)
-        return if emitter.emit(event || Event.new(NO_EVENT, ZERO_MARK, ZERO_MARK))
+      # psych_emitter.c's emit. `event` is nil when libyaml could not make it, of text that is
+      # not valid UTF-8; `name` says which it was.
+      def emit(emitter, event, name)
+        raise RuntimeError, "failed to initialize #{name} event" if event.nil?
+        return if emitter.emit(event)
 
         raise RuntimeError, emitter.problem.to_s
       end

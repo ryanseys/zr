@@ -46,8 +46,7 @@ try("isolated proc read") { pr.instance_variable_get(:@y) }
 try("isolated proc make_shareable") { Ractor.make_shareable(pr).equal?(pr) }
 lam = -> {}
 Ractor.new(&lam).join
-r = Ractor.new(lam) { |l| l.instance_variable_get(:@foo) }
-try("isolated lambda read from a ractor") { r.value }
+try("isolated lambda read from a ractor") { Ractor.new(lam) { |l| l.instance_variable_get(:@foo) }.value }
 def m_yield = Ractor.new { yield }
 try("yield") { m_yield {} }
 def m_nested_yield = Ractor.new { [1].each { yield } }

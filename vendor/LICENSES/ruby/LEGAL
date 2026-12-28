@@ -462,6 +462,15 @@ mentioned below.
     You may distribute under the terms of either the GNU General Public
     License or the Artistic License, as specified in the perl README file.
 
+[win32/vcpkg-ports/mimalloc]
+
+  This port is adapted from vcpkg, under the following license.
+
+  >>>
+    Copyright (c) Microsoft Corporation
+
+    {MIT License}[rdoc-ref:@MIT+License]
+
 [missing/mt19937.c]
 
   This file is under the new-style BSD license.
@@ -574,17 +583,6 @@ mentioned below.
 [ext/digest/sha1/sha1.h]
 
   These files are all under public domain.
-
-[missing/crypt.c]
-
-  This file is under the {old-style BSD license}[rdoc-ref:@Old-style+BSD+license].
-
-  >>>
-    Copyright (c) 1989, 1993::
-    The Regents of the University of California.  All rights reserved.
-
-    This code is derived from software contributed to Berkeley by
-    Tom Truscott.
 
 [missing/setproctitle.c]
 

@@ -1,0 +1,6 @@
+[#<Encoding:UTF-8>, #<Encoding:UTF-16LE>, nil]
+[#<Encoding:EUC-JP>, nil, nil]
+[#<Encoding:EUC-JP>, #<Encoding:UTF-8>, nil]
+[#<Encoding:EUC-JP>, nil, nil]
+[#<Encoding:EUC-JP>, #<Encoding:UTF-8>, nil]
+#<ArgumentError: encoding specified twice>

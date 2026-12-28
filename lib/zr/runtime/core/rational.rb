@@ -207,14 +207,14 @@ class Rational < Numeric
         if d.nil?
           return fail.() if strict
         else
+          s = after
+          return fail.() if strict && skip_space(text, s) != text.bytesize
+
           if d.zero?
             return nil if exception == false
 
             raise ZeroDivisionError, +"divided by 0"
           end
-
-          s = after
-          return fail.() if strict && skip_space(text, s) != text.bytesize
 
           den = d
           nexp -= dexp
@@ -269,6 +269,9 @@ class Rational < Numeric
       return [num, nexp, s + 1] if (b = text.getbyte(s)) && (b | 32) == 114
 
       if s + 1 < text.bytesize && (text.getbyte(s) | 32) == 101
+        # The "e" of no exponent is not a part of the number, so the strict
+        # parser refuses it.
+        mark = s
         s += 1
         expsign = nil
         if (b = text.getbyte(s)) && (b == 43 || b == 45)
@@ -276,7 +279,7 @@ class Rational < Numeric
           s += 1
         end
         exp, _, after = read_int(text, s)
-        return [num, nexp, s] if exp.nil?
+        return [num, nexp, mark] if exp.nil?
 
         s = after
         nexp = expsign == 45 ? exp + fraction : -(exp - fraction) if exp != 0

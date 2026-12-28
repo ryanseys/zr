@@ -6,8 +6,8 @@ a parameter bound again: Ractor::IsolationError: cannot make a shareable Proc be
 bound once in a loop: 5
 bound in two arms: Ractor::IsolationError: cannot make a shareable Proc because the outer variable 'v' may be reassigned.
 written by another block: Ractor::IsolationError: cannot make a shareable Proc because the outer variable 'v' may be reassigned.
-a named group: Ractor::IsolationError: cannot make a shareable Proc because it can refer unshareable object "a" from variable 'w'
-an unshareable value: Ractor::IsolationError: cannot make a shareable Proc because it can refer unshareable object [] from variable 'v'
+a named group: Ractor::IsolationError: cannot make a shareable Proc because it can refer to an unshareable instance of String from variable 'w'
+an unshareable value: Ractor::IsolationError: cannot make a shareable Proc because it can refer to an unshareable instance of Array from variable 'v'
 a frozen array: [1, 2]
 writes an outer local: Ractor::IsolationError: can not make a Proc shareable because it accesses outer variables (v).
 a nested block writes it: Ractor::IsolationError: can not make a Proc shareable because it accesses outer variables (a).

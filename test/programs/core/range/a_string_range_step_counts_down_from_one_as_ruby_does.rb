@@ -1,10 +1,12 @@
 # A String or Symbol Range with an Integer step walks every member by
 # succ and yields the begin, then every n-th member after it. A step of
-# zero or less yields the begin alone, and the walk still runs to the end.
+# zero or less raises before the walk starts.
 def walk(range, step)
   seen = []
   result = range.step(step) { |x| seen << x }
   [seen, result.equal?(range)]
+rescue ArgumentError => e
+  [seen, e.message]
 end
 
 p walk("a".."e", 2), walk("a"..."e", 3), walk("a".."e", 1)
@@ -17,6 +19,6 @@ seen = []
 p seen
 
 calls = 0
-("a".."c").step(0) { |x| calls += 1 }
+("a".."c").step(0) { |x| calls += 1 } rescue p $!
 p calls
-p ("a".."e").step(2).to_a, ("a".."e").step(0).to_a
+p ("a".."e").step(2).to_a, (("a".."e").step(0).to_a rescue $!)

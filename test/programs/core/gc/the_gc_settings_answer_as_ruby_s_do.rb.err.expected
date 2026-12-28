@@ -1,0 +1,2 @@
+core/gc/the_gc_settings_answer_as_ruby_s_do.rb:6: warning: GC.auto_compact is experimental, and may degrade performance and stability
+core/gc/the_gc_settings_answer_as_ruby_s_do.rb:7: warning: GC.auto_compact is experimental, and may degrade performance and stability

@@ -78,21 +78,20 @@ class Regexp
 
     # rb_reg_prepare_enc: the encoding a match of a subject of
     # `text_encoding` (`ascii`: all its bytes below 128) reads a pattern
-    # in, when the engine reads it in `engine` and the pattern's own is
-    # `encoding`, and the warning ruby gives of a /n pattern read as
-    # characters: [encoding, warning or nil]. For a subject the pattern
+    # in, when the pattern's own is `encoding`, and the warning ruby gives
+    # of a /n pattern read as characters: [encoding, warning or nil]. For a subject the pattern
     # cannot read, [nil, the Encoding::CompatibilityError]: the match
     # raises it from its own frame (this file is plain Ruby, so it has no
     # frame to hide).
-    def prepared_encoding(engine, encoding, bits, text_encoding, ascii)
-      return [engine, nil] if engine == text_encoding
-      return [engine, nil] if ascii && engine == Encoding::US_ASCII
+    def prepared_encoding(encoding, bits, text_encoding, ascii)
+      return [encoding, nil] if encoding == text_encoding
+      return [encoding, nil] if ascii && encoding == Encoding::US_ASCII
 
       return [nil, incompatible(encoding, text_encoding)] unless text_encoding.ascii_compatible?
       if bits & FIXEDENCODING != 0
-        return [nil, incompatible(encoding, text_encoding)] unless engine.ascii_compatible? && ascii
+        return [nil, incompatible(encoding, text_encoding)] unless encoding.ascii_compatible? && ascii
 
-        return [engine, nil]
+        return [encoding, nil]
       end
       if bits & NOENCODING != 0 && text_encoding != Encoding::BINARY && !ascii
         return [text_encoding, "historical binary regexp match /.../n against #{text_encoding} string"]
@@ -112,13 +111,12 @@ class Regexp
 
     # rb_reg_prepare_re: the pattern `source` (of a Regexp with the
     # option `bits`) compiled again for a subject read in `enc`, as
-    # [compiled, warnings]. Ruby
-    # decodes the escapes under `enc`, as if no option were given; a
-    # text that refuses is an ArgumentError, and a text the engine
-    # refuses a RegexpError naming the Regexp (rb_reg_raise).
+    # [compiled, warnings]. A text that refuses is an ArgumentError, and
+    # a text the engine refuses a RegexpError naming the Regexp
+    # (rb_reg_raise).
     def recompile(source, bits, encoding, enc)
       begin
-        text, = preprocess(source, enc, false)
+        text, = preprocess(source, enc, bits & EXTENDED != 0)
       rescue RegexpError => e
         raise ArgumentError, "regexp preprocess failed: #{e.message}"
       end
@@ -164,18 +162,27 @@ class Regexp
     # rb_reg_str_with_term: Regexp#to_s of a pattern `source` of `encoding`
     # with the option `bits`. A source that is one `(?opts-opts:...)`
     # group (or starts with `(?opts)` runs) folds its letters into the
-    # options when the engine takes the group's body alone.
+    # options when the engine takes the group's body alone. The last of
+    # the letters `a`, `d` and `u` stays a letter of the result.
     def str_with_term(source, encoding, bits, term)
       bytes = source.b
       options = bits
+      range_letter = nil
       at = 0
       len = bytes.bytesize
-      while len >= 4 && bytes.getbyte(at) == 0x28 && bytes.getbyte(at + 1) == 0x3f
+      while len >= 4 && bytes.getbyte(at) == 0x28 && bytes.getbyte(at + 1) == 0x3f && encoding.ascii_compatible?
         folded = options
         at += 2
         len -= 2
-        while len > 0 && (bit = OPTION_BITS[bytes.getbyte(at).chr])
-          folded |= bit
+        while len > 0
+          letter = bytes.getbyte(at).chr
+          if (bit = OPTION_BITS[letter])
+            folded |= bit
+          elsif RANGE_LETTERS.include?(letter)
+            range_letter = letter
+          else
+            break
+          end
           at += 1
           len -= 1
         end
@@ -199,8 +206,11 @@ class Regexp
           at += 1
           len -= 2
           begin
-            Onig.compile(bytes.byteslice(at, len), folded & ENGINE_OPTIONS, engine_for(encoding))
-            ok = true
+            text, fixed = preprocess(bytes.byteslice(at, len), encoding, folded & EXTENDED != 0)
+            if fixed.nil? || fixed == encoding
+              Onig.compile(text, folded & ENGINE_OPTIONS, engine_for(encoding))
+              ok = true
+            end
           rescue RegexpError
             ok = false
           end
@@ -209,6 +219,7 @@ class Regexp
           options = folded
         else
           options = bits
+          range_letter = nil
           at = 0
           len = bytes.bytesize
         end
@@ -216,6 +227,7 @@ class Regexp
       end
       head = +"(?"
       head << option_letters(options)
+      head << range_letter if range_letter
       head << "-" << option_letters(~options) if options & ENGINE_OPTIONS != ENGINE_OPTIONS
       head << ":"
       # rb_str_buf_cat2 writes the ASCII around the source as characters
@@ -223,8 +235,160 @@ class Regexp
       # UTF-32.
       wide = !encoding.ascii_compatible?
       out = (wide ? head.encode(encoding) : head).b
-      out << expr_str(bytes.byteslice(at, len), encoding, nil, term) << (wide ? ")".encode(encoding).b : ")")
+      # A comment that the end of the pattern ends would take the `)`.
+      body = bytes.byteslice(at, len)
+      comment = trailing_comment_start(body, encoding, options)
+      out << expr_str(body.byteslice(0, comment), encoding, nil, term)
+      if comment < len
+        out << expr_str(body.byteslice(comment, len - comment), encoding, nil, term)
+        out << (wide ? "\n".encode(encoding).b : "\n")
+      end
+      out << (wide ? ")".encode(encoding).b : ")")
       out.force_encoding(encoding)
+    end
+
+    # The letters that choose which characters `\w`, `\d`, `\s` and the
+    # POSIX brackets match.
+    RANGE_LETTERS = %w[a d u].freeze
+
+    # embeddable_option_p
+    def group_letter?(char, inverse) = OPTION_BITS.key?(char) || (!inverse && RANGE_LETTERS.include?(char))
+
+    # rb_reg_trailing_comment_start: the index in `bytes` (the source of a
+    # pattern of `encoding` with the option `bits`) of a `#` comment that
+    # no line end closes, or the length of `bytes`. The `x` option of
+    # each group decides where a `#` starts a comment.
+    def trailing_comment_start(bytes, encoding, bits)
+      reader = TrailingComment.new(bytes, encoding)
+      reader.start(bits & EXTENDED != 0)
+    end
+
+    # The walk of rb_reg_trailing_comment_start over the characters of a
+    # pattern.
+    class TrailingComment
+      def initialize(bytes, encoding)
+        @s = bytes
+        @size = bytes.bytesize
+        @reader = Onig::Enc.reader(encoding)
+        @p = 0
+      end
+
+      def start(extended)
+        groups = []
+        depth = 0
+        first = 0
+        while @p < @size
+          from = @p
+          c = shift
+          if c == "\\"
+            escape
+            first = 0
+          elsif depth > 0
+            if c == "["
+              depth += 1
+              first = 1
+            elsif c == "]" && first == 0
+              depth -= 1
+            elsif c == "^" && first == 1
+              first = 2
+            else
+              first = 0
+            end
+          elsif c == "["
+            depth = 1
+            first = 1
+          elsif c == "#"
+            next unless extended
+
+            loop do
+              return from if @p >= @size
+              break if shift == "\n"
+            end
+          elsif c == "("
+            inner = group(extended)
+            next if inner == :comment
+            if inner.is_a?(Array)
+              extended = inner[0]
+              next
+            end
+            groups << extended
+            extended = inner
+          elsif c == ")" && !groups.empty?
+            extended = groups.pop
+          end
+        end
+        @size
+      end
+
+      # next_char: the character at @p when it is ASCII, else nil.
+      def shift
+        len = @reader.precise_mbclen(@s, @p)
+        if len <= 0
+          @p += 1
+          return nil
+        end
+        code = @reader.mbc_to_code(@s, @p, @size)
+        @p += len
+        code < 0x80 ? code.chr : nil
+      end
+
+      # The rest of an escape, whose backslash was just read: `\\cX`,
+      # `\\C-X` and `\\M-X` can contain another escape.
+      def escape
+        while @p < @size
+          c = shift
+          if c == "c" || (c == "C" || c == "M") && shift == "-"
+            next if shift == "\\"
+          end
+          break
+        end
+      end
+
+      # What follows a `(`: :comment for a `(?#...)`, an Array of the new
+      # `x` option for an `(?opts)`, else the `x` option in the group.
+      def group(extended)
+        back = @p
+        if shift == "?" && @p < @size
+          case (c = shift)
+          when "#"
+            while @p < @size && (c = shift) != ")"
+              shift if c == "\\" && @p < @size
+            end
+            return :comment
+          when "<"
+            unless @p < @size && ["=", "!"].include?(shift)
+              nil while @p < @size && shift != ">"
+              back = @p
+            end
+          when "'"
+            nil while @p < @size && shift != "'"
+            back = @p
+          else
+            inner = letters(c, extended)
+            return inner unless inner.nil?
+          end
+        end
+        @p = back
+        extended
+      end
+
+      # The option letters of a group from `c` on: the group's `x` option
+      # as `group` gives it, or nil for a group of another kind.
+      def letters(c, extended)
+        inverse = false
+        any = false
+        while c == "-" || Pattern.group_letter?(c, inverse)
+          any = true
+          inverse = true if c == "-"
+          extended = !inverse if c == "x"
+          break if @p >= @size
+
+          c = shift
+        end
+        return extended if c == ":"
+
+        [extended] if c == ")" && any
+      end
     end
 
     # rb_reg_expr_str: `text` as a message or inspect shows it between
@@ -304,8 +468,9 @@ class Regexp
     # rb_reg_preprocess: the text that the engine compiles for `source`
     # read in `enc`, and the encoding that its characters and escapes fix,
     # or nil: [text (BINARY), fixed]. Ruby decodes the `\u` escapes and the
-    # byte escapes that give a character past ASCII, drops comments, and
-    # keeps the rest as written. RegexpError contains only the reason.
+    # byte escapes that give a character past ASCII, writes each comment as
+    # an empty `(?#)`, and keeps the rest as written. RegexpError contains
+    # only the reason.
     def preprocess(source, enc, extended)
       scan = Preprocess.new(source.b, enc)
       scan.walk(extended, false)
@@ -346,14 +511,14 @@ class Regexp
           when 0x5c then escape
           when 0x23
             if extended && in_class.zero?
-              # A comment in an extended pattern is dropped.
               while @p < @end
                 c = @b[@p]
                 @p += 1
                 break if c == 0x0a
 
-                @fixed = @enc if c >= 0x80 && @fixed.nil? && @enc == Encoding::UTF_8
+                fix(@enc, "non ASCII character in UTF-8 regexp") if c >= 0x80
               end
+              @buf << "(?#)"
             else
               @buf << c
             end
@@ -377,6 +542,7 @@ class Regexp
               if changed == :group
                 @buf << c
                 walk(!extended, true)
+                parens -= 1 if recurse
                 next
               end
               extended = changed unless changed.nil?
@@ -406,15 +572,14 @@ class Regexp
             return :group if @b[s] == 0x3a
 
             return local == 1
-          when 0x69, 0x6d, 0x61, 0x64, 0x75 then nil
-          else return nil
+          else return nil unless Pattern.group_letter?(@b[s].chr, invert)
           end
           s += 1
         end
         nil
       end
 
-      # `(?#...)`, dropped whole; one without its `)` is kept, so the
+      # `(?#...)`, written as `(?#)`; one without its `)` is kept, so the
       # engine reports the error.
       def comment
         orig = @p
@@ -422,13 +587,13 @@ class Regexp
           c = @b[@p]
           @p += 1
           if c == 0x29
+            @buf << "(?#)"
             return
-          elsif c >= 0x80
-            @fixed = @enc if @fixed.nil? && @enc == Encoding::UTF_8
-            @p -= 1
-            @p += char_len(@p)
-          elsif c == 0x5c
-            @p += char_len(@p)
+          elsif c >= 0x80 || c == 0x5c
+            @p -= 1 if c >= 0x80
+            len = char_len(@p)
+            fix(@enc, "non ASCII character in UTF-8 regexp") if @p < @end && @b[@p] >= 0x80
+            @p += len
           end
         end
         @p = orig
@@ -446,7 +611,7 @@ class Regexp
 
         len = char_len(@p)
         # A backslash before a character past ASCII keeps both.
-        return multibyte(@p - 1, len + 1) if len > 1
+        return multibyte(@p - 1, len + 1) if len > 1 || @b[@p] >= 0x80
 
         c = @b[@p]
         @p += 1

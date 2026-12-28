@@ -37,7 +37,9 @@ module Zr
             # call) is the line of an error that the body raises. `first:` is
             # the line of the body's first statement, where a frame of the
             # method stands as its :call hooks run, also when the rest of its
-            # lines are not known.
+            # lines are not known. `given:` is the same for a call that gives an
+            # optional argument whose default sets the flag that the rest of a
+            # split body tests: `def sample(n = (single = true), …)`.
             def of(node)
               statements = statements_of(node.body)
               return unless statements
@@ -49,13 +51,30 @@ module Zr
                 only = statements_of(split.statements)
                 known[:only] = only && sequence(only)
                 known[:raise_only] = raise_line(only, params)
-                statements = statements_of(split.subsequent&.statements)
+                rest = split.subsequent
+                known[:given] = shape(statements_of(rest.subsequent&.statements), params) if omitted_test?(rest, node)
+                statements = statements_of(rest&.statements)
               end
+              known = known.compact.merge!(shape(statements, params))
+              known unless known.except(:lead).empty?
+            end
+
+            def shape(statements, params)
+              known = {}
               known.merge!(by_block(statements)) if statements
               known[:first] = statements&.first&.location&.start_line
               known[:raise] = raise_line(statements, params)
-              known.compact!
-              known unless known.except(:lead).empty?
+              known.compact
+            end
+
+            # Whether `branch` tests a flag that the default of an optional
+            # parameter of `node` sets.
+            def omitted_test?(branch, node)
+              return false unless branch.is_a?(Prism::IfNode) && branch.predicate.is_a?(Prism::LocalVariableReadNode)
+
+              node.parameters.optionals.any? do |optional|
+                each_node(optional.value).any? { _1.is_a?(Prism::LocalVariableWriteNode) && _1.name == branch.predicate.name }
+              end
             end
 
             # The line of the first statement that gives one of the method's

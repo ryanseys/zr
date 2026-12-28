@@ -7,7 +7,7 @@ module Zr
   module Dev
     module Commands
       class Gen
-        # Onigmo's Unicode 17.0 tables, checked against the ruby the
+        # Onigmo's Unicode 18.0 tables, checked against the ruby the
         # .ruby-version pins and written as the tables the runtime's Regexp
         # engine reads: the property tables and case folds the plain-Ruby
         # parser reads (lib/zr/runtime/core/regexp/unicode_tables.rb) and the byte
@@ -18,7 +18,7 @@ module Zr
         # The structure comes from CRuby's own generated headers, read at
         # development time and never vendored: which keyword names which
         # table and the order of the code ranges from
-        # enc/unicode/17.0.0/name2ctype.h, the fold rows and their order
+        # enc/unicode/18.0.0/name2ctype.h, the fold rows and their order
         # from casefold.h, the Latin-1 ctype bits from enc/unicode.c. Every
         # table's content is then held to ruby itself: each property to a
         # scan of every code point, each fold to String#downcase(:fold),
@@ -39,7 +39,7 @@ module Zr
           host_ruby!
           usage "[--check]"
 
-          UNICODE = "17.0.0"
+          UNICODE = "18.0.0"
 
           def defaults = @check = false
 
@@ -118,7 +118,7 @@ module Zr
 
             order = names[/CodeRanges\[\] = \{(.*?)\};/m, 1].scan(/CR_\w+/)
             fail!("a CodeRanges entry has no table") unless order.all? { |tname| tables.key?(tname) }
-            fail!("#{order.size} tables; 685 expected") unless order.size == 685
+            fail!("#{order.size} tables; 696 expected") unless order.size == 696
 
             pool = names.scan(/char uniname2ctype_pool_(str\d+)\[sizeof\("([^"]*)"\)\]/).to_h
             properties = {}
@@ -128,7 +128,7 @@ module Zr
 
               properties[keyword] = ctype.to_i
             end
-            fail!("#{properties.size} keywords; 944 expected") unless properties.size == 944
+            fail!("#{properties.size} keywords; 957 expected") unless properties.size == 957
             fail!("a keyword names a table past the end") unless properties.values.all? { |i| i < order.size }
 
             [tables, order, properties]
@@ -176,7 +176,7 @@ module Zr
             unfold1 = fold_rows(table_body(folds, "CaseUnfold_11_Table")).to_h
             unfold2 = unfold_rows(table_body(folds, "CaseUnfold_12_Table"), 2).to_h
             unfold3 = unfold_rows(table_body(folds, "CaseUnfold_13_Table"), 3).to_h
-            { "fold" => [case_fold, 1585], "unfold1" => [unfold1, 1451], "unfold2" => [unfold2, 59], "unfold3" => [unfold3, 14] }.each do |what, (table, expected)|
+            { "fold" => [case_fold, 1606], "unfold1" => [unfold1, 1471], "unfold2" => [unfold2, 59], "unfold3" => [unfold3, 14] }.each do |what, (table, expected)|
               fail!("#{table.size} #{what} rows; #{expected} expected") unless table.size == expected
             end
             [case_fold, unfold1, unfold2, unfold3]

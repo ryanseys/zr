@@ -1,0 +1,8 @@
+[:loud, [:own, [:quiet, :voice]]]
+[:loud, [:own, [:quiet, :voice]]]
+true
+[Quiet, Voice]
+[:loud, [:own, [:quiet, :voice]]]
+[:loud, :changed]
+[:loud, :kind]
+[:loud, :kind]

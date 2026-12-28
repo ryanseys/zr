@@ -1,6 +1,6 @@
-find(3 args): #<Enumerator: [3, 8, 5, 10]:find(1, 2, 3)>
-detect(4 args): #<Enumerator: [3, 8, 5, 10]:detect(1, 2, 3, 4)>
-rfind(3 args): #<Enumerator: [3, 8, 5, 10]:rfind(1, 2, 3)>
+find(3 args): ArgumentError: wrong number of arguments (given 3, expected 0..1)
+detect(4 args): ArgumentError: wrong number of arguments (given 4, expected 0..1)
+rfind(3 args): ArgumentError: wrong number of arguments (given 3, expected 0..1)
 find(3 args) {}: ArgumentError: wrong number of arguments (given 3, expected 0..1)
 rfind(3 args) {}: ArgumentError: wrong number of arguments (given 3, expected 0..1)
 sub(3): ArgumentError: wrong number of arguments (given 3, expected 2)
@@ -23,9 +23,9 @@ sub(5) bt: ["String#sub", "block in <main>"]
 (1..).last(1,2,3): RangeError: cannot get the last element of endless range
 (1.0..2.0).last(1,2,3): TypeError: can't iterate from Float
 (..3).last(1,2,3): ArgumentError: wrong number of arguments (given 3, expected 1)
-send find: #<Enumerator: [3, 8, 5, 10]:find(1, 2, 3)>
-method find: #<Enumerator: [3, 8, 5, 10]:find(1, 2, 3)>
-splat find: #<Enumerator: [3, 8, 5, 10]:find(1, 2, 3)>
-kw find: #<Enumerator: [3, 8, 5, 10]:find(1, 2, k: 3)>
-2 args find: [#<Enumerator: [3, 8, 5, 10]:find(1, 2)>, "wrong number of arguments (given 2, expected 0..1)"]
-subclass: "#<Enumerator: [1]:rfind(1, 2, 3)>"
+send find: ArgumentError: wrong number of arguments (given 3, expected 0..1)
+method find: ArgumentError: wrong number of arguments (given 3, expected 0..1)
+splat find: ArgumentError: wrong number of arguments (given 3, expected 0..1)
+kw find: ArgumentError: wrong number of arguments (given 3, expected 0..1)
+2 args find: ArgumentError: wrong number of arguments (given 2, expected 0..1)
+subclass: ArgumentError: wrong number of arguments (given 3, expected 0..1)

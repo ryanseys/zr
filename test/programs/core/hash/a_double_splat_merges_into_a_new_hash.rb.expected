@@ -1,0 +1,21 @@
+[:err, RuntimeError, "boom"]
+[:err, RuntimeError, "boom"]
+[:err, RuntimeError, "boom"]
+[:err, RuntimeError, "boom"]
+[nil, nil, nil, nil]
+[nil, nil]
+[Hash, [], Hash]
+[{z: 1}, Hash]
+[{}, {a: 1}, {a: 1}]
+false
+[false, false]
+[:err, RuntimeError, "boom"]
+[9, {z: 1}, {}]
+[1, 1, true]
+[[{a: 1}], 5]
+[]
+[[{a: 1}], nil]
+[{}, 5]
+[H, true, H, 5]
+false
+false

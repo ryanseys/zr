@@ -43,7 +43,7 @@ Kernel#require: [[:req, :path]] / 1
 Kernel#warn: [[:rest, :msgs], [:key, :uplevel], [:key, :category]] / -1
 Kernel.require: [[[:req]], 1]
 Dir#initialize: [[:req, :name], [:key, :encoding]]
-Hash#initialize: [[:opt, :ifnone], [:key, :capacity], [:block, :block]]
+Hash#initialize: [[:opt, :ifnone], [:key, :capacity]]
 Time#initialize: [[:opt, :year], [:opt, :mon], [:opt, :mday], [:opt, :hour], [:opt, :min], [:opt, :sec], [:opt, :zone], [:key, :in], [:key, :precision]]
 Exception#initialize: [[:rest]] / -1
 FrozenError#initialize: [[:rest]] / -1

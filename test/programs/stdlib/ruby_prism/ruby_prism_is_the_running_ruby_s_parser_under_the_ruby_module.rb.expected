@@ -1,6 +1,6 @@
 "ruby/prism"
 true
-"1.9.0"
+"2.3.0"
 true
 :CEXT
 nil

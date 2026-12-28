@@ -47,6 +47,7 @@ module Zr
         # @rbs @real_roots: Hash[String, String]?
         # @rbs @asts: bool
         # @rbs @ruby_prisms: bool
+        # @rbs @reports: bool
         # @rbs @configures: bool
         # @rbs @activations: Integer
         # @rbs @back_refs: Hash[Symbol, Prism::node]
@@ -179,6 +180,7 @@ module Zr
           @irbs = external&.irbs? || false
           @asts = false
           @ruby_prisms = false
+          @reports = false
           @configures = external&.configures? || false
           # A `using` entry is a slot in one table that the whole program
           # shares, so a build must not use an entry that running code
@@ -551,6 +553,24 @@ module Zr
         #: () -> void
         def ruby_prisms! = @ruby_prisms = true
 
+        # The first line of the program that prints the report of a script
+        # that does not parse (`CLI::Refusals.syntax_error_program`).
+        REPORT = "# zr: the report of a script that does not parse\n"
+
+        #: () -> void
+        def reports! = @reports = true
+
+        # Whether `file` is syntax_suggest's api, loaded to show an error: in
+        # the report of a script that does not parse, or compiled at run
+        # time, where the first display of a SyntaxError requires it. There
+        # it takes the prism gem, as it does on a ruby with no Ruby::Prism.
+        # The two are the same parser and give the same report. But eval
+        # support has the gem compiled already, and Ruby::Prism is two
+        # megabytes of source to compile for one message. A program that
+        # requires the api itself gets Ruby::Prism.
+        #: (String? file) -> bool
+        def searches_report?(file) = (@reports || @eval) && file.to_s.end_with?("/syntax_suggest/api.rb")
+
         # Whether a file uses rubygems' API. If so, it loads when the
         # program boots, as ruby loads it for every program.
         #: () -> bool
@@ -720,7 +740,8 @@ module Zr
           # The requires of rubygems and of a library name read whether the
           # file is the program's or a gem's, and whether the program's
           # $LOAD_PATH was computed before or while this file was built.
-          context = [own?(file), gem_file?(file), computed, load_path_computed?].map { |fact| fact ? 1 : 0 }
+          # syntax_suggest's api reads whether the program is a report.
+          context = [own?(file), gem_file?(file), computed, load_path_computed?, searches_report?(file)].map { |fact| fact ? 1 : 0 }
           Unit.new(file, result.value.locals + build.temps, body, warnings(result, file) + build.warnings,
                    Library::Roots.internal_library?(file), spots, @hiding, source, @activations != rows, build.node_ids, context)
         end
@@ -1009,7 +1030,7 @@ module Zr
         # so a file loaded through a symlink requires relative to the file
         # that the link names.
         #: (String path) -> String
-        def self.real_path(path) = File.exist?(path) ? File.realpath(path) : path
+        def self.real_path(path) = !path.include?("\0") && File.exist?(path) ? File.realpath(path) : path
 
         # Whether `path` is a file of ruby's library whose C this build
         # links (`--native-ext`, or a port that puts its gem's C first):

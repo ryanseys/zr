@@ -65,6 +65,12 @@ module Zr
         info[FOOTPRINT_AT, 8].unpack1("Q<") #: Integer
       end
 
+      # The memory that a limit on the growth of `pid` must read: its
+      # footprint on macOS, else its resident size. Nil where the system
+      # gives neither.
+      #: (Integer pid) -> Integer?
+      def self.charged_to(pid) = footprint_of(pid) || bytes_of(pid)
+
       # `proc_listpids(PROC_PGRP_ONLY, pgid, &pids, size)` gives the pids of
       # a process group, 4 bytes each, and returns the bytes that it filled.
       PROC_PGRP_ONLY = 2

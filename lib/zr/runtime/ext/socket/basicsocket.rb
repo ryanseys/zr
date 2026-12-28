@@ -155,7 +155,7 @@ class BasicSocket < IO
     len = Integer.send(:int_operand, length)
     return IO.instance_method(:read_nonblock).bind_call(self, len, str, exception: exception) if buffered?
 
-    buffer = receive_buffer(str)
+    buffer = receive_buffer(str, 0)
     descriptor
     return received(:recv, "".b, nil, buffer || +"".b) if len.zero?
 
@@ -230,8 +230,9 @@ class BasicSocket < IO
 
   # rsock_strbuf: the buffer a receive fills, a new one when none is
   # given.
-  def receive_buffer(str)
+  def receive_buffer(str, length)
     Primitive.attr! :hidden
+    raise ArgumentError, "negative length #{length} given" if length.negative?
     return nil if str.nil?
 
     str = Primitive.zr_str_operand(str)
@@ -260,7 +261,7 @@ class BasicSocket < IO
     Primitive.attr! :hidden
     flags = flags.nil? ? 0 : Integer.send(:int_operand, flags)
     length = Integer.send(:int_operand, len)
-    buffer = receive_buffer(str)
+    buffer = receive_buffer(str, length)
     descriptor
     raise IOError, "recv for buffered IO" if buffered?
 
@@ -284,7 +285,7 @@ class BasicSocket < IO
     Primitive.attr! :hidden
     flags = Integer.send(:int_operand, flags) | Socket::MSG_DONTWAIT
     length = Integer.send(:int_operand, len)
-    buffer = receive_buffer(str)
+    buffer = receive_buffer(str, length)
     descriptor
     raise IOError, "recvfrom for buffered IO" if buffered?
 

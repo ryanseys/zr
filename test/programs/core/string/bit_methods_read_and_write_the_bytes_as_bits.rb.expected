@@ -8,17 +8,17 @@ get15 msb: 0
 get8 msb: 1
 get24: nil
 get big: nil
-get bigger: ArgumentError: bit index out of representable range
-get neg: IndexError: bit index out of range
-get negbig: IndexError: bit index out of range
+get bigger: ArgumentError: bit offset out of representable range
+get neg: IndexError: bit offset -1 out of string
+get negbig: IndexError: bit offset out of string
 get float: 0
 get str: TypeError: no implicit conversion of String into Integer
 get nil: TypeError: no implicit conversion of nil into Integer
-get lsb nil: ArgumentError: lsb_first must be true or false
-get lsb 1: ArgumentError: lsb_first must be true or false
+get lsb nil: ArgumentError: expected true or false as lsb_first: nil
+get lsb 1: ArgumentError: expected true or false as lsb_first: 1
 get badkw: ArgumentError: unknown keyword: :foo
-get 0 args: ArgumentError: wrong number of arguments (given 0, expected 1)
-get 2 args: ArgumentError: wrong number of arguments (given 2, expected 1)
+get 0 args: ArgumentError: wrong number of arguments (given 0, expected 1..2)
+get 2 args: 0
 set? 0: true
 set? 1: false
 set? out: nil
@@ -27,8 +27,8 @@ set: [true, "\b\x00"]
 set msb: "\x10\x00" ASCII-8BIT
 clear: "\xFD" ASCII-8BIT
 flip: "\x8F" ASCII-8BIT
-set out: IndexError: bit index out of range
-set neg: IndexError: bit index out of range
+set out: IndexError: bit offset 8 out of string
+set neg: IndexError: bit offset -1 out of string
 set frozen: FrozenError: can't modify frozen String: "\x00"
 set frozen out: FrozenError: can't modify frozen String: "\x00"
 set len: "\xF0\xFF\x00" ASCII-8BIT
@@ -36,9 +36,9 @@ set len msb: "\x0F\xFF\x00" ASCII-8BIT
 clear len: "\a\xE0" ASCII-8BIT
 flip len: "\xF0\x0F" ASCII-8BIT
 set len 0: "\x00" ASCII-8BIT
-set len 0 past: IndexError: bit range out of range
-set len over: IndexError: bit range out of range
-set len neg: ArgumentError: negative bit length
+set len 0 past: IndexError: bit offset 9 out of string
+set len over: IndexError: bit offset 4 with length 5 out of string
+set len neg: ArgumentError: negative bit length -1
 set len nil: TypeError: no implicit conversion of nil into Integer
 set range: "\xFC\x03" ASCII-8BIT
 set range excl: "\xFC\x01" ASCII-8BIT
@@ -46,10 +46,10 @@ set range endless: "\x00\xF0" ASCII-8BIT
 set range beginless: "\x0F\x00" ASCII-8BIT
 set range empty: "\x00\x00" ASCII-8BIT
 set range rev: "\x00\x00" ASCII-8BIT
-set range over: IndexError: bit range out of range
-set range start past: IndexError: bit range out of range
+set range over: IndexError: bit range 10..16 out of string
+set range start past: IndexError: bit range 17.. out of string
 set range len: ArgumentError: bit length not allowed with a Range
-set range neg: IndexError: bit index out of range
+set range neg: IndexError: bit range -2.. out of string
 set frozen len0: FrozenError: can't modify frozen String: "\x00"
 set utf8: ["\xE1", false, #<Encoding:UTF-8>]
 set 3 args: ArgumentError: wrong number of arguments (given 3, expected 1..2)
@@ -64,9 +64,9 @@ count range: 8
 count range past: 0
 count range end: 0
 count range len: ArgumentError: bit length not allowed with a Range
-count lsb bad: ArgumentError: lsb_first must be true or false
+count lsb bad: ArgumentError: expected true or false as lsb_first: 3
 count 3: ArgumentError: wrong number of arguments (given 3, expected 0..2)
-count neg len: ArgumentError: negative bit length
+count neg len: ArgumentError: negative bit length -1
 count big len: ArgumentError: bit length out of representable range
 not: "\xF0\x0F" ASCII-8BIT
 not utf8: ["\x9E\x9D", #<Encoding:BINARY (ASCII-8BIT)>, false]
@@ -80,7 +80,7 @@ and type: TypeError: no implicit conversion of Integer into String
 and utf8: ["a`", #<Encoding:BINARY (ASCII-8BIT)>]
 or!: [true, "ab", #<Encoding:UTF-8>]
 xor! frozen: FrozenError: can't modify frozen String: "ab"
-xor! len frozen: ArgumentError: operands must have the same length (2 vs 1)
+xor! len frozen: FrozenError: can't modify frozen String: "ab"
 xor! to_str: "`c" UTF-8
 subclass: String
 [-1, -1, -1, -1, -1, -1, 0, 0, 1, 1, 1, 1]

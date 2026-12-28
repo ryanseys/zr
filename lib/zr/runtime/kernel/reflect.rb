@@ -293,9 +293,13 @@ module Zr::Kern
 
   # The names that `singleton_method` finds: the singleton class's own,
   # and those of the modules that it prepends or that extend the object,
-  # but not those of a superclass's singleton class (Bug #20620).
+  # but not those of a superclass's singleton class (Bug #20620). Nil for
+  # an object that has no singleton class.
   #: (value) -> value
   def zr_singleton_method_names_m(recv)
+    if zr_special_p(recv) || !zr_singleton_p(zr_box_view(zr_class_of(recv)))
+      return Machine.value(QNIL)
+    end
     zr_singleton_names(recv, true, false)
   end
 
@@ -468,15 +472,18 @@ module Zr::Kern
       k = zr_origin(k)
     end
     # A visibility copy (a zsuper entry) searches on after the node of its
-    # original. So does an alias of a module's method, after the module's
-    # first node from the alias's class (method_super_method); an alias of
-    # a superclass's method searches on from its own class.
+    # original. So does an alias of an ancestor's method, after the
+    # ancestor's first node from the alias's class (method_super_method).
     e = Machine.ptr(RMethod[recv].entry)
     from = MEntry[e].from
-    if from != QNIL && zr_type(from) == T_MODULE && ClassExt[RClass[from].ext].refined == QNIL
-      k = zr_owner_node(k, from)
-    elsif from != QNIL && (zr_type(from) == T_ICLASS || MEntry[e].mid == MEntry[e].orig)
-      k = from
+    if from != QNIL
+      if zr_type(from) == T_MODULE && ClassExt[RClass[from].ext].refined == QNIL
+        k = zr_owner_node(k, from)
+      elsif zr_type(from) == T_ICLASS || MEntry[e].mid == MEntry[e].orig
+        k = from
+      elsif zr_type(from) == T_CLASS
+        k = zr_origin(from)
+      end
     end
     sup = RClass[k].superclass
     if sup == QNIL
@@ -795,6 +802,8 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
+    r = zr_class_ivar_write_check(recv, id)
+    return r if r == QUNDEF
     t = zr_ivtab(recv)
     e = 0
     if t != 0
@@ -937,8 +946,9 @@ module Zr::Kern
     meta
   end
 
-  # Whether `body` has an instruction sequence. A Method's Proc runs the
-  # method's code but has none of its own, as in ruby.
+  # Whether RubyVM::AbstractSyntaxTree.of finds the code of `body`. A
+  # Method's Proc runs the method's code but has none of its own, as in
+  # ruby; RubyVM::InstructionSequence.of finds the method's.
   #: (value) -> value
   def zr_iseq_p(body)
     if !zr_special_p(body) && zr_type(body) == T_PROC && RProc[body].fn == Machine.addr(:zr_method_block)
@@ -1000,6 +1010,22 @@ module Zr::Kern
     end
     zr_ary_push(out, zr_sym(name))
     zr_ary_push(out, zr_fix(FrameMeta[meta].end_line))
+    out
+  end
+
+  # Returns `[line, column, end line, end column]` of the FrameMeta at
+  # `meta_word`, or nil for a scope with no code range.
+  #: (value) -> value
+  def zr_iseq_meta_span(meta_word)
+    meta = Machine.ptr(zr_fix2long(meta_word))
+    if FrameMeta[meta].span_line == 0
+      return Machine.value(QNIL)
+    end
+    out = zr_ary_new(4)
+    zr_ary_push(out, zr_fix(FrameMeta[meta].span_line))
+    zr_ary_push(out, zr_fix(FrameMeta[meta].column))
+    zr_ary_push(out, zr_fix(FrameMeta[meta].end_line))
+    zr_ary_push(out, zr_fix(FrameMeta[meta].end_column))
     out
   end
 

@@ -1177,11 +1177,11 @@ module Zr::Kern
   # that is no character, as rb_str_concat checks the code first.
   #: (value, word, ptr, value, value) -> value
   def zr_str_concat(recv, argc, argv, cref, blk)
-    if zr_fixnum_p(Machine.value(Machine.load64(argv, 0)))
-      return zr_str_concat_codepoint(recv, zr_fix2long(Machine.value(Machine.load64(argv, 0))))
-    end
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
+    end
+    if zr_fixnum_p(Machine.value(Machine.load64(argv, 0)))
+      return zr_str_concat_codepoint(recv, zr_fix2long(Machine.value(Machine.load64(argv, 0))))
     end
     other = Machine.value(Machine.load64(argv, 0))
     if zr_big_p(other)
@@ -1440,11 +1440,11 @@ module Zr::Kern
 
   # Whether byte `at` starts a character, as rb_enc_left_char_head finds
   # it, for a String that is not UTF-8: always in a single-byte encoding,
-  # else by a walk over the characters before it. nil for UTF-8, which the
-  # core checks by its continuation bytes.
+  # else by a walk over the characters before it. nil for UTF-8 and CESU-8,
+  # which the core checks by their continuation bytes.
   #: (value, value) -> value
   def zr_str_char_head_m(s, at)
-    if zr_str_wide_p(s)
+    if zr_str_wide_p(s) || zr_str_encoding_index(s) == ENC_CESU8
       return Machine.value(QNIL)
     end
     off = zr_fix2long(at)
@@ -2120,6 +2120,8 @@ module Zr::Kern
     end
     unless zr_special_p(recv)
       if zr_type(recv) == T_STRING && !zr_frozen_p(recv)
+        # rb_str_freeze resizes the String first, which a locked one refuses.
+        return zr_frozen_error(recv) if (RBasic[recv].flags & FL_LOCKED) != 0
         zr_str_freeze_trim(recv)
       end
       RBasic[recv].flags = (RBasic[recv].flags | FL_FREEZE) & (zr_type(recv) == T_STRING ? FL_CHILLED_CLEAR : 0 - 1)

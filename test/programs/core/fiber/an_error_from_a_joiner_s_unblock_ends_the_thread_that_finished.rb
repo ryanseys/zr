@@ -29,9 +29,11 @@ reported = Thread.new do
   scheduler = BrokenUnblockScheduler.new
   Fiber.set_scheduler scheduler
   Fiber.schedule do
+    # The report's write lets the joiner run, before or after ruby keeps
+    # the error, so its join can return or raise.
     Thread.new { :done }.join
   rescue => e
-    p [:joiner, e.class, e.message]
+    e
   end
   scheduler.run
 ensure
