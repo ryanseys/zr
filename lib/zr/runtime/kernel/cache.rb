@@ -5,16 +5,16 @@ module Zr::Kern
   # The kernel fills and trusts every cache entry, so this file is the one
   # place that defines when a cached result is stale:
   #
-  # - A send's cache entry is keyed on the receiver's class and the method
-  #   stamp. Each change to a method table or an ancestor list increments
-  #   the stamp (`zr_methods_changed`). The kernel fills the entry only when
-  #   the class alone decides the result: no refinement is in use, the
-  #   class has no box shadow, and the caller's self cannot change the
-  #   visibility. The site checks the class and the stamp, then calls the
-  #   entry's `fn` directly (`Zr::Lower::Function::Sends#cached_send`). The
-  #   site stamp follows the method stamp while caches are on. It is -1
-  #   while caches are off or verified, so every send goes through
-  #   `zr_send_cached`.
+  # - A send's cache entry is keyed on the receiver's class, and is never
+  #   stale: each change to a method table or an ancestor list empties
+  #   every entry that the kernel filled since the last one
+  #   (`zr_methods_changed`, `zr_cells_clear`). The kernel fills the entry
+  #   only when the class alone decides the result: no refinement is in
+  #   use, the class has no box shadow, and the caller's self cannot change
+  #   the visibility. The site checks the class, then calls the entry's
+  #   `fn` directly (`Zr::Lower::Function::Sends#cached_send`). While
+  #   caches are verified, an entry has a class that no site finds
+  #   (`zr_cell_key`), so every send goes through `zr_send_cached`.
   # - A constant's cache entry is keyed on the cref (or the scope of `A::B`)
   #   and on the constant stamp. The stamp changes on each constant write,
   #   removal and flag change, each ancestor list change, and each cref that
@@ -35,6 +35,11 @@ module Zr::Kern
   #   class, it contains the index of the entry where the name was last
   #   time. Each use checks the name at that index, so the entry is never
   #   stale, only wrong. A wrong index costs one scan.
+  #
+  # The method stamp is a word that `zr_methods_changed` increments. The
+  # other caches of lookups keep the stamp of their time: the global method
+  # cache, a `super` site's entry and a `case`. The site stamp follows it
+  # while caches are on, and is -1 while they are off or verified.
   #
   # `ZR_MCACHE=0` fills no cache entry. `ZR_MCACHE=verify` checks each hit
   # of a send or constant cache entry against a fresh lookup.
@@ -96,15 +101,18 @@ module Zr::Kern
   # instance variable, for a struct member its offset in the object, for
   # FORM_DIRECT the address of the direct entry, and for FORM_MADE the
   # address of the maker.
+  # `klass` is 0 while the entry is empty. `link` is the next entry in the
+  # list of the filled ones (zr_cells_clear), and 0 for an entry that is
+  # not in it.
   class CallCache < Layout
     attr_accessor :klass #: value
-    attr_accessor :stamp #: word
     attr_accessor :entry #: ptr
     attr_accessor :found #: value
     attr_accessor :fn #: ptr
     attr_accessor :form #: word
     attr_reader :place #: IvarCache
     attr_accessor :more #: ptr
+    attr_accessor :link #: ptr
   end
 
   CALL_WAYS = 4
@@ -193,6 +201,40 @@ module Zr::Kern
     Machine.store64(s, 0, Machine.load64(s, 0) + 1)
   end
 
+  # The end of the list of the filled call caches: an entry in it has a
+  # `link` that is not 0.
+  CELLS_END = 1
+
+  # The first call cache that is filled.
+  #: () -> ptr
+  def zr_cells
+    Machine.static(:cells, 8)
+  end
+
+  # Empties each call cache that a send filled since the last time. Most
+  # changes to methods come in a row, as a file's defs do, with few sends
+  # between them, and find few entries here.
+  #: () -> void
+  def zr_cells_clear
+    cc = Machine.load64(zr_cells(), 0)
+    Machine.store64(zr_cells(), 0, 0)
+    while cc > CELLS_END
+      onward = Machine.word(CallCache[Machine.ptr(cc)].link)
+      CallCache[Machine.ptr(cc)].klass = Machine.value(0)
+      CallCache[Machine.ptr(cc)].link = 0
+      cc = onward
+    end
+  end
+
+  # What a call cache keeps for the class `klass`: the class itself, or the
+  # word after it while caches are verified. No receiver's class is that
+  # word, so a site's own check never hits.
+  #: (value) -> value
+  def zr_cell_key(klass)
+    Machine.value(Machine.word(klass) + (Machine.load64(Machine.static(:mcache_mode, 8), 0) >> 1))
+  end
+  inline :zr_cell_key
+
   # Returns the method entry that `cc` contains for a send of `mid` to
   # `recv`, or 0 when it has no valid one. A heap receiver's class comes
   # from its header, as in `zr_class_of`. A special constant's class comes
@@ -206,7 +248,7 @@ module Zr::Kern
     else
       klass = zr_class_of(recv)
     end
-    if klass != CallCache[cc].klass || CallCache[cc].stamp != Machine.load64(Machine.static(:mcache_stamp, 8), 0)
+    if CallCache[cc].klass != zr_cell_key(klass)
       return 0
     end
     if Task[Machine.ptr(Machine.load64(Machine.static(:current_task, 16), 0))].refine != QNIL && (mode & SEND_USING) == 0
@@ -245,8 +287,12 @@ module Zr::Kern
     if Machine.load64(Machine.static(:mcache_mode, 8), 0) == MCACHE_VERIFY && (mode & SEND_CORE) != 0 && e != zr_fresh_method(klass, mid)
       return
     end
-    CallCache[cc].klass = klass
-    CallCache[cc].stamp = Machine.load64(Machine.static(:mcache_stamp, 8), 0)
+    CallCache[cc].klass = zr_cell_key(klass)
+    if CallCache[cc].link == 0
+      first = Machine.load64(zr_cells(), 0)
+      CallCache[cc].link = Machine.ptr(first == 0 ? CELLS_END : first)
+      Machine.store64(zr_cells(), 0, Machine.word(cc))
+    end
     CallCache[cc].entry = e
     CallCache[cc].found = zr_entry_found(e)
     CallCache[cc].fn = zr_entry_fn(e)
@@ -339,15 +385,17 @@ module Zr::Kern
   # identifies the form. The check is on the builtin, not the name: a
   # class that defines its own `is_a?` finds a different entry, and gets
   # FORM_NONE. `!=` is an identity check only when `klass` also uses
-  # identity for `==`, because BasicObject's `!=` calls `==`.
+  # identity for `==`, because BasicObject's `!=` calls `==`. An accessor of
+  # Integer, Symbol or another class with instances that are not cells has
+  # no form: the site would read through a receiver that is not an address.
   #: (value, ptr) -> word
   def zr_entry_form(klass, e)
     kind = MEntry[e].kind
     if kind == KIND_ATTR_READER
-      return FORM_READER
+      return zr_immediates_p(klass) ? FORM_NONE : FORM_READER
     end
     if kind == KIND_ATTR_WRITER
-      return FORM_WRITER
+      return zr_immediates_p(klass) ? FORM_NONE : FORM_WRITER
     end
     if kind == KIND_STRUCT_AREF || kind == KIND_STRUCT_ASET
       # A member past the last place of a cell is in the object's table.
@@ -392,6 +440,13 @@ module Zr::Kern
       end
     end
     FORM_NONE
+  end
+
+  # Whether an instance of `klass` can be a word that is not an address.
+  #: (value) -> bool
+  def zr_immediates_p(klass)
+    klass == zr_global(G_INTEGER) || klass == zr_global(G_FLOAT) || klass == zr_global(G_SYMBOL) ||
+      klass == zr_global(G_NIL) || klass == zr_global(G_TRUE) || klass == zr_global(G_FALSE)
   end
 
   # The function that does all of `new`, the entry `e`, for the class with
@@ -766,7 +821,7 @@ module Zr::Kern
   def zr_send_cached(cc, recv, mid, argc, argv, blk, mode)
     using = (mode & SEND_USING) != 0
     if Task[zr_task()].refine == QNIL || using
-      # Read the class and the stamp one time, then check each way. The
+      # Read the class one time, then check each way. The
       # site already checked its own entry for all receivers, so this
       # checks the other ways. Under ZR_MCACHE=verify, no site check hits,
       # so this checks the first way too, and verifies each hit against
@@ -781,10 +836,10 @@ module Zr::Kern
       else
         klass = zr_class_of(recv)
       end
-      stamp = Machine.load64(Machine.static(:mcache_stamp, 8), 0)
+      key = zr_cell_key(klass)
       way = verify || using ? cc : CallCache[cc].more
       while way != 0
-        if CallCache[way].klass == klass && CallCache[way].stamp == stamp
+        if CallCache[way].klass == key
           e = CallCache[way].entry
           if verify && e != zr_fresh_method(klass, mid)
             zr_bug(Machine.bytes("a call cache answered what the chain does not\n"), 46)
@@ -825,13 +880,12 @@ module Zr::Kern
     zr_search_method(klass, mid)
   end
 
-  # Returns the cache entry that a dispatch fills: the first empty or
-  # stale one, else the last. Thus the class that the site checks itself
-  # keeps the site's own entry.
+  # Returns the cache entry that a dispatch fills: the first empty one,
+  # else the last. Thus the class that the site checks itself keeps the
+  # site's own entry.
   #: (ptr) -> ptr
   def zr_call_cache_slot(cc)
-    stamp = Machine.load64(Machine.static(:mcache_stamp, 8), 0)
-    if CallCache[cc].klass == 0 || CallCache[cc].stamp != stamp
+    if CallCache[cc].klass == 0
       return cc
     end
     bytes = (CALL_WAYS - 1) * CallCache.size
@@ -842,7 +896,7 @@ module Zr::Kern
     end
     way = CallCache[cc].more
     last = way + (bytes - CallCache.size)
-    while way != last && CallCache[way].klass != 0 && CallCache[way].stamp == stamp
+    while way != last && CallCache[way].klass != 0
       way += CallCache.size
     end
     way
@@ -854,14 +908,15 @@ module Zr::Kern
   # the new object. When the lookup finds the public builtin `Class#new`,
   # it runs with no frame, so a backtrace goes from `initialize` directly
   # to the caller. Any other `new` is a send through the cache entry that
-  # the lookup filled.
+  # the lookup filled. `cc` is 0 for a `new` with no cache entries (the
+  # eval walker's).
   #: (ptr, value, word, ptr, value, word) -> value
   def zr_new_cached(cc, recv, argc, argv, blk, mode)
-    e = zr_call_cache_hit(cc, recv, Machine.id(:new), mode)
+    e = cc == 0 ? Machine.ptr(0) : zr_call_cache_hit(cc, recv, Machine.id(:new), mode)
     if e == 0
       klass = zr_box_view(zr_class_of(recv))
       e = zr_find_method(klass, Machine.id(:new))
-      if e != 0
+      if e != 0 && cc != 0
         zr_call_cache_fill(cc, klass, e, Machine.id(:new), mode, 0 - 2)
       end
     end
@@ -880,6 +935,9 @@ module Zr::Kern
             ((MEntry[e].fn == Machine.addr(:zr_class_new_instance) && (core || !zr_class_new_refined_p())) ||
              zr_class_new_estimate_p(MEntry[e].fn) || (core && MEntry[e].fn == Machine.addr(:zr_class_s_new)))
     if !plain || MEntry[e].vis != VIS_PUBLIC
+      if cc == 0
+        return zr_dispatch(0, recv, Machine.id(:new), argc, argv, mode, blk)
+      end
       # A class with a `new` of its own has its method in the site's entry
       # now, which zr_send_cached leaves to the site to check. A dispatch
       # fires the events of the call (zr_trace_send_invoke).
@@ -899,7 +957,11 @@ module Zr::Kern
     # rb_ary_new, which runs no program's initialize). The refinements in
     # use at the site do not apply to it (VM_CALL_IGNORE_REFINEMENTS).
     Task[zr_task()].refine = Machine.value(QNIL)
-    r = zr_send_cached(cc + CallCache.size, o, Machine.id(:initialize), argc, argv, blk, mode & SEND_CORE)
+    if cc == 0
+      r = zr_dispatch(0, o, Machine.id(:initialize), argc, argv, mode & SEND_CORE, blk)
+    else
+      r = zr_send_cached(cc + CallCache.size, o, Machine.id(:initialize), argc, argv, blk, mode & SEND_CORE)
+    end
     return r if r == QUNDEF
     o
   end

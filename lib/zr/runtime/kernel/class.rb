@@ -3310,17 +3310,18 @@ end
     end
   end
 
-  # Changes the method stamp. Called for a definition, an alias, an undef,
-  # a visibility change, a module inserted into an ancestor list, a class
-  # whose superclass is set, and a collection (a swept class's address can
-  # go to a new class, and a cache entry identifies classes by address). A
-  # constant lookup walks the same ancestor lists, so the constant stamp
-  # changes too.
+  # Changes the method stamp, and empties the call caches. Called for a
+  # definition, an alias, an undef, a visibility change, a module inserted
+  # into an ancestor list, a class whose superclass is set, and a
+  # collection (a swept class's address can go to a new class, and a cache
+  # entry identifies classes by address). A constant lookup walks the same
+  # ancestor lists, so the constant stamp changes too.
   #: () -> void
   def zr_methods_changed
     s = Machine.static(:mcache_stamp, 8)
     stamp = Machine.load64(s, 0) + 1
     Machine.store64(s, 0, stamp)
+    zr_cells_clear()
     if Machine.load64(Machine.static(:mcache_mode, 8), 0) == 0 && !zr_imports_running_p()
       Machine.store64(Machine.static(:site_stamp, 8), 0, stamp)
     end

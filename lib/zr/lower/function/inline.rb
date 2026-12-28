@@ -5,17 +5,17 @@ module Zr
     class Function
       # A small def of the unit, inlined at a site that calls it.
       #
-      # The site keeps its cell and its class-and-stamp test. On a hit
-      # whose direct entry is the def's own body, the body runs here with
-      # no frame. Every guard that fails (a cell miss, a different
-      # receiver kind, an operator result outside the fixnums, a closed
-      # gate) jumps to `bail`: the normal call, which runs the def from
-      # its start. So the copy can contain only code with no side
-      # effects: reads of parameters, of self's ivars, of readers and type
-      # checks, fixnum arithmetic, branches and a return. No call, no
-      # store, no allocation. The copy shares the def's cache entries
-      # (`site_cell`, `ivar_row`), so a bail that runs the def fills them
-      # for the copy's next run.
+      # The site keeps its cell and its class test. On a hit whose direct
+      # entry is the def's own body, the body runs here with no frame.
+      # Every guard that fails (a cell miss, a different receiver kind, an
+      # operator result outside the fixnums, a closed gate) jumps to
+      # `bail`: the normal call, which runs the def from its start. So the
+      # copy can contain only code with no side effects: reads of
+      # parameters, of self's ivars, of readers and type checks, fixnum
+      # arithmetic, branches and a return. No call, no store, no
+      # allocation. The copy shares the def's cache entries (`site_cell`,
+      # `ivar_row`), so a bail that runs the def fills them for the copy's
+      # next run.
       #
       # A def whose body is not fully pure can still start with a
       # decision that the copy can make: a pure test with a pure branch
@@ -401,10 +401,10 @@ module Zr
           @f.jump(merge, [imm(@l.const("QFALSE"))])
         end
 
-        # A reader through the def's own cell. If the receiver is a cell
-        # whose class the cell has at the site stamp, with the form of a
-        # reader or of a struct member's reader, read the ivar or the member
-        # inline. All other cases bail.
+        # A reader through the def's own cell. If the receiver is an object
+        # whose class the cell has, with the form of a reader or of a struct
+        # member's reader, read the ivar or the member inline. All other
+        # cases bail.
         #: (Hir::Send node, String recv, String merge) -> void
         def spec_reader(node, recv, merge)
           cc = site_cache(node, "ic", "CallCache")
@@ -490,12 +490,11 @@ module Zr
           @f.jump(merge, [ruby_bool(@f.icmp(node.name == :== ? "eq" : "ne", recv, arg))])
         end
 
-        # Whether the cell `cc` has `klass` at the site stamp.
+        # Whether the cell `cc` has the method for `klass`. The kernel
+        # empties the cell when that method can be another one.
         #: (String cc, String klass) -> String
         def cell_hit(cc, klass)
-          cell = @l.layout("CallCache")
-          @f.band(@f.icmp("eq", klass, @f.fetch("i64", cc, off(cell, "klass"))),
-                  @f.icmp("eq", @f.fetch("i64", cc, off(cell, "stamp")), @f.fetch("i64", static("site_stamp"))))
+          @f.icmp("eq", klass, @f.fetch("i64", cc, off(@l.layout("CallCache"), "klass")))
         end
 
         # Whether `v` is a cell: a pointer past the special constants.

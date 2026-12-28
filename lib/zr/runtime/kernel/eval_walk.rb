@@ -119,18 +119,11 @@ module Zr::Kern
   end
 
   # `recv.new(*args)` as opt_new runs it: the object and its initialize,
-  # with no frame and no event of Class#new, through a call cache that
-  # starts empty (the walker keeps none for a site): two entries, those
-  # of `new` and of `initialize`. The entries that a dispatch adds to them
-  # go with the cache.
+  # with no frame and no event of Class#new. The walker keeps no call cache
+  # for a site.
   #: (value, value, value, word) -> value
   def zr_walk_new(recv, args, blk, mode)
-    cc = Machine.slot(CallCache.size * 2)
-    Libc.memset(cc, Machine.i32(0), CallCache.size * 2)
-    r = zr_new_cached(cc, recv, RArray[args].len, RArray[args].ptr, blk, mode)
-    zr_xfree(CallCache[cc].more)
-    zr_xfree(CallCache[cc + CallCache.size].more)
-    r
+    zr_new_cached(0, recv, RArray[args].len, RArray[args].ptr, blk, mode)
   end
 
   # A `class`, a `module` and a constant write of walked code, under a

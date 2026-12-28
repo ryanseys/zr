@@ -9,12 +9,10 @@ In CRuby, a method call goes through the interpreter's call cache. zr
 has no interpreter, so each send site in compiled code owns its inline
 cache, in `.bss`: one `CallCache` entry of 64 bytes.
 
-A cache entry has two keys: the receiver's class, and the global
-*method stamp*. Every change to a method table or an ancestor chain
-changes the stamp. The site itself tests its entry. When the class and
-the stamp match, the site calls the method's code directly, with
-`(recv, argc, argv, entry, blk, found)`. The callee checks its own
-arity.
+A cache entry has one key: the receiver's class. The site itself tests
+its entry. When the class matches, the site calls the method's code
+directly, with `(recv, argc, argv, entry, blk, found)`. The callee
+checks its own arity.
 
 When the entry misses, the kernel tests up to three more entries of the
 site, then a global cache, and then walks the ancestors. It makes those
@@ -27,14 +25,22 @@ zr fills an entry only when nothing else decides the result: no
 refinement in use, and no box that shadows the class. A site under
 `using` always calls the kernel.
 
-### Why one global stamp
+### When methods change
 
-A stamp for each class would miss less after a change. But a global
-stamp is simple to keep correct, and Ruby programs change methods
-mostly while they start. The collector also changes the stamp when it
-frees a class, because a new class can get the freed address. A
-measurement showed that this costs one miss for each site after each
-collection, and no profile shows that cost.
+Every change to a method table or an ancestor chain empties all cache
+entries (`zr_methods_changed`). The kernel keeps the filled entries in a
+list, and each change takes the list apart. So a site needs no second
+test for a change, and an entry is never stale.
+
+To empty only the entries of one class or name would miss less after a
+change. But Ruby programs change methods mostly while they start, one
+def after the other, and then the list is short. The collector also
+empties the entries when it frees a class, because a new class can get
+the freed address.
+
+The caches that the kernel tests itself (the global cache, the entry of a
+`super` site, the table of a `case`) keep the *method stamp* of their
+time instead: a word that each change increments.
 
 ## Fast paths without dispatch
 
@@ -83,8 +89,8 @@ zr copies a def into each site that calls it
 only required positional parameters, and has a body of reads: self's
 instance variables, readers and type checks of its arguments, fixnum
 arithmetic, branches and a return. The site keeps its cache entry and
-its class-and-stamp test. When the direct entry of the hit is the def's
-own body, the copy runs with no frame.
+its class test. When the direct entry of the hit is the def's own body,
+the copy runs with no frame.
 
 Every guard inside the copy jumps to the ordinary call, which runs the
 def from its start: an entry that misses, a receiver of another kind,

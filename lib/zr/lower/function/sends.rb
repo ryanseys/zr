@@ -904,10 +904,9 @@ module Zr
         # cell keeps the method of the first receiver class at this site.
         # The site tests the cell inline: a fixnum's class is Integer, a
         # flonum's is Float, and a heap object's class is in its header.
-        # If that class is the cell's and the cell's stamp is the site
-        # stamp, the site calls the cell's function with the method
-        # signature. All other cases (a different special constant, a stale
-        # cell, cells turned off) go to the kernel's send, which tests the
+        # If that class is the cell's, the site calls the cell's function
+        # with the method signature. All other cases (a different special
+        # constant, an empty cell) go to the kernel's send, which tests the
         # site's other cells and fills one. A site under `using` tests its
         # cell in the same way (the cell has the result of the lookup with
         # its refinements, and the task has the refinements for the
@@ -924,14 +923,8 @@ module Zr
           fixnum = @f.label
           other = @f.label
           heap = @f.label
-          # A site that can have an accessor form gets a second word at the
-          # join: whether the receiver is a cell. A fixnum and a flonum also
-          # get here, and an accessor of Integer or Float would read through
-          # a receiver that is not an address.
-          own = forms.intersect?(ACCESSOR_FORMS)
-          # `cellular` is nil unless `own`, and only then read.
-          have, (klass, cellular) = @f.block(own ? %w[i64 i8] : %w[i64]) #: [String, [String, String]]
-          reach = ->(k, cell_p) { @f.jump(have, own ? [k, @f.iconst("i8", cell_p)] : [k]) }
+          have, (klass,) = @f.block(["i64"]) #: [String, [String]]
+          reach = ->(k) { @f.jump(have, [k]) }
           direct = @f.label
           miss = @f.cold(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
@@ -941,13 +934,11 @@ module Zr
           switch(have)
           nil_after_class(klass, merge) if nil_p
           question_gate(node, klass, argv, merge)
-          same = @f.band(@f.icmp("eq", klass, @f.fetch("i64", cc, off(cell, "klass"))),
-                         @f.icmp("eq", @f.fetch("i64", cc, off(cell, "stamp")), @f.fetch("i64", static("site_stamp"))))
-          @f.brif(same, direct, miss)
+          @f.brif(cell_hit(cc, klass), direct, miss)
           switch(direct)
           entry = @f.fetch("i64", cc, off(cell, "entry"))
           site = CallSite.new(node: node, cc: cc, recv: recv, entry: entry, argv: argv, merge: merge)
-          form_hits(forms, site, klass, cellular) unless forms.empty?
+          form_hits(forms, site, klass) unless forms.empty?
           found = @f.fetch("i64", cc, off(cell, "found"))
           direct_entry(site, blk, found) if direct_site?(node)
           fn = @f.fetch("i64", cc, off(cell, "fn"))
@@ -983,32 +974,32 @@ module Zr
           switch(cell_path)
         end
 
-        # Reaches the join with the receiver's class, and whether the
-        # receiver is a cell. The compiler knows the class of a literal
-        # symbol, nil, true or false receiver. For example, a `case` branch
-        # on a symbol sends `:sym === x` to the literal.
-        #: (Hir::Send node, String recv, ^(String, Integer) -> void reach, String fixnum, String other, String heap) -> void
+        # Reaches the join with the receiver's class. The compiler knows the
+        # class of a literal symbol, nil, true or false receiver. For
+        # example, a `case` branch on a symbol sends `:sym === x` to the
+        # literal.
+        #: (Hir::Send node, String recv, ^(String) -> void reach, String fixnum, String other, String heap) -> void
         def receiver_class(node, recv, reach, fixnum, other, heap)
           known = literal_class(node.recv)
-          return reach.call(global(known), 0) if known
+          return reach.call(global(known)) if known
 
           @f.brif(@f.icmp("ne", @f.band(recv, imm(1)), imm(0)), fixnum, other)
           switch(fixnum)
-          reach.call(global("G_INTEGER"), 0)
+          reach.call(global("G_INTEGER"))
           switch(other)
           if FLONUM_NAMES.include?(node.name)
             flonum = @f.label
             rest = @f.label
             @f.brif(@f.icmp("eq", @f.band(recv, imm(3)), imm(2)), flonum, rest)
             switch(flonum)
-            reach.call(global("G_FLOAT"), 0)
+            reach.call(global("G_FLOAT"))
             switch(rest)
           end
           special = @f.cold(@f.label)
           pointer = @f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil))
           @f.brif(pointer, heap, special)
           switch(heap)
-          reach.call(@f.fetch("i64", recv, off(@l.layout("RBasic"), "klass")), 1)
+          reach.call(@f.fetch("i64", recv, off(@l.layout("RBasic"), "klass")))
           # nil, true, false, a symbol and a flonum each have a class, as a
           # fixnum does. A site that sends to one (`x.nil?` on nil, a
           # symbol's `to_proc`, `respond_to?` on a flag) hits its cell as
@@ -1016,7 +1007,7 @@ module Zr
           # slow path. Inline tests at every site would add a tenth to the
           # runtime's code.
           switch(special)
-          reach.call(kernel("zr_class_of", recv), 0)
+          reach.call(kernel("zr_class_of", recv))
         end
 
         # `recv.is_a?(K)` uses only the receiver's class while no class
@@ -1041,15 +1032,15 @@ module Zr
 
         # A hit whose cell holds one of the site's forms (an accessor, a
         # struct member, ...) runs the form in place.
-        #: (Array[Symbol] forms, CallSite site, String klass, String cellular) -> void
-        def form_hits(forms, site, klass, cellular)
+        #: (Array[Symbol] forms, CallSite site, String klass) -> void
+        def form_hits(forms, site, klass)
           call = @f.label
           held = @f.fetch("i64", site.cc, off(@l.layout("CallCache"), "form"))
           forms.each_with_index do |form, i|
             onward = i == forms.size - 1 ? call : @f.label
             wanted = @f.icmp("eq", held, imm(@l.const(FORMS.fetch(form))))
             if ACCESSOR_FORMS.include?(form)
-              accessor_hits(form, site, cellular, wanted, held, onward)
+              accessor_hits(form, site, wanted, held, onward)
             else
               here = @f.label
               @f.brif(wanted, here, onward)
@@ -1061,13 +1052,14 @@ module Zr
         end
 
         # An accessor's two forms, each with its own body at the site: an
-        # attr_reader's or attr_writer's first, then a struct member's.
-        #: (Symbol form, CallSite site, String cellular, String wanted, String held, String onward) -> void
-        def accessor_hits(form, site, cellular, wanted, held, onward)
+        # attr_reader's or attr_writer's first, then a struct member's. Only
+        # a class whose instances are cells has one.
+        #: (Symbol form, CallSite site, String wanted, String held, String onward) -> void
+        def accessor_hits(form, site, wanted, held, onward)
           plain = @f.label
           member = @f.label
           struct = @f.label
-          @f.brif(@f.band(cellular, wanted), plain, member)
+          @f.brif(wanted, plain, member)
           switch(plain)
           accessor_in_place(form, site)
           switch(member)

@@ -23,9 +23,7 @@ module Zr
           # @rbs @funcalls: Hash[Hir::Send, bool]
           # @rbs @integer: Integer
           # @rbs @basic_klass: Integer
-          # @rbs @site_stamp: Integer
           # @rbs @cc_klass: Integer
-          # @rbs @cc_stamp: Integer
           # @rbs @cc_entry: Integer
           # @rbs @cc_found: Integer
           # @rbs @cc_fn: Integer
@@ -269,18 +267,16 @@ module Zr
 
           # A send through the site's cell `at`, tested here first as a
           # binary's site tests it (`Sends#cached_send`): if the receiver's
-          # class and the site stamp are the cell's, call the cell's
-          # function (a function of the walker runs with no call through the
-          # host); else the kernel's send, which fills a cell.
+          # class is the cell's, call the cell's function (a function of the
+          # walker runs with no call through the host); else the kernel's
+          # send, which fills a cell.
           def cached_send(at, mid, mode)
             lambda do |recv, argc, av, blk|
               klass = if recv & 1 == 1 then @integer
                       elsif recv.nobits?(7) && recv > @qnil then Memory.word(recv + @basic_klass)
                       else @kern.zr_class_of(recv)
                       end
-              unless Memory.word(at + @cc_klass) == klass && Memory.word(at + @cc_stamp) == Memory.word(@site_stamp)
-                next @kern.zr_send_cached(at, recv, mid, argc, av, blk, mode)
-              end
+              next @kern.zr_send_cached(at, recv, mid, argc, av, blk, mode) unless Memory.word(at + @cc_klass) == klass
 
               fn = Memory.word(at + @cc_fn)
               entry = Memory.word(at + @cc_entry)

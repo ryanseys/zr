@@ -230,8 +230,7 @@ module Zr
         end
 
         # Whether the cell's form `held` is a struct member's reader or
-        # writer, for an accessor `form`. Only the class of a struct has it,
-        # so the receiver is then a cell.
+        # writer, for an accessor `form`.
         #: (Symbol form, String held) -> String
         def struct_member?(form, held)
           @f.icmp("eq", held, imm(@l.const(form == :writer ? "FORM_STRUCT_WRITER" : "FORM_STRUCT_READER")))

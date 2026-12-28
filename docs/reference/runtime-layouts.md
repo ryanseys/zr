@@ -224,13 +224,13 @@ end
 
 class CallCache < Layout
   attr_accessor :klass #: value
-  attr_accessor :stamp #: word
   attr_accessor :entry #: ptr
   attr_accessor :found #: value
   attr_accessor :fn #: ptr
   attr_accessor :form #: word
   attr_reader :place #: IvarCache
   attr_accessor :more #: ptr
+  attr_accessor :link #: ptr
 end
 
 class SelfCache < Layout
@@ -253,7 +253,9 @@ end
 A compiled method takes `(recv, argc, argv, entry, blk, found)`. A
 builtin takes `(recv, argc, argv, cref, blk)`. Each send site owns one
 `CallCache` entry: its inline cache. `more` points to three more, which
-the kernel makes when a second class comes to the site.
+the kernel makes when a second class comes to the site. `link` puts the
+entry in the list of the filled ones, which a change to any method
+empties.
 
 A function has one `SelfCache` for the instance variables of its self,
 with one `SelfIvar` for each name. `shape` is the upper half of the
