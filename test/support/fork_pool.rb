@@ -53,7 +53,9 @@ module Zr
         @recycle_mb = recycle_mb
         @fail_fast = fail_fast
         @queue = Thread::Queue.new
-        @big = Thread::Queue.new
+        @lock = Mutex.new
+        @big = nil # the job of the big example that runs
+        @waiting = []
         @threads = []
         @workers = {}
         @interrupted = false
@@ -81,19 +83,16 @@ module Zr
         GC.start
         Process.warmup
         interrupt_workers
-        @threads = Array.new(@size) { |n| Thread.new { serve(first: n.zero?) } }
+        @threads = Array.new(@size) { Thread.new { serve } }
       end
 
-      # Only the first thread runs the big examples, before its share of
-      # the others. So no two of them run at the same time: two wasm
-      # builds of 8 GB each do not fit in the 16 GB of a CI runner.
-      def <<(job) = (self.class.big?(*job.first(2)) ? @big : @queue) << job
+      def <<(job) = @queue << job
 
-      # Minitest calls this after it gives all suites to the pool. A closed
-      # queue gives the jobs that it still has and then nil, so each thread
-      # finishes its jobs and then stops.
+      # Minitest calls this after it gives all suites to the pool. The
+      # nils go into the queue after the jobs, so each thread finishes its
+      # jobs and then stops.
       def shutdown
-        @queue.close
+        @size.times { @queue << nil }
         @threads.each(&:join)
         Signal.trap("INT", @before) if @before
       end
@@ -117,19 +116,35 @@ module Zr
         end
       end
 
-      # The next job of a thread, or nil after the last one. A big example
-      # can come while the first thread waits for the queue, so the thread
-      # looks for one again when the queue has no more jobs.
-      def following(first)
-        (@big.pop(timeout: 0) if first) || @queue.pop || (@big.pop(timeout: 0) if first)
+      # The next job of a thread, or nil at the end. Two big examples never
+      # run at the same time: two wasm builds of 8 GB each do not fit in
+      # the 16 GB of a CI runner. One that comes while another runs waits,
+      # and the thread goes on with the next job. The thread that ran the
+      # other one takes it then, so a thread can end while one waits.
+      def following
+        waiting = claim
+        return waiting if waiting
+
+        while (job = @queue.pop)
+          return job unless self.class.big?(*job.first(2))
+
+          claimed = claim(job)
+          return claimed if claimed
+        end
       end
 
-      # The growth of a worker counts from its first example, so a worker
-      # that starts with a big one would keep that memory. The pool
-      # replaces it after each big example.
-      def serve(first:)
+      # Puts `job` behind the big ones that wait, and returns the first of
+      # them when no other runs.
+      def claim(job = nil)
+        @lock.synchronize do
+          @waiting << job if job
+          @big = @waiting.shift unless @big
+        end
+      end
+
+      def serve
         worker = nil
-        while (job = following(first))
+        while (job = following)
           break if @interrupted || @failed
 
           klass, name, reporter = job
@@ -141,10 +156,13 @@ module Zr
             @interrupted ||= worker.interrupted?
             @workers.delete(worker.pid)
             worker = worker.close
-          elsif worker.grown > @recycle_mb || self.class.big?(klass, name)
+          elsif worker.grown > @recycle_mb || job.equal?(@big)
+            # The growth counts from the worker's first example, so a
+            # worker that starts with a big one would keep that memory.
             @workers.delete(worker.pid)
             worker = worker.close
           end
+          @big = nil if job.equal?(@big)
           reporter.synchronize { reporter.record result }
           @failed ||= @fail_fast && !result.passed? && !result.skipped?
         end

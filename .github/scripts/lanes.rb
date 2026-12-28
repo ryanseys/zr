@@ -46,8 +46,9 @@ module Lanes
   #   program's module as it runs it, which took over a minute for the
   #   program that loads typeprof.
   # - test_timeout: ZR_TEST_TIMEOUT, the bound of one test, 600 without it.
-  #   A program that loads bundler has all of its code in its wasm module,
-  #   which a test worker builds on one thread in up to 8 minutes.
+  #   A test worker builds a program that loads bundler, rdoc or typeprof
+  #   on one thread. wasm32-wasi's took up to 8.5 minutes, and darwin's 6
+  #   on one runner and over 10 on another.
   # - build_timeout: the minutes of the runtime build step, under the
   #   job's timeout, so a build that runs long fails, and the next steps
   #   keep its cache and its log. A runner that is lost keeps neither:
@@ -62,7 +63,7 @@ module Lanes
   #   did not pass is left out of it.
   RUNNERS = {
     "aarch64-apple-darwin" => { os: "macos-26", verify: "0", timeout: 150, build_timeout: 45, jobs: "2", slice: "core/string", shards: 6,
-                                stage1: true, tier: 1 },
+                                test_timeout: "900", stage1: true, tier: 1 },
     "aarch64-linux-gnu" => { os: "ubuntu-24.04-arm", shards: 4, seconds: "180" },
     "aarch64-linux-musl" => { os: "ubuntu-24.04-arm", container: true, vendor: true, shards: 4, seconds: "180" },
     "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1 },

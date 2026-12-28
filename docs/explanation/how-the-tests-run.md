@@ -94,9 +94,8 @@ that swaps does not fail: it becomes about ten times slower. The
 memory limit prevents this.
 
 A test with a memory limit of its own (`.limits`) needs more than one
-worker's share. The first worker runs all of these tests, one at a
-time, before its share of the others. The parent then replaces the
-worker, because Ruby keeps the heap pages of such a build.
+worker's share. Only one of these tests runs at a time. The parent then
+replaces its worker, because Ruby keeps the heap pages of such a build.
 
 A worker that the system stops takes its pipe with it. The parent then
 reports the test that the worker ran as an error, and the run
