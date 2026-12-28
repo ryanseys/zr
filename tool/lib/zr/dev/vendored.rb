@@ -70,7 +70,8 @@ module Zr
       # For each target other than this host, how to build the pinned ruby
       # for it: the image that builds it (pinned by digest), its platform,
       # the packages that its configure finds, and the package tool that
-      # installs them (`:apk` or `:apt`). `zr-dev vendor` builds
+      # installs them (`:apk` or `:apt`), and the texts of the source that
+      # the build replaces (`edits`), if any. `zr-dev vendor` builds
       # the release tarball there (ruby-lang.org's releases.yml gives its
       # URL and SHA-256) as the official ruby image does, and its headers
       # and rbconfig.rb go into Layout.target_root. A C extension for that
@@ -88,7 +89,11 @@ module Zr
           platform: %w[linux arm64],
           packages: %w[build-base bzip2-dev gdbm-dev gmp-dev libffi-dev linux-headers ncurses-dev openssl-dev
                        readline-dev yaml-dev zlib-dev],
-          installer: :apk
+          installer: :apk,
+          # 4.1.0's file.c names the kernel's types without their header,
+          # which musl does not include. Ruby's next version has these.
+          edits: { "file.c" => { "__u32 dev[2];" => "uint32_t dev[2];", "__u64 ino;" => "uint64_t ino;",
+                                 "__u64 mnt_id;" => "uint64_t mnt_id;" } }
         },
         # The glibc floor, 2.35: Ubuntu 22.04.
         "aarch64-linux-gnu" => {

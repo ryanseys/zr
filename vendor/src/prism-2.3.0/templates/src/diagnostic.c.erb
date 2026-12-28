@@ -1,0 +1,248 @@
+#include "prism/internal/diagnostic.h"
+
+#include "prism/compiler/assume.h"
+#include "prism/compiler/branch.h"
+#include "prism/compiler/inline.h"
+#include "prism/compiler/unused.h"
+
+#include "prism/internal/arena.h"
+#include "prism/internal/assert.h"
+#include "prism/internal/buffer.h"
+#include "prism/internal/list.h"
+#include "prism/internal/overflow.h"
+
+#include <stdint.h>
+#include <string.h>
+
+#define PM_DIAGNOSTIC_ID_MAX <%= errors.length + warnings.length %>
+<%- section_counts = diagnostics.map { |diagnostic| diagnostic.literals.length }.uniq.sort -%>
+<%- raise "diagnostic literal length exceeds uint8_t" if diagnostics.any? { |diagnostic| diagnostic.literals.sum(&:bytesize) > 255 } -%>
+
+typedef enum {
+    PM_DIAGNOSTIC_SIGNATURE_NONE,
+    <%- diagnostic_signatures.each do |signature| -%>
+    PM_DIAGNOSTIC_SIGNATURE_<%= signature.name.upcase %>,
+    <%- end -%>
+} pm_diagnostic_signature_t;
+
+typedef enum {
+    PM_DIAGNOSTIC_BYTE,
+    PM_DIAGNOSTIC_HEX,
+    PM_DIAGNOSTIC_HEX2
+} pm_diagnostic_byte_format_t;
+
+typedef struct {
+    /* The literal pieces concatenated into one NUL-terminated string. */
+    const char *message;
+    uint8_t level;
+    uint8_t signature;
+    uint8_t literal_ends[<%= section_counts.last %>]; /* End offset of each literal piece. */
+    uint8_t byte_formats[<%= diagnostics.map { |diagnostic| diagnostic.byte_formats.length }.max %>];
+} pm_diagnostic_definition_t;
+
+/* Each end is the size of the concatenated literals through that section, excluding the NUL. */
+<%- section_counts.each do |count| -%>
+<%- parts = (1..count).map { |index| "part#{index}_" } -%>
+<%- ends = (1..count).map { |index| "sizeof(#{parts.first(index).join(" ")}) - 1" } -%>
+#define PM_DIAGNOSTIC_MESSAGE_<%= count %>(<%= parts.join(", ") %>) \
+    .message = <%= parts.join(" ") %>, \
+    .literal_ends = { <%= ends.join(", ") %> }
+<%- end -%>
+
+static const pm_diagnostic_definition_t diagnostic_definitions[PM_DIAGNOSTIC_ID_MAX] = {
+    <%- diagnostics.each do |diagnostic| -%>
+    [<%= diagnostic.id %>] = {
+        PM_DIAGNOSTIC_MESSAGE_<%= diagnostic.literals.length %>(<%= diagnostic.literals.map { |part| Prism::Template.c_string(part) }.join(", ") %>),
+        .level = <%= diagnostic.level %>,
+        .signature = PM_DIAGNOSTIC_SIGNATURE_<%= diagnostic.signature.empty? ? "NONE" : diagnostic.signature.join("_").upcase %>,
+        <%- unless diagnostic.byte_formats.empty? -%>
+        .byte_formats = { <%= diagnostic.byte_formats.map { |format| "PM_DIAGNOSTIC_#{format.upcase}" }.join(", ") %> },
+        <%- end -%>
+    },
+    <%- end -%>
+};
+
+/**
+ * Get the human-readable name of the given diagnostic ID.
+ */
+static const char *
+pm_diagnostic_id_name(pm_diagnostic_id_t diag_id) {
+    switch (diag_id) {
+        <%- errors.each do |error| -%>
+        case PM_ERR_<%= error.name %>: return "<%= error.name.downcase %>";
+        <%- end -%>
+        <%- warnings.each do |warning| -%>
+        case PM_WARN_<%= warning.name %>: return "<%= warning.name.downcase %>";
+        <%- end -%>
+    }
+
+    PRISM_ASSERT(false && "unreachable");
+    return "";
+}
+
+static PRISM_INLINE const pm_diagnostic_definition_t *
+pm_diagnostic_definition(pm_diagnostic_id_t diag_id, PRISM_UNUSED pm_diagnostic_signature_t signature) {
+    PRISM_ASSERT(diag_id < PM_DIAGNOSTIC_ID_MAX);
+    PRISM_ASSUME(diag_id < PM_DIAGNOSTIC_ID_MAX);
+
+    const pm_diagnostic_definition_t *definition = &diagnostic_definitions[diag_id];
+    PRISM_ASSERT(definition->signature == signature);
+    return definition;
+}
+
+/**
+ * Get the type of the given diagnostic.
+ */
+const char *
+pm_diagnostic_type(const pm_diagnostic_t *diagnostic) {
+    return pm_diagnostic_id_name(diagnostic->diag_id);
+}
+
+/**
+ * Get the location of the given diagnostic.
+ */
+pm_location_t
+pm_diagnostic_location(const pm_diagnostic_t *diagnostic) {
+    return diagnostic->location;
+}
+
+/**
+ * Get the message of the given diagnostic.
+ */
+const char *
+pm_diagnostic_message(const pm_diagnostic_t *diagnostic) {
+    return (const char *) diagnostic->message.source;
+}
+
+uint8_t
+pm_diagnostic_level(const pm_diagnostic_t *diagnostic) {
+    return diagnostic_definitions[diagnostic->diag_id].level;
+}
+
+/**
+ * Get the error level associated with the given diagnostic.
+ */
+pm_error_level_t
+pm_diagnostic_error_level(const pm_diagnostic_t *diagnostic) {
+    return (pm_error_level_t) pm_diagnostic_level(diagnostic);
+}
+
+/**
+ * Get the warning level associated with the given diagnostic.
+ */
+pm_warning_level_t
+pm_diagnostic_warning_level(const pm_diagnostic_t *diagnostic) {
+    return (pm_warning_level_t) pm_diagnostic_level(diagnostic);
+}
+
+/**
+ * Get the diagnostic that follows the given diagnostic.
+ */
+const pm_diagnostic_t *
+pm_diagnostic_next(const pm_diagnostic_t *diagnostic) {
+    return (const pm_diagnostic_t *) diagnostic->node.next;
+}
+
+/* Store a diagnostic whose message is static or already in the arena. */
+static void
+pm_diagnostic_list_append_message(pm_arena_t *arena, pm_list_t *list, uint32_t start, uint32_t length, pm_diagnostic_id_t diag_id, pm_string_t message) {
+    pm_diagnostic_t *diagnostic = PM_ARENA_ZALLOC(arena, pm_diagnostic_t);
+
+    *diagnostic = (pm_diagnostic_t) {
+        .location = { .start = start, .length = length },
+        .diag_id = diag_id,
+        .message = message
+    };
+
+    pm_list_append(list, (pm_list_node_t *) diagnostic);
+}
+
+/* A diagnostic without substitutions can refer directly to its static text. */
+void
+pm_diagnostic_list_append(pm_arena_t *arena, pm_list_t *list, uint32_t start, uint32_t length, pm_diagnostic_id_t diag_id) {
+    const pm_diagnostic_definition_t *definition = pm_diagnostic_definition(diag_id, PM_DIAGNOSTIC_SIGNATURE_NONE);
+    pm_string_t message = { (const uint8_t *) definition->message, definition->literal_ends[0] };
+    pm_diagnostic_list_append_message(arena, list, start, length, diag_id, message);
+}
+
+/* Render a byte either as a character or as uppercase hexadecimal digits. */
+static pm_string_t
+pm_diagnostic_render_byte(pm_diagnostic_byte_format_t format, const uint8_t *byte, char digits[2]) {
+    if (format == PM_DIAGNOSTIC_BYTE) {
+        return (pm_string_t) { .source = byte, .length = 1 };
+    }
+
+    pm_buffer_hexadecimal_byte_digits(*byte, digits);
+    size_t offset = (format == PM_DIAGNOSTIC_HEX && *byte < 16) ? 1 : 0;
+
+    return (pm_string_t) { .source = (const uint8_t *) digits + offset, .length = 2 - offset };
+}
+
+static pm_string_t
+pm_diagnostic_render_line(int32_t line, char digits[11]) {
+    uint8_t length = pm_buffer_line_number_digits(line, digits);
+
+    return (pm_string_t) { .source = (const uint8_t *) digits + 11 - length, .length = length };
+}
+
+/* Interleave the literal pieces with the arguments in one arena allocation. */
+static pm_string_t
+pm_diagnostic_render_message(pm_arena_t *arena, const pm_diagnostic_definition_t *definition, const pm_string_t *args, size_t count) {
+    const char *literals = definition->message;
+    size_t size = (size_t) definition->literal_ends[count] + 1;
+    for (size_t index = 0; index < count; index++) {
+        if (PRISM_UNLIKELY(args[index].length > SIZE_MAX - size)) pm_overflow();
+        size += args[index].length;
+    }
+
+    uint8_t *message = PM_ARENA_ALLOC_ARRAY(arena, uint8_t, size);
+    uint8_t *cursor = message;
+    size_t offset = 0;
+
+    for (size_t index = 0; index < count; index++) {
+        size_t end = definition->literal_ends[index];
+        memcpy(cursor, literals + offset, end - offset);
+
+        cursor += end - offset;
+        offset = end;
+
+        if (args[index].length) {
+            memcpy(cursor, args[index].source, args[index].length);
+            cursor += args[index].length;
+        }
+    }
+
+    /* The final literal includes the terminating NUL. */
+    memcpy(cursor, literals + offset, (size_t) definition->literal_ends[count] - offset + 1);
+    return (pm_string_t) { .source = message, .length = size - 1 };
+}
+<%- diagnostic_signatures.each do |signature| -%>
+
+void
+pm_diagnostic_list_append_<%= signature.name %>(pm_arena_t *arena, pm_list_t *list, uint32_t start, uint32_t length, pm_diagnostic_id_t diag_id, <%= signature.parameters %>) {
+    const pm_diagnostic_definition_t *definition = pm_diagnostic_definition(diag_id, PM_DIAGNOSTIC_SIGNATURE_<%= signature.name.upcase %>);
+
+    <%- signature.types.each_with_index do |type, index| -%>
+    <%- if type == "byte" -%>
+    char digits<%= index %>[2];
+    <%- elsif type == "line" -%>
+    char digits<%= index %>[11];
+    <%- end -%>
+    <%- end -%>
+    const pm_string_t args[] = {
+        <%- signature.types.each_with_index do |type, index| -%>
+        <%- case type -%>
+        <%- when "slice" -%>
+        arg<%= index %>,
+        <%- when "line" -%>
+        pm_diagnostic_render_line(arg<%= index %>, digits<%= index %>),
+        <%- when "byte" -%>
+        pm_diagnostic_render_byte(definition->byte_formats[<%= signature.types.take(index).count("byte") %>], &arg<%= index %>, digits<%= index %>),
+        <%- end -%>
+        <%- end -%>
+    };
+
+    pm_string_t message = pm_diagnostic_render_message(arena, definition, args, <%= signature.types.length %>);
+    pm_diagnostic_list_append_message(arena, list, start, length, diag_id, message);
+}
+<%- end -%>

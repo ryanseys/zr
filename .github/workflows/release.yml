@@ -60,7 +60,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: .ruby-version
       - uses: bytecodealliance/actions/wasmtime/setup@9152e710e9f7182e4c29ad218e4f335a7b203613 # v1
@@ -147,7 +147,7 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
           sparse-checkout: .ruby-version
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: .ruby-version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -238,7 +238,7 @@ jobs:
       # Trusted publishing: no API key. rubygems attests the push with
       # sigstore on its own under GitHub Actions; check the attestation on
       # rubygems.org after the first release (docs/how-to/release.md).
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         if: env.ONLY == 'all' || env.ONLY == 'rubygems'
         with:
           ruby-version: "4.0"
@@ -298,7 +298,7 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
           sparse-checkout: .ruby-version
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         if: "!matrix.lane.container && matrix.lane.gem_platform"
         with:
           ruby-version: .ruby-version

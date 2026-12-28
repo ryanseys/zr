@@ -36,35 +36,35 @@ module Zr
 
       ALL = {
         # A gem in vendor/, over a port in lib/zr/runtime/ext.
-        "prism" => port("1.9.0", c_first: true),
-        # json 2.20 and 2.21 have 3.0's C interface; the port acts as 2.x
-        # where 2.x deprecates what 3.0 refuses (ext/json/ext).
-        "json" => port("3.0.2", compat: ">= 2.20, < 3.1", c_first: true),
+        "prism" => port("2.3.0", c_first: true),
+        # json 2.20 to 3.2 have the same C interface; the port acts as each
+        # where they differ (ext/json/ext).
+        "json" => port("3.3.2", compat: ">= 2.20, < 3.4", c_first: true),
         # psych and openssl keep their ports first: their own C loads a
         # dylib that is not the system's (libyaml, libssl), which a binary
         # cannot carry.
-        "psych" => port("5.5.0", vendored: false),
-        "bigdecimal" => port("4.1.3", c_first: true),
-        "digest" => port("3.3.0", vendored: false, c_first: true),
+        "psych" => port("5.5.4", vendored: false),
+        "bigdecimal" => port("4.1.4", c_first: true),
+        "digest" => port("3.3.1", vendored: false, c_first: true),
         "syslog" => port("0.4.0", c_first: true),
         "ffi" => port("1.17.4", c_first: true),
-        "openssl" => port("4.0.2", vendored: false),
+        "openssl" => port("4.1.0", vendored: false),
         "nkf" => port("0.3.0", c_first: true),
-        "fiddle" => port("1.1.8"),
+        "fiddle" => port("1.1.9"),
         "racc" => port("1.8.1", c_first: true),
-        "debug" => port("1.11.1"),
-        "rbs" => port("4.2.0", c_first: true),
+        "debug" => port("1.13.3"),
+        "rbs" => port("4.4.0", c_first: true),
         # The C of the pinned ruby's default gem, in lib/zr/runtime/ext. Its Ruby half,
         # if any, is ruby's own at the same version.
-        "date" => port("3.6.0", vendored: false, c_first: true),
-        "stringio" => port("3.2.1.dev", vendored: false, c_first: true),
-        "strscan" => port("3.1.9.dev", vendored: false, c_first: true),
-        "zlib" => port("3.2.4", vendored: false, c_first: true),
+        "date" => port("3.7.1", vendored: false, c_first: true),
+        "stringio" => port("3.2.3", vendored: false, c_first: true),
+        "strscan" => port("3.2.1", vendored: false, c_first: true),
+        "zlib" => port("3.3.3", vendored: false, c_first: true),
         # io-console keeps its port first: its own C tests RB_TYPE_P(io, T_FILE),
         # a tag that zr's IO does not carry, so IO#cursor queries nothing
         # (W18 L4); its tests pass 35 of 39 with that C, and 39 with the port.
-        "io-console" => port("0.9.4", vendored: false),
-        "etc" => port("1.5.0", vendored: false, c_first: true),
+        "io-console" => port("0.9.6", vendored: false),
+        "etc" => port("1.5.1", vendored: false, c_first: true),
         "fcntl" => port("1.3.0", vendored: false, c_first: true)
       }.freeze #: Hash[String, Port]
 

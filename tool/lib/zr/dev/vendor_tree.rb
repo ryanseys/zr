@@ -499,6 +499,14 @@ module Zr
         # What the build is made from.
         def key = Digest::SHA256.hexdigest([@tarball_sha, @recipe.inspect, CONFIGURE.inspect].join("\0"))[0, 16]
 
+        # The commands that make the recipe's edits of the source.
+        def edits
+          @recipe.fetch(:edits, {}).map do |file, texts|
+            swaps = texts.map { |from, to| "-e #{Shellwords.escape("s/#{from.gsub(/[\[\]]/) { "\\#{_1}" }}/#{to}/")}" }
+            "sed -i #{swaps.join(" ")} #{file}"
+          end.join("\n")
+        end
+
         def build(path)
           source = Dev.path("#{CACHE}/#{File.basename(@tarball)}")
           FileUtils.mkdir_p(File.dirname(source))
@@ -514,6 +522,7 @@ module Zr
             mkdir /build
             tar -xzf /work/#{File.basename(source)} -C /build --strip-components=1
             cd /build
+            #{edits}
             ./configure --build=#{@triple} #{CONFIGURE.map { |arg| Shellwords.escape(arg) }.join(" ")}
             make -j"$(nproc)"
             make install DESTDIR=/dest
