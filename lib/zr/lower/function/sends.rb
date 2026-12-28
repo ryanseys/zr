@@ -156,7 +156,6 @@ module Zr
         #: (Hir::Send node) -> String
         def call(node)
           return safe_call(node) if node.safe
-          return interp_to_s(node) if node.interp
           if (name = kernel_send(node))
             return call(funcall(node, name))
           end
@@ -422,20 +421,25 @@ module Zr
           name if name.is_a?(Symbol) && !%i[send __send__ public_send].include?(name)
         end
 
-        # The call of `name` that a kernel send gives, marked so it can
-        # call a private method with any receiver (`send_mode`).
+        # The call of `name` that a kernel send gives.
         #: (Hir::Send node, Symbol name) -> Hir::Send
         def funcall(node, name)
-          named = node.dup.tap do |n|
+          any_receiver(node.dup.tap do |n|
             n.name = name
             n.args = node.args.drop(1)
-          end
+          end)
+        end
+
+        # Marks `node`, so that it can call a private method with any
+        # receiver (`send_mode`).
+        #: (Hir::Send node) -> Hir::Send
+        def any_receiver(node)
           unless (funcalls = @funcalls)
             funcalls = {} #: Hash[Hir::Send, bool]
             @funcalls = funcalls.compare_by_identity
           end
-          funcalls[named] = true
-          named
+          funcalls[node] = true
+          node
         end
 
         # `recv&.name(args)`: nil if the receiver is nil, with the arguments
@@ -467,32 +471,6 @@ module Zr
           cover(covers.first.id) if covers
           v = call(plain)
           @f.jump(merge, [v]) unless @f.terminated?
-          switch(merge)
-          release(base)
-          result
-        end
-
-        # The `to_s` of an interpolated part under refinements: a String or a
-        # Symbol is the part as it is, and any other value gets the send.
-        #: (Hir::Send node) -> String
-        def interp_to_s(node)
-          base = @sp
-          slot = reserve(1)
-          @f.store(expr(node.recv), @rec, value_offset(slot))
-          plain = @f.label
-          go = @f.label
-          merge, (result,) = @f.block(["i64"]) #: [String, [String]]
-          v = @f.fetch("i64", @rec, value_offset(slot))
-          @f.brif(kernel("zr_interp_plain_p", v), plain, go)
-          switch(plain)
-          @f.jump(merge, [v])
-          switch(go)
-          plain_send = node.dup.tap do |n|
-            n.recv = Hir::Slot.new(slot, node.line)
-            n.interp = false
-          end
-          sent = call(plain_send)
-          @f.jump(merge, [sent]) unless @f.terminated?
           switch(merge)
           release(base)
           result

@@ -274,6 +274,26 @@ module Zr::Kern
     Libc.memmove(to, from, n)
   end
 
+  # Copies `n` bytes, which the two places do not share. A short run, as
+  # most Strings are, needs no call: its first and its last bytes go in as
+  # words, which can overlap.
+  #: (ptr, ptr, word) -> void
+  def zr_copy_bytes(to, from, n)
+    if n > 16
+      zr_memcpy(to, from, n)
+    elsif n >= 8
+      Machine.store64(to, 0, Machine.load64(from, 0))
+      Machine.store64(to + (n - 8), 0, Machine.load64(from + (n - 8), 0))
+    elsif n >= 4
+      Machine.store32(to, 0, Machine.load32(from, 0))
+      Machine.store32(to + (n - 4), 0, Machine.load32(from + (n - 4), 0))
+    elsif n > 0
+      Machine.store8(to, 0, Machine.load8(from, 0))
+      Machine.store8(to + (n >> 1), 0, Machine.load8(from + (n >> 1), 0))
+      Machine.store8(to + (n - 1), 0, Machine.load8(from + (n - 1), 0))
+    end
+  end
+
   # Stops a core method that gets a case it does not support. It raises a
   # NotImplementedError that gives the case, and never returns a wrong
   # result. A program can rescue it, as it can rescue ruby's error on a

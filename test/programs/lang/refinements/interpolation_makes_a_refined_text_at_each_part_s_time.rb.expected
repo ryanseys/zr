@@ -1,0 +1,41 @@
+1  1
+Integer#to_s
+between
+Integer#to_s
+i1 i2
+between
+Integer#to_s
+text i3
+Integer#to_s
+between
+i4 text
+#<NilClass:XX>
+between
+private private
+between
+own object
+between
+symbol true
+Integer#to_s
+Integer#to_s
+Integer#to_s
+Integer#to_s
+Integer#to_s
+ai1bi2
+i1
+i2
+i3
+Integer#to_s
+(?-mix:i1a)
+Integer#to_s
+Integer#to_s
+ai1
+i1x
+Integer#to_s
+<i1>
+<s>
+<s>
+<#<NilClass:XX>>
+<1.5>
+<private>
+late late

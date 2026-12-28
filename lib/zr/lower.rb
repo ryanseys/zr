@@ -423,15 +423,32 @@ module Zr
       name
     end
 
-    # The words of an Array or Hash literal that contains only
-    # immediates, as data that zr_ary_of and zr_hash_of copy into the
-    # object's slots. Each word is an Integer, or a name whose Symbol the
-    # link writes.
-    #: (Array[Integer | String | Symbol | nil] words) -> String
-    def word_table(words)
+    # The values of an Array or Hash literal that contains only literals, as
+    # data (lib/zr/runtime/kernel/literal.rb): the table of their words, and
+    # the text of its Strings, if it has any. A value is its word, or a name
+    # whose Symbol the link writes, or the bytes of a String with its word:
+    # the word gets the place of the bytes here. The runtime writes to a
+    # table that has frozen Strings.
+    #: (Array[Integer | Symbol | [String, Integer]] values) -> [String, String?]
+    def literal_table(values)
+      text = "".b
+      places = {} #: Hash[String, Integer]
+      fresh = const("LITERAL_NEW")
+      written = false
+      words = values.map do |value|
+        next value unless value.is_a?(Array)
+
+        bytes, word = value
+        at = places[bytes] || text.bytesize
+        text << bytes if places[bytes] != at
+        places[bytes] = at
+        written ||= word.nobits?(fresh)
+        word | (at << const("LITERAL_AT_SHIFT"))
+      end
       name = "#{@prefix}_lit_#{@lits}"
       @lits += 1
-      id_table(name, words, tagged: true)
+      id_table(name, words, section: written ? :data : :text_const, tagged: true)
+      [name, (literal(text) unless places.empty?)]
     end
 
     # `[functions, data]`: the program's toplevel, then one function

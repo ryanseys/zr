@@ -73,6 +73,7 @@ module Zr
               checked(kernel("zr_range_new", *ends))
             end
           when Hir::Interp then interp(node)
+          when Hir::Embedded then embedded(node)
           when Hir::RegexpLit
             checked(kernel("zr_regexp_literal", site_word, @f.symbol_value(@f.symbol(@l.literal(node.source))), imm(node.source.bytesize), imm(node.options),
                            imm(node.pinned ? ENCODING_INDEX.fetch(node.pinned) : -1)))
@@ -164,100 +165,131 @@ module Zr
           kernel("zr_proc_lambda", block)
         end
 
-        # `[a, b]`: the elements are staged in the record and copied into a
-        # new Array. If every element is an immediate, they are copied from
-        # data that the link wrote once (`word_table`). A splat pushes its
-        # elements. A frozen literal (a shareable constant's) gets the flag
-        # with no send, as compile.c freezes what it built.
+        # `[a, b]`: a new Array of the values, from a table or from record
+        # slots (`Literals`). A splat pushes its elements. A frozen literal
+        # (a shareable constant's) gets the flag with no send, as compile.c
+        # freezes what it built.
         #: (Hir::ArrayLit node) -> String
         def array_literal(node)
           elements = node.elements
-          ary = if (words = immediate_words(elements))
-                  kernel("zr_ary_of", imm(words.size), @f.symbol_value(@f.symbol(@l.word_table(words))))
-                elsif elements.none?(Hir::Splat)
-                  staged(elements) { |argv| kernel("zr_ary_of", imm(elements.size), argv) }
+          parts = Literals.array_parts(elements) if elements.none?(Hir::Splat)
+          ary = if parts.nil? then kept { |slot| gather(elements, slot, node) }
+                elsif parts.empty? then kernel("zr_ary_new", imm(0))
+                elsif parts.size == 1
+                  part_values(elements) do |words, text|
+                    text ? kernel("zr_ary_of_literals", imm(elements.size), words, text) : kernel("zr_ary_of", imm(elements.size), words)
+                  end
                 else
-                  slot = reserve(1)
-                  gathered = gather(elements, slot, node)
-                  release(slot)
-                  gathered
+                  kept do |slot|
+                    made = -> { @f.fetch("i64", @rec, value_offset(slot)) }
+                    @f.store(kernel("zr_ary_new", imm(elements.size)), @rec, value_offset(slot))
+                    parts.each do |part|
+                      part_values(part) do |words, text|
+                        text ? kernel("zr_ary_push_literals", made.call, imm(part.size), words, text) : kernel("zr_ary_push_words", made.call, words, imm(part.size))
+                      end
+                    end
+                    made.call
+                  end
                 end
           node.frozen ? kernel("zr_literal_freeze", ary) : ary
         end
 
-        # The words of `nodes` if each is an immediate literal (a fixnum, a
-        # flonum, a Symbol (its name, for the link), nil, true or false),
-        # else nil.
-        #: (Array[Hir::node?] nodes) -> Array[Integer | Symbol]?
-        def immediate_words(nodes)
-          return nil if nodes.empty?
-
-          nodes.map do |n|
-            return nil unless n.is_a?(Hir::Literal)
-
-            v = n.value
-            case v
-            when Integer then v.bit_length < 63 ? (v << 1) | 1 : (return nil)
-            when Float then flonum_word(v) || (return nil)
-            when Symbol then v
-            when nil then @l.const("QNIL")
-            when true then @l.const("QTRUE")
-            when false then @l.const("QFALSE")
-            else return nil
-            end
-          end
-        end
-
-        # `{k => v, **h}`: if there is a double splat, the pairs are stored
-        # one at a time into a Hash in a record slot. Only a call whose
-        # keywords are one `**h` alone passes h, and not a new Hash.
+        # `{k => v, **h}`: a new Hash of the pairs, as an Array literal has
+        # its values. A `**value` merges in before the part after it runs.
+        # Only a call whose keywords are one `**h` alone passes h, and not a
+        # new Hash.
         #: (Hir::HashLit node) -> String
         def hash_literal(node)
           # The frame stands at the literal while a key's `hash` or a
           # `**value`'s to_hash runs, as newhash's node is.
           here = -> { at_node(node) if @l.node_id(node) != 0 }
-          first = node.pairs.first
-          if node.pairs.size == 2 && first.is_a?(Hir::HashSplat) && (kind = @keywords&.[](node))
+          pairs = node.pairs
+          first = pairs.first
+          if pairs.size == 2 && first.is_a?(Hir::HashSplat) && (kind = @keywords&.[](node))
             value = expr(first.value)
             here.call
             return checked(kernel(KEYWORD_COERCE.fetch(kind), value))
           end
-          if (words = immediate_words(node.pairs))
-            hash = checked(kernel("zr_hash_of", imm(words.size / 2), @f.symbol_value(@f.symbol(@l.word_table(words)))))
-            return node.frozen ? kernel("zr_literal_freeze", hash) : hash
-          end
-          unless node.pairs.any?(Hir::HashSplat)
-            hash = staged(node.pairs) do |argv|
-              here.call
-              checked(kernel("zr_hash_of", imm(node.pairs.size / 2), argv))
-            end
-            return node.frozen ? kernel("zr_literal_freeze", hash) : hash
+
+          parts = Literals.hash_parts(pairs)
+          hash = if parts.empty? then kernel("zr_hash_new")
+                 elsif parts.size == 1 && !first.is_a?(Hir::HashSplat)
+                   part_values(pairs) do |words, text|
+                     here.call unless text || Literals.table?(pairs)
+                     count = imm(pairs.size / 2)
+                     checked(text ? kernel("zr_hash_of_literals", count, words, text) : kernel("zr_hash_of", count, words))
+                   end
+                 else
+                   kept do |slot|
+                     at = value_offset(slot)
+                     made = -> { @f.fetch("i64", @rec, at) }
+                     @f.store(kernel("zr_hash_new"), @rec, at)
+                     parts.each { |part| @f.store(checked(hash_part(part, made, here)), @rec, at) }
+                     made.call
+                   end
+                 end
+          node.frozen ? kernel("zr_literal_freeze", hash) : hash
+        end
+
+        # Puts one part of a literal in the Hash that `made` reads.
+        #: (Array[Hir::node?] part, ^() -> String made, ^() -> void here) -> String
+        def hash_part(part, made, here)
+          first = part.first
+          if first.is_a?(Hir::HashSplat)
+            value = expr(first.value)
+            here.call
+            return kernel("zr_hash_update", made.call, value)
           end
 
-          # As prism_compile.c builds it: each run of pairs runs all its
-          # keys and values, then stores them; a `**value` merges in before
-          # the part after it runs.
-          slot = reserve(1)
-          at = value_offset(slot)
-          hash = -> { @f.fetch("i64", @rec, at) }
-          @f.store(kernel("zr_hash_new"), @rec, at)
-          parts = node.pairs.each_slice(2).slice_when { |(a, _), (b, _)| a.is_a?(Hir::HashSplat) || b.is_a?(Hir::HashSplat) }
-          parts.each do |run|
-            part = run.flatten(1)
-            if part.first.is_a?(Hir::HashSplat)
-              splat = expr(part.first.value)
-              here.call
-              @f.store(checked(kernel("zr_hash_update", hash.call, splat)), @rec, at)
-            else
-              staged(part) do |argv|
-                here.call
-                @f.store(checked(kernel("zr_hash_store_pairs", hash.call, imm(part.size / 2), argv)), @rec, at)
-              end
-            end
+          part_values(part) do |words, text|
+            here.call
+            count = imm(part.size / 2)
+            text ? kernel("zr_hash_store_literals", made.call, count, words, text) : kernel("zr_hash_store_pairs", made.call, count, words)
           end
-          made = hash.call
+        end
+
+        # Gives the block a record slot for the object that it makes, until
+        # it returns the object.
+        #: () { (Integer) -> String } -> String
+        def kept
+          slot = reserve(1)
+          made = yield slot
           release(slot)
           made
+        end
+
+        # Gives the block the address of the values of `part`: a table, or
+        # the slots that it runs them into. For a table with Strings it also
+        # gives the address of their bytes.
+        #: (Array[Hir::node?] part) { (String, String?) -> String } -> String
+        def part_values(part)
+          return staged(part) { |argv| yield argv, nil } unless Literals.table?(part)
+
+          words, text = @l.literal_table(part.map { |n| table_word(n) })
+          yield @f.symbol_value(@f.symbol(words)), text && @f.symbol_value(@f.symbol(text))
+        end
+
+        # The word of a literal in a table, or for a String its bytes and the
+        # word without their place.
+        #: (Hir::node? node) -> (Integer | Symbol | [String, Integer])
+        def table_word(node)
+          literal = node #: Hir::Literal | Hir::FrozenString
+          case (v = literal.value)
+          when Integer then (v << 1) | 1
+          when Float then flonum_word(v)
+          when nil then @l.const("QNIL")
+          when true then @l.const("QTRUE")
+          when false then @l.const("QFALSE")
+          when Symbol then v
+          else
+            word = @l.const("LITERAL_TEXT") | (ENCODING_INDEX.fetch(v.encoding) << @l.const("LITERAL_ENCODING_SHIFT")) |
+                   (v.bytesize << @l.const("LITERAL_BYTES_SHIFT"))
+            if literal.is_a?(Hir::Literal)
+              word |= @l.const("LITERAL_NEW") | ((@l.const(coderange(v)) / @l.const("FL_CR_7BIT")) << @l.const("LITERAL_CODERANGE_SHIFT"))
+              word |= @l.const("LITERAL_CHILLED") if literal.chilled && !@l.internal?
+            end
+            [v.b, word]
+          end #: Integer | Symbol | [String, Integer]
         end
 
         # A statement whose value is not used. A range literal there makes
@@ -329,34 +361,82 @@ module Zr
         # double does not fit.
         #: (Float v) -> Integer?
         def flonum_word(v)
+          return nil unless Literals.flonum?(v)
+
           b = [v].pack("E").unpack1("Q<") #: Integer
-          top = (b >> 60) & 7
-          word = if b.zero? then @l.const("FLONUM_ZERO")
-                 elsif b != 0x3000000000000000 && (top == 3 || top == 4)
-                   ((((b << 3) | (b >> 61)) & 0xFFFF_FFFF_FFFF_FFFE) | 2)
-                 end
-          word && [word].pack("Q<").unpack1("q<") #: Integer?
+          word = b.zero? ? @l.const("FLONUM_ZERO") : (((b << 3) | (b >> 61)) & 0xFFFF_FFFF_FFFF_FFFE) | 2
+          [word].pack("Q<").unpack1("q<") #: Integer
         end
 
-        # `"a#{b}c"`. The program never gets the literal parts between the
-        # embedded expressions: `zr_str_interp` (lib/zr/runtime/kernel/string.rb)
-        # reads their bytes and returns a new String. So each part is the
-        # shared frozen String of its bytes, not a new String on each run.
-        # This saves an allocation, a malloc and a copy per part.
+        # `"a#{b}c"`: the kernel joins the parts to a new String
+        # (lib/zr/runtime/kernel/interpolation.rb). The literal parts are in
+        # a table, and each other part has a record slot.
         #: (Hir::Interp node) -> String
         def interp(node)
-          staged(node.parts, evaluate: ->(part) { interp_part(part) }) do |argv|
-            checked(kernel("zr_str_interp", imm(node.parts.size), argv))
+          words, text = @l.literal_table(node.parts.map { |part| Literals.text?(part) ? table_word(part) : 0 })
+          values = node.parts.reject { |part| Literals.text?(part) }
+          # The kernel can make the text of the last value itself, because no
+          # part runs after it. But a frame shows the line of a `#{}` while a
+          # `to_s` runs, and the line of the string while the parts join.
+          last = values.last
+          last = nil unless last.is_a?(Hir::Embedded) && last.using.nil? && last.line == node.line
+          text_of = lambda do |part|
+            next shared_literal(part.value) if part.is_a?(Hir::Literal)
+
+            expr(part.equal?(last) ? part.value : part)
+          end
+          staged(values, evaluate: text_of) do |argv|
+            here = last || node
+            at_node(here) if @l.node_id(here) != 0
+            bytes = text ? @f.symbol_value(@f.symbol(text)) : imm(0)
+            checked(kernel("zr_str_interp", imm(node.parts.size), @f.symbol_value(@f.symbol(words)), bytes, imm(values.size), argv))
           end
         end
 
-        # A part of an interpolation: the shared String if it is a literal,
-        # else lowered as usual. The site keeps the String in its own word,
-        # as a frozen literal does.
-        #: (Hir::node node) -> String
-        def interp_part(node)
-          text = node.is_a?(Hir::Literal) ? node.value : nil
-          text.is_a?(String) ? shared_literal(text) : expr(node)
+        # `#{value}`: the text of the value. A String is its own, and any
+        # other value goes to the kernel (zr_interp_text).
+        #: (Hir::Embedded node) -> String
+        def embedded(node)
+          return refined_text(node) if node.using
+
+          v = expr(node.value)
+          cell = @f.label
+          kept = @f.label
+          other = @f.label
+          merge, (result,) = @f.block(["i64"]) #: [String, [String]]
+          @f.brif(cellp(v), cell, other)
+          switch(cell)
+          type = @f.band(header(v), imm(@l.const("T_MASK")))
+          @f.brif(@f.icmp("eq", type, imm(@l.const("T_STRING"))), kept, other)
+          switch(kept)
+          @f.jump(merge, [v])
+          switch(other)
+          at_node(node) if @l.node_id(node) != 0
+          @f.jump(merge, [checked(kernel("zr_interp_text", v))])
+          switch(merge)
+          result
+        end
+
+        # The same under refinements: a value that is not its own text gets
+        # `to_s` as a send, which looks for a refined one.
+        #: (Hir::Embedded node) -> String
+        def refined_text(node)
+          slot = reserve(1)
+          at = value_offset(slot)
+          @f.store(expr(node.value), @rec, at)
+          kept = @f.label
+          sent = @f.label
+          merge, (result,) = @f.block(["i64"]) #: [String, [String]]
+          v = @f.fetch("i64", @rec, at)
+          @f.brif(kernel("zr_interp_plain_p", v), kept, sent)
+          switch(kept)
+          @f.jump(merge, [v])
+          switch(sent)
+          said = call(any_receiver(@l.noted(Scope.text_send(node, slot), node)))
+          @f.jump(merge, [kernel("zr_obj_as_string_result", said, @f.fetch("i64", @rec, at))])
+          switch(merge)
+          release(slot)
+          result
         end
 
         # A C extension's require: it runs the extension's Init function,

@@ -1212,17 +1212,6 @@ module Zr::Kern
     zr_str_set_index(text, ENC_BINARY)
   end
 
-  # vm_objtostring under refinements: a String or a Symbol goes into an
-  # interpolation as it is, whatever `to_s` a refinement gives it. Any other
-  # part gets the refined `to_s`.
-  #: (value) -> bool
-  def zr_interp_plain_p(v)
-    if zr_symbol_p(v)
-      return true
-    end
-    !zr_special_p(v) && (zr_type(v) == T_STRING || zr_type(v) == T_SYMBOL)
-  end
-
   # rb_obj_as_string: returns a String unchanged, else the result of
   # `to_s`. When that is also not a String, it returns `v` as rb_any_to_s
   # writes it. Returns undef when `to_s` raised.
@@ -1233,6 +1222,13 @@ module Zr::Kern
     end
     s = zr_send(v, Machine.id(:to_s), 0, 0)
     return s if s == QUNDEF
+    zr_obj_as_string_result(s, v)
+  end
+
+  # The String `s` that `v.to_s` returned. When it is not a String, `v` as
+  # rb_any_to_s writes it.
+  #: (value, value) -> value
+  def zr_obj_as_string_result(s, v)
     if !zr_special_p(s) && (RBasic[s].flags & T_MASK) == T_STRING
       return s
     end

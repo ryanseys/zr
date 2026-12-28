@@ -276,10 +276,18 @@ module Zr::Kern
 
   #: (ptr, word) -> value
   def zr_str_new(bytes, len)
+    s = zr_str_room(len)
+    zr_copy_bytes(RString[s].ptr, bytes, len)
+    s
+  end
+
+  # A new String of `len` bytes, which the caller writes. The NUL after them
+  # is there.
+  #: (word) -> value
+  def zr_str_room(len)
     s = zr_alloc(T_STRING, zr_global(G_STRING), zr_str_cell_bytes(len))
     RBasic[s].flags = RBasic[s].flags | FL_STR_NEW
     zr_str_buf_new(s, len)
-    zr_memcpy(RString[s].ptr, bytes, len)
     Machine.store8(RString[s].ptr + len, 0, Machine.i8(0))
     RString[s].len = len
     s
@@ -865,8 +873,12 @@ module Zr::Kern
   # Whether each byte of `s` is below 0x80, by a scan that keeps nothing.
   #: (value) -> bool
   def zr_str_scan_ascii(s)
-    n = RString[s].len
-    p = RString[s].ptr
+    zr_ascii_p(RString[s].ptr, RString[s].len)
+  end
+
+  # Whether each of the `n` bytes at `p` is below 0x80.
+  #: (ptr, word) -> bool
+  def zr_ascii_p(p, n)
     i = 0
     # Eight bytes at a time: one of them has its high bit set, or none has.
     while i + 8 <= n && (Machine.load64(p + i, 0) & Machine.word(0x8080808080808080)) == 0
@@ -896,12 +908,12 @@ module Zr::Kern
     if zr_str_join_incompatible_p(recv, other)
       return zr_str_join_incompatible(recv, other)
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_str(b, recv)
-    zr_buf_str(b, other)
+    len = RString[recv].len
+    s = zr_str_room(len + RString[other].len)
+    zr_copy_bytes(RString[s].ptr, RString[recv].ptr, len)
+    zr_copy_bytes(RString[s].ptr + len, RString[other].ptr, RString[other].len)
     index = zr_str_join_index(recv, other)
-    s = zr_str_set_index(zr_buf_take(b), index)
+    zr_str_set_index(s, index)
     if zr_enc_ascii_compat_p(index)
       zr_str_set_coderange(s, zr_str_coderange_and(RBasic[recv].flags & FL_CR_MASK, RBasic[other].flags & FL_CR_MASK))
     end
@@ -2167,62 +2179,6 @@ module Zr::Kern
   #: (word) -> bool
   def zr_alnum_p(c)
     (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
-  end
-
-  # `"a#{b}c"`: joins the `to_s` of each piece. A `to_s` that returns no
-  # String falls back to the plain object form, as in CRuby. The result
-  # starts in the encoding of the first piece, and each piece joins it as
-  # rb_str_buf_append joins one: a non-ASCII piece changes a plain ASCII
-  # result to its own encoding, and two non-ASCII pieces in two encodings
-  # are an error. A result in US-ASCII takes the encoding of any piece that
-  # is not US-ASCII (rb_str_concat_literals).
-  #: (word, ptr) -> value
-  def zr_str_interp(argc, argv)
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    index = ENC_UTF8
-    i = 0
-    while i < argc
-      v = Machine.value(Machine.load64(argv + (i * 8), 0))
-      s = v
-      if zr_special_p(v) || zr_type(v) != T_STRING
-        s = zr_obj_as_string(v)
-        if s == QUNDEF
-          zr_buf_free(b)
-          return s
-        end
-      end
-      if zr_special_p(s) || zr_type(s) != T_STRING
-        s = zr_str_from_buf_obj_head(v)
-      end
-      piece = zr_str_encoding_index(s)
-      joined = piece
-      if i > 0
-        joined = index
-        # Whether the pieces so far are plain ASCII matters only for a
-        # piece in another encoding: the buffer's bytes say it then.
-        if piece != index && RString[s].len != 0
-          joined = zr_enc_append_str(index, zr_bytes_ascii_only_p(Buf[b].ptr, Buf[b].len), Buf[b].len, s)
-        end
-      end
-      if joined == ENC_NONE
-        return zr_str_join_incompatible(zr_str_set_index(zr_buf_take(b), index), s)
-      end
-      index = piece != ENC_USASCII && joined == ENC_USASCII ? piece : joined
-      zr_buf_str(b, s)
-      i += 1
-    end
-    zr_str_set_index(zr_buf_take(b), index)
-  end
-
-  # Returns the plain object form, `#<Class:0x...>`, as a String.
-  #: (value) -> value
-  def zr_str_from_buf_obj_head(v)
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_obj_head(b, v)
-    zr_buf_byte(b, 62)
-    zr_buf_take_at(b, ENC_BINARY)
   end
 
   # A String that a literal made in a file with no frozen_string_literal

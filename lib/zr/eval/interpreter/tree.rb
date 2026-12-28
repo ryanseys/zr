@@ -224,6 +224,7 @@ module Zr
           when Hir::KwSplatElement then kwsplat_element(node, ctx)
           when Hir::RangeLit then ::Range.new(walk(node.low, ctx), walk(node.high, ctx), node.exclusive)
           when Hir::Interp then interp(node, ctx)
+          when Hir::Embedded then embedded(node, ctx)
           when Hir::RegexpLit then regexp(node)
           when Hir::IvarRead then ctx.self_.instance_variable_get(node.name)
           when Hir::IvarWrite then ivar_write(node, ctx)
@@ -495,19 +496,37 @@ module Zr
         #: (Array[Hir::node?] pairs, Ctx ctx) -> Hash[value, value]
         def hash_lit(pairs, ctx)
           out = {} #: Hash[value, value]
+          run = [] #: Array[value]
           i = 0
           while i < pairs.size
             key = pairs[i]
             if key.is_a?(Hir::HashSplat)
+              run = store_pairs(out, run)
               spread = walk(key.value, ctx)
               out.update(spread.to_hash) unless spread.nil?
-              i += 2
             else
-              out[walk(key, ctx)] = walk(pairs[i + 1], ctx)
-              i += 2
+              run << walk(key, ctx) << walk(pairs[i + 1], ctx)
+              run = store_pairs(out, run) if run.size == PART
             end
+            i += 2
           end
+          store_pairs(out, run)
           out
+        end
+
+        # The most values that run before their pairs go into a Hash, whose
+        # keys' own `hash` runs then (`Lower::Literals`).
+        PART = 256
+
+        # Puts the pairs of `run` in `out`, and gives a new run.
+        #: (Hash[value, value] out, Array[value] run) -> Array[value]
+        def store_pairs(out, run)
+          i = 0
+          while i < run.size
+            out[run[i]] = run[i + 1]
+            i += 2
+          end
+          []
         end
 
         # `[**h]`: the pairs as one Array element, or no element when the
@@ -517,20 +536,28 @@ module Zr
           h.empty? ? [] : [h]
         end
 
+        # The parts joined, as rb_str_concat_literals joins them: text in
+        # US-ASCII takes any other encoding of a part.
+        #: (Hir::Interp node, Ctx ctx) -> String
         def interp(node, ctx)
-          out = +""
-          node.parts.each do |part|
-            value = walk(part, ctx)
-            out << (value.is_a?(::String) ? value : stringify(value))
+          texts = node.parts.map { |part| part.is_a?(Hir::Literal) ? part.value : walk(part, ctx) }
+          texts.drop(1).each_with_object(::String.new(texts.first)) do |text, out|
+            out << text
+            out.force_encoding(text.encoding) if out.encoding == ::Encoding::US_ASCII
           end
-          out
         end
 
-        # The text of `"#{x}"`: `to_s`, or `inspect` when `to_s` does not
-        # return a String, as CRuby's rb_obj_as_string does.
-        def stringify(value)
-          said = value.to_s
-          said.is_a?(::String) ? said : value.inspect
+        # The text of `#{value}`: a String is its own, and any other value
+        # gets `to_s`, private or not. If that gives no String, the text is
+        # the plain form of the object (rb_obj_as_string_result).
+        #: (Hir::Embedded node, Ctx ctx) -> String
+        def embedded(node, ctx)
+          refuse(node, "a call under a refinement") if node.using
+          value = walk(node.value, ctx)
+          return value if ::String === value
+
+          said = call(value, :to_s, [], nil, nil, private: true, at: frame_at(ctx, node.line))
+          ::String === said ? said : ::Kernel.instance_method(:to_s).bind_call(value)
         end
 
         # Constants. The lookup is the kernel's, so a name in the string
@@ -601,7 +628,6 @@ module Zr
           return World.nesting(ctx.cref) if node.name == :nesting && recv.equal?(::Module) && node.args.empty? && node.block.nil?
           cover_safe(node, recv) if node.covers
           return nil if node.safe && recv.nil?
-          return recv if node.interp && (String === recv || Symbol === recv)
 
           World.vm_stack_args(node.args.size) if node.args.size > MANY_ARGS
           args = elements(node.args, ctx)

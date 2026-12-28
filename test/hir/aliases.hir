@@ -17,8 +17,9 @@
           (send to_sym
             (interp
               (str "say_")
-              (seq
-                (int 1))))
+              (embedded
+                (seq
+                  (int 1)))))
           (sym :greet))
         (def farewell () locals ()
           (seq

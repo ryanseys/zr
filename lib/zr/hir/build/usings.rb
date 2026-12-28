@@ -73,8 +73,8 @@ module Zr
       #: () -> Integer?
       def entry_using = (using = @using).is_a?(Integer) ? using : nil
 
-      # Gives each send, super, operator write and `case` in `node` that
-      # has no activation the one in force (`@using`).
+      # Gives each send, super, operator write, `case` and `#{}` in `node`
+      # that has no activation the one in force (`@using`).
       # `seen` holds each node that the walk visited, by identity.
       #: (untyped node, Hash[untyped, bool] seen) -> void
       def mark_using(node, seen)
@@ -83,7 +83,7 @@ module Zr
         if node.is_a?(Node)
           seen[node] = true
           case node
-          when Send, Super, AttrOpAssign, IndexOpAssign, Case then node.using ||= @using
+          when Send, Super, AttrOpAssign, IndexOpAssign, Case, Embedded then node.using ||= @using
           end
         end
         Hir.each_child(node) { |child| mark_using(child, seen) }

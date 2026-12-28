@@ -210,7 +210,7 @@ module Zr
         # through `direct_operator`.
         #: (Hir::node? node) -> bool
         def unboxable?(node)
-          node.is_a?(Hir::Send) && !node.safe && !node.interp && FLOAT_OPS.key?(node.name) &&
+          node.is_a?(Hir::Send) && !node.safe && FLOAT_OPS.key?(node.name) &&
             !FLOAT_OPS.fetch(node.name).first.is_a?(String) && float_path?(node) && !primitive?(node) &&
             direct_operands?(node, node.recv || Hir::SelfRef.new(node.line))
         end

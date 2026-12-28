@@ -70,6 +70,7 @@ module Zr
             when Hir::HashLit then hash(node, s)
             when Hir::RangeLit then range(node, s)
             when Hir::Interp then interp(node, s)
+            when Hir::Embedded then embedded(node, s)
             when Hir::IvarRead then ivar_read(node, s)
             when Hir::IvarWrite then ivar_write(node, s)
             when Hir::GvarRead then gvar_read(node, s)
@@ -331,7 +332,30 @@ module Zr
             end
             lambda do |f|
               values = parts.map { |part| part.call(f) }
-              slots(f) { check(@kern.zr_str_interp(values.size, argv(f, values))) }
+              slots(f) { check(@kern.zr_str_interp(values.size, 0, 0, values.size, argv(f, values))) }
+            end
+          end
+
+          # `#{value}` (`Expressions#embedded`): under refinements, a value
+          # that is not its own text gets a send of `to_s`.
+          def embedded(node, s)
+            value = code(node.value, s)
+            word = line_word(node, s)
+            unless node.using
+              return lambda do |f|
+                v = value.call(f)
+                line!(f, word)
+                check(@kern.zr_interp_text(v))
+              end
+            end
+
+            v = nil #: Integer?
+            send = Hir::Send.of(node.value, :to_s, [], node.line, using: node.using)
+            @funcalls[send] = true
+            said = send_node(send, s, ->(_) { v })
+            lambda do |f|
+              held = v = value.call(f)
+              @kern.zr_interp_plain_p(held) ? held : @kern.zr_obj_as_string_result(said.call(f), held)
             end
           end
 

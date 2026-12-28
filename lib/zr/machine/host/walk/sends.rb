@@ -121,9 +121,8 @@ module Zr
             ruby2_out = %i[call yield].include?(node.name) ? :zr_kw_ruby2_out_yield : :zr_kw_ruby2_out
             safe = node.safe
             covers = node.covers
-            interp = node.interp
             write = node.write
-            unless splat || kwargs || node.block || safe || interp || write
+            unless splat || kwargs || node.block || safe || write
               # Most sends: positional arguments only.
               return lambda do |f|
                 r = recv.call(f)
@@ -158,7 +157,6 @@ module Zr
                 @kern.zr_coverage_branch((r == @qnil ? covers.last : covers.first).id) if covers
                 next @qnil if r == @qnil
               end
-              next r if interp && @kern.zr_interp_plain_p(r)
 
               if splat
                 list = splat.call(f)

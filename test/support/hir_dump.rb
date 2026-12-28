@@ -124,6 +124,10 @@ module Zr
           lines << "#{pad}(interp"
           n.parts.each { |e| node(e, depth + 1, lines) }
           lines[-1] += ")"
+        when Embedded
+          lines << "#{pad}(embedded"
+          node(n.value, depth + 1, lines)
+          lines[-1] += ")"
         when ArrayLit
           lines << "#{pad}(array#{" frozen" if n.frozen}"
           n.elements.each { |e| node(e, depth + 1, lines) }

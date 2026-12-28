@@ -287,8 +287,16 @@ module Zr
 
             stop = @idom[name]
             mask = 0
+            # The ways from more than two blocks can have a part in common.
+            # A block that thousands of calls can jump to has long ones.
+            seen = from.size > 2 ? {} : nil #: Hash[String, true]?
             from.each do |p|
               while p != stop
+                if seen
+                  break if seen.key?(p)
+
+                  seen[p] = true
+                end
                 mask |= set.fetch(p, 0)
                 break if (want & ~mask).zero?
 

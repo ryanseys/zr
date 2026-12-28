@@ -44,6 +44,12 @@ can change the command line or the environment variables.
 - zr compiles the library files of a program at the same time on all
   CPUs, and the functions of a large file too. The first build of a program
   with many libraries takes less than half the time on four CPUs.
+- An Array or Hash literal of numbers, symbols and Strings is a table in
+  the binary, and one call makes the object from it. It was code for each
+  element. A file with a very long literal compiles in less than a second,
+  where it took minutes, and the binary is smaller.
+- `"a#{b}c"` makes its String with one allocation of the right size, and
+  its literal parts are no objects of their own.
 - A method call takes less time. A call site compares one word to know
   that its method is still the right one, because a change of a method
   empties the caches. A method that calls nothing writes no frame record,
@@ -101,6 +107,8 @@ can change the command line or the environment variables.
   more than two collections.
 - `GC::Profiler.raw_data` could give wrong rows, or crash, when a
   collection ran while it made them.
+- `"#{a}#{b}"` turns `a` to text before it runs `b`, as ruby does, and a
+  caller's line in `to_s` is the line of the `#{`. zr ran all parts first.
 - `to_sym` makes a Symbol of broken US-ASCII, UTF-16 and UTF-32 text, as
   ruby does, and its error for other broken text has the encoding's name.
 - `Integer#upto` and `Integer#downto` go on past the last 62-bit number,

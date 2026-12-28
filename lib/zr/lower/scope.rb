@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../hir"
+require_relative "literals"
 
 module Zr
   class Lower
@@ -60,6 +61,11 @@ module Zr
         end
       end
 
+      # The send that gives the text of `#{value}` under refinements, for a
+      # value in record slot `slot`.
+      #: (Hir::Embedded node, Integer slot) -> Hir::Send
+      def text_send(node, slot) = Hir::Send.of(Hir::Slot.new(slot, node.line), :to_s, [], node.line, using: node.using)
+
       # Whether a constant write keeps its scope in a slot while its value
       # runs: a scope that only an expression holds (`m::Z = v`). A
       # constant, `self` or a core class stays alive without one.
@@ -77,9 +83,8 @@ module Zr
         case node
         when Hir::Seq then node.stmts.map { |s| staging(s, base) }.max || base
         when Hir::Send
-          # A safe call or an interpolated part's `to_s` keeps its receiver,
-          # and a `new` its new object.
-          extra = keyword_slots(node.kwargs) + (node.safe || node.interp ? 1 : 0) + (node.name == :new ? 1 : 0)
+          # A safe call keeps its receiver, and a `new` its new object.
+          extra = keyword_slots(node.kwargs) + (node.safe ? 1 : 0) + (node.name == :new ? 1 : 0)
           # A spread call keeps the spread stack's mark too.
           top = base + (spread?(node.args) ? 3 : 1 + node.args.size) + extra
           # An inline iterator keeps its block's locals and its index
@@ -102,13 +107,15 @@ module Zr
           # keeps the spread stack's mark too.
           parts = node.args + keyword_parts(node.kwargs)
           spread?(parts) ? [base + 2, *parts.map { |p| staging(p, base + 2) }].max : row(parts, base)
-        when Hir::ArrayLit then spread?(node.elements) ? gathered(node.elements, base) : row(node.elements, base)
-        when Hir::HashLit then spread?(node.pairs) ? spread_pairs(node.pairs, base) : row(node.pairs, base)
+        when Hir::ArrayLit then spread?(node.elements) ? gathered(node.elements, base) : literal(Literals.array_parts(node.elements), base)
+        when Hir::HashLit then literal(Literals.hash_parts(node.pairs), base)
         when Hir::AliasValue then row([node.new_name, node.old_name], base)
         when Hir::UndefValue then row(node.names, base)
         when Hir::RegexpOnce then staging(node.value, base)
         when Hir::RangeLit then row([node.low, node.high], base)
-        when Hir::Interp then row(node.parts, base)
+        when Hir::Interp then row(node.parts.reject { |part| Literals.text?(part) }, base)
+        when Hir::Embedded
+          node.using ? [staging(node.value, base + 1), staging(text_send(node, base), base + 1)].max : staging(node.value, base)
         when Hir::Assign, Hir::IvarWrite, Hir::GvarWrite, Hir::CvarWrite then staging(node.value, base)
         when Hir::IvarRun then row(node.writes.filter_map { |w| w.value unless Function::Ivars.leaf?(w.value) }, base)
         when Hir::ConstWrite
@@ -201,17 +208,21 @@ module Zr
         [base + 1, *parts.map { |p| staging(p, base + 1) }].max #: Integer
       end
 
-      # A hash literal with a `**`: the hash in one slot, each run of
-      # plain pairs staged in the slots above it, and each spread
-      # evaluated there.
-      #: (Array[untyped] pairs, Integer base) -> Integer
-      def spread_pairs(pairs, base)
-        runs = pairs.each_slice(2).slice_when { |(a, _), (b, _)| a.is_a?(Hir::HashSplat) || b.is_a?(Hir::HashSplat) }
-        tops = runs.map do |run|
-          key = run.first.first
-          key.is_a?(Hir::HashSplat) ? staging(key.value, base + 1) : row(run.flatten(1), base + 1)
+      # An Array or Hash literal that goes in in `parts` (`Literals`): the
+      # object in one slot if it has more than one part or a `**`, and
+      # above it the values of a part. A table has none of its values in
+      # slots.
+      #: (Array[Array[untyped]] parts, Integer base) -> Integer
+      def literal(parts, base)
+        top = parts.size > 1 || parts[0]&.first.is_a?(Hir::HashSplat) ? base + 1 : base
+        needs = parts.map do |part|
+          first = part.first
+          if first.is_a?(Hir::HashSplat) then staging(first.value, top)
+          elsif Literals.table?(part) then top
+          else row(part, top)
+          end
         end
-        [base + 1, *tops].max #: Integer
+        [top, *needs].max #: Integer
       end
 
       #: (Array[Hir::node?] parts) -> bool

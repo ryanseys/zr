@@ -165,9 +165,8 @@ module Zr
     # refinement is active.
     # `covers` is a safe call's two branches, `[then, else]`, which
     # Coverage counts for a non-nil and a nil receiver. It is nil for all
-    # other calls. `interp` marks the `to_s` of an interpolated part under
-    # refinements, which a String or a Symbol does not get.
-    Send = Node.new(:recv, :name, :args, :line, :vcall, :opt, :block, :kwargs, :safe, :write, :using, :covers, :interp)
+    # other calls.
+    Send = Node.new(:recv, :name, :args, :line, :vcall, :opt, :block, :kwargs, :safe, :write, :using, :covers)
 
     # The methods of the nodes are in reopened classes, not in the block
     # of `Node.new`, so that the type check (sig/zr/hir/node.rbs) sees them
@@ -181,8 +180,8 @@ module Zr
       # hold a value when present (`block`, `kwargs`, `using`, `covers`)
       # default `nil`.
       def self.of(recv, name, args, line, vcall: false, opt: false, block: nil, kwargs: nil, safe: false, write: nil, using: nil,
-                  covers: nil, interp: false)
-        new(recv, name, args, line, vcall, opt, block, kwargs, safe, write, using, covers, interp)
+                  covers: nil)
+        new(recv, name, args, line, vcall, opt, block, kwargs, safe, write, using, covers)
       end
     end
 
@@ -526,8 +525,13 @@ module Zr
     # `low..high` / `low...high`. A missing bound is nil. `static` if both
     # ends are Integer or nil literals: one frozen Range for the site.
     RangeLit = Node.new(:low, :high, :exclusive, :line, :static)
-    # `"a#{b}c"`: literal and expression parts in order.
+    # `"a#{b}c"`: the parts in order. A part is a String literal, an
+    # Embedded, or another node whose value is always a String.
     Interp = Node.new(:parts, :line)
+    # `#{value}` in a string: the text of the value, which ruby makes
+    # before it runs the next part (objtostring, anytostring). `line` is
+    # the line of the `#{`, and `using` is as in a Send.
+    Embedded = Node.new(:value, :line, :using)
     # `/#{x}/o`: the interpolated regexp that its site keeps after the
     # first run.
     RegexpOnce = Node.new(:value, :line)
