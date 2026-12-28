@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "grid"
 require_relative "homes"
 require_relative "ranges"
 require_relative "../../ir/passes/dce"
@@ -32,14 +33,23 @@ module Zr
       class Split
         # @rbs @f: IR::Function
         # @rbs @pools: Pools
-        # @rbs @near: ^(Integer, Integer) -> bool
         # @rbs @short: ^(Integer) -> bool
+        # @rbs @symbols: bool
         # @rbs @frequency: IR::Frequency
+        # @rbs @uses: Hash[String, Integer]
         # @rbs @tracks: Hash[String, Track]
-        # @rbs @calls: Hash[String, Integer]
+        # @rbs @reads: Array[untyped]
+        # @rbs @block_of: Hash[String, String]
+        # @rbs @again: Hash[String, IR::Inst]
+        # @rbs @const: Hash[String, true]
+        # @rbs @last: Hash[String, IR::Inst]
         # @rbs @starts: Hash[String, Integer]
         # @rbs @ends: Hash[String, Integer]
+        # @rbs @regions: Integer
         # @rbs @lifts: Hash[String, Array[String]]
+        # @rbs @added: Hash[String, Array[Site]]
+        # @rbs @addresses: Hash[String, IR::Inst]
+        # @rbs @types: Hash[String, String?]?
         # @rbs @homes: Homes?
 
         # One value that this pass follows. `home` is the block that defines
@@ -61,52 +71,39 @@ module Zr
             @sites = {}
             @cost = 0.0
           end
-
-          # The places that this pass adds.
-          #: () -> Array[Site]
-          def added = @sites.each_value.flat_map { |all| all.select(&:uses) }
         end
 
-        # A place where a value is in a register: the definition (`uses` is
-        # nil), or a new one, in `block` just before the instruction `before`
-        # or, when it is nil, before the terminator. `inst` makes it, and
-        # `uses` are the instructions that read it. `word` is the offset of a
-        # word of the record that holds the value there, or nil.
+        # A new place where a value is in a register: in `block`, just before
+        # the instruction `before` or, when it is nil, before the terminator.
+        # `inst` makes it, and `uses` are the instructions that read it.
+        # `word` is the offset of a word of the record that holds the value
+        # there, or nil.
         # @rbs skip -- in sig/zr/backend/native/split.rbs
         Site = Struct.new(:block, :before, :uses, :word, :inst)
 
-        # The operand of a load and of a store that is its address.
-        ADDRESS_AT = { load: 0, store: 1 }.freeze #: Hash[IR::op, Integer]
         # The instructions that give the same address each time.
         ADDRESSES = %i[symbol_value stack_addr func_addr].freeze #: Array[IR::op]
         # The longest chain of instructions that this pass makes again.
         DEPTH = 3
+        # The region of a value that each region makes for itself.
+        NONE = -1
 
-        # `near` tells whether one load or store encodes an offset for a
-        # width, and `short` whether one instruction makes a constant.
-        # `symbols` is whether the address of a symbol is worth a register:
-        # if not, the backend makes it at each read.
+        # `short` tells whether one instruction makes a constant. `symbols`
+        # is whether the address of a symbol is worth a register: if not, the
+        # backend makes it at each read.
         # @rbs f: IR::Function
         # @rbs pools: Pools
         # @rbs frequency: IR::Frequency
-        # @rbs near: ^(Integer, Integer) -> bool
         # @rbs short: ^(Integer) -> bool
         # @rbs symbols: bool
         # @rbs return: IR::Function
-        def self.run(f, pools, frequency, near:, short:, symbols: true) = new(f, pools, frequency, near, short, symbols).run
+        def self.run(f, pools, frequency, short:, symbols: true) = new(f, pools, frequency, short, symbols).run
 
-        # @rbs f: IR::Function
-        # @rbs pools: Pools
-        # @rbs frequency: IR::Frequency
-        # @rbs near: ^(Integer, Integer) -> bool
-        # @rbs short: ^(Integer) -> bool
-        # @rbs symbols: bool
-        # @rbs return: void
-        def initialize(f, pools, frequency, near, short, symbols)
+        #: (IR::Function f, Pools pools, IR::Frequency frequency, ^(Integer) -> bool short, bool symbols) -> void
+        def initialize(f, pools, frequency, short, symbols)
           @f = f
           @pools = pools
           @frequency = frequency
-          @near = near
           @short = short
           @symbols = symbols
           @tracks = {}
@@ -116,154 +113,18 @@ module Zr
         def run
           return @f if @f.analysis.rpo.size != @f.blocks.size
 
-          survey
-          fold_addresses
-          follow_made
-          loaded = follow_loaded
-          return @f if @tracks.empty?
-
-          @homes = Homes.of(@f, loaded.map(&:name))
           number_regions
+          survey
+          return @f if @reads.empty?
+
+          follow
           place
-          kept = keep(loaded)
-          kept.each { |t| @tracks.delete(t.name) }
-          rewrite
-          prune
-          IR::Passes::DCE.run(@f)
+          keep.each { |t| @tracks.delete(t.name) }
+          rewrite unless @tracks.empty?
+          @f
         end
 
         private
-
-        # Finds the calls, the definitions and the number of reads of each
-        # value, and the constants and the addresses.
-        #: () -> void
-        def survey
-          @def_of = {} #: Hash[String, IR::Inst]
-          @block_of = {} #: Hash[String, String]
-          @const = {} #: Hash[String, Integer]
-          @reads = Hash.new(0) #: Hash[String, Integer]
-          @sums = [] #: Array[IR::Inst]
-          @calling = {} #: Hash[String, bool]
-          @f.blocks.each do |b|
-            b.params.each { |v, _| @block_of[v] = b.name }
-            b.insts.each do |i|
-              case i.op
-              when :iconst then @const[i.results[0]] = i.args[0]
-              when :iadd then @sums << i
-              when :call, :call_indirect then @calling[b.name] = true
-              end
-              i.args.each { |a| @reads[a] += 1 if IR.value?(a) }
-              i.targets&.each { |_, args| args.each { |a| @reads[a] += 1 } }
-              i.results.each do |v|
-                @def_of[v] = i
-                @block_of[v] = b.name
-              end
-            end
-          end
-        end
-
-        # A load or store through a base plus a constant takes the base and
-        # adds the constant to its own offset, when nothing else reads the
-        # sum and the instruction encodes the offset. The sum is then dead,
-        # and the base is what the next steps follow.
-        #: () -> void
-        def fold_addresses
-          return if @sums.empty?
-
-          sums = {} #: Hash[String, [String, Integer]]
-          @sums.each do |i|
-            a, b = i.args
-            a, b = b, a if @const.key?(a)
-            next if @const.key?(a) || !@const.key?(b) || i.type == "i32" || i.type == "i8"
-
-            k = @const.fetch(b)
-            sums[i.results[0]] = [a, k >= 1 << 63 ? k - (1 << 64) : k]
-          end
-          return if sums.empty?
-
-          accesses = {} #: Hash[String, Array[[IR::Inst, Integer]]]
-          @f.blocks.each do |b|
-            b.insts.each do |i|
-              at = ADDRESS_AT[i.op] or next
-              (accesses[i.args[at]] ||= []) << [i, at] if sums.key?(i.args[at])
-            end
-          end
-          # The last sum of a chain goes first, because it can free its base.
-          sums.reverse_each do |v, (base, k)|
-            through = accesses[v] or next
-            next if through.size != @reads[v]
-            next unless through.all? { |i, _| @near.call(i.offset + k, IR::Types::WIDTH.fetch(i.type || "i64")) }
-
-            through.each do |i, at|
-              i.args[at] = base
-              i.offset += k
-              (accesses[base] ||= []) << [i, at] if sums.key?(base)
-            end
-            @reads[base] += through.size - 1
-            @reads[v] = 0
-          end
-          @f.changed!(:insts)
-        end
-
-        # The values to make again in each region: a constant that takes
-        # more than one instruction and an address, when more than one
-        # instruction reads it. With one read, the backend makes it there.
-        #: () -> void
-        def follow_made
-          @def_of.each do |v, i|
-            next if i.op != :iconst && (i.op != :symbol_value || !@symbols)
-            next if @reads[v] < 2 && i.type != "f64"
-            next if i.op == :iconst && i.type != "f64" && (i.type != "i64" || @short.call(i.args[0]))
-
-            follow(v, i)
-          end
-        end
-
-        #: (String v, IR::Inst? made) -> Track
-        def follow(v, made) = @tracks[v] = Track.new(v, @block_of.fetch(v), made)
-
-        # The values that are live across a call, but for the ones above.
-        # An address that is a sum is also made again.
-        #: () -> Array[Track]
-        def follow_loaded
-          return [] if @calling.none? { |name, _| !@frequency.cold?(name) }
-
-          skip = @def_of.filter_map { |v, i| v if i.op == :iconst || i.op == :symbol_value || i.op == :stack_addr }.to_set
-          @ranges = Ranges.new(@f, @frequency, skip: skip)
-          loaded = [] #: Array[Track]
-          @ranges.names.each_with_index do |v, n|
-            next unless @ranges.hot[n]
-
-            made = @def_of[v]
-            made = nil unless made && again?(made, DEPTH)
-            t = follow(v, made)
-            loaded << t unless made
-          end
-          loaded
-        end
-
-        # Whether `i` gives the same value at each place, and costs no more
-        # than a load: the address of a symbol, a slot or a function, one
-        # plus a constant, or a load of a word that does not change.
-        #: (IR::Inst i, Integer depth) -> bool
-        def again?(i, depth)
-          return true if ADDRESSES.include?(i.op)
-          return false if depth.zero?
-
-          case i.op
-          when :iadd
-            a, b = i.args
-            a, b = b, a if @const.key?(a)
-            return false unless @const.key?(b)
-          when :load
-            return false unless i.region == :fixed
-
-            a = i.args[0]
-          else return false
-          end
-          from = @def_of[a]
-          from ? again?(from, depth - 1) : false
-        end
 
         # Gives a number to the region at the start and at the end of each
         # block, and finds the blocks before the loops with no call.
@@ -272,22 +133,35 @@ module Zr
           idom = @f.analysis.idom
           quiet = {} #: Hash[String, bool]
           open = {} #: Hash[String, bool]
-          calls = @calling.reject { |name, _| @frequency.cold?(name) }
+          @last = {}
+          @f.blocks.each do |b|
+            at = b.insts.rindex { |i| i.op == :call || i.op == :call_indirect }
+            @last[b.name] = b.insts[at] if at && !@frequency.cold?(b.name)
+          end
           still = {} #: Hash[String, bool]
-          @f.analysis.loops.each { |l| still[l.header] = l.body.none? { |name| calls.key?(name) } }
+          @f.analysis.loops.each { |l| still[l.header] = l.body.none? { |name| @last.key?(name) } }
           @starts = {}
           @ends = {}
           count = 0
           @f.analysis.rpo.each do |b|
             name = b.name
             open[name] = open?(name, idom, quiet, still)
-            quiet[name] = open.fetch(name) && !calls.key?(name)
+            quiet[name] = open.fetch(name) && !@last.key?(name)
             up = idom[name]
             @starts[name] = open.fetch(name) && up ? @ends.fetch(up) : (count += 1)
-            @ends[name] = calls.key?(name) ? (count += 1) : @starts.fetch(name)
+            @ends[name] = @last.key?(name) ? (count += 1) : @starts.fetch(name)
           end
           @regions = count
+          lift(idom, still, open)
+        end
+
+        # For each block, the blocks before the loops with no call that
+        # contain it, the innermost loop first.
+        #: (Hash[String, String?] idom, Hash[String, bool] still, Hash[String, bool] open) -> void
+        def lift(idom, still, open)
           @lifts = {}
+          return if still.none? { |_, quiet| quiet }
+
           @f.blocks.each do |b|
             into = [] #: Array[String]
             l = @frequency.loop_of(b.name)
@@ -320,63 +194,152 @@ module Zr
           end
         end
 
-        # Walks the blocks in dominator order, and gives each read of a
-        # value that this pass follows its place.
+        # Finds the reads that need a place (`@reads`: the value, the block,
+        # the instruction, its index and the region): a read in another
+        # region than the one of the definition, which is a read after a
+        # call, and each read of a value that a region makes for itself.
         #: () -> void
-        def place
-          @added = {} #: Hash[String, Array[Site]]
-          homes = @homes
+        def survey
+          @uses = @f.analysis.uses
+          @block_of = {}
+          @again = {}
+          @const = {}
+          @reads = []
+          region_of = {} #: Hash[untyped, Integer]
           @f.analysis.rpo.each do |b|
             name = b.name
             region = @starts.fetch(name)
-            cold = @frequency.cold?(name)
-            marks = homes ? homes.start(name) : 0
-            events = homes&.events(name)
-            e = 0
-            last = last_call(b) unless cold
-            b.params.each { |v, _| (t = @tracks[v]) && t.sites[region] = [Site.new(name)] }
+            last = @last[name]
+            b.params.each do |v, _|
+              region_of[v] = region
+              @block_of[v] = name
+            end
+            at = 0
             b.insts.each do |i|
-              i.args.each { |a| (t = @tracks[a]) && use(t, name, i, i, region, marks) }
-              i.targets&.each { |_, args| args.each { |a| (t = @tracks[a]) && use(t, name, i, i, region, marks) } }
-              if homes && events && e < events.size && events[e][1].equal?(i)
-                marks = homes.step(marks, events[e])
-                e += 1
-              end
+              i.args.each { |a| (from = region_of[a]) && from != region && @reads.push(a, name, i, at, region) }
+              i.targets&.each { |_, args| args.each { |a| (from = region_of[a]) && from != region && @reads.push(a, name, i, at, region) } }
               if last && (i.op == :call || i.op == :call_indirect)
                 # The last call of the block opens the region of its end.
                 region = i.equal?(last) ? @ends.fetch(name) : (@regions += 1)
               end
               i.results.each do |v|
-                t = @tracks[v]
-                t.sites[region] = [Site.new(name)] if t && t.made.nil?
+                from = region_after(i, v, region) or next
+                region_of[v] = from
+                @block_of[v] = name
               end
+              at += 1
             end
           end
         end
 
-        #: (IR::Block b) -> IR::Inst?
-        def last_call(b)
-          b.insts.reverse_each { |i| return i if i.op == :call || i.op == :call_indirect }
-          nil
+        # The region of the result `v` of `i`, or nil when the backend makes
+        # it at each read: a short constant, and the address of a slot. With
+        # one read, it makes a constant or an address there too.
+        #: (IR::Inst i, String v, Integer region) -> Integer?
+        def region_after(i, v, region)
+          case i.op
+          when :iconst
+            @const[v] = true
+            @again[v] = i
+            return NONE if i.type == "f64"
+
+            NONE if i.type == "i64" && @uses.fetch(v, 0) > 1 && !@short.call(i.args[0])
+          when :symbol_value
+            @again[v] = i
+            NONE if @symbols && @uses.fetch(v, 0) > 1
+          when :stack_addr
+            @again[v] = i
+            nil
+          when :iadd, :func_addr
+            @again[v] = i
+            region
+          when :load
+            @again[v] = i if i.region == :fixed
+            region
+          else region
+          end
         end
 
-        # The instruction `reader` reads `t` in `region`, at the instruction
-        # `at` of `block`.
+        # Makes the tracks of the values of these reads.
+        #: () -> void
+        def follow
+          loaded = [] #: Array[String]
+          k = 0
+          while k < @reads.size
+            v = @reads[k]
+            unless @tracks.key?(v)
+              made = @again[v]
+              made = nil unless made && again?(made, DEPTH)
+              track(v, made)
+              loaded << v unless made
+            end
+            k += 5
+          end
+          @homes = Homes.of(@f, loaded)
+        end
+
+        #: (String v, IR::Inst? made) -> Track
+        def track(v, made) = @tracks[v] = Track.new(v, @block_of[v] || @f.entry_block.name, made)
+
+        # Whether `i` gives the same value at each place, and costs no more
+        # than a load: a constant, the address of a symbol, a slot or a
+        # function, one plus a constant, or a load of a word that does not
+        # change.
+        #: (IR::Inst i, Integer depth) -> bool
+        def again?(i, depth)
+          return true if i.op == :iconst || ADDRESSES.include?(i.op)
+          return false if depth.zero?
+
+          a, b = i.args
+          if i.op == :iadd
+            a, b = b, a if @const.key?(a)
+            return false unless @const.key?(b)
+          end
+          from = @again[a]
+          from && from.op != :iconst ? again?(from, depth - 1) : false
+        end
+
+        # Gives each of these reads its place. They come in dominator order,
+        # so a place that a read can use is there before the read.
+        #: () -> void
+        def place
+          @added = {}
+          homes = @homes
+          block = nil #: String?
+          events = nil #: Array[untyped]?
+          marks = e = k = 0
+          while k < @reads.size
+            v, name, i, at, region = @reads[k, 5]
+            k += 5
+            if homes
+              unless name.equal?(block)
+                block = name
+                events = homes.events(name)
+                marks = homes.start(name)
+                e = 0
+              end
+              while events && (event = events[e]) && event[4] < at
+                marks = homes.step(marks, event)
+                e += 1
+              end
+            end
+            find(@tracks.fetch(v), name, i, region, marks).uses << i
+          end
+        end
+
+        # The place of `t` for a read in `region`, at the instruction `at` of
+        # `block`: one that dominates it, or a new one.
         # @rbs t: Track
         # @rbs block: String
         # @rbs at: IR::Inst?
-        # @rbs reader: IR::Inst
         # @rbs region: Integer
         # @rbs marks: Integer
-        # @rbs return: void
-        def use(t, block, at, reader, region, marks)
+        # @rbs return: Site
+        def find(t, block, at, region, marks)
           sites = t.sites[region] ||= []
           site = sites.find { |s| s.block == block || @f.analysis.dominates?(s.block, block) }
-          unless site
-            site = make(t, block, at, region, marks)
-            sites << site
-          end
-          site.uses << reader if site.uses
+          sites << (site = make(t, block, at, region, marks)) unless site
+          site
         end
 
         # A new place for `t`, just before `at`, or before the loops with no
@@ -399,7 +362,7 @@ module Zr
           site = Site.new(block, at, [])
           if (made = t.made)
             i = IR::Inst.new(made.op, type: made.type, args: made.args.dup, offset: made.offset, flags: made.flags, region: made.region)
-            i.args.each { |a| (o = @tracks[a] || again(a)) && use(o, block, at, i, region, marks) }
+            i.args.each { |a| (o = @tracks[a] || again(a)) && find(o, block, at, region, marks).uses << i if IR.value?(a) }
             site.inst = i
           else
             site.word = @homes&.word(t.name, marks)
@@ -409,52 +372,86 @@ module Zr
           site
         end
 
-        # What a new instruction starts from is made there too.
-        #: (untyped a) -> Track?
+        # What a new instruction starts from is made there too, but for what
+        # the backend makes at each read.
+        #: (String a) -> Track?
         def again(a)
-          i = @def_of[a]
-          return if i.nil? || i.op == :iconst || (i.op == :symbol_value && !@symbols)
+          i = @again.fetch(a)
+          return if i.op == :stack_addr || (i.op == :symbol_value && !@symbols) || (i.op == :iconst && @short.call(i.args[0]))
 
-          follow(a, i) if again?(i, DEPTH)
+          track(a, i)
         end
 
         # Selects the values that keep a callee-saved register for all of
         # their life: the ones whose loads cost the most, as long as a
         # register is free where they live. The values that share a register
-        # must be worth its save and restore together.
-        #: (Array[Track] loaded) -> Array[Track]
-        def keep(loaded)
-          return [] if loaded.empty?
+        # must be worth its save and restore together. A value that is worth
+        # nearly nothing does not count.
+        #: () -> Array[Track]
+        def keep
+          loaded = @tracks.each_value.reject(&:made)
+          loaded.each { |t| t.cost += @frequency.of(t.home) if t.sites.any? { |_, sites| sites.any? { |s| s.word.nil? } } }
+          loaded.select! { |t| t.cost * 8 >= @pools.open_cost }
+          return loaded.clear if loaded.sum(&:cost) <= @pools.open_cost
 
-          loaded.each { |t| t.cost += @frequency.of(t.home) if t.added.any? { |s| s.word.nil? } }
-          mates = partners(loaded)
-          taken = Array.new(@pools.callee.size) { [] } #: Array[Array[Integer?]]
+          live = pieces(loaded)
+          mates = partners(live)
+          grid = Grid.new(@f)
+          taken = Array.new(@pools.callee.size) { grid.words } #: Array[Array[Integer]]
           members = Array.new(@pools.callee.size) { [] } #: Array[Array[Track]]
           at = {} #: Hash[String, Integer]
           loaded.sort_by.with_index { |t, n| [-t.cost, n] }.each do |t|
-            pieces = @ranges.pieces.fetch(@ranges.numbers.fetch(t.name))
+            cells = grid.cells(live.fetch(t.name))
             first = mates[t.name]&.filter_map { |m| at[m] }&.first
-            r = first if first && free?(taken.fetch(first), pieces)
-            r ||= taken.index { |blocks| free?(blocks, pieces) } or next
-            take(taken.fetch(r), pieces)
+            r = first if first && Grid.free?(taken.fetch(first), cells)
+            r ||= taken.index { |words| Grid.free?(words, cells) } or next
+            Grid.take(taken.fetch(r), cells)
             members.fetch(r) << t
             at[t.name] = r
           end
           members.select { |ts| ts.sum(&:cost) > @pools.open_cost }.flatten
         end
 
+        # Where each of these values is live (`Ranges#pieces`), from the reads
+        # that need a place. A read in the region of the definition is not
+        # among them. So this is an estimate, which is enough to select.
+        #: (Array[Track] loaded) -> Hash[String, Array[Integer]]
+        def pieces(loaded)
+          walk = Ranges::Walk.new(@f)
+          reads = loaded.to_h { |t| [t.name, [[], []]] } #: Hash[String, [Array[Integer], Array[Integer]]]
+          k = 0
+          while k < @reads.size
+            if (blocks, points = reads[@reads[k]])
+              b = walk.order.fetch(@reads[k + 1])
+              point = (2 * @reads[k + 3]) + 1
+              if blocks.last == b
+                points[-1] = point
+              else
+                blocks << b
+                points << point
+              end
+            end
+            k += 5
+          end
+          loaded.to_h do |t|
+            blocks, points = reads.fetch(t.name)
+            home = @f.blocks.fetch(walk.order.fetch(t.home))
+            at = home.insts.index { |i| i.results.include?(t.name) }
+            [t.name, walk.pieces(walk.order.fetch(t.home), at ? (2 * at) + 2 : 0, blocks, points)]
+          end
+        end
+
         # For each value, the values that a jump passes to it or that it is
         # passed to: with one register for both, the jump moves nothing.
-        #: (Array[Track] loaded) -> Hash[String, Array[String]]
-        def partners(loaded)
-          names = loaded.to_h { |t| [t.name, true] }
-          params = @f.blocks.to_h { |b| [b.name, b.params] }
+        #: (Hash[String, untyped] names) -> Hash[String, Array[String]]
+        def partners(names)
+          params = {} #: Hash[String, Array[[String, String]]]
+          @f.blocks.each { |b| params[b.name] = b.params unless b.params.empty? }
           mates = {} #: Hash[String, Array[String]]
           @f.blocks.each do |b|
             b.insts.last&.targets&.each do |to, args|
               args.each_with_index do |a, k|
-                v = params.fetch(to)[k][0]
-                next unless names.key?(a) && names.key?(v)
+                next unless names.key?(a) && names.key?(v = params.fetch(to)[k][0])
 
                 (mates[a] ||= []) << v
                 (mates[v] ||= []) << a
@@ -464,47 +461,32 @@ module Zr
           mates
         end
 
-        # Whether no value of `blocks` is live where `pieces` are.
-        #: (Array[Integer?] blocks, Array[Integer] pieces) -> bool
-        def free?(blocks, pieces)
-          k = 0
-          while k < pieces.size
-            mask = blocks[pieces[k]]
-            return false if mask && mask.anybits?(((2 << (pieces[k + 2] - pieces[k + 1])) - 1) << pieces[k + 1])
-
-            k += 3
-          end
-          true
-        end
-
-        #: (Array[Integer?] blocks, Array[Integer] pieces) -> void
-        def take(blocks, pieces)
-          pieces.each_slice(3) do |b, from, to|
-            blocks[b] = (blocks[b] || 0) | (((2 << (to - from)) - 1) << from)
-          end
-        end
-
         # Adds the loads and the instructions of the places, and a store for
         # each value that no word of the record holds at one of them. Then
-        # each read uses the value of its place.
+        # each read uses the value of its place. What nothing reads any more
+        # goes. The counts of the reads stay right (`Analysis#uses`).
         #: () -> void
         def rewrite
           stored = {} #: Hash[String, IR::Inst]
-          @addresses = {} #: Hash[String, IR::Inst]
+          @addresses = {}
           names = {} #: Hash[Site, String]
                   .compare_by_identity
           @tracks.each_value do |t|
-            t.added.each do |s|
-              names[s] = name = @f.value
-              s.inst ||= load_of(t, s, stored)
-              s.inst.results = [name]
+            t.sites.each_value do |sites|
+              sites.each do |s|
+                names[s] = name = @f.value
+                s.inst ||= load_of(t, s, stored)
+                s.inst.results = [name]
+                s.inst.args.each { |a| read_more(a, 1) if IR.value?(a) }
+              end
             end
           end
+          stored.each_value { |i| i.args.each { |a| read_more(a, 1) } }
           @tracks.each_value do |t|
-            t.added.each { |s| s.uses.each { |i| rename(i, t.name, names.fetch(s)) } }
+            t.sites.each_value { |sites| sites.each { |s| s.uses.each { |i| rename(i, t.name, names.fetch(s)) } } }
           end
           insert(names, stored)
-          @f.changed!(:insts)
+          IR::Passes::DCE.run(@f)
         end
 
         # The load of `t` at the place `s`: from a word of the record that
@@ -516,9 +498,9 @@ module Zr
             return IR::Inst.new(:load, type: "i64", args: [address(homes.slot)], offset: s.word, flags: "notrap aligned", region: :slot)
           end
 
-          @types ||= IR::Types.of(@f)
+          types = @types ||= IR::Types.of(@f)
           store = stored[t.name] ||= IR::Inst.new(:store, args: [t.name, address(@f.slot(8))], flags: "notrap aligned", region: :slot)
-          IR::Inst.new(:load, type: @types.fetch(t.name), args: [store.args[1]], flags: "notrap aligned", region: :slot)
+          IR::Inst.new(:load, type: types.fetch(t.name), args: [store.args[1]], flags: "notrap aligned", region: :slot)
         end
 
         # The address of a slot, which `insert` makes at the start of the
@@ -528,10 +510,39 @@ module Zr
           (@addresses[slot] ||= IR::Inst.new(:stack_addr, type: "i64", args: [slot], results: [@f.value])).results[0]
         end
 
+        #: (String v, Integer count) -> void
+        def read_more(v, count) = @uses[v] = @uses.fetch(v, 0) + count
+
+        # An instruction that reads `from` two times comes here two times.
         #: (IR::Inst i, String from, String to) -> void
         def rename(i, from, to)
-          i.args = i.args.map { |a| a == from ? to : a } if i.args.include?(from)
-          i.targets&.each { |target| target[1] = target[1].map { |a| a == from ? to : a } if target[1].include?(from) }
+          count = replace(i.args, from, to)
+          i.targets&.each_with_index do |(name, args), k|
+            next unless args.include?(from)
+
+            # Two jumps can share the pair, so this makes a new one.
+            args = args.dup
+            count += replace(args, from, to)
+            i.targets[k] = [name, args]
+          end
+          return if count.zero?
+
+          read_more(to, count)
+          left = @uses.fetch(from) - count
+          left.zero? ? @uses.delete(from) : @uses[from] = left
+        end
+
+        # Returns how many it replaced.
+        #: (Array[untyped] args, String from, String to) -> Integer
+        def replace(args, from, to)
+          count = 0
+          args.each_with_index do |a, k|
+            next unless a == from
+
+            args[k] = to
+            count += 1
+          end
+          count
         end
 
         # Puts each new instruction at its place, and each store after the
@@ -558,39 +569,6 @@ module Zr
             b.insts.replace(insts)
           end
           @f.entry_block.insts.unshift(*@addresses.values)
-        end
-
-        # Drops the block parameters that nothing reads any more, with the
-        # arguments that the edges pass for them.
-        #: () -> void
-        def prune
-          into = {} #: Hash[String, Array[untyped]]
-          @f.blocks.each { |b| b.insts.last&.targets&.each { |target| (into[target[0]] ||= []) << target } }
-          uses = @f.analysis.uses.dup
-          uses.default = 0
-          place = {} #: Hash[String, IR::Block]
-          work = [] #: Array[IR::Block]
-          @f.blocks.each do |b|
-            next if b.params.empty? || b.equal?(@f.entry_block)
-
-            b.params.each { |v, _| place[v] = b }
-            work << b
-          end
-          while (b = work.pop)
-            dead = b.params.each_index.select { |k| uses[b.params[k][0]].zero? }
-            next if dead.empty?
-
-            dead.reverse_each do |k|
-              b.params.delete_at(k)
-              into[b.name]&.each do |target|
-                target[1] = target[1].dup
-                a = target[1].delete_at(k)
-                uses[a] -= 1
-                work << place[a] if uses[a].zero? && place.key?(a)
-              end
-            end
-          end
-          @f.changed!(:insts)
         end
       end
     end

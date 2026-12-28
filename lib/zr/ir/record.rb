@@ -2,7 +2,6 @@
 
 require_relative "effects"
 require_relative "function"
-require_relative "types"
 
 module Zr
   module IR
@@ -19,8 +18,9 @@ module Zr
     # calls a word is a variable of the function.
     #
     # A word is eight bytes at a multiple of eight, and each access to it
-    # is a whole i64 at a constant offset. A slot in `Record#shared` is not
-    # a word here: code with an Env reads and writes it at any time.
+    # is a whole i64 at a constant offset. (`Verify::Strict` checks that each
+    # store is one.) A slot in `Record#shared` is not a word here: code with
+    # an Env reads and writes it at any time.
     #
     # `usable?` is false when the address of the record goes somewhere that
     # this analysis does not follow (a computed offset, a block argument).
@@ -40,10 +40,10 @@ module Zr
       # `{ offset => n }`.
       attr_reader :index #: Hash[Integer, Integer]
       # `{ block name => events }`, in the order of the instructions. An
-      # event is one of
-      #   [:load, inst, n]          a read of word n
-      #   [:store, inst, n]         a write of word n
-      #   [:call, inst, reads, writes]   what a call can read and write, as masks
+      # event is one of these, where `at` is the index of the instruction:
+      #   [:load, inst, n, 0, at]             a read of word n
+      #   [:store, inst, n, 0, at]            a write of word n
+      #   [:call, inst, reads, writes, at]    what a call can read and write, as masks
       attr_reader :events #: Hash[String, Array[untyped]]
       # `{ value => offset }` for each value that is an address in the record.
       attr_reader :at #: Hash[String, Integer]
@@ -113,26 +113,24 @@ module Zr
       def scan
         return @usable = false if @at.empty?
 
-        types = Types.of(@f)
         words = {} #: Hash[Integer, true]
         refused = {} #: Hash[Integer, true]
         @f.blocks.each do |b|
           into = [] #: Array[untyped]
-          b.insts.each do |i|
+          b.insts.each_with_index do |i, k|
             case i.op
             when :load
               at = @at[i.args[0]] or next
               note(at + i.offset, i.type, words, refused)
-              into << [:load, i, at + i.offset]
+              into << [:load, i, at + i.offset, 0, k]
             when :store
-              v, addr = i.args
-              at = @at[addr] or next
-              note(at + i.offset, types[v], words, refused)
-              into << [:store, i, at + i.offset]
+              at = @at[i.args[1]] or next
+              note(at + i.offset, "i64", words, refused)
+              into << [:store, i, at + i.offset, 0, k]
             when :call, :call_indirect
               lowest = i.args.filter_map { |a| @at[a] }.min
               sees = (i.op == :call ? @effects.fetch(i.callee) : Effects::ALL).anybits?(@record.sees)
-              into << [:call, i, lowest, sees] if lowest || sees
+              into << [:call, i, lowest, sees, k] if lowest || sees
             when :iadd
               strays(i.args) unless @at.key?(i.results[0])
             when :icmp, :stack_addr, :iconst

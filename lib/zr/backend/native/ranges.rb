@@ -30,9 +30,86 @@ module Zr
         # @rbs @def_at: Array[Integer]
         # @rbs @read_in: Array[Array[Integer]?]
         # @rbs @read_at: Array[Array[Integer]?]
-        # @rbs @ends: Array[Integer]
+        # @rbs @runs: Array[Float]
+        # @rbs @slow: Array[bool]
+        # @rbs @call_at: Array[Array[Integer]?]
+        # @rbs @calls: Array[Array[IR::Inst]?]
+        # @rbs @frequency: IR::Frequency
 
-        CALLS = %i[call call_indirect].freeze #: Array[IR::op]
+        # Walks a value from the blocks that read it back to its definition.
+        # The cost is the size of the results, not values times blocks: a set
+        # of live values for each block is large for a long function.
+        class Walk
+          # @rbs @before: Array[Array[Integer]]
+          # @rbs @ends: Array[Integer]
+          # @rbs @seen: Array[Integer]
+          # @rbs @beyond: Array[Integer]
+          # @rbs @last: Array[Integer]
+          # @rbs @stamp: Integer
+
+          # `{ block name => block number }`.
+          attr_reader :order #: Hash[String, Integer]
+
+          # `@seen` and `@beyond` contain the walk that last marked each block
+          # as one that the value is live into and out of, so no walk clears
+          # them.
+          #: (IR::Function f) -> void
+          def initialize(f)
+            @order = {}
+            f.blocks.each { |b| @order[b.name] = @order.size }
+            @before = Array.new(f.blocks.size) { [] }
+            f.blocks.each_with_index { |b, n| b.insts.last&.targets&.each { |to, _| @before[@order.fetch(to)] << n } }
+            @ends = f.blocks.map { |b| 2 * b.insts.size }
+            @seen = Array.new(f.blocks.size, 0)
+            @beyond = Array.new(f.blocks.size, 0)
+            @last = Array.new(f.blocks.size, 0)
+            @stamp = 0
+          end
+
+          # `[block, first point, last point, block, ...]` of a value that
+          # `home` defines at the point `at`. `points` has its last read in
+          # each of `blocks`, or both are nil.
+          #: (Integer home, Integer at, Array[Integer]? blocks, Array[Integer] points) -> Array[Integer]
+          def pieces(home, at, blocks, points)
+            return [home, at, at] if blocks.nil?
+            return [home, at, points[0]] if blocks.size == 1 && blocks[0] == home
+
+            stamp = @stamp += 1
+            into = [] #: Array[Integer]
+            ends = at
+            blocks.each_with_index do |b, k|
+              if b == home
+                ends = points[k]
+              else
+                @seen[b] = stamp
+                @last[b] = points[k]
+                into << b
+              end
+            end
+            back(home, into, stamp)
+            pieces = [home, at, @beyond[home] == stamp ? @ends[home] : ends]
+            into.each { |b| pieces.push(b, 0, @beyond[b] == stamp ? @ends[b] : @last[b]) }
+            pieces
+          end
+
+          private
+
+          # Adds to `into` each block that the value passes through.
+          #: (Integer home, Array[Integer] into, Integer stamp) -> void
+          def back(home, into, stamp)
+            k = 0
+            while (b = into[k])
+              k += 1
+              @before[b].each do |p|
+                @beyond[p] = stamp
+                next if p == home || @seen[p] == stamp
+
+                @seen[p] = stamp
+                into << p
+              end
+            end
+          end
+        end
 
         # The names of the values, by number.
         attr_reader :names #: Array[String]
@@ -47,11 +124,6 @@ module Zr
         # slow path, and across one that is.
         attr_reader :hot #: Array[bool]
         attr_reader :cold #: Array[bool]
-        # For each block, its calls as `[point, instruction, ...]`, or nil.
-        attr_reader :calls #: Array[Array[untyped]?]
-        # `{ block name => block number }`.
-        attr_reader :order #: Hash[String, Integer]
-        attr_reader :frequency #: IR::Frequency
 
         # `skip` gives the values that need no register: the backend makes
         # them at each read. `via` maps a value that the backend reads
@@ -72,20 +144,23 @@ module Zr
         #: (Integer n) -> Float
         def runs(n) = @runs[n]
 
-        # Whether block `n` is on a slow path.
-        #: (Integer n) -> bool
-        def slow?(n) = @slow[n]
-
-        # The block that defines the value.
-        #: (Integer v) -> Integer
-        def home_block(v) = @def_block[v]
+        # Yields each call that the value is live across.
+        #: (Integer v) { (IR::Inst) -> void } -> void
+        def across(v)
+          @pieces[v].each_slice(3) do |b, from, to|
+            points = @call_at[b] or next
+            k = points.bsearch_index { |at| at >= from } or next
+            while k < points.size && points[k] < to
+              yield @calls[b][k]
+              k += 1
+            end
+          end
+        end
 
         private
 
         #: () -> void
         def number
-          @order = {}
-          @f.blocks.each_with_index { |b, n| @order[b.name] = n }
           @runs = @f.blocks.map { |b| @frequency.of(b.name) }
           @slow = @f.blocks.map { |b| @frequency.cold?(b.name) }
           # A Hash that numbers each new key does one lookup.
@@ -96,7 +171,7 @@ module Zr
           @read_at = []
           @weights = []
           @calls = Array.new(@f.blocks.size)
-          @ends = Array.new(@f.blocks.size, 0)
+          @call_at = Array.new(@f.blocks.size)
           @f.blocks.each_with_index { |b, n| scan(b, n) }
           @numbers = @id
           @names = @id.keys
@@ -111,10 +186,12 @@ module Zr
             i.args.each { |a| read(a, n, at, runs) if IR.value?(a) }
             i.targets&.each { |_, args| args.each { |a| read(a, n, at, runs) } }
             i.results.each { |v| defined(v, n, at + 1, runs) }
-            (@calls[n] ||= []).push(at, i) if CALLS.include?(i.op)
+            if i.op == :call || i.op == :call_indirect
+              (@calls[n] ||= []) << i
+              (@call_at[n] ||= []) << at
+            end
             at += 2
           end
-          @ends[n] = at - 1
         end
 
         #: (String name, Integer block, Integer at, Float runs) -> void
@@ -148,61 +225,10 @@ module Zr
           end
         end
 
-        # The predecessors of each block, by number.
-        #: () -> Array[Array[Integer]]
-        def predecessors
-          into = Array.new(@f.blocks.size) { [] } #: Array[Array[Integer]]
-          @f.blocks.each_with_index { |b, n| b.insts.last&.targets&.each { |to, _| into[@order.fetch(to)] << n } }
-          into
-        end
-
-        # Walks each value from the blocks that read it back to its
-        # definition. The cost is the sum of the sizes of the results, not
-        # values times blocks: a set of live values for each block is large
-        # for a long function. `seen` and `beyond` contain the value that
-        # last marked each block as live into and live out of, so no value
-        # clears them.
         #: () -> void
         def trace
-          before = predecessors
-          size = @f.blocks.size
-          seen = Array.new(size, -1)
-          beyond = Array.new(size, -1)
-          last = Array.new(size, 0)
-          @pieces = Array.new(@names.size) do |v|
-            home = @def_block[v]
-            at = @def_at[v]
-            blocks = @read_in[v]
-            next [home, at, at] if blocks.nil?
-            next [home, at, @read_at[v][0]] if blocks.size == 1 && blocks[0] == home
-
-            points = @read_at[v]
-            into = [] #: Array[Integer]
-            ends = at
-            blocks.each_with_index do |b, k|
-              if b == home
-                ends = points[k]
-              else
-                seen[b] = v
-                last[b] = points[k]
-                into << b
-              end
-            end
-            work = into.dup
-            while (b = work.pop)
-              before[b].each do |p|
-                beyond[p] = v
-                next if p == home || seen[p] == v
-
-                seen[p] = v
-                into << p
-                work << p
-              end
-            end
-            pieces = [home, at, beyond[home] == v ? @ends[home] : ends]
-            into.each { |b| pieces.push(b, 0, beyond[b] == v ? @ends[b] : last[b]) }
-            pieces
-          end
+          walk = Walk.new(@f)
+          @pieces = Array.new(@names.size) { |v| walk.pieces(@def_block[v], @def_at[v], @read_in[v], @read_at[v]) }
         end
 
         # A value crosses a call when it is live both where the call reads
@@ -216,7 +242,7 @@ module Zr
           @pieces.each_with_index do |pieces, v|
             k = 0
             while k < pieces.size
-              if (calls = @calls[pieces[k]]) && crossed?(calls, pieces[k + 1], pieces[k + 2])
+              if (points = @call_at[pieces[k]]) && crossed?(points, pieces[k + 1], pieces[k + 2])
                 (@slow[pieces[k]] ? @cold : @hot)[v] = true
               end
               k += 3
@@ -224,16 +250,10 @@ module Zr
           end
         end
 
-        #: (Array[untyped] calls, Integer from, Integer to) -> bool
-        def crossed?(calls, from, to)
-          k = 0
-          while k < calls.size
-            at = calls[k]
-            return true if from <= at && to > at
-
-            k += 2
-          end
-          false
+        #: (Array[Integer] points, Integer from, Integer to) -> bool
+        def crossed?(points, from, to)
+          at = points.bsearch { |x| x >= from }
+          !at.nil? && at < to
         end
       end
     end

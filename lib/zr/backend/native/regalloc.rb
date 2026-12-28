@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "grid"
 require_relative "pools"
 require_relative "ranges"
 require_relative "../../ir/inst"
@@ -12,10 +13,10 @@ module Zr
       # loads it. `Split` ran before, so few values live across a call.
       #
       # The values take registers in the order of their worth: the estimated
-      # reads and writes, for each point where the value is live. For each
-      # register, a mask for each block says at which points it is taken
-      # (`Ranges`), so two values share a register when they are not live at
-      # the same point, also when one lives in a gap of the other.
+      # reads and writes, for each point where the value is live. Bits say
+      # at which points each register is taken (`Grid`), so two values share
+      # a register when they are not live at the same point, also when one
+      # lives in a gap of the other.
       #
       # A value first asks for the register that saves a move: the one of a
       # block parameter that it goes to or comes from, the argument register
@@ -33,7 +34,8 @@ module Zr
         # @rbs @types: Hash[String, String?]
         # @rbs @registers: Array[register]
         # @rbs @saved: Integer
-        # @rbs @taken: Array[Array[Integer?]]
+        # @rbs @grid: Grid
+        # @rbs @taken: Array[Array[Integer]]
         # @rbs @opened: Array[bool]
         # @rbs @wishes: Array[Array[untyped]?]
         # @rbs @given: Array[Integer?]
@@ -71,7 +73,8 @@ module Zr
           @types = types
           @registers = pools.callee + pools.caller_saved
           @saved = pools.callee.size
-          @taken = Array.new(@registers.size) { [] }
+          @grid = Grid.new(function)
+          @taken = Array.new(@registers.size) { @grid.words }
           @opened = Array.new(@saved, opened)
           @wishes = []
           @given = []
@@ -157,8 +160,7 @@ module Zr
             b.insts.each_with_index do |i, at|
               registers = clobbers[i.op] or next
               registers.each do |r|
-                taken = @taken.fetch(@registers.index(r))
-                taken[n] = (taken[n] || 0) | (3 << ((2 * at) + 1))
+                Grid.take(@taken.fetch(@registers.index(r)), @grid.cells([n, (2 * at) + 1, (2 * at) + 2]))
               end
             end
           end
@@ -195,25 +197,16 @@ module Zr
         # when there is one.
         #: (Integer v) -> void
         def give(v)
-          pieces = @ranges.pieces[v]
-          blocks = [] #: Array[Integer]
-          masks = [] #: Array[Integer]
-          k = 0
-          while k < pieces.size
-            blocks << pieces[k]
-            masks << (((2 << (pieces[k + 2] - pieces[k + 1])) - 1) << pieces[k + 1])
-            k += 3
-          end
-          r = wished(v, blocks, masks) || first_free(v, blocks, masks) or return
+          cells = @grid.cells(@ranges.pieces[v])
+          r = wished(v, cells) || first_free(v, cells) or return
           @given[v] = r
           @opened[r] = true if r < @saved
-          taken = @taken[r]
-          blocks.each_with_index { |b, n| taken[b] = (taken[b] || 0) | masks[n] }
+          Grid.take(@taken[r], cells)
         end
 
         # The register with the most weight among the wishes that `v` can use.
-        #: (Integer v, Array[Integer] blocks, Array[Integer] masks) -> Integer?
-        def wished(v, blocks, masks)
+        #: (Integer v, Array[Integer] cells) -> Integer?
+        def wished(v, cells)
           wishes = @wishes[v] or return
           tally = {} #: Hash[Integer, Float]
           k = 0
@@ -225,7 +218,7 @@ module Zr
           end
           until tally.empty?
             r, = tally.max_by { |_, weight| weight } #: [Integer, Float]
-            return r if allowed?(v, r) && free?(r, blocks, masks)
+            return r if allowed?(v, r) && Grid.free?(@taken[r], cells)
 
             tally.delete(r)
           end
@@ -244,38 +237,25 @@ module Zr
         # that lives across a slow path takes a callee-saved register that
         # the frame saves anyway, and any other one leaves those for it. A
         # callee-saved register that nothing uses yet comes last.
-        #: (Integer v, Array[Integer] blocks, Array[Integer] masks) -> Integer?
-        def first_free(v, blocks, masks)
+        #: (Integer v, Array[Integer] cells) -> Integer?
+        def first_free(v, cells)
           across = @ranges.hot[v] || @ranges.cold[v]
-          (r = opened(blocks, masks)) && (return r) if across
+          (r = opened(cells)) && (return r) if across
           unless @ranges.hot[v]
             r = @saved
             while r < @registers.size
-              return r if free?(r, blocks, masks)
+              return r if Grid.free?(@taken[r], cells)
 
               r += 1
             end
-            (r = opened(blocks, masks)) && (return r) unless across
+            (r = opened(cells)) && (return r) unless across
             return if @ranges.weights[v] <= @pools.open_cost
           end
-          (0...@saved).find { |n| !@opened[n] && free?(n, blocks, masks) }
+          (0...@saved).find { |n| !@opened[n] && Grid.free?(@taken[n], cells) }
         end
 
-        #: (Array[Integer] blocks, Array[Integer] masks) -> Integer?
-        def opened(blocks, masks) = (0...@saved).find { |n| @opened[n] && free?(n, blocks, masks) }
-
-        #: (Integer r, Array[Integer] blocks, Array[Integer] masks) -> bool
-        def free?(r, blocks, masks)
-          taken = @taken[r]
-          k = 0
-          while k < blocks.size
-            mask = taken[blocks[k]]
-            return false if mask && mask.anybits?(masks[k])
-
-            k += 1
-          end
-          true
-        end
+        #: (Array[Integer] cells) -> Integer?
+        def opened(cells) = (0...@saved).find { |n| @opened[n] && Grid.free?(@taken[n], cells) }
 
         # `{ call => [value, ...] }`: the values in caller-saved registers
         # that are live across the call. Each such call is on a slow path.
@@ -286,10 +266,7 @@ module Zr
           @given.each_with_index do |r, v|
             next if r.nil? || r < @saved || !@ranges.cold[v]
 
-            @ranges.pieces[v].each_slice(3) do |b, from, to|
-              calls = @ranges.calls[b] or next
-              calls.each_slice(2) { |at, i| (saves[i] ||= []) << @ranges.names[v] if from <= at && to > at }
-            end
+            @ranges.across(v) { |i| (saves[i] ||= []) << @ranges.names[v] }
           end
           saves
         end

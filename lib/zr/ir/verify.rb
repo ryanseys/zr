@@ -2,6 +2,7 @@
 
 require_relative "analysis"
 require_relative "function"
+require_relative "record"
 require_relative "types"
 
 module Zr
@@ -82,6 +83,7 @@ module Zr
           @typer = Types.new(@f)
           @typer.all
           @analysis = fresh
+          record if @f.record
           order = @analysis.rpo
           defined_in = {} #: Hash[String, String]
           at = {} #: Hash[String, Integer]
@@ -110,6 +112,15 @@ module Zr
         end
 
         private
+
+        # `RecordWords` takes each store to the record as a store of an i64.
+        #: () -> void
+        def record
+          at = RecordWords.new(@f).at
+          @f.blocks.each do |b|
+            b.insts.each { |i| typed(i, b, i.args[0], "i64") if i.op == :store && at.key?(i.args[1]) }
+          end
+        end
 
         # Makes a new analysis, and checks the kept analysis against it.
         #: () -> Analysis

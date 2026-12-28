@@ -87,7 +87,7 @@ module Zr
         #: (Pools pools) -> void
         def split_values(pools)
           @frequency = IR::Frequency.new(@f)
-          Split.run(@f, pools, @frequency, near: method(:immediate?), short: ->(k) { materialized(k) == 1 }, symbols: symbol_register?)
+          Split.run(@f, pools, @frequency, short: ->(k) { materialized(k) == 1 }, symbols: symbol_register?)
         end
 
         # The register of each value (`@reg`), and the values that a call on

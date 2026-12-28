@@ -19,6 +19,10 @@ module Zr
       # `x + 24`, and `(x & 5) & 1` is `x & 1`. Then the first value does not
       # stay in a register for the second.
       #
+      # A load or a store through such a sum takes the base, and adds the
+      # constant to its own offset. So two accesses of one word have one
+      # address, and the sum is often dead.
+      #
       # The pass also keeps the bits that it knows of a value: `x | 1` has
       # its lowest bit set, so the test for a small integer that follows a
       # tagging becomes a constant.
@@ -166,6 +170,8 @@ module Zr
           when :sadd_overflow, :ssub_overflow then learn(i, i.args[0], i.args[1])
           when :select then fold_select(i)
           when :uextend, :ireduce, :sextend then fold_width(i)
+          when :load then fold_address(i, 0, Types::WIDTH.fetch(i.type))
+          when :store then fold_address(i, 1, 1)
           when :brif then fold_branch(i)
           when :switch then fold_switch(i)
           end
@@ -255,6 +261,24 @@ module Zr
           end
           @parts[i.results[0]] = [op, a, own]
           [a, k]
+        end
+
+        # The largest offset that each target encodes in one load or store, in
+        # units of the access.
+        REACH = 4095
+
+        # Operand `n` of the access `i` is its address. `width` is the size of
+        # the access, or 1 when the instruction does not give it.
+        #: (Inst i, Integer n, Integer width) -> void
+        def fold_address(i, n, width)
+          op, base, k = @parts[i.args[n]]
+          return unless op == :iadd
+
+          at = i.offset + signed(k, 64)
+          return unless at.between?(0, REACH) || (at.between?(0, REACH * width) && (at % width).zero?)
+
+          i.args[n] = base
+          i.offset = at
         end
 
         # Notes the known bits of the first result of `i`, an i64 operation on

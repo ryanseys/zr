@@ -932,8 +932,8 @@ module Zr
           # a receiver that is not an address.
           own = shapes.intersect?(ACCESSOR_SHAPES)
           # `cellular` is nil unless `own`, and only then read.
-          have, (klass, cellular) = @f.block(own ? %w[i64 i64] : %w[i64]) #: [String, [String, String]]
-          reach = ->(k, cell_p) { @f.jump(have, own ? [k, imm(cell_p)] : [k]) }
+          have, (klass, cellular) = @f.block(own ? %w[i64 i8] : %w[i64]) #: [String, [String, String]]
+          reach = ->(k, cell_p) { @f.jump(have, own ? [k, @f.iconst("i8", cell_p)] : [k]) }
           direct = @f.label
           miss = @f.cold(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
