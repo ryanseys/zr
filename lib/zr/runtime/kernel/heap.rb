@@ -1232,6 +1232,9 @@ module Zr::Kern
     # The unwind that rb_protect stopped, which rb_jump_tag resumes: an
     # Array of the pending fields (capi/control.rb), or nil.
     attr_accessor :parked #: value
+    # The unwind that a callback from an FFI or a zr_c_call left, which
+    # waits until that C call returns (ffi.rb), or nil.
+    attr_accessor :c_unwind #: value
     # Whether the C method that runs got keywords (rb_keyword_given_p).
     attr_accessor :c_keywords #: word
     # The spread stack (zr_spread_take): an Array of Arrays, or nil, and
@@ -1818,6 +1821,7 @@ module Zr::Kern
     zr_mark(Task[t].root_env)
     zr_mark(Task[t].flip_flops)
     zr_mark(Task[t].parked)
+    zr_mark(Task[t].c_unwind)
     zr_mark(Task[t].spread)
     # C's frames hold Values that no record lists: each C call's range of
     # the stack is read word by word.

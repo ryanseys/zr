@@ -43,11 +43,8 @@ module Zr::Kern
   end
 
   RTLD_LAZY = 1
-  # The callable that a closure runs, and the pending unwind that a
-  # callback left. The pending unwind waits until the C call that ran the
-  # callback returns.
+  # The callable that a closure runs.
   G_FFI_CALLBACK = 58
-  G_FFI_UNWIND = 59
   # The callable that the callback entries below run.
   G_C_CALLBACK = 62
   # At least sizeof(ffi_closure), whose trampoline sets its size: 40 on
@@ -83,16 +80,19 @@ module Zr::Kern
   end
 
   # libffi's function `name`, kept in `cell`. Where libffi does not open
-  # (a static musl binary has no dynamic loader), it raises LoadError with
-  # dlerror's text, before a call could jump to address 0.
+  # (a static musl binary has no dynamic loader), it is null, and the
+  # task's pending unwind is a LoadError with dlerror's text: the caller
+  # returns undef before it could jump to address 0.
   #: (ptr, ptr) -> ptr
   def zr_ffi_fn(cell, name)
     if Machine.load64(cell, 0) == 0
       image = zr_ffi_image()
-      if Machine.word(image) == 0
+      if Machine.word(image) != 0
+        Machine.store64(cell, 0, Machine.word(Libc.dlsym(image, name)))
+      end
+      if Machine.load64(cell, 0) == 0
         zr_raise(zr_exc_new_str(zr_core_class(Machine.id(:LoadError)), zr_ffi_dlerror()))
       end
-      Machine.store64(cell, 0, Machine.word(Libc.dlsym(image, name)))
     end
     Machine.ptr(Machine.load64(cell, 0))
   end
@@ -261,16 +261,24 @@ module Zr::Kern
   def zr_ffi_prep(cif, abi, nfixed, nargs, rtype, atypes)
     if zr_fix2long(nfixed) < 0
       plain = zr_ffi_fn(Machine.static(:ffi_prep_cif_fn, 8), Machine.bytes("ffi_prep_cif\0"))
+      if Machine.word(plain) == 0
+        return Machine.value(QUNDEF)
+      end
       return zr_fix(Machine.sword(FfiPrepCif.call(plain, zr_ffi_ptr(cif), Machine.i32(zr_fix2long(abi)), Machine.i32(zr_fix2long(nargs)), zr_ffi_ptr(rtype), zr_ffi_ptr(atypes))))
     end
     fn = zr_ffi_fn(Machine.static(:ffi_prep_cif_var_fn, 8), Machine.bytes("ffi_prep_cif_var\0"))
+    if Machine.word(fn) == 0
+      return Machine.value(QUNDEF)
+    end
     zr_fix(Machine.sword(FfiPrepCifVar.call(fn, zr_ffi_ptr(cif), Machine.i32(zr_fix2long(abi)), Machine.i32(zr_fix2long(nfixed)), Machine.i32(zr_fix2long(nargs)), zr_ffi_ptr(rtype), zr_ffi_ptr(atypes))))
   end
 
   # Calls ffi_call and returns errno as it was when the function returned.
+  # What the C raised itself, through the C API, leaves it at once.
   # If a callback raised, threw or broke out while C ran, it left a
-  # pending unwind. The unwind continues from here, after C is done. A C
-  # call inside that callback keeps its own pending unwind.
+  # pending unwind (Task#c_unwind). The unwind continues from here, after
+  # C is done. A C call inside that callback keeps its own pending unwind,
+  # and so does a call that another thread makes meanwhile.
   #
   # A `blocking` function (FFI's `blocking: true`, Fiddle's default) runs
   # without the GVL with native threads, while the program's other threads
@@ -278,9 +286,11 @@ module Zr::Kern
   # back (zr_ffi_closure_run).
   #: (value, value, value, value, value) -> value
   def zr_ffi_call(cif, fn, rvalue, avalues, blocking)
-    outer = zr_global(G_FFI_UNWIND)
-    zr_set_global(G_FFI_UNWIND, Machine.value(QNIL))
     call = zr_ffi_fn(Machine.static(:ffi_call_fn, 8), Machine.bytes("ffi_call\0"))
+    if Machine.word(call) == 0
+      return Machine.value(QUNDEF)
+    end
+    outer = zr_ffi_unwind_keep()
     words = Machine.slot(64)
     Machine.store64(words, 0, Machine.word(zr_ffi_ptr(cif)))
     Machine.store64(words, 8, Machine.word(zr_ffi_ptr(fn)))
@@ -288,20 +298,31 @@ module Zr::Kern
     Machine.store64(words, 24, Machine.word(zr_ffi_ptr(avalues)))
     if blocking == QTRUE && zr_threads_native() && zr_threaded() == QTRUE
       Machine.store64(words, 32, Machine.word(call))
-      out = Machine.slot(8)
-      if !zr_region_run(Machine.addr(:zr_ffi_region_call), words, Machine.ptr(0 - 1), Machine.ptr(0), out)
-        zr_set_global(G_FFI_UNWIND, outer)
-        return Machine.value(QUNDEF)
-      end
+      argv = Machine.slot(64)
+      Machine.store64(argv, 0, Machine.word(words))
+      returned = zr_call_c_returned(Machine.addr(:zr_ffi_region), argv, 1)
       errno = Machine.sword(Machine.load64(words, 40))
     else
-      zr_call_c(call, words, 4)
+      returned = zr_call_c_returned(call, words, 4)
       errno = zr_errno()
+    end
+    if !returned
+      Task[zr_task()].c_unwind = outer
+      return Machine.value(QUNDEF)
     end
     if zr_ffi_resume(outer)
       return Machine.value(QUNDEF)
     end
     zr_fix(errno)
+  end
+
+  # The C of a blocking call, which gives the GVL away for ffi_call as the
+  # gem's own C does (rb_thread_call_without_gvl).
+  #: (ptr) -> ptr
+  def zr_ffi_region(words)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_region_call(Machine.addr(:zr_ffi_region_call), words, Machine.ptr(0 - 1), Machine.ptr(0))
   end
 
   # ffi_call in a region, on the thread's own OS thread: the four words of
@@ -315,17 +336,27 @@ module Zr::Kern
     Machine.ptr(0)
   end
 
+  # Before a C call: empties the task's unwind slot and returns what it
+  # had, the unwind of the C call around this one.
+  #: () -> value
+  def zr_ffi_unwind_keep
+    t = zr_task()
+    outer = Task[t].c_unwind
+    Task[t].c_unwind = Machine.value(QNIL)
+    outer
+  end
+
   # After a C call: returns true when a callback left a pending unwind,
   # and makes it the task's pending unwind. It restores the caller's value
   # of the unwind slot.
   #: (value) -> bool
   def zr_ffi_resume(outer)
-    left = zr_global(G_FFI_UNWIND)
-    zr_set_global(G_FFI_UNWIND, outer)
+    t = zr_task()
+    left = Task[t].c_unwind
+    Task[t].c_unwind = outer
     if zr_special_p(left)
       return false
     end
-    t = zr_task()
     Task[t].pending = zr_ary_at(left, 0)
     Task[t].throw_tag = zr_ary_at(left, 1)
     Task[t].pending_kind = zr_fix2long(zr_ary_at(left, 2))
@@ -348,7 +379,27 @@ module Zr::Kern
     zr_ary_push(left, zr_fix(Task[t].pending_site))
     Task[t].pending = Machine.value(QNIL)
     Task[t].throw_tag = Machine.value(QNIL)
-    zr_set_global(G_FFI_UNWIND, left)
+    Task[t].c_unwind = left
+  end
+
+  # Whether a callback runs its Proc, when one before it in the same C
+  # call may have left an unwind. The ffi gem keeps one exception for a C
+  # call and forgets it when C calls back again, so the callback clears it
+  # and runs. A throw, a break or a return leaves C at once in ruby, and
+  # so does an exception in Fiddle's closure (`leaps`): C would not have
+  # called back again, so the callback does not run.
+  #: (value) -> value
+  def zr_ffi_callback_runs(leaps)
+    t = zr_task()
+    left = Task[t].c_unwind
+    if zr_special_p(left)
+      return Machine.value(QTRUE)
+    end
+    if leaps == QTRUE || zr_fix2long(zr_ary_at(left, 2)) != PENDING_RAISE
+      return Machine.value(QFALSE)
+    end
+    Task[t].c_unwind = Machine.value(QNIL)
+    Machine.value(QTRUE)
   end
 
   # Sets errno for the next C call.
@@ -373,11 +424,14 @@ module Zr::Kern
   def zr_ffi_closure(cif, id)
     code = Machine.slot(8)
     alloc = zr_ffi_fn(Machine.static(:ffi_closure_alloc_fn, 8), Machine.bytes("ffi_closure_alloc\0"))
+    prep = zr_ffi_fn(Machine.static(:ffi_prep_closure_loc_fn, 8), Machine.bytes("ffi_prep_closure_loc\0"))
+    if Machine.word(alloc) == 0 || Machine.word(prep) == 0
+      return Machine.value(QUNDEF)
+    end
     closure = FfiClosureAlloc.call(alloc, FFI_CLOSURE_SIZE, code)
     if Machine.word(closure) == 0
       return Machine.value(QNIL)
     end
-    prep = zr_ffi_fn(Machine.static(:ffi_prep_closure_loc_fn, 8), Machine.bytes("ffi_prep_closure_loc\0"))
     status = FfiPrepClosureLoc.call(prep, closure, zr_ffi_ptr(cif), Machine.addr(:zr_ffi_closure_run), Machine.ptr(zr_fix2long(id)), Machine.ptr(Machine.load64(code, 0)))
     out = zr_ary_new(3)
     zr_ary_push(out, zr_ffi_addr(closure))
@@ -389,6 +443,9 @@ module Zr::Kern
   #: (value) -> value
   def zr_ffi_closure_free(closure)
     free_fn = zr_ffi_fn(Machine.static(:ffi_closure_free_fn, 8), Machine.bytes("ffi_closure_free\0"))
+    if Machine.word(free_fn) == 0
+      return Machine.value(QUNDEF)
+    end
     FfiClosureFree.call(free_fn, zr_ffi_ptr(closure))
     Machine.value(QNIL)
   end
@@ -399,7 +456,9 @@ module Zr::Kern
   #
   # C that runs in a region (a blocking FFI call) calls it without the
   # GVL: it takes the GVL for the callable, as rb_thread_call_with_gvl
-  # does, and gives it away again after.
+  # does, and gives it away again after. A thread that C started cannot
+  # take the GVL: a Ruby thread runs the callable while it waits
+  # (zr_ffi_foreign).
   any_thread :zr_ffi_closure_run
 
   #: (ptr, ptr, ptr, ptr) -> void
@@ -407,7 +466,11 @@ module Zr::Kern
     Machine.gates_enter
     me = zr_region_self()
     if me == 0
-      zr_ffi_closure_call(ret, args, user)
+      if zr_os_thread_marked()
+        zr_ffi_closure_call(ret, args, user)
+      else
+        zr_ffi_foreign(ret, args, user)
+      end
       return
     end
     block = Machine.slot(24)
@@ -472,8 +535,7 @@ module Zr::Kern
   def zr_c_call_f64(fn, args, f)
     words = Machine.slot(64)
     zr_c_words(args, words)
-    outer = zr_global(G_FFI_UNWIND)
-    zr_set_global(G_FFI_UNWIND, Machine.value(QNIL))
+    outer = zr_ffi_unwind_keep()
     r = CWordsF64.call(zr_ffi_ptr(fn), Machine.load64(words, 0), Machine.load64(words, 8), Machine.load64(words, 16), Machine.load64(words, 24), Machine.load64(words, 32), Machine.load64(words, 40), Machine.load64(words, 48), zr_float_value(f))
     if zr_ffi_resume(outer)
       return Machine.value(QUNDEF)
@@ -501,16 +563,18 @@ module Zr::Kern
   def zr_c_invoke(fn, args, errno)
     words = Machine.slot(64)
     zr_c_words(args, words)
-    outer = zr_global(G_FFI_UNWIND)
-    zr_set_global(G_FFI_UNWIND, Machine.value(QNIL))
-    r = zr_call_c(zr_ffi_ptr(fn), words, 8)
+    outer = zr_ffi_unwind_keep()
+    if !zr_call_c_returned(zr_ffi_ptr(fn), words, 8)
+      Task[zr_task()].c_unwind = outer
+      return Machine.value(QUNDEF)
+    end
     if Machine.word(errno) != 0
       Machine.store64(errno, 0, Machine.word(zr_errno()))
     end
     if zr_ffi_resume(outer)
       return Machine.value(QUNDEF)
     end
-    zr_int_from_word(r)
+    zr_int_from_word(Machine.load64(words, 0))
   end
 
   # Sets the callable that every callback entry runs. Its arguments are

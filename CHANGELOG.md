@@ -16,9 +16,14 @@ can change the command line or the environment variables.
 - Each change of behaviour between the two is in zr's core library, in
   the ports of the C extensions and in the compiler. Among them are the
   new syntax error report, the class names in method labels
-  (`Class#dup`), the errors for a class that another Ractor made, and
-  the conversions that `eval` and `Process.spawn` make of their
-  arguments.
+  (`Class#dup`), the errors for a class that another Ractor made, the
+  conversions that `eval` and `Process.spawn` make of their arguments,
+  and the count of digits that `rb_int_parse_cstr` gives for a number
+  that starts with zeros.
+- An unwind out of `rb_thread_call_with_gvl`'s function (an exception, a
+  throw) leaves the C that runs without the GVL, as in ruby. zr dropped
+  it, so a `throw` out of an ffi callback of a `blocking: true` function
+  was lost.
 - A program starts in about half the time and with about half the memory:
   the runtime's object has the functions and the data that a start uses
   first, and the core library does less work before the program runs.
@@ -35,6 +40,35 @@ can change the command line or the environment variables.
 
 ### Fixed
 
+- C that calls `xfree`, `errno` or `rb_nativethread_lock_lock` on a
+  thread that ended, or on one that C started, no longer damages the
+  thread that holds the GVL. The ffi gem frees each thread's errno that
+  way, so a program with its C, whose threads ended while other threads
+  ran C, crashed in a collection or lost an object.
+- `ruby_native_thread_p` and `ruby_thread_has_gvl_p` give 0 on a thread
+  that C started, and `rb_thread_call_with_gvl` ends the process there with
+  ruby's message. Such a thread's ffi callback runs on a Ruby thread, as
+  the ffi gem's dispatcher runs it; it ran at once, beside the thread that
+  held the GVL.
+- A C function that `rb_ensure`, `rb_protect`, `rb_rescue2`,
+  `rb_mutex_synchronize`, `rb_thread_call_with_gvl` or
+  `rb_thread_call_without_gvl` calls can return any word, such as a count.
+  zr took 36 for an exception, and a collection in an ensure function
+  crashed on a word that was a multiple of 8.
+- An exception that C raises itself, out of an ffi or Fiddle call or out
+  of a function of an `st_table`'s type, was lost.
+- With zr's port of ffi: an exception in a callback reaches the thread
+  whose C call ran it, also when other threads call C meanwhile; the last
+  callback of a C call decides whether the call raises; `long_double` has
+  the host's own format on Linux; `attach_variable`'s writer works;
+  `FFI::Platform::GNU_LIBC` and `RTLD_DEEPBIND` are glibc's; and
+  the collector frees the closure of a `FFI::Function` that nothing uses.
+- A static musl binary, which has no dynamic loader to open libffi with,
+  raises LoadError at its first ffi function. It crashed.
+- A thread that waits for the GVL after C gets it when another thread
+  gives it away with nothing to run.
+- `Thread#status` is `"sleep"` and `Thread#stop?` is true while the thread
+  runs C without the GVL.
 - A String key of a Hash, and a String that `-str` returned, stayed in
   memory until the program ended. The collector now frees each one that
   nothing uses.

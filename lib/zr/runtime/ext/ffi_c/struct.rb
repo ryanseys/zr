@@ -140,11 +140,14 @@ module FFI
     def to_a = @fields.dup
 
     # struct_layout_union_bang: libffi has no unions, so a union passes as
-    # repeats of the one type whose alignment is the union's.
+    # repeats of the one type whose alignment is the union's. A union of
+    # different floats goes in float registers under x86_64's ABI alone.
     def __union!
       leaf, floats = ffi_type.homogeneous_leaf
       type = leaf if leaf && floats
-      type ||= [["float", 2, 4], ["double", 3, 8]].map { |name, code, size| FFIType.builtin(name, code, size) }.find { |t| t.alignment == @alignment } if floats
+      if floats && RUBY_PLATFORM.start_with?("x86_64")
+        type ||= [FFIType.builtin("float", 2, 4), FFIType.builtin("double", 3, 8), FFIType.long_double].find { |t| t.alignment == @alignment }
+      end
       type ||= [["sint8", 6, 1], ["sint16", 8, 2], ["sint32", 10, 4], ["sint64", 12, 8]].map { |name, code, size| FFIType.builtin(name, code, size) }.find { |t| t.alignment == @alignment }
       raise RuntimeError, "cannot create libffi union representation for alignment #{@alignment}" if type.nil?
 

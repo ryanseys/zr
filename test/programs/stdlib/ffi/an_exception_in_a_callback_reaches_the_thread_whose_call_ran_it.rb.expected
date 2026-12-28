@@ -1,0 +1,9 @@
+{nil => 30, "thread 0" => 30}
+{nil => 30, "thread 1" => 30}
+{nil => 30, "thread 2" => 30}
+{nil => 30, "thread 3" => 30}
+{nil => 30, "thread 4" => 30}
+{nil => 30, "thread 5" => 30}
+{nil => 30, "thread 6" => 30}
+{nil => 30, "thread 7" => 30}
+50

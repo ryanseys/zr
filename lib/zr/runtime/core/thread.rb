@@ -780,7 +780,7 @@ class Thread
   # still waits for the other threads to end (`terminate_all`).
   def alive? = @status != :dead && !@ended
 
-  def stop? = @status == :dead || @status == :sleep || @ended == true
+  def stop? = @status == :dead || @status == :sleep || @ended == true || Thread.send(:in_region?, self)
 
   # Whether the scheduler parks this thread, whatever `status` shows.
   def sleeping?
@@ -800,7 +800,7 @@ class Thread
     when :dead then @exception ? nil : false
     when :sleep then +"sleep"
     else
-      return +"sleep" if @interrupted_asleep
+      return +"sleep" if @interrupted_asleep || Thread.send(:in_region?, self)
 
       @aborting ? +"aborting" : +"run"
     end

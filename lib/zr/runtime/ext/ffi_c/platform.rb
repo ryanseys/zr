@@ -12,7 +12,7 @@ module FFI
     BIG_ENDIAN = 4321
 
     { INT8: [1, 1], INT16: [2, 2], INT32: [4, 4], INT64: [8, 8], LONG: [8, 8], FLOAT: [4, 4], DOUBLE: [8, 8],
-      LONG_DOUBLE: [8, 8], ADDRESS: [8, 8] }.each do |name, (size, alignment)|
+      LONG_DOUBLE: [LongDouble::SIZE] * 2, ADDRESS: [8, 8] }.each do |name, (size, alignment)|
       const_set(:"#{name}_ALIGN", alignment * 8)
       const_set(:"#{name}_SIZE", size * 8)
     end
