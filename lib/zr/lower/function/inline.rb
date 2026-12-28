@@ -411,7 +411,7 @@ module Zr
         # inline. All other cases bail.
         #: (Hir::Send node, String recv, String merge) -> void
         def spec_reader(node, recv, merge)
-          cc = site_cache(node, "ic", "CallCache", Sends::CALL_WAYS)
+          cc = site_cache(node, "ic", "CallCache")
           cell = @l.layout("CallCache")
           heap = @f.label
           hit = @f.label
@@ -459,7 +459,7 @@ module Zr
         # Module#=== and the receiver is a ranked class.
         #: (Hir::Send node, String recv, String arg, String merge) -> void
         def spec_mod_eqq(node, recv, arg, merge)
-          cc = site_cache(node, "ic", "CallCache", Sends::CALL_WAYS)
+          cc = site_cache(node, "ic", "CallCache")
           cell = @l.layout("CallCache")
           heap = @f.label
           hit = @f.label
@@ -476,7 +476,7 @@ module Zr
 
         #: (Hir::Send node, String recv, String arg, String merge) -> void
         def spec_identity(node, recv, arg, merge)
-          cc = site_cache(node, "ic", "CallCache", Sends::CALL_WAYS)
+          cc = site_cache(node, "ic", "CallCache")
           cell = @l.layout("CallCache")
           hit = @f.label
           shaped = @f.label
@@ -488,7 +488,7 @@ module Zr
           @f.jump(merge, [ruby_bool(@f.icmp(node.name == :== ? "eq" : "ne", recv, arg))])
         end
 
-        # Whether `cc`'s first way has `klass` at the site stamp.
+        # Whether the cell `cc` has `klass` at the site stamp.
         #: (String cc, String klass) -> String
         def cell_hit(cc, klass)
           cell = @l.layout("CallCache")

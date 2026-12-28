@@ -95,8 +95,9 @@ by its address and serial number.
 
 **Host.** The machine that runs zr.
 
-**Inline cache.** The cache entries that a send site owns: four
-`CallCache` entries. The site tests the first entry itself. See
+**Inline cache.** The cache entry that a send site owns, a `CallCache`,
+which the site tests itself, and up to three more that the kernel makes
+for a site with receivers of more classes. See
 [Method dispatch and unwinding](../explanation/method-dispatch-and-unwinding.md).
 
 **IR.** The compiler's control-flow graph in SSA form, with block

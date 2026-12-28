@@ -627,13 +627,17 @@ module Zr
       ["#{@prefix}_pool", at * 8]
     end
 
+    # The bytes of a cache line. A send's cell (CallCache) has this size.
+    LINE = 64
+
     # A zeroed cell of `bytes` for one site's cache (lib/zr/runtime/kernel/cache.rb).
     # Its name includes the site count, so two lowerings that share a
-    # symbol table never make the same cell name.
+    # symbol table never make the same cell name. A cell of a whole cache
+    # line starts on one, so a send reads one line of its cell.
     #: (String prefix, Integer bytes) -> String
     def cache_cell(prefix, bytes)
       name = "#{@prefix}_cell_#{prefix}_#{number}"
-      @data << Obj::Datum.new(name, :bss, bytes, align: 8)
+      @data << Obj::Datum.new(name, :bss, bytes, align: (bytes % LINE).zero? ? LINE : 8)
       name
     end
 

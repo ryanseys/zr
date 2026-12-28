@@ -90,12 +90,18 @@ module Zr
         self
       end
 
-      # Each item with its kind, `:function` or the datum's section, the
-      # functions first: what an object writer lays out.
+      # Each item with its kind, `:function` or the datum's section: what an
+      # object writer lays out. The functions come first. The zeroed items
+      # come last, the most aligned of them first, so there are no holes
+      # between them.
       #: () -> Array[[Symbol, Code | Datum]]
       def items
         items = @functions.map { |f| [:function, f] } #$ [Symbol, Code | Datum]
-        @data.each { |d| items << [d.section, d] }
+        zeroed, others = @data.partition { |d| d.section == :bss }
+        others.each { |d| items << [d.section, d] }
+        zeroed.group_by(&:align).sort_by { |align, _| -align }.each do |_, data|
+          data.each { |d| items << [d.section, d] }
+        end
         items
       end
 

@@ -7,17 +7,19 @@ exceptions, `break`, `return` and `throw` move through compiled code.
 
 In CRuby, a method call goes through the interpreter's call cache. zr
 has no interpreter, so each send site in compiled code owns its inline
-cache, in `.bss`: four `CallCache` entries.
+cache, in `.bss`: one `CallCache` entry of 64 bytes.
 
 A cache entry has two keys: the receiver's class, and the global
 *method stamp*. Every change to a method table or an ancestor chain
-changes the stamp. The site itself tests the first entry. When the
-class and the stamp match, the site calls the method's code directly,
-with `(recv, argc, argv, entry, blk, found)`. The callee checks its own
+changes the stamp. The site itself tests its entry. When the class and
+the stamp match, the site calls the method's code directly, with
+`(recv, argc, argv, entry, blk, found)`. The callee checks its own
 arity.
 
-When the first entry misses, the kernel tests the other three, then a
-global cache, and then walks the ancestors. The walk applies
+When the entry misses, the kernel tests up to three more entries of the
+site, then a global cache, and then walks the ancestors. It makes those
+entries when a second class comes to the site, because most sites only
+ever see one. The walk applies
 refinements, boxes and visibility, uses `method_missing` if it finds
 no method, and fills an entry with the result.
 

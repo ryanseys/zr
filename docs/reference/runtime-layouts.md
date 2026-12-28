@@ -186,9 +186,11 @@ class CallCache < Layout
   attr_accessor :fn #: ptr
   attr_accessor :shape #: word
   attr_accessor :direct #: ptr
+  attr_accessor :more #: ptr
 end
 ```
 
 A compiled method takes `(recv, argc, argv, entry, blk, found)`. A
-builtin takes `(recv, argc, argv, cref, blk)`. Each send site owns four
-`CallCache` entries: its inline cache.
+builtin takes `(recv, argc, argv, cref, blk)`. Each send site owns one
+`CallCache` entry: its inline cache. `more` points to three more, which
+the kernel makes when a second class comes to the site.

@@ -127,8 +127,6 @@ module Zr
         # The flag bit of any send from the core library's stand-ins for C
         # (SEND_INTERNAL).
         SEND_INTERNAL = 64
-        # The number of cells of a send site (lib/zr/runtime/kernel/cache.rb, CALL_WAYS).
-        CALL_WAYS = 4
         # The names that numeric code sends to a Float. Their sites find a
         # flonum's class inline. All other sites let the kernel read a
         # flonum's class, to keep the code small.
@@ -903,7 +901,7 @@ module Zr
         end
 
         # A send through the site's own cell (lib/zr/runtime/kernel/cache.rb). The
-        # cell keeps the method of the last receiver class at this site.
+        # cell keeps the method of the first receiver class at this site.
         # The site tests the cell inline: a fixnum's class is Integer, a
         # flonum's is Float, and a heap object's class is in its header.
         # If that class is the cell's and the cell's stamp is the site
@@ -915,7 +913,7 @@ module Zr
         # its refinements, and the task has the refinements for the
         # callee). A site in a `refine` block always calls the kernel.
         #: (Hir::Send node, String recv, String argc, String argv, String blk, ?mode: Integer, ?cc: String) -> String
-        def cached_send(node, recv, argc, argv, blk, mode: send_mode(node), cc: site_cache(node, "ic", "CallCache", CALL_WAYS))
+        def cached_send(node, recv, argc, argv, blk, mode: send_mode(node), cc: site_cache(node, "ic", "CallCache"))
           slow = -> { kernel("zr_send_cached", cc, recv, sym_word(node.name), argc, argv, blk, imm(mode)) }
           return slow.call if owner_using?(node)
 
@@ -1149,7 +1147,7 @@ module Zr
         # uses the kernel's path, which fills the cell.
         #: (Hir::Send node, String recv, String argc, String argv, String blk) -> String
         def new_send(node, recv, argc, argv, blk)
-          cc = cache("ic", "CallCache", 2 * CALL_WAYS)
+          cc = cache("ic", "CallCache", 2)
           slow = -> { kernel("zr_new_cached", cc, recv, argc, argv, blk, imm(send_mode(node))) }
           return slow.call unless new_in_place?(node)
 
@@ -1167,7 +1165,7 @@ module Zr
           switch(hit)
           made = staged([checked(kernel("zr_class_new_object", recv))], evaluate: ->(value) { value }) do |slot|
             checked(cached_send(initializer(node), @f.fetch("i64", slot), argc, argv, @qnil,
-                                cc: site_cache(node, "init", "CallCache", CALL_WAYS)))
+                                cc: site_cache(node, "init", "CallCache")))
             @f.fetch("i64", slot)
           end
           @f.jump(merge, [made])

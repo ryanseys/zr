@@ -42,9 +42,12 @@ module Zr::Kern
   # `found` is the ancestor list node that contains the method entry. A call
   # gives it to the frame, as a lookup does. `fn` is the function that a hit
   # calls, with the method signature for all entry kinds (`zr_entry_fn`).
-  # A site has CALL_WAYS consecutive cache entries. The site checks the
-  # first one itself. The kernel checks the others when the first misses,
-  # so a site with receivers from a few classes gets a hit for each.
+  # A site has one cache entry, which it checks itself. Most sites only
+  # ever see one class, so the other CALL_WAYS - 1 entries of a site are
+  # not in `.bss`: the kernel makes them, one after the other at `more`,
+  # when a second class comes to the site. It checks them when the first
+  # entry misses, so a site with receivers from a few classes gets a hit
+  # for each.
   # `shape` tells what a site can do in place of the call. SHAPE_READER and
   # SHAPE_WRITER: the site reads or writes an accessor's ivar itself
   # (`Zr::Lower::Function::Sends#accessor_in_place`), and so for a struct
@@ -59,6 +62,7 @@ module Zr::Kern
     attr_accessor :fn #: ptr
     attr_accessor :shape #: word
     attr_accessor :direct #: ptr
+    attr_accessor :more #: ptr
   end
 
   CALL_WAYS = 4
@@ -664,7 +668,7 @@ module Zr::Kern
     using = (mode & SEND_USING) != 0
     if Task[zr_task()].refine == QNIL || using
       # Read the class and the stamp one time, then check each way. The
-      # site already checked the first way for all receivers, so this
+      # site already checked its own entry for all receivers, so this
       # checks the other ways. Under ZR_MCACHE=verify, no site check hits,
       # so this checks the first way too, and verifies each hit against
       # the ancestor list. A site under `using` checks no way itself. Its
@@ -678,10 +682,9 @@ module Zr::Kern
       else
         klass = zr_class_of(recv)
       end
-      i = verify || using ? 0 : 1
       stamp = Machine.load64(Machine.static(:mcache_stamp, 8), 0)
-      while i < CALL_WAYS
-        way = cc + (i * CallCache.size)
+      way = verify || using ? cc : CallCache[cc].more
+      while way != 0
         if CallCache[way].klass == klass && CallCache[way].stamp == stamp
           e = CallCache[way].entry
           if verify && e != zr_fresh_method(klass, mid)
@@ -695,11 +698,23 @@ module Zr::Kern
           end
           return r
         end
-        i += 1
+        way = zr_call_cache_next(cc, way)
       end
     end
     zr_dispatch(zr_call_cache_slot(cc), recv, mid, argc, argv, mode, blk)
   end
+
+  # The way of the site `cc` after `way`, or 0 after the last.
+  #: (ptr, ptr) -> ptr
+  def zr_call_cache_next(cc, way)
+    more = CallCache[cc].more
+    if way == cc
+      return more
+    end
+    way += CallCache.size
+    way == more + ((CALL_WAYS - 1) * CallCache.size) ? Machine.ptr(0) : way
+  end
+  inline :zr_call_cache_next
 
   # Returns the method entry from the ancestor list, with no cache. It
   # uses the active refinements, or a plain lookup when there are none.
@@ -713,22 +728,29 @@ module Zr::Kern
 
   # Returns the cache entry that a dispatch fills: the first empty or
   # stale one, else the last. Thus the class that the site checks itself
-  # keeps the first way.
+  # keeps the site's own entry.
   #: (ptr) -> ptr
   def zr_call_cache_slot(cc)
-    i = 0
-    while i < CALL_WAYS - 1
-      way = cc + (i * CallCache.size)
-      if CallCache[way].klass == 0 || CallCache[way].stamp != Machine.load64(Machine.static(:mcache_stamp, 8), 0)
-        return way
-      end
-      i += 1
+    stamp = Machine.load64(Machine.static(:mcache_stamp, 8), 0)
+    if CallCache[cc].klass == 0 || CallCache[cc].stamp != stamp
+      return cc
     end
-    cc + ((CALL_WAYS - 1) * CallCache.size)
+    bytes = (CALL_WAYS - 1) * CallCache.size
+    if CallCache[cc].more == 0
+      more = zr_xmalloc(bytes)
+      Libc.memset(more, Machine.i32(0), bytes)
+      CallCache[cc].more = more
+    end
+    way = CallCache[cc].more
+    last = way + (bytes - CallCache.size)
+    while way != last && CallCache[way].klass != 0 && CallCache[way].stamp == stamp
+      way += CallCache.size
+    end
+    way
   end
 
   # A `new` call, as CRuby's `opt_new` (and a `new` with a block, which
-  # `Class#new` gives to `initialize`). It has cache entries for each of
+  # `Class#new` gives to `initialize`). It has a cache entry for each of
   # its two lookups: `new` on the receiver's class, then `initialize` on
   # the new object. When the lookup finds the public builtin `Class#new`,
   # it runs with no frame, so a backtrace goes from `initialize` directly
@@ -759,6 +781,15 @@ module Zr::Kern
             ((MEntry[e].fn == Machine.addr(:zr_class_new_instance) && (core || !zr_class_new_refined_p())) ||
              zr_class_new_estimate_p(MEntry[e].fn) || (core && MEntry[e].fn == Machine.addr(:zr_class_s_new)))
     if !plain || MEntry[e].vis != VIS_PUBLIC
+      # A class with a `new` of its own has its method in the site's entry
+      # now, which zr_send_cached leaves to the site to check. A dispatch
+      # fires the events of the call (zr_trace_send_invoke).
+      if (mode & SEND_USING) == 0 && !zr_trace_sends_p()
+        e = zr_call_cache_hit(cc, recv, Machine.id(:new), mode)
+        if e != 0
+          return Method.call(CallCache[cc].fn, recv, argc, argv, e, blk, CallCache[cc].found)
+        end
+      end
       return zr_send_cached(cc, recv, Machine.id(:new), argc, argv, blk, mode)
     end
     o = zr_class_new_object(recv)
@@ -769,7 +800,7 @@ module Zr::Kern
     # rb_ary_new, which runs no program's initialize). The refinements in
     # use at the site do not apply to it (VM_CALL_IGNORE_REFINEMENTS).
     Task[zr_task()].refine = Machine.value(QNIL)
-    r = zr_send_cached(cc + (CallCache.size * CALL_WAYS), o, Machine.id(:initialize), argc, argv, blk, mode & SEND_CORE)
+    r = zr_send_cached(cc + CallCache.size, o, Machine.id(:initialize), argc, argv, blk, mode & SEND_CORE)
     return r if r == QUNDEF
     o
   end

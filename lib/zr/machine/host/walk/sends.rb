@@ -243,11 +243,11 @@ module Zr
             size = k::CallCache.size
             name = id(node.name)
             if node.name == :new && frameless_new?(node, s)
-              at = cell(node, :new, size * 8)
+              at = cell(node, :new, size * 2)
               return ->(r, argc, av, blk) { @kern.zr_new_cached(at, r, argc, av, blk, mode) }
             end
 
-            at = cell(node, :cc, size * 4)
+            at = cell(node, :cc, size)
             return ->(r, argc, av, blk) { @kern.zr_send_cached(at, r, name, argc, av, blk, mode) } if node.using == :owner
 
             send = cached_send(at, name, mode)
@@ -686,7 +686,7 @@ module Zr
           def sender(node, s, name, kind, mode: 0, using: nil, core: true)
             mode |= SEND_CORE if core && core_send?(name, s)
             mode |= SEND_USING if using
-            at = cell(node, kind, k::CallCache.size * 4)
+            at = cell(node, kind, k::CallCache.size)
             mid = id(name)
             # The site's cell first, as `cached_send` tests it: a hit makes
             # no call into the kernel. Refinements go through the kernel.
