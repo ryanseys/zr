@@ -205,7 +205,8 @@ module OpenSSL
       end
 
       def critical=(flag)
-        Lib.X509_EXTENSION_set_critical(Ossl::X509_EXT.fetch(self), flag ? 1 : 0)
+        raise Ossl.error(ExtensionError, "X509_EXTENSION_set_critical") if Lib.X509_EXTENSION_set_critical(Ossl::X509_EXT.fetch(self), flag ? 1 : 0).zero?
+
         flag
       end
 
@@ -213,9 +214,8 @@ module OpenSSL
 
       def value
         ext = Ossl::X509_EXT.fetch(self)
-        Ossl.bio_output(ExtensionError) do |bio|
-          Lib.ASN1_STRING_print(bio, Lib.X509_EXTENSION_get_data(ext)) if Lib.X509V3_EXT_print(bio, ext, 0, 0).zero?
-          true
+        Ossl.bio_output(ExtensionError, "ASN1_STRING_print") do |bio|
+          !Lib.X509V3_EXT_print(bio, ext, 0, 0).zero? || Lib.ASN1_STRING_print(bio, Lib.X509_EXTENSION_get_data(ext))
         end
       end
 

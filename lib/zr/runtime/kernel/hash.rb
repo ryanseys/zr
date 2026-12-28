@@ -385,13 +385,16 @@ module Zr::Kern
     zr_hash_find(h, key, Machine.load64(code, 0))
   end
 
-  # A key's own `eql?` can add to the table, which rebuilds its entries
-  # and bins. The probe then starts again on the new table, as CRuby's st
-  # does when it finds that the table was rebuilt.
+  # A key's own `eql?` can add to the table or delete from it. The probe
+  # then starts again, as CRuby's st does when it finds that the entries
+  # or their count changed (ptr_equal_check). An `eql?` that changes the
+  # table each time never ends the lookup, in CRuby too.
   #: (value, value, word) -> ptr
   def zr_hash_find(h, key, code)
     identity = (RBasic[h].flags & FL_IDENTITY) != 0
     gen = RHash[h].gen
+    len = RHash[h].len
+    live = RHash[h].live
     if RHash[h].nbins == 0
       return zr_hash_scan(h, key, code, identity, gen)
     end
@@ -415,8 +418,10 @@ module Zr::Kern
           if same == KEY_RAISED
             return Machine.ptr(HASH_RAISED)
           end
-          if RHash[h].gen != gen
+          if RHash[h].gen != gen || RHash[h].len != len || RHash[h].live != live
             gen = RHash[h].gen
+            len = RHash[h].len
+            live = RHash[h].live
             i = code
           elsif same == KEY_SAME
             return e
@@ -433,6 +438,8 @@ module Zr::Kern
   #: (value, value, word, bool, word) -> ptr
   def zr_hash_scan(h, key, code, identity, gen)
     i = 0
+    len = RHash[h].len
+    live = RHash[h].live
     while i < RHash[h].len
       e = RHash[h].entries + (i * HEntry.size)
       i += 1
@@ -447,7 +454,7 @@ module Zr::Kern
           if same == KEY_RAISED
             return Machine.ptr(HASH_RAISED)
           end
-          if RHash[h].gen != gen
+          if RHash[h].gen != gen || RHash[h].len != len || RHash[h].live != live
             return zr_hash_find(h, key, code)
           end
           if same == KEY_SAME
@@ -493,11 +500,23 @@ module Zr::Kern
   # ObjectSpace.dump reports. CRuby keeps the pairs of a small Hash in its
   # own slot, two of them in the slot that a Hash takes first, and moves
   # them to an st_table for good once it needs more room
-  # (RHASH_AR_TABLE_MAX_BOUND). zr's cells do not follow CRuby's slot
+  # (RHASH_AR_TABLE_MAX_BOUND). A Hash made with a capacity of three to
+  # eight takes a larger slot, and the flag bits at HASH_AR_SHIFT keep how
+  # many pairs that slot holds. zr's cells do not follow CRuby's slot
   # sizes, so a literal of three to eight pairs, which CRuby gives a larger
   # slot, is an st_table here.
   FL_HASH_ST = 1 << 16
   HASH_AR_MAX = 2
+  HASH_AR_SIZE = 8
+  HASH_AR_SHIFT = 22
+  HASH_AR_MASK = 15
+
+  # How many pairs the array table of `h` holds.
+  #: (value) -> word
+  def zr_hash_ar_bound(h)
+    n = (RBasic[h].flags >> HASH_AR_SHIFT) & HASH_AR_MASK
+    n == 0 ? HASH_AR_MAX : n
+  end
 
   # Rebuilds the bins from the live entries, with two times the entry
   # capacity, so the probes stay short. A table of HASH_SMALL entries or
@@ -636,7 +655,7 @@ module Zr::Kern
   # the key runs.
   #: (value, value, word, value) -> value
   def zr_hash_append(h, key, code, value)
-    if RHash[h].live >= HASH_AR_MAX
+    if RHash[h].live >= HASH_AR_MAX && RHash[h].live >= zr_hash_ar_bound(h)
       RBasic[h].flags = RBasic[h].flags | FL_HASH_ST
     end
     zr_hash_reserve(h)
@@ -1086,8 +1105,10 @@ module Zr::Kern
   # rb_hash_init: sets a default proc from the block, or the default value
   # `ifnone`. A block and `ifnone` cannot both be given. `unset` is true
   # when no default value was given. The capacity only reserves space.
-  #: (value, value, value, value, value) -> value
-  def zr_hash_init(recv, capacity, unset, ifnone, blk)
+  # The block is that of the frame on top, `Hash#initialize`'s own.
+  #: (value, value, value, value) -> value
+  def zr_hash_init(recv, capacity, unset, ifnone)
+    blk = Frame[Task[zr_task()].top].blk
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
@@ -1095,8 +1116,13 @@ module Zr::Kern
       out = Machine.slot(8)
       r = zr_index_operand(capacity, out)
       return r if r == QUNDEF
-      if Machine.load64(out, 0) > HASH_AR_MAX
+      room = Machine.load64(out, 0)
+      if room > HASH_AR_SIZE
         RBasic[recv].flags = RBasic[recv].flags | FL_HASH_ST
+      elsif room > HASH_AR_MAX
+        # The slots hold 3, 4, 6 or 8 pairs.
+        room += 1 if room == 5 || room == 7
+        RBasic[recv].flags = (RBasic[recv].flags & (0 - (HASH_AR_MASK << HASH_AR_SHIFT) - 1)) | (room << HASH_AR_SHIFT)
       end
     end
     if blk != QNIL
@@ -1476,26 +1502,11 @@ module Zr::Kern
     zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8))
   end
 
-  # core#hash_coerce: a lone `**value` in a hash literal or a call (ruby
-  # 4.1). nil is a new Hash; a Hash is copied as rb_hash_dup copies it,
-  # with its class, default, compare_by_identity and instance variables,
-  # so no key's `hash` runs; what `to_hash` gives is taken as it is.
-  #: (value) -> value
-  def zr_hash_coerce(value)
-    if value == QNIL
-      return zr_hash_new()
-    end
-    h = zr_hash_convert(value)
-    return h if h == QUNDEF
-    if h == value
-      return zr_hash_dup_m(h)
-    end
-    h
-  end
-
-  # A call's keywords of a `**value` alone: zr_hash_coerce's Hash, but an
-  # empty Hash goes as it is, which no callee sees (zr_kw_argc drops it),
-  # so `f(**{})` makes no Hash, as CRuby's VM passes no keywords.
+  # A call's keywords of a `**value` alone. A Hash is copied as rb_hash_dup
+  # copies it, with its class, default, compare_by_identity and instance
+  # variables, so no key's `hash` runs. An empty Hash goes as it is, which
+  # no callee sees (zr_kw_argc drops it), so `f(**{})` makes no Hash, as
+  # CRuby's VM passes no keywords. What `to_hash` gives goes as it is.
   #: (value) -> value
   def zr_kw_coerce(value)
     # `**nil` passes no keywords either.
@@ -1521,56 +1532,6 @@ module Zr::Kern
       return zr_global(G_EMPTY_KWREST)
     end
     zr_hash_convert(value)
-  end
-
-  # core#hash_merge_ptr's start: `{**value, ...}` (ruby 4.1) begins as a
-  # plain Hash with the value's pairs and compare_by_identity, as
-  # hash_dup_capa copies them, but not its default.
-  #: (value) -> value
-  def zr_hash_splat_copy(value)
-    out = zr_hash_new()
-    if value == QNIL
-      return out
-    end
-    h = zr_hash_convert(value)
-    return h if h == QUNDEF
-    zr_hash_copy_from(out, h)
-    RHash[out].default = Machine.value(QNIL)
-    RHash[out].default_proc = Machine.value(QNIL)
-    out
-  end
-
-  # core#hash_merge_kwd for a literal that starts `**first, **kw`: kw
-  # converts first, then `first`. A nil side gives a copy of the other
-  # as rb_hash_resurrect makes it, which keeps the default (a default
-  # proc becomes the default value) and compare_by_identity.
-  #: (value, value) -> value
-  def zr_hash_splat_merge(first, kw)
-    if kw != QNIL
-      kw = zr_hash_convert(kw)
-      return kw if kw == QUNDEF
-      return zr_hash_resurrect(kw) if first == QNIL
-      out = zr_hash_splat_copy(first)
-      return out if out == QUNDEF
-      return zr_hash_update(out, kw)
-    end
-    return zr_hash_new() if first == QNIL
-    h = zr_hash_convert(first)
-    return h if h == QUNDEF
-    zr_hash_resurrect(h)
-  end
-
-  # rb_hash_resurrect: a plain Hash with h's pairs and compare_by_identity,
-  # and h's default or default proc as its default value.
-  #: (value) -> value
-  def zr_hash_resurrect(h)
-    out = zr_hash_new()
-    zr_hash_copy_from(out, h)
-    if RHash[h].default_proc != QNIL
-      RHash[out].default = RHash[h].default_proc
-      RHash[out].default_proc = Machine.value(QNIL)
-    end
-    out
   end
 
   # `**value` in a hash literal or a call: adds the value's pairs. The

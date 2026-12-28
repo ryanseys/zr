@@ -9,8 +9,8 @@ module Zr::Kern
   # TracePoint.rearm gives the hooks of the enabled C points
   # (zr_trace_internal_set); the enabled list keeps those points.
 
-  TRACE_NEWOBJ = 0x100000
-  TRACE_FREEOBJ = 0x200000
+  TRACE_NEWOBJ = 0x400000
+  TRACE_FREEOBJ = 0x800000
 
   # A hook: the C function, data and form (HOOK_POINT or HOOK_RAW,
   # trace.rb) of a point, the point, and the internal events that it

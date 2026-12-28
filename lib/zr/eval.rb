@@ -153,6 +153,14 @@ module Zr
     #: (String source, Integer line) -> Prism::ProgramNode
     def parse(source, line) = Prism.parse(source, line: line).value
 
+    # prism's hash of `source` up to its `__END__` line, as
+    # pm_source_hash makes it: a hash of 0 is 1.
+    #: (String source) -> Integer
+    def source_hash(source)
+      hash = Prism.parse(source).source.checksum.to_i
+      hash.zero? ? 1 : hash
+    end
+
     # The spots (Hir::Spots) of the file at `path` that a load or require
     # compiled at run time, or nil.
     #: (String path) -> String?

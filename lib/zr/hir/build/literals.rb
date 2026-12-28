@@ -46,15 +46,27 @@ module Zr
       #: (String text, Integer line) -> FrozenString
       def frozen_literal_string(text, line) = FrozenString.new(text, line, text.encoding == ::Encoding::UTF_8)
 
-      # Whether prism found a string static (`"a" "b"`, a heredoc with no
-      # interpolation). `static_text` joins its parts.
-      #: (Prism::InterpolatedStringNode node) -> bool
-      def static_string?(node)
-        node.parts.all? { |part| part.is_a?(Prism::StringNode) || (part.is_a?(Prism::InterpolatedStringNode) && static_string?(part)) }
-      end
+      # Whether `node` is a String literal with no code in it.
+      #: (Prism::node? node) -> bool
+      def string_literal?(node) = node.is_a?(Prism::StringNode) || (node.is_a?(Prism::InterpolatedStringNode) && node.literal_content?)
 
-      #: (Prism::InterpolatedStringNode node) -> String
-      def static_text(node) = node.parts.map { |part| part.is_a?(Prism::InterpolatedStringNode) ? static_text(part) : unescaped(part) }.join
+      # The text of a string that prism found to have no code in it
+      # (`"a" "b"`, a heredoc with no interpolation), its parts joined. A
+      # `#{}` around a literal is text in a `<<~` heredoc.
+      #: (untyped node) -> String
+      def static_text(node)
+        return unescaped(node) if node.is_a?(Prism::StringNode)
+
+        # A code part here holds one literal, and a `begin` may be around it.
+        inner = node.statements&.body&.first if node.is_a?(Prism::EmbeddedStatementsNode) || node.is_a?(Prism::BeginNode)
+        return static_text(inner) if inner
+
+        node.parts.map { |part| static_text(part) }.reduce do |left, right|
+          left + right
+        rescue ::Encoding::CompatibilityError
+          invalid(node, "string literal encodings differ (#{left.encoding} / #{right.encoding})")
+        end
+      end
 
       # A string part's text with ruby's encoding: a \u escape makes it
       # UTF-8, and a non-ASCII \x escape in a US-ASCII file makes it
@@ -541,10 +553,11 @@ module Zr
 
       #: (Prism::RegularExpressionNode | Prism::MatchLastLineNode node, Integer line, ?taken: bool) -> (RegexpLit | Seq)
       def regexp_literal(node, line, taken: true)
-        # This literal's value is not used, so ruby never reads the
-        # pattern, and zr does not either. An invalid one here is a
-        # program that runs. An interpolated regexp is a Send, not this,
-        # and it still runs its parts.
+        # This literal's value is not used, so ruby's engine never reads
+        # the pattern, and zr's does not either. A pattern that prism took
+        # and the engine would refuse is a program that runs. An
+        # interpolated regexp is a Send, not this, and it still runs its
+        # parts.
         return Seq.new([], line) unless taken
 
         pinned = regexp_encoding(node)
@@ -563,48 +576,52 @@ module Zr
       # of an embedded expression.
       #: (interpolated node, Integer line) -> Interp
       def interpolation(node, line)
-        parts = node.parts.map do |part|
-          case part
-          when Prism::StringNode then Literal.new(unescaped(part), part.location.start_line)
-          when Prism::EmbeddedStatementsNode then (statements = part.statements) ? embedded(statements) : Literal.new(nil, line)
-          when Prism::EmbeddedVariableNode then expr(part.variable)
-          when Prism::InterpolatedStringNode then interpolation(part, line)
-          else unsupported(part, "#{Refused.form_of(part)} in a string")
-          end
-        end
-        # A single embedded part is joined to an empty literal in the
-        # source's encoding, which gives the result's start encoding, as
-        # ruby's compiler does.
-        parts.unshift(Literal.new(String.new(encoding: text_encoding), line)) if node.parts.size == 1 && !node.parts[0].is_a?(Prism::StringNode)
+        alone = node.parts.size == 1
+        leading = case node
+                  when Prism::InterpolatedStringNode then true
+                  when Prism::InterpolatedSymbolNode then !alone || node.opening_loc.nil?
+                  when Prism::InterpolatedXStringNode then !alone
+                  else alone
+                  end
+        parts = fragments(node.parts, line, leading, [])
         # If refinements are active, each part gets `to_s` at its own site,
         # which does the lookup with them. Ruby folds a String or Symbol
         # part into the text first, and a String or Symbol value skips the
         # refined `to_s` at run time.
         parts = parts.map { |part| folded?(part) ? part : Send.of(part, :to_s, [], line, interp: true) } if @using
-        return Interp.new(parts.take(1), line, true) if held?(node)
-
         Interp.new(parts, line)
       end
 
-      # `"#{x}#{""}"`: one embedded part, then only empty literal text.
-      # Ruby's peephole optimizer drops an empty literal just before
-      # concatstrings, and then the concatstrings of one part, so the
-      # result is the String that the part gives, not a new one.
-      #: (interpolated node) -> bool
-      def held?(node)
-        return false unless node.is_a?(Prism::InterpolatedStringNode)
+      # Adds the parts of a string to `out` as pm_compile_string_fragments
+      # compiles them: the parts of an adjacent string join the string's
+      # own. If `leading`, an embedded part that comes first is joined to
+      # an empty literal in the source's encoding, which gives the
+      # result's start encoding.
+      #: (Array[Prism::node] parts, Integer line, bool leading, Array[node] out) -> Array[node]
+      def fragments(parts, line, leading, out)
+        parts.each_with_index do |part, i|
+          if part.is_a?(Prism::InterpolatedStringNode)
+            fragments(part.parts, line, part.parts.size > 1 || out.all?(Literal), out)
+            next
+          end
+          # `"#{x}" ""`: an empty literal beside another adds no part.
+          next if i.positive? && part.is_a?(Prism::StringNode) && part.opening_loc && part.unescaped.empty?
 
-        first, *rest = node.parts
-        !literal_text(first) && !rest.empty? && rest.all? { |part| literal_text(part) == "" }
+          text = part.is_a?(Prism::StringNode) || part.is_a?(Prism::EmbeddedStatementsNode) && part.literal_content?
+          out << Literal.new(String.new(encoding: text_encoding), line) if i.zero? && leading && !text && !text_literal?(out.last)
+          out << case part
+                 when Prism::StringNode then Literal.new(unescaped(part), part.location.start_line)
+                 when Prism::EmbeddedStatementsNode then (statements = part.statements) ? embedded(statements) : Literal.new(nil, line)
+                 when Prism::EmbeddedVariableNode then expr(part.variable)
+                 else unsupported(part, "#{Refused.form_of(part)} in a string")
+                 end
+        end
+        out
       end
 
-      # The text of a part that prism_compile.c folds into the literal
-      # text: a String, or `#{}` around one String.
-      #: (Prism::node? part) -> String?
-      def literal_text(part)
-        part = part.statements&.body&.first if part.is_a?(Prism::EmbeddedStatementsNode) && part.statements&.body&.size == 1
-        part.unescaped if part.is_a?(Prism::StringNode)
-      end
+      # Whether `node` is a String literal.
+      #: (node? node) -> bool
+      def text_literal?(node) = node.is_a?(Literal) && node.value.is_a?(String)
 
       # The code of a `#{}`, whose own literals keep the source's encoding
       # in a raise's message too.

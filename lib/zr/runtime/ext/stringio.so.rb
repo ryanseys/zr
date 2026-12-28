@@ -15,7 +15,7 @@ class StringIO
   # T_DATA, of a type that is not frozen-shareable.
   Ractor.send(:data_class!, self)
 
-  VERSION = "3.2.1.dev"
+  VERSION = "3.2.3"
   MAX_LENGTH = 0x7fff_ffff_ffff_ffff
 
   # struct StringIO.
@@ -67,14 +67,15 @@ class StringIO
   end
 
   def initialize(*args, **opts)
-    ptr = Primitive.zr_hidden_get(self, :__strio__) || Primitive.zr_state_set(self, :__strio__, Strio.new)
-    init(args, opts, ptr)
+    Primitive.zr_state_set(self, :__strio__, Strio.new) unless Primitive.zr_hidden_get(self, :__strio__)
+    init(args, opts)
   end
 
   def initialize_copy(orig)
     orig = StringIO.send(:convert, orig)
     return self if equal?(orig)
 
+    Primitive.zr_frozen_error(self) if frozen?
     ptr = orig.send(:strio)
     Primitive.zr_state_set(self, :__strio__, ptr)
     Primitive.zr_state_set(self, :__open__, Primitive.zr_hidden_get(orig, :__open__))
@@ -85,15 +86,16 @@ class StringIO
     Primitive.zr_frozen_error(self) if frozen?
     return initialize_copy(args[0]) if args.size == 1 && opts.empty? && !args[0].is_a?(String)
 
-    init(args, opts, changing_strio)
+    changing_strio
+    init(args, opts)
   end
 
   def string = strio.string
 
   def string=(string)
-    ptr = changing_strio
-    ptr.flags &= ~READWRITE
+    Primitive.zr_frozen_error(self) if frozen?
     string = Primitive.zr_str_operand(string)
+    ptr = changing_strio
     ptr.flags = string.frozen? ? READABLE : READWRITE
     ptr.pos = 0
     ptr.lineno = 0
@@ -103,13 +105,15 @@ class StringIO
   def lineno = strio.lineno
 
   def lineno=(lineno)
-    changing_strio.lineno = Primitive.zr_index_operand_m(lineno)
+    readable
+    number = Primitive.zr_index_operand_m(lineno)
+    readable.lineno = number
   end
 
   def binmode
     ptr = changing_strio
     ptr.enc = Encoding::BINARY
-    ptr.string.force_encoding(Encoding::BINARY) if writable?
+    ptr.string.force_encoding(Encoding::BINARY) if writable? && !ptr.string.nil?
     self
   end
 
@@ -150,9 +154,9 @@ class StringIO
     !open?(WRITABLE)
   end
 
-  def eof = end_of?(readable)
+  def eof = end_of?(readable_for_query)
 
-  def eof? = end_of?(readable)
+  def eof? = end_of?(readable_for_query)
 
   def fcntl(*)
     strio
@@ -172,8 +176,8 @@ class StringIO
   def pos = strio.pos
 
   def pos=(pos)
-    ptr = changing_strio
     at = Primitive.zr_index_operand_m(pos)
+    ptr = changing_strio
     raise Errno::EINVAL if at.negative?
 
     ptr.pos = at
@@ -187,11 +191,18 @@ class StringIO
   end
 
   def seek(amount, whence = nil)
-    ptr = changing_strio
     amount = Primitive.zr_index_operand_m(amount)
+    # interpret_seek_whence
+    whence = case whence
+             when nil, :SET then 0
+             when :CUR then 1
+             when :END then 2
+             else Primitive.zr_index_operand_m(whence)
+             end
+    ptr = changing_strio
     raise IOError, "closed stream" unless open?(READWRITE)
 
-    offset = case whence.nil? ? 0 : Primitive.zr_index_operand_m(whence)
+    offset = case whence
              when 0 then 0
              when 1 then ptr.pos
              when 2 then ptr.string.nil? ? 0 : ptr.string.bytesize
@@ -216,18 +227,29 @@ class StringIO
   def tell = strio.pos
 
   def each(*args, **opts, &block)
-    ptr = readable
-    return enum_for(__method__, *args, **opts) unless block
+    return enum_for(:each, *args, **opts) unless block
 
-    rs, limit, chomp = line_args(ptr, args, opts)
+    each_of(args, opts, &block)
+  end
+
+  def each_line(*args, **opts, &block)
+    return enum_for(:each_line, *args, **opts) unless block
+
+    each_of(args, opts, &block)
+  end
+  Primitive.zr_method_alias_of(self, :each_line, :each)
+
+  def each_of(args, opts)
+    Primitive.attr! :hidden
+    _, rs, limit, chomp = line_args(args, opts)
     raise ArgumentError, "invalid limit: 0 for each_line" if limit.zero?
 
-    while (line = getline(ptr, rs, limit, chomp))
+    while (line = getline(readable, rs, limit, chomp))
       yield line
     end
     self
   end
-  alias each_line each
+  private :each_of
 
   def each_byte
     return enum_for(:each_byte) unless block_given?
@@ -265,8 +287,9 @@ class StringIO
     ptr = readable
     return nil if end_of?(ptr)
 
-    char = char_at(ptr.string, ptr.pos, ptr.string.bytesize, ptr.encoding)
-    ptr.pos += char.bytesize
+    len = precise_len(ptr.string, ptr.pos, ptr.encoding)
+    char = substr(ptr, ptr.pos, len, ptr.encoding)
+    ptr.pos += len
     char
   end
 
@@ -279,10 +302,17 @@ class StringIO
       bytes = Primitive.zr_index_operand_m(c).chr(ptr.string.encoding)
     else
       c = Primitive.zr_str_operand(c)
-      return nil if c.empty?
+      ptr = readable
+      modifiable(ptr)
+      return nil if ptr.string.nil? || c.empty?
 
       enc = ptr.string.encoding
-      c = converted(c, c.encoding, enc) if enc != c.encoding && enc != Encoding::BINARY
+      if enc != c.encoding && enc != Encoding::BINARY
+        c = converted(c, c.encoding, enc)
+        ptr = readable
+        modifiable(ptr)
+        return nil if ptr.string.nil?
+      end
       bytes = c
     end
     unget_bytes(ptr, bytes)
@@ -299,6 +329,10 @@ class StringIO
             else
               Primitive.zr_str_operand(c)
             end
+    ptr = readable
+    modifiable(ptr)
+    return nil if ptr.string.nil?
+
     unget_bytes(ptr, bytes) unless bytes.empty?
     nil
   end
@@ -313,8 +347,7 @@ class StringIO
   end
 
   def gets(*args, **opts)
-    ptr = readable
-    rs, limit, chomp = line_args(ptr, args, opts)
+    ptr, rs, limit, chomp = line_args(args, opts)
     if limit.zero?
       return nil if ptr.string.nil?
 
@@ -325,8 +358,7 @@ class StringIO
   end
 
   def readlines(*args, **opts)
-    ptr = readable
-    rs, limit, chomp = line_args(ptr, args, opts)
+    ptr, rs, limit, chomp = line_args(args, opts)
     raise ArgumentError, "invalid limit: 0 for readlines" if limit.zero?
 
     lines = []
@@ -337,13 +369,24 @@ class StringIO
   end
 
   def read(*args)
-    ptr = readable
     raise ArgumentError, wrong_arity(args.size, 0..2) if args.size > 2
 
     length, buffer = args
-    binary = false
-    buffer = read_buffer(ptr, buffer)
-    if length.nil?
+    binary = !length.nil?
+    if binary
+      len = Primitive.zr_index_operand_m(length)
+      raise ArgumentError, "negative length #{len} given" if len.negative?
+    else
+      readable
+    end
+    buffer = read_buffer(buffer)
+    ptr = readable
+    if binary
+      if end_of?(ptr)
+        buffer&.clear
+        return len.zero? ? buffer || "".b : nil
+      end
+    else
       return nil if ptr.string.nil?
 
       len = ptr.string.bytesize
@@ -352,15 +395,6 @@ class StringIO
         return buffer.force_encoding(ptr.encoding)
       end
       len -= ptr.pos
-    else
-      len = Primitive.zr_index_operand_m(length)
-      raise ArgumentError, "negative length #{len} given" if len.negative?
-
-      if end_of?(ptr)
-        buffer&.clear
-        return len.positive? ? nil : "".b
-      end
-      binary = true
     end
 
     if buffer.nil?
@@ -375,14 +409,14 @@ class StringIO
   end
 
   def pread(length, offset, buffer = nil)
-    ptr = readable
     len = Primitive.zr_index_operand_m(length)
-    at = Primitive.zr_index_operand_m(offset)
     raise ArgumentError, "negative string size (or size too big): #{length}" if len.negative?
-    raise Errno::EINVAL, "pread: Invalid offset argument: #{offset}" if at.negative?
 
-    buffer = read_buffer(ptr, buffer)
-    return buffer.nil? ? +"" : buffer if len.zero?
+    at = Primitive.zr_index_operand_m(offset)
+    buffer = read_buffer(buffer)
+    ptr = readable_for_query
+    raise Errno::EINVAL, "pread: Invalid offset argument: #{offset}" if at.negative?
+    return buffer.nil? ? "".b : buffer.clear if len.zero?
     raise EOFError, "end of file reached" if outside?(ptr, at)
     return substr(ptr, at, len, Encoding::BINARY) if buffer.nil?
 
@@ -395,18 +429,10 @@ class StringIO
   end
 
   def putc(ch)
+    text = ch.is_a?(String) ? ch[0, 1] : (Primitive.zr_index_operand_m(ch) & 0xff).chr
     ptr = writable
     modifiable(ptr)
-    if ch.is_a?(String)
-      return ch if ptr.string.nil?
-
-      write_one(ch[0, 1])
-    else
-      c = Primitive.zr_index_operand_m(ch) & 0xff
-      return ch if ptr.string.nil?
-
-      write_one(c.chr)
-    end
+    write_one(text) unless ptr.string.nil?
     ch
   end
 
@@ -441,8 +467,8 @@ class StringIO
   end
 
   def truncate(len)
-    string = writable.string
     l = Primitive.zr_index_operand_m(len)
+    string = writable.string
     raise Errno::EINVAL, "negative length" if l.negative?
     return 0 if string.nil?
 
@@ -460,7 +486,9 @@ class StringIO
   def internal_encoding = nil
 
   def set_encoding(ext_enc, int_enc = nil, **opt)
-    ptr = changing_strio
+    changing_strio
+    raise IOError, "closed stream" unless open?(READWRITE)
+
     enc = if ext_enc.nil?
             Encoding.default_external
           else
@@ -474,6 +502,9 @@ class StringIO
               internal && external
             end
           end
+    ptr = changing_strio
+    raise IOError, "closed stream" unless open?(READWRITE)
+
     ptr.enc = enc
     # A chilled String keeps its encoding, as str_chilled_p spares it.
     # With no encoding, rb_enc_associate gives the string index 0: BINARY.
@@ -607,13 +638,13 @@ class StringIO
 
   # strio_readbuf: the buffer that a read fills, as a String that can
   # change and is not the stream's own.
-  def read_buffer(ptr, buffer)
+  def read_buffer(buffer)
     Primitive.attr! :hidden
     return nil if buffer.nil?
 
     buffer = Primitive.zr_str_operand(buffer)
     Primitive.zr_frozen_error(buffer) if buffer.frozen?
-    raise ArgumentError, "cannot read into the underlying string" if buffer.equal?(ptr.string)
+    raise ArgumentError, "cannot read into the underlying string" if buffer.equal?(strio.string)
 
     buffer
   end
@@ -624,7 +655,14 @@ class StringIO
     Primitive.zr_hidden_get(self, :__open__).to_i.anybits?(mode) && strio.flags.anybits?(mode)
   end
 
+  # A read moves the position, which a frozen StringIO refuses.
   def readable
+    Primitive.attr! :hidden
+    Primitive.zr_frozen_error(self) if frozen?
+    readable_for_query
+  end
+
+  def readable_for_query
     Primitive.attr! :hidden
     ptr = strio
     raise IOError, "not opened for reading" unless open?(READABLE)
@@ -668,7 +706,7 @@ class StringIO
 
   # strio_init: the string and the mode, from the arguments `new` or
   # `reopen` was given.
-  def init(args, opts, ptr)
+  def init(args, opts)
     Primitive.attr! :hidden
     raise ArgumentError, wrong_arity(args.size, 0..2) if args.size > 2
 
@@ -684,6 +722,8 @@ class StringIO
       string = String.new(encoding: Encoding.default_external)
     end
 
+    ptr = changing_strio
+    ptr.flags = flags
     if !string.nil? && string.frozen?
       raise Errno::EACCES if flags.anybits?(WRITABLE)
     elsif vmode.nil?
@@ -731,7 +771,7 @@ class StringIO
 
   def encoding_by_bom(ptr)
     Primitive.attr! :hidden
-    head = ptr.string.byteslice(0, 4).bytes
+    head = ptr.string.nil? ? [] : ptr.string.byteslice(0, 4).bytes
     name, size = if head[0, 3] == [0xef, 0xbb, 0xbf] then ["UTF-8", 3]
                  elsif head[0, 2] == [0xfe, 0xff] then ["UTF-16BE", 2]
                  elsif head == [0xff, 0xfe, 0, 0] then ["UTF-32LE", 4]
@@ -774,10 +814,45 @@ class StringIO
     string.byteslice(at, [8, stop - at].min).force_encoding(enc)[0]
   end
 
+  # rb_enc_precise_mbclen of the character at byte `at`, as strio_getc
+  # takes it: all that is left where the string ends inside a character,
+  # and one byte where none starts.
+  def precise_len(string, at, enc)
+    Primitive.attr! :hidden
+    rest = string.byteslice(at, 8).force_encoding(enc)
+    char = rest[0]
+    return char.bytesize if char.valid_encoding?
+
+    size = rest.bytesize
+    cut = case enc
+          when Encoding::UTF_8 then rest.send(:utf8_precise, 0, size) == :more
+          when Encoding::UTF_32BE, Encoding::UTF_32LE then size < 4
+          when Encoding::UTF_16BE, Encoding::UTF_16LE
+            lead = enc == Encoding::UTF_16BE ? 0 : 1
+            size == 1 || (size < 4 && rest.getbyte(lead).between?(0xd8, 0xdb) &&
+                          (size == 2 || lead == 1 || rest.getbyte(2).between?(0xdc, 0xdf)))
+          else Primitive.zr_str_mb_p_m(rest) && Primitive.zr_str_mb_precise_len_m(rest, 0, size) < -1
+          end
+    cut ? size : 1
+  end
+
   # rb_enc_right_char_head: `at`, moved on to the start of the next
   # character when it falls inside one, counting from `start`.
   def right_char_head(string, start, at, stop, enc)
     Primitive.attr! :hidden
+    byte = string.getbyte(at)
+    if byte.nil? || at == start
+      return at
+    elsif enc == Encoding::UTF_8
+      return at if (byte & 0xc0) != 0x80
+
+      i = at - 1
+      i -= 1 while i > start && (string.getbyte(i) & 0xc0) == 0x80
+      return [i + char_at(string, i, stop, enc).bytesize, at].max
+    elsif byte < 0x30 && enc.ascii_compatible?
+      return at
+    end
+
     i = start
     while i < at
       i += char_at(string, i, stop, enc).bytesize
@@ -810,8 +885,9 @@ class StringIO
     string.force_encoding(encoding)
   end
 
-  # prepare_getline_args: the separator, the limit and whether to chomp.
-  def line_args(ptr, args, opts)
+  # prepare_getline_args: the struct, once every argument is read, the
+  # separator, the limit and whether to chomp.
+  def line_args(args, opts)
     Primitive.attr! :hidden
     raise ArgumentError, wrong_arity(args.size, 0..2) if args.size > 2
 
@@ -838,6 +914,7 @@ class StringIO
       rs = Primitive.zr_str_operand(rs) unless rs.nil?
       limit = Primitive.zr_index_operand_m(lim) unless lim.nil?
     end
+    ptr = readable
     if !ptr.string.nil? && !rs.nil?
       enc_io = ptr.encoding
       if rs.encoding != enc_io && (!rs.ascii_only? || (!rs.empty? && !enc_io.ascii_compatible?))
@@ -846,7 +923,7 @@ class StringIO
         rs = "\n".encode(enc_io)
       end
     end
-    [rs, limit, respect_chomp && opts[:chomp] ? true : false]
+    [ptr, rs, limit, respect_chomp && opts[:chomp] ? true : false]
   end
 
   # strio_getline.
@@ -857,51 +934,67 @@ class StringIO
 
     enc = ptr.encoding
     s = ptr.pos
-    e = string.bytesize
-    e = right_char_head(string, s, s + limit, e, enc) if limit.positive? && limit < e - s
+    stop = string.bytesize
+    paragraph = !rs.nil? && rs.empty?
+    e = paragraph ? stop : limit_end(string, s, stop, limit, enc)
     w = 0
     if rs.nil?
       w = newline_width(string, s, e) if chomp
-      line = substr(ptr, ptr.pos, e - s - w, enc)
+      line = substr(ptr, s, e - s - w, enc)
     elsif rs.empty?
-      paragraph_end = nil
-      p = s
-      while string.getbyte(p) == 0x0a
-        p += 1
-        return nil if p == e
+      s += 1 while string.getbyte(s) == 0x0a
+      if s == stop
+        ptr.pos = stop
+        return nil
       end
-      s = p
-      while (p = find(string, "\n", p, e))
-        p += 1
-        next unless line_break_at?(string, p, e)
+      p = s
+      e = limit_end(string, s, stop, limit, enc)
+      while (p = find(string, "\n", p, e)) && (p += 1) < e
+        next unless string.getbyte(p) == 0x0a
 
-        paragraph_end = p - (p >= 2 && string.getbyte(p - 2) == 0x0d ? 2 : 1)
-        p += string.getbyte(p) == 0x0d ? 2 : 1 while line_break_at?(string, p, e)
-        e = p
+        e = p + 1
+        w = 2 if chomp
         break
       end
-      w = e - paragraph_end if chomp && paragraph_end
       line = substr(ptr, s, e - s - w, enc)
+      e += 1 while string.getbyte(e) == 0x0a
     elsif rs.bytesize == 1
-      if (p = find(string, rs, s, e))
+      if (p = find_char(string, rs, s, e, enc))
         e = p + 1
         w = chomp ? (p > s && string.getbyte(p - 1) == 0x0d ? 2 : 1) : 0
       end
-      line = substr(ptr, ptr.pos, e - s - w, enc)
+      line = substr(ptr, s, e - s - w, enc)
     else
       n = rs.bytesize
-      if n < e - s + (chomp ? 1 : 0)
-        at = find(string, rs, s, e)
-        if at && at + n <= e
-          e = at + n
-          w = chomp ? n : 0
-        end
+      if n < e - s + (chomp ? 1 : 0) && (at = find_char(string, rs, s, e, enc))
+        e = at + n
+        w = n if chomp
       end
-      line = substr(ptr, ptr.pos, e - s - w, enc)
+      line = substr(ptr, s, e - s - w, enc)
     end
     ptr.pos = e
     ptr.lineno += 1
     line
+  end
+
+  # getline_limit_end: where a line from `start` ends by its limit.
+  def limit_end(string, start, stop, limit, enc)
+    Primitive.attr! :hidden
+    return stop unless limit.positive? && limit < stop - start
+
+    [right_char_head(string, start, start + limit, stop, enc), stop].min
+  end
+
+  # `find`, at the start of a character alone.
+  def find_char(string, needle, from, stop, enc)
+    Primitive.attr! :hidden
+    while (at = find(string, needle, from, stop))
+      head = right_char_head(string, from, at, stop, enc)
+      return at if head == at
+      return nil if head >= stop
+
+      from = head
+    end
   end
 
   # The byte index of `needle` in `string` between `from` and `stop`.
@@ -909,11 +1002,6 @@ class StringIO
     Primitive.attr! :hidden
     at = Primitive.zr_str_find_from(string, needle.b, from)
     at && at + needle.bytesize <= stop ? at : nil
-  end
-
-  def line_break_at?(string, p, e)
-    Primitive.attr! :hidden
-    (p < e && string.getbyte(p) == 0x0a) || (p + 1 < e && string.getbyte(p) == 0x0d && string.getbyte(p + 1) == 0x0a)
   end
 
   def newline_width(string, s, e)
@@ -926,11 +1014,11 @@ class StringIO
   # strio_write.
   def write_one(object)
     Primitive.attr! :hidden
-    ptr = writable
     str = object.is_a?(String) ? object : Primitive.zr_obj_as_string(object)
-    enc = ptr.encoding
-    return 0 if enc.nil?
+    ptr = writable
+    return 0 if ptr.string.nil?
 
+    enc = ptr.encoding
     enc2 = str.encoding
     if enc != enc2 && enc != Encoding::BINARY && enc != Encoding::US_ASCII
       conv = converted(str, enc2, enc)
@@ -939,6 +1027,8 @@ class StringIO
       end
 
       str = conv
+      ptr = writable
+      return 0 if ptr.string.nil?
     end
     len = str.bytesize
     return 0 if len.zero?

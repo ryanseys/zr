@@ -355,6 +355,10 @@ module Zr::Kern
   def zr_onig_map_search_backward(prog, text, adjust_text, text_start, text_end)
     enc = zr_onig_prog_enc(prog)
     s = text_start
+    if s >= text_end
+      s = zr_onig_prev_char_head(enc, adjust_text, text_end, text_end)
+      return Machine.ptr(0) if s == 0
+    end
     while s >= text
       return s if zr_onig_map_at(prog, Machine.u8(Machine.load8(s, 0))) != 0
       s = zr_onig_prev_char_head(enc, adjust_text, s, text_end)
@@ -456,7 +460,7 @@ module Zr::Kern
               adj = adj + zr_onig_enclen(enc, adj, text_end)
             else
               if low_prev != 0
-                Machine.store64(low_prev, 0, Machine.word(zr_onig_prev_char_head(enc, pprev != 0 ? pprev : s, adj, text_end)))
+                Machine.store64(low_prev, 0, Machine.word(zr_onig_prev_char_head(enc, s, adj, text_end)))
               end
             end
             lo = adj
@@ -575,7 +579,7 @@ module Zr::Kern
       end_buf = false
       min_semi_end = text_end
       max_semi_end = text_end
-      if (anchor & ONIG_ANCHOR_BEGIN_POSITION) != 0 || (anchor & ONIG_ANCHOR_ANYCHAR_STAR_ML) != 0 && (anchor & (ONIG_ANCHOR_BEGIN_BUF | ONIG_ANCHOR_END_BUF | ONIG_ANCHOR_SEMI_END_BUF)) == 0
+      if (anchor & ONIG_ANCHOR_BEGIN_POSITION) != 0 || (anchor & ONIG_ANCHOR_ANYCHAR_STAR_ML) != 0 && range > start && (anchor & (ONIG_ANCHOR_BEGIN_BUF | ONIG_ANCHOR_END_BUF | ONIG_ANCHOR_SEMI_END_BUF)) == 0
         # Search only at the start position.
         if range > start
           if global_pos > start
@@ -626,6 +630,7 @@ module Zr::Kern
           if Machine.word(max_semi_end - (range - 1)) < anchor_dmin
             return ONIG_MISMATCH if Machine.word(max_semi_end - str + 1) < anchor_dmin
             range = max_semi_end - anchor_dmin + 1
+            return ONIG_MISMATCH if start >= range
           end
           return ONIG_MISMATCH if start > range
           # If start == range, match the empty string at the end. This uses

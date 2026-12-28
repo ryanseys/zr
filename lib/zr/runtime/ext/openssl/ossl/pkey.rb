@@ -147,7 +147,7 @@ module OpenSSL
           position = 0
           loop do
             break if Lib.OSSL_DECODER_from_bio(dctx, bio) == 1
-            break unless Lib.BIO_eof(bio).zero?
+            break if input_type != "PEM" || !Lib.BIO_eof(bio).zero?
 
             now = Lib.BIO_tell(bio)
             break if now.negative? || now <= position
@@ -290,9 +290,11 @@ module OpenSSL
 
       # pkey_gen_cb: the block of the generate call, given the keygen
       # info; an exception it raises stops the generation, and is raised
-      # again once the library returns.
+      # again once the library returns, which may call back before that.
       def keygen_progress(ctx)
         state = @generations[Lib.EVP_PKEY_CTX_get_app_data(ctx)]
+        return 0 if state.last
+
         info = Array.new(Lib.EVP_PKEY_CTX_get_keygen_info(ctx, -1)) { |i| Lib.EVP_PKEY_CTX_get_keygen_info(ctx, i) }
         state.first.call(*info)
         1

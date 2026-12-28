@@ -41,8 +41,7 @@ build for another target and a ruby without the gem. psych and openssl
 keep their ports, because their own C loads a library (libyaml,
 libssl) that a binary cannot carry. io-console
 keeps its port until zr's IO objects carry the T_FILE tag that its C
-tests. Some ports are at a later version
-than the pinned ruby ships, for example json 3.0.2; see
+tests. Each port is at the version that the pinned ruby ships; see
 [Library versions](../reference/differences-from-ruby.md#library-versions).
 On macOS and on
 aarch64 Linux, a binary can also run a gem's real C extension; see
@@ -172,7 +171,7 @@ a C extension:
   to `--native-ext` to link its own C:
 
   ```
-  zr: warning: json 2.18.0 (Gemfile.lock): zr implements the C part of json >= 2.20, < 3.1 only. Put a version in that range in the Gemfile, then run 'bundle install', or link the gem's own C with --native-ext json=2.18.0: its Ruby files compile, and a require of its C part raises LoadError if it runs
+  zr: warning: json 2.18.0 (Gemfile.lock): zr implements the C part of json >= 2.20, < 3.4 only. Put a version in that range in the Gemfile, then run 'bundle install', or link the gem's own C with --native-ext json=2.18.0: its Ruby files compile, and a require of its C part raises LoadError if it runs
   ```
 
 - Any other gem with a C extension builds without its C part: zr

@@ -159,11 +159,12 @@ class RubyVM
         when InstructionSequence then return body
         when Thread::Backtrace::Location then return of_location(body)
         end
-        return nil unless Primitive.zr_iseq_p(body)
+        meta = Primitive.zr_iseq_meta_word(body)
+        return nil if meta == 0
 
         path, line = body.source_location
         iseq = made(body, nil, Primitive.zr_iseq_label(body, false), Primitive.zr_iseq_label(body, true), path, line)
-        Primitive.zr_hidden_set(iseq, :__meta__, Primitive.zr_iseq_meta_word(body))
+        Primitive.zr_hidden_set(iseq, :__meta__, meta)
         iseq
       end
 
@@ -176,7 +177,7 @@ class RubyVM
         file = +"<compiled>" if file.nil?
         path = file if path.nil?
         line = 1 if line.nil?
-        source = source_text(source)
+        source = stream_text(source)
         return Primitive.zr_unimplemented(+"RubyVM::InstructionSequence.compile") unless defined?(::Zr::Eval)
 
         frozen = option[:frozen_string_literal]
@@ -191,8 +192,9 @@ class RubyVM
         iseq
       end
       alias compile_prism compile
-      alias compile_parsey compile
       alias new compile
+
+      def compile_parsey(source, ...) = compile(source_text(source), ...)
 
       def compile_file(file, options = nil)
         file = Primitive.zr_convert_type(file, String, :to_str)
@@ -269,7 +271,15 @@ class RubyVM
 
       # There is no bytecode to load: every binary is one this runtime
       # cannot read.
-      def load_from_binary(binary) = raise(RuntimeError, +"broken binary format")
+      def load_from_binary(*args)
+        raise ArgumentError, wrong_arity(args.size, 1..3) unless args.size.between?(1, 3)
+
+        args.each do |arg|
+          raise TypeError, "wrong argument type #{conversion_name(arg)} (expected String)" unless arg.is_a?(String)
+        end
+        raise RuntimeError, +"broken binary format"
+      end
+
       def load_from_binary_extra_data(binary) = raise(RuntimeError, +"broken binary format")
 
       private
@@ -287,15 +297,28 @@ class RubyVM
         end
       end
 
-      # The code to compile: a String, or the file of an IO, which the
-      # parser reads by its path (rb_io_path dups it).
+      # The code to compile: a String, or the rest of an IO, which prism
+      # reads line by line (pm_parse_io).
+      def stream_text(source)
+        Primitive.attr! :hidden
+        return Primitive.zr_convert_type(source, String, :to_str) unless source.is_a?(IO)
+
+        text = +""
+        until source.eof?
+          line = source.gets
+          break if line.nil?
+
+          text << line.b
+        end
+        text.force_encoding(Encoding::UTF_8)
+      end
+
+      # The code for the parser of parse.y: it reads an IO's file by its path
+      # (rb_io_path dups it), so not from the IO's position.
       def source_text(source)
         Primitive.attr! :hidden
-        if source.is_a?(IO)
-          path = source.path
-          return path ? file_text(path.dup) : source.read
-        end
-        Primitive.zr_convert_type(source, String, :to_str)
+        path = source.path if source.is_a?(IO)
+        path ? file_text(path.dup) : stream_text(source)
       end
 
       # A source file's bytes, which the parser reads as UTF-8 until a
@@ -317,14 +340,14 @@ class RubyVM
       end
 
       # A label as ruby keeps it, an fstring: a name in its Symbol's
-      # encoding, and a label that the compiler formats ("<class:C>",
-      # "block in m") in ASCII-8BIT.
+      # encoding, and a label that the compiler formats ("block in m")
+      # in ASCII-8BIT.
       def label_text(text)
         Primitive.attr! :hidden
         return text if text.nil?
         return -text unless text.ascii_only?
 
-        formatted = text.start_with?("<class:", "<module:", "block ", "rescue in ", "ensure in ")
+        formatted = text.start_with?("block ", "rescue in ", "ensure in ")
         -(+text).force_encoding(formatted ? Encoding::BINARY : Encoding::US_ASCII)
       end
 
@@ -386,19 +409,16 @@ class RubyVM
       private
 
       # The node in `tree` whose source is `range`, shifted by `shift`
-      # lines: a def, lambda or `for`, or the call a block is for.
+      # lines: a def, block, lambda or `for`.
       def scope_at(tree, range, shift)
         Primitive.attr! :hidden
-        queue = [[tree, nil]]
-        while (node, parent = queue.shift)
+        queue = [tree]
+        while (node = queue.shift)
           if [node.start_line + shift, node.start_column, node.end_line + shift, node.end_column] == [range.start_line, range.start_column, range.end_line, range.end_column]
-            case node.type
             # A `for` body is a block whose source is the whole loop.
-            when :def_node, :lambda_node, :for_node then return node
-            when :block_node then return parent
-            end
+            return node if %i[def_node block_node lambda_node for_node].include?(node.type)
           end
-          node.compact_child_nodes.each { |child| queue << [child, node] }
+          queue.concat(node.compact_child_nodes)
         end
         nil
       end
@@ -460,25 +480,17 @@ class RubyVM
     def disasm = Primitive.zr_unimplemented(+"RubyVM::InstructionSequence#disasm")
     alias disassemble disasm
 
-    # pm_source_hash: the 64-bit FNV-1a hash of the source this code was
-    # parsed from, up to the line of its __END__; nil when the source is
-    # not at hand. A hash of 0 is 1.
+    # pm_source_hash: prism's hash of the source this code was parsed
+    # from, up to the line of its __END__; nil when the source is not at
+    # hand.
     def source_hash
       code = Primitive.zr_hidden_get(self, :__source__)
       if code.nil?
         file = absolute_path || path
         code = File.binread(file) if Primitive.zr_hidden_get(self, :__body__) && file && File.file?(file)
       end
-      return nil if code.nil?
-
-      code = code.b
-      if (data = code =~ /^__END__\r?(?:\n|\z)/n)
-        stop = code.index("\n", data)
-        code = code.byteslice(0, stop ? stop + 1 : code.bytesize)
-      end
-      hash = 0xcbf29ce484222325
-      code.each_byte { |byte| hash = ((hash ^ byte) * 0x100000001b3) & 0xffffffffffffffff }
-      hash.zero? ? 1 : hash
+      # Code that has an iseq at hand has the compiler too (Loader::COMPILES).
+      code && ::Zr::Eval.current.source_hash(code)
     end
 
     # The array of ruby's iseq_data_to_ary: its header, then the facts of
@@ -505,8 +517,7 @@ class RubyVM
       Primitive.attr! :hidden
       body = Primitive.zr_hidden_get(self, :__body__) or return nil
 
-      tree = defined?(::Zr::Eval) ? compiler_tree(body) : syntax_tree
-      tree&.type == :call_node ? tree.block : tree
+      defined?(::Zr::Eval) ? compiler_tree(body) : syntax_tree
     end
 
     # The same through the parse of eval support's compiler: in a program
@@ -566,14 +577,12 @@ class RubyVM
       keys = list.keywords.partition { |key| key.type == :required_keyword_parameter_node }.flatten
       at = lead + list.optionals.size
       out[:lead_num] = lead if lead.positive?
-      rest_start = at if rest || split
-      at += 1 if rest_start
+      at += 1 if rest || split
       unless list.posts.empty?
         out[:post_num] = list.posts.size
-        out[:post_start] = at
         at += list.posts.size
       end
-      out[:rest_start] = rest_start if rest_start
+      out[:rest] = true if rest || split
       kw_at = at + keys.size
       kwrest = kw_at + (keys.empty? ? 0 : 1) if list.keyword_rest&.type == :keyword_rest_parameter_node || split
       block_at = (kwrest || kw_at + (keys.empty? ? -1 : 0)) + 1
@@ -684,8 +693,7 @@ class RubyVM
       lines = seed.dup
       line_events(node, lines)
       points = lines.drop(seed.size).map { |line| [line, :line] }
-      # A singleton class body fires neither :class nor :end.
-      opening, closing = SCOPE_EVENTS[code_type] unless node.is_a?(::Prism::SingletonClassNode)
+      opening, closing = SCOPE_EVENTS[code_type]
       return [[node.location.start_line, opening], *points, [node.location.end_line, closing]] if opening
 
       # A rescue clause fires :rescue after its first statement's :line.
@@ -773,8 +781,8 @@ class RubyVM
         name = case child
                when ::Prism::DefNode then child.name.to_s
                when ::Prism::BlockNode, ::Prism::LambdaNode, ::Prism::ForNode then block_label
-               when ::Prism::ClassNode then "<class:#{child.constant_path.slice}>"
-               when ::Prism::ModuleNode then "<module:#{child.constant_path.slice}>"
+               when ::Prism::ClassNode then "<class:#{child.name}>"
+               when ::Prism::ModuleNode then "<module:#{child.name}>"
                when ::Prism::SingletonClassNode then +"singleton class"
                when ::Prism::RescueNode then "rescue in #{label}" unless node.is_a?(::Prism::RescueNode)
                when ::Prism::EnsureNode then "ensure in #{label}"

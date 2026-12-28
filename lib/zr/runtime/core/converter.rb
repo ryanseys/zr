@@ -82,6 +82,12 @@ class Encoding
         @bytes << piece
         self
       end
+
+      # insert_before: `piece` in front of the bytes not yet read.
+      def prepend(piece)
+        @bytes = piece.b << rest
+        @pos = 0
+      end
     end
 
     # One transcoder at work (rb_transcoding). It reads the bytes of one
@@ -393,7 +399,7 @@ class Encoding
         @state = false
       end
 
-      def kind = @target == "xml_attr_quote" ? :encoder : :converter
+      def kind = ESCAPES.key?(@target) && !@target.end_with?("_newline") ? :converter : :encoder
 
       def finishes? = %w[universal_newline lf_newline xml_attr_quote].include?(@target)
 
@@ -1000,8 +1006,7 @@ class Encoding
       text = Converter.send(:string_of, text)
       into = insert_encoding
       bytes = into.empty? || text.encoding.name.casecmp?(into) ? text.b : encoded(text, into)
-      insert(bytes, into)
-      nil
+      raise ArgumentError, +"too big string" unless insert(bytes, into)
     end
 
     # econv_primitive_convert. Both Strings change in place.
@@ -1020,6 +1025,7 @@ class Encoding
       offset = Primitive.zr_index_operand_m(offset) unless offset.nil?
       size = Primitive.zr_index_operand_m(size) unless size.nil?
       Primitive.zr_frozen_error(destination) if destination.frozen?
+      raise ArgumentError, +"cannot convert into the source string" if source.equal?(destination)
       raise ArgumentError, +"negative output_byteoffset" if offset&.negative?
       raise ArgumentError, +"output_byteoffset too big" if offset && offset > destination.bytesize
       raise ArgumentError, +"negative output_bytesize" if size&.negative?
@@ -1346,25 +1352,37 @@ class Encoding
       return true if bytes.empty?
 
       into = insert_encoding
+      last = @steps.size - 1
+      at = insert_place(last)
+      step = @steps[at] unless @steps.empty?
+      into = step.source if at < last && !step.decorator?
       unless name.casecmp?(into)
         bytes = converted(name, into, bytes)
         return false if bytes.nil?
       end
-      last = @steps.size - 1
-      if @steps.empty?
-        feed = (@input ||= Feed.new)
-      elsif @steps[last].kind == :encoder
-        step = @steps[last]
-        feed = last.zero? ? (@input ||= Feed.new) : @buffers[last - 1]
-      else
-        feed = @buffers[last]
-      end
-      feed << bytes
-      if step
-        feed << step.readagain
+      if step&.kind == :encoder
+        # What the step rejects would fail again forever.
+        return false unless Converter.send(:step, step.source, step.target).convert(Feed.new(bytes.b), +"".b, nil, 0) == :finished
+
+        # The input that waits comes after the bytes that caused this, so
+        # the text and the bytes to read again go in front of it.
+        feed = at.zero? ? (@input ||= Feed.new) : @buffers[at - 1]
+        feed.prepend(bytes.b << step.readagain)
         step.readagain = +"".b
+      else
+        (step ? @buffers[last] : @input ||= Feed.new) << bytes
       end
       true
+    end
+
+    # The step that takes an inserted text: the first encoder from the
+    # step that failed on, else the last step.
+    def insert_place(last)
+      Primitive.attr! :hidden
+      failed = @last[1]
+      at = failed.nil? ? last : @steps.index { |step| step.equal?(failed) } || 0
+      at += 1 while at < last && @steps[at].kind != :encoder
+      at
     end
 
     # allocate_converted_string: `bytes` converted whole, or nil.

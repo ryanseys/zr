@@ -144,8 +144,6 @@ class Integer
     raise TypeError, +"Integer#pow() 2nd argument not allowed unless a 1st argument is integer" unless exponent.is_a?(Integer)
     raise RangeError, +"Integer#pow() 1st argument cannot be negative when 2nd argument specified" if exponent < 0
     raise TypeError, +"Integer#pow() 2nd argument not allowed unless all arguments are integers" unless modulus.is_a?(Integer)
-    # rb_int_powm: 0**x is 0 for any x but 0, before the modulus is read.
-    return 0 if zero? && !exponent.zero?
     raise ZeroDivisionError, +"divided by 0" if modulus.zero?
 
     result = 1 % modulus
@@ -328,7 +326,8 @@ class Integer
   def fdiv(other)
     if other.is_a?(Float)
       dx = to_f
-      return dx / other if dx.finite? || other.nan?
+      return dx / other if dx.finite? || other.nan? || other.zero?
+      return (negative? ? -1.0 : 1.0) / other if other.infinite?
 
       fraction, exp = Primitive.zr_math_frexp(other)
       return Integer.send(:big_fdiv, self, Primitive.zr_math_call(23, fraction, 53).to_i, exp - 53)
@@ -339,7 +338,8 @@ class Integer
       first, second = other.coerce(self)
       return first.fdiv(second)
     end
-    return to_f / other unless other.is_a?(Integer) && other != 0
+    return to_f / other.to_f if other.is_a?(Integer) && other.zero?
+    return to_f / other unless other.is_a?(Integer)
 
     g = gcd(other)
     x = self / g
@@ -939,19 +939,20 @@ class Numeric
   end
   private :interval_enum
 
-  # int_upto and int_downto over a stop that is no number: `>` or `<`
-  # decides each step, and a step adds or takes 1 with `+` or `-`.
+  # upto and int_downto over a stop that is no number: `>` or `<`
+  # decides each step, and a step is `succ` or takes 1 with `-`.
   def interval_each(name, stop)
     Primitive.attr! :hidden
     up = name == :upto
     i = self
-    until (c = up ? i > stop : i < stop)
-      yield i
-      i = up ? i + 1 : i - 1
-    end
-    Primitive.zr_cmperr(i, stop) if c.nil?
+    loop do
+      past = up ? i > stop : i < stop
+      Primitive.zr_cmperr(i, stop) if past.nil?
+      return self if past
 
-    self
+      yield i
+      i = up ? i.succ : i - 1
+    end
   end
   private :interval_each
 

@@ -32,6 +32,7 @@ class Range
 
     n = Primitive.zr_index_operand_m(n)
     raise ArgumentError, +"negative array size (or size too big)" if n < 0
+    raise ArgumentError, +"array size too big" if n > Primitive.zr_ary_max_size
 
     out = []
     each do |v|
@@ -106,6 +107,7 @@ class Range
 
       n = Primitive.zr_index_operand_m(n)
       raise ArgumentError, +"negative array size (or size too big)" if n < 0
+      raise ArgumentError, +"array size too big" if n > Primitive.zr_ary_max_size
 
       # The first n of reverse_each, as range_max takes them: a count of
       # zero still starts the walk.
@@ -556,6 +558,9 @@ class Range
     Primitive.attr! :hidden
     return added(n, name, &block) unless Primitive.zr_fixnum_p_m(n)
     return to_enum(name, n) unless block
+
+    # check_step_domain
+    raise ArgumentError, "step can't be #{n == 0 ? "0" : "negative"}" if n <= 0
 
     left = 1
     each do |v|

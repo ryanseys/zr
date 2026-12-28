@@ -16,7 +16,7 @@ class IO
 
   # io-console's version, and the class of a terminal's mode.
   module Console
-    VERSION = "0.9.4"
+    VERSION = "0.9.6"
   end
 
   # A terminal's mode, kept as the bytes that tcgetattr gave. ruby calls

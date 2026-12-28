@@ -21,7 +21,7 @@ class Data
       dup = members.find { |m| members.count(m) > 1 }
       raise ArgumentError, "duplicate member: #{dup}" if dup
 
-      klass = Class.new(self)
+      klass = Primitive.zr_class_new_m(self)
       Primitive.zr_define_alloc(klass)
       # setup_data: a defined class does not define again.
       klass.singleton_class.undef_method(:define)
@@ -30,6 +30,7 @@ class Data
       klass.define_singleton_method(:members) { Primitive.zr_struct_members(self).dup }
       klass.define_singleton_method(:inspect) { to_s }
       Primitive.zr_struct_readers(klass, members)
+      Primitive.zr_class_inherited_m(self, klass)
       Primitive.zr_mod_eval_block(klass, body) if body
       klass
     end

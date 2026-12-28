@@ -1,11 +1,5 @@
 module Zr::Kern
-  # The parts of musl that ruby behavior shows. qsort_r sets the order of
-  # equal elements in a sort. musl's qsort_r is smoothsort
-  # (kernel/libc/musl/smoothsort.rb).
-  #: (ptr, word) -> void
-  def zr_os_sort(st, n)
-    zr_smoothsort(st, n)
-  end
+  # The parts of musl that ruby behavior shows.
 
   # ruby_qsort: musl's qsort_r takes C's comparator, `cmp(a, b, data)`,
   # as ruby gives it.

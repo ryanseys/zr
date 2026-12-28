@@ -33,11 +33,12 @@ module RBS
 
       NULL_RANGE = [-1, -1].freeze
       EMPTY_HASH = {}.freeze
+      EMPTY_ARRAY = [].freeze
 
       FAILED = :rbs_parse_failed
 
       # A run of line comments on consecutive lines (rbs_comment_t).
-      Comment = Struct.new(:start, :end, :end_line, :tokens)
+      Comment = Struct.new(:start, :end, :end_line)
 
       # The parameters of a function (method_params): `required` is nil for
       # the untyped `(?)`.
@@ -118,13 +119,13 @@ module RBS
       def type_params_entry(module_type_params)
         return nil if @next.type == :pEOF
 
-        fail!(@next, "expected a token `pLBRACKET`") unless @next.type == :pLBRACKET
+        fail!(@next, "expected a token `pLBRACKET`") unless @next.type == :pLBRACKET || @next.type == :pAREF_OPR
         push_typevar_table(true)
         params, = parse_type_params(module_type_params != false)
         push_typevar_table(false)
         advance
         fail!(@current, "expected a token `pEOF`") unless @current.type == :pEOF
-        params
+        list(params)
       end
 
       # rbs_parse_inline_leading_annotation.
@@ -232,9 +233,12 @@ module RBS
         location
       end
 
-      def locations(ranges) = ranges.map { location(it) }
+      def locations(ranges) = list(ranges.map { location(it) })
       # The translation resolves the variables in bounds; the C serializes before it.
       def resolve_variables(type_params) = @bytes || RBS::AST::TypeParam.resolve_variables(type_params)
+
+      # rbs_node_list_to_ruby_array: every empty list is one frozen Array.
+      def list(nodes) = nodes.empty? ? EMPTY_ARRAY : nodes
       def keywords_hash(hash) = hash.empty? ? EMPTY_HASH : hash
 
       # The type variables: a stack of tables, where nil is a reset
@@ -295,13 +299,13 @@ module RBS
               output << c
               i += 1
             end
-          elsif digit?(following)
+          elsif octal?(following)
             size = 1
-            size += 1 while size < 3 && i + 1 + size < length && digit?(input.getbyte(i + 1 + size))
+            size += 1 while size < 3 && i + 1 + size < length && octal?(input.getbyte(i + 1 + size))
             output << (number(input, i + 1, size, 8) & 0xFF)
             i += size + 1
-          elsif following == 0x78 && i + 3 < length
-            size = hex?(input.getbyte(i + 3)) ? 2 : 1
+          elsif following == 0x78 && i + 2 < length
+            size = i + 3 < length && hex?(input.getbyte(i + 3)) ? 2 : 1
             output << (number(input, i + 2, size, 16) & 0xFF)
             i += size + 2
           elsif following == 0x75 && i + 5 < length
@@ -315,8 +319,7 @@ module RBS
             output << escaped
             i += 2
           else
-            # The table's last entry, a lone `\`, maps to its NUL.
-            output << 0
+            # An unknown escape drops its backslash: `"\q"` is `"q"`.
             i += 1
           end
         end
@@ -324,6 +327,7 @@ module RBS
       end
 
       def digit?(byte) = byte && byte >= 0x30 && byte <= 0x39
+      def octal?(byte) = byte && byte >= 0x30 && byte <= 0x37
       def hex?(byte) = digit?(byte) || (byte && ((byte | 0x20) >= 0x61 && (byte | 0x20) <= 0x66))
 
       # hex_to_int and octal_to_int, which take any byte as a digit.
@@ -381,7 +385,7 @@ module RBS
           fail!(@current, "expected one of #{ids}")
         end
 
-        [RBS::TypeName[RBS::Namespace[path, absolute], symbol_of(@current)], [start, @current.end]]
+        [RBS::TypeName[RBS::Namespace[list(path), absolute], symbol_of(@current)], [start, @current.end]]
       end
 
       def parse_type_list(eol, types, void_allowed, self_allowed, classish_allowed)
@@ -595,8 +599,8 @@ module RBS
         return RBS::Types::UntypedFunction.new(return_type: return_type) if params.required.nil?
 
         RBS::Types::Function.new(
-          required_positionals: params.required, optional_positionals: params.optional, rest_positionals: params.rest,
-          trailing_positionals: params.trailing, required_keywords: keywords_hash(params.required_keywords),
+          required_positionals: list(params.required), optional_positionals: list(params.optional), rest_positionals: params.rest,
+          trailing_positionals: list(params.trailing), required_keywords: keywords_hash(params.required_keywords),
           optional_keywords: keywords_hash(params.optional_keywords), rest_keywords: params.rest_keywords,
           forwarding: params.forwarding, return_type: return_type
         )
@@ -673,7 +677,7 @@ module RBS
       end
 
       def check_key_duplication(fields, identity)
-        set_error(@current, "duplicated record key") if fields.any? { |key, _| key == identity }
+        fail!(@current, "duplicated record key") if fields.any? { |key, _| key == identity }
       end
 
       # record_attributes ::= {`{`} record_attribute... <record_attribute> `}`
@@ -752,7 +756,7 @@ module RBS
         end
 
         type_range = [name_range[0], args_range[1] == -1 ? name_range[1] : args_range[1]]
-        klass.new(name: name, args: args, location: location(type_range, { name: name_range }, args: args_range))
+        klass.new(name: name, args: list(args), location: location(type_range, { name: name_range }, args: args_range))
       end
 
       # singleton_type ::= {`singleton`} `(` type_name <`)`> type_args?
@@ -774,7 +778,7 @@ module RBS
           args_range = [args_start, @current.end]
         end
 
-        RBS::Types::ClassSingleton.new(name: name, args: args,
+        RBS::Types::ClassSingleton.new(name: name, args: list(args),
                                        location: location([start, @current.end], { name: name_range }, args: args_range))
       end
 
@@ -831,8 +835,8 @@ module RBS
           types = []
           parse_type_list(:pRBRACKET, types, false, self_allowed, classish_allowed) unless @next.type == :pRBRACKET
           advance_assert(:pRBRACKET)
-          RBS::Types::Tuple.new(types: types, location: location([start, @current.end]))
-        when :pAREF_OPR then RBS::Types::Tuple.new(types: [], location: location(range(token)))
+          RBS::Types::Tuple.new(types: list(types), location: location([start, @current.end]))
+        when :pAREF_OPR then RBS::Types::Tuple.new(types: EMPTY_ARRAY, location: location(range(token)))
         when :pLBRACE
           start = token.start
           fields = parse_record_attributes(self_allowed, classish_allowed)
@@ -856,7 +860,7 @@ module RBS
         end
         return first if types.size == 1
 
-        RBS::Types::Intersection.new(types: types, location: location([start, @current.end]))
+        RBS::Types::Intersection.new(types: list(types), location: location([start, @current.end]))
       end
 
       # union ::= {} intersection '|' ... '|' <intersection> | {} <intersection>
@@ -872,13 +876,16 @@ module RBS
         end
         return first if types.size == 1
 
-        RBS::Types::Union.new(types: types, location: location([start, @current.end]))
+        RBS::Types::Union.new(types: list(types), location: location([start, @current.end]))
       end
 
       # type_params ::= {} `[` type_param `,` ... <`]`> | {<>}
       # Returns the params and their range.
       def parse_type_params(module_type_params)
         params = []
+        if @next.type == :pAREF_OPR || (@next.type == :pLBRACKET && @next2.type == :pRBRACKET)
+          fail!(@next, "type parameter list cannot be empty")
+        end
         return [params, NULL_RANGE] unless @next.type == :pLBRACKET
 
         required_param_allowed = true
@@ -980,34 +987,34 @@ module RBS
 
         method_type_location = location([start, stop], { type: [type_start, stop] }, type_params: params_range)
         resolve_variables(type_params)
-        RBS::MethodType.new(type_params: type_params, type: function, block: block, location: method_type_location)
+        RBS::MethodType.new(type_params: list(type_params), type: function, block: block, location: method_type_location)
       end
 
       # global_decl ::= {tGIDENT} `:` <type>
-      def parse_global_decl(annotations)
+      def parse_global_decl(annotation, annotations)
         start = @current.start
-        comment = get_comment(@current.line)
+        comment = get_comment((annotation || @current).line)
         name_range = range(@current)
         name = symbol_of(@current)
         advance_assert(:pCOLON)
         colon_range = range(@current)
         type = parse_type(false, false, false)
         RBS::AST::Declarations::Global.new(
-          name: name, type: type, comment: comment, annotations: annotations,
+          name: name, type: type, comment: comment, annotations: list(annotations),
           location: location([start, @current.end], name: name_range, colon: colon_range)
         )
       end
 
       # const_decl ::= {const_name} `:` <type>
-      def parse_const_decl(annotations)
+      def parse_const_decl(annotation, annotations)
         start = @current.start
-        comment = get_comment(@current.line)
+        comment = get_comment((annotation || @current).line)
         name, name_range = parse_type_name(CLASS_NAME)
         advance_assert(:pCOLON)
         colon_range = range(@current)
         type = parse_type(false, false, false)
         RBS::AST::Declarations::Constant.new(
-          name: name, type: type, comment: comment, annotations: annotations,
+          name: name, type: type, comment: comment, annotations: list(annotations),
           location: location([start, @current.end], name: name_range, colon: colon_range)
         )
       end
@@ -1030,7 +1037,7 @@ module RBS
 
         decl_location = location([start, stop], { keyword: keyword_range, name: name_range, eq: eq_range }, type_params: params_range)
         resolve_variables(type_params)
-        RBS::AST::Declarations::TypeAlias.new(name: name, type_params: type_params, type: type, annotations: annotations,
+        RBS::AST::Declarations::TypeAlias.new(name: name, type_params: list(type_params), type: type, annotations: list(annotations),
                                               comment: comment, location: decl_location)
       end
 
@@ -1054,8 +1061,7 @@ module RBS
       end
 
       # method_name ::= {} <IDENT | keyword> | {} (IDENT | keyword)~<`?`>
-      # Returns the name and its range. For a quoted name, the C leaves the
-      # caller's range as it was, uninitialized; this gives the name's own.
+      # Returns the name and its range.
       def parse_method_name
         advance
         token = @current
@@ -1133,7 +1139,7 @@ module RBS
           case @next.type
           when *METHOD_TYPE_STARTS
             method_type = parse_method_type(false, !instance_only)
-            overloads << RBS::AST::Members::MethodDefinition::Overload.new(annotations: overload_annotations, method_type: method_type)
+            overloads << RBS::AST::Members::MethodDefinition::Overload.new(annotations: list(overload_annotations), method_type: method_type)
             stop = @current.end
           when :pDOT3
             fail!(@next, "unexpected overloading method definition") unless accept_overload
@@ -1156,7 +1162,7 @@ module RBS
 
         pop_typevar_table
         RBS::AST::Members::MethodDefinition.new(
-          name: name, kind: kind, overloads: overloads, annotations: annotations, comment: comment, overloading: overloading,
+          name: name, kind: kind, overloads: list(overloads), annotations: list(annotations), comment: comment, overloading: overloading,
           visibility: visibility,
           location: location([start, stop], { keyword: keyword_range, name: name_range },
                              kind: kind_range, overloading: overloading_range, visibility: visibility_range)
@@ -1198,7 +1204,7 @@ module RBS
         pop_typevar_table
         stop = @current.end
         comment = get_comment(comment_line)
-        klass.new(name: name, args: args, annotations: annotations, comment: comment,
+        klass.new(name: name, args: list(args), annotations: list(annotations), comment: comment,
                   location: location([start, stop], { name: name_range, keyword: keyword_range }, args: args_range))
       end
 
@@ -1226,7 +1232,7 @@ module RBS
         end
 
         RBS::AST::Members::Alias.new(
-          new_name: new_name, old_name: old_name, kind: kind, annotations: annotations, comment: comment,
+          new_name: new_name, old_name: old_name, kind: kind, annotations: list(annotations), comment: comment,
           location: location([start, @current.end], { keyword: keyword_range, new_name: new_name_range, old_name: old_name_range },
                              new_kind: new_kind_range, old_kind: old_kind_range)
         )
@@ -1341,7 +1347,7 @@ module RBS
 
         klass = ATTRIBUTES[attr_type] or fail!(@current, "Unexpected error", syntax: false)
         klass.new(
-          name: name, type: type, ivar_name: ivar_name, kind: kind, annotations: annotations, comment: comment, visibility: visibility,
+          name: name, type: type, ivar_name: ivar_name, kind: kind, annotations: list(annotations), comment: comment, visibility: visibility,
           location: location([start, @current.end], { keyword: keyword_range, name: name_range, colon: colon_range },
                              kind: kind_range, ivar: ivar_range, ivar_name: ivar_name_range, visibility: visibility_range)
         )
@@ -1383,7 +1389,7 @@ module RBS
         decl_location = location([start, end_range[1]], { keyword: keyword_range, name: name_range, end: end_range },
                                  type_params: params_range)
         resolve_variables(type_params)
-        RBS::AST::Declarations::Interface.new(name: name, type_params: type_params, members: members, annotations: annotations,
+        RBS::AST::Declarations::Interface.new(name: name, type_params: list(type_params), members: list(members), annotations: list(annotations),
                                               comment: comment, location: decl_location)
       end
 
@@ -1392,26 +1398,43 @@ module RBS
         loop do
           advance
           start = @current.start
-          name, name_range = parse_type_name(CLASS_NAME | INTERFACE_NAME)
-          stop = name_range[1]
-          args = []
-          args_range = NULL_RANGE
-          if @next.type == :pLBRACKET
-            advance
-            args_start = @current.start
-            parse_type_list(:pRBRACKET, args, true, false, false)
-            advance
-            stop = @current.end
-            args_range = [args_start, stop]
-          end
-
-          self_types << RBS::AST::Declarations::Module::Self.new(
-            name: name, args: args, location: location([start, stop], { name: name_range }, args: args_range)
-          )
+          self_types << (@current.type == :kSINGLETON ? singleton_self_type(start) : module_self_type(start))
           break unless @next.type == :pCOMMA
 
           advance
         end
+      end
+
+      # module_self_type ::= `singleton` `(` module_name <`)`>
+      def singleton_self_type(start)
+        advance_assert(:pLPAREN)
+        advance
+        name, name_range = parse_type_name(CLASS_NAME)
+        advance_assert(:pRPAREN)
+        stop = @current.end
+        fail!(@next, "type arguments are not allowed for singleton self types") if @next.type == :pLBRACKET
+
+        RBS::AST::Declarations::Module::SingletonSelf.new(name: name, location: location([start, stop], name: name_range))
+      end
+
+      # module_self_type ::= <module_name> | module_name `[` type_list <`]`>
+      def module_self_type(start)
+        name, name_range = parse_type_name(CLASS_NAME | INTERFACE_NAME)
+        stop = name_range[1]
+        args = []
+        args_range = NULL_RANGE
+        if @next.type == :pLBRACKET
+          advance
+          args_start = @current.start
+          parse_type_list(:pRBRACKET, args, true, false, false)
+          advance
+          stop = @current.end
+          args_range = [args_start, stop]
+        end
+
+        RBS::AST::Declarations::Module::Self.new(
+          name: name, args: list(args), location: location([start, stop], { name: name_range }, args: args_range)
+        )
       end
 
       # module_members ::= {} ...<module_member> kEND
@@ -1468,8 +1491,8 @@ module RBS
         decl_location = location([keyword_range[0], end_range[1]], { keyword: keyword_range, name: name_range, end: end_range },
                                  type_params: params_range, colon: colon_range, self_types: self_types_range)
         resolve_variables(type_params)
-        RBS::AST::Declarations::Module.new(name: name, type_params: type_params, self_types: self_types, members: members,
-                                           annotations: annotations, comment: comment, location: decl_location)
+        RBS::AST::Declarations::Module.new(name: name, type_params: list(type_params), self_types: list(self_types), members: list(members),
+                                           annotations: list(annotations), comment: comment, location: decl_location)
       end
 
       # module_decl ::= {`module`} module_name `=` old_module_name <kEND> | {`module`} module_name module_decl0 <kEND>
@@ -1485,7 +1508,7 @@ module RBS
         advance
         old_name, old_name_range = parse_type_name(CLASS_NAME)
         RBS::AST::Declarations::ModuleAlias.new(
-          new_name: name, old_name: old_name, comment: comment, annotations: annotations,
+          new_name: name, old_name: old_name, comment: comment, annotations: list(annotations),
           location: location([keyword_range[0], old_name_range[1]],
                              keyword: keyword_range, new_name: name_range, eq: eq_range, old_name: old_name_range)
         )
@@ -1500,7 +1523,7 @@ module RBS
         start = @next.start
         name, args, name_range, args_range = class_instance_name(CLASS_NAME, false)
         super_class = RBS::AST::Declarations::Class::Super.new(
-          name: name, args: args, location: location([start, @current.end], { name: name_range }, args: args_range)
+          name: name, args: list(args), location: location([start, @current.end], { name: name_range }, args: args_range)
         )
         [super_class, lt_range]
       end
@@ -1518,8 +1541,8 @@ module RBS
         decl_location = location([keyword_range[0], end_range[1]], { keyword: keyword_range, name: name_range, end: end_range },
                                  type_params: params_range, lt: lt_range)
         resolve_variables(type_params)
-        RBS::AST::Declarations::Class.new(name: name, type_params: type_params, super_class: super_class, members: members,
-                                          annotations: annotations, comment: comment, location: decl_location)
+        RBS::AST::Declarations::Class.new(name: name, type_params: list(type_params), super_class: super_class, members: list(members),
+                                          annotations: list(annotations), comment: comment, location: decl_location)
       end
 
       # class_decl ::= {`class`} class_name `=` <class_name> | {`class`} class_name <class_decl0>
@@ -1535,7 +1558,7 @@ module RBS
         advance
         old_name, old_name_range = parse_type_name(CLASS_NAME)
         RBS::AST::Declarations::ClassAlias.new(
-          new_name: name, old_name: old_name, comment: comment, annotations: annotations,
+          new_name: name, old_name: old_name, comment: comment, annotations: list(annotations),
           location: location([keyword_range[0], old_name_range[1]],
                              keyword: keyword_range, new_name: name_range, eq: eq_range, old_name: old_name_range)
         )
@@ -1544,8 +1567,8 @@ module RBS
       # A declaration that a decl and a nested decl both start with, or nil.
       def declaration(annotation, annotations)
         case @current.type
-        when :tUIDENT, :pCOLON2 then parse_const_decl(annotations)
-        when :tGIDENT then parse_global_decl(annotations)
+        when :tUIDENT, :pCOLON2 then parse_const_decl(annotation, annotations)
+        when :tGIDENT then parse_global_decl(annotation, annotations)
         when :kTYPE then parse_type_decl(annotation, annotations)
         when :kINTERFACE then parse_interface_decl(annotation, annotations)
         when :kMODULE then parse_module_decl(annotation, annotations)
@@ -1587,7 +1610,7 @@ module RBS
           advance
           advance
         end
-        [RBS::Namespace[path, absolute], [start, stop]]
+        [RBS::Namespace[list(path), absolute], [start, stop]]
       end
 
       # use_clauses ::= {} use_clause `,` ... `,` <use_clause>
@@ -1642,22 +1665,7 @@ module RBS
         keyword_range = range(@current)
         clauses = []
         parse_use_clauses(clauses)
-        RBS::AST::Directives::Use.new(clauses: clauses, location: location([keyword_range[0], @current.end], keyword: keyword_range))
-      end
-
-      # parse_comment_lines: each line's text after its `#` and one space.
-      def parse_comment_lines(comment)
-        string = "".b
-        comment.tokens.each do |token|
-          from = @lexer.byte_at(token.start) + 1
-          size = @lexer.byte_at(token.end) - from
-          if @lexer.string.getbyte(from) == 0x20
-            from += 1
-            size -= 1
-          end
-          string << @lexer.string.byteslice(from, size) << "\n"
-        end
-        RBS::AST::Comment.new(string: string.force_encoding(@encoding), location: location([comment.start, comment.end]))
+        RBS::AST::Directives::Use.new(clauses: list(clauses), location: location([keyword_range[0], @current.end], keyword: keyword_range))
       end
 
       # comment_get_comment: the comment that ends on `line`, if any. The
@@ -1672,18 +1680,18 @@ module RBS
 
       def insert_comment_line(token)
         if (comment = find_comment(token.line - 1))
-          comment.tokens << token
           comment.end = token.end
           comment.end_line = token.line
         else
-          @comments << Comment.new(token.start, token.end, token.line, [token])
+          @comments << Comment.new(token.start, token.end, token.line)
         end
       end
 
       # rbs_parser_get_comment: the comment on the line before `subject_line`.
+      # Its text is read from the location when it is asked for.
       def get_comment(subject_line)
         comment = find_comment(subject_line - 1)
-        comment && parse_comment_lines(comment)
+        comment && RBS::AST::Comment.new(location: location([comment.start, comment.end]))
       end
 
       def parse_signature
@@ -1691,7 +1699,7 @@ module RBS
         declarations = []
         directives << parse_use_directive while @next.type == :kUSE
         declarations << parse_decl until @next.type == :pEOF
-        [directives, declarations]
+        [list(directives), list(declarations)]
       end
 
       # parse_method_overload ::= {} annotations <method_type>
@@ -1706,7 +1714,7 @@ module RBS
         loop do
           annotations = []
           method_type = parse_method_overload(annotations)
-          overloads << RBS::AST::Members::MethodDefinition::Overload.new(annotations: annotations, method_type: method_type)
+          overloads << RBS::AST::Members::MethodDefinition::Overload.new(annotations: list(annotations), method_type: method_type)
           return NULL_RANGE unless @next.type == :pBAR
 
           bar_range = range(@next)
@@ -1757,7 +1765,7 @@ module RBS
           annotations = []
           method_type = parse_method_overload(annotations)
           RBS::AST::Ruby::Annotations::ColonMethodTypeAnnotation.new(
-            location: location([colon_range[0], @current.end]), prefix_location: location(colon_range), annotations: annotations,
+            location: location([colon_range[0], @current.end]), prefix_location: location(colon_range), annotations: list(annotations),
             method_type: method_type
           )
         when :kATRBS
@@ -1775,15 +1783,15 @@ module RBS
           dot3_range = range(@next)
           advance
           RBS::AST::Ruby::Annotations::MethodTypesAnnotation.new(
-            location: location([rbs_range[0], @current.end]), prefix_location: location(rbs_range), overloads: [],
-            vertical_bar_locations: [], dot3_location: location(dot3_range)
+            location: location([rbs_range[0], @current.end]), prefix_location: location(rbs_range), overloads: EMPTY_ARRAY,
+            vertical_bar_locations: EMPTY_ARRAY, dot3_location: location(dot3_range)
           )
         when :pLPAREN, :pLBRACKET, :pLBRACE, :tANNOTATION
           overloads = []
           bar_locations = []
           dot3_range = parse_inline_method_overloads(overloads, bar_locations)
           RBS::AST::Ruby::Annotations::MethodTypesAnnotation.new(
-            location: location([rbs_range[0], @current.end]), prefix_location: location(rbs_range), overloads: overloads,
+            location: location([rbs_range[0], @current.end]), prefix_location: location(rbs_range), overloads: list(overloads),
             vertical_bar_locations: bar_locations, dot3_location: location(dot3_range)
           )
         when :kSKIP
@@ -1878,7 +1886,7 @@ module RBS
           comment_range = parse_inline_comment
           RBS::AST::Ruby::Annotations::ModuleSelfAnnotation.new(
             location: location([rbs_range[0], @current.end]), prefix_location: location(rbs_range),
-            keyword_location: location(keyword_range), colon_location: location(colon_range), name: name, args: args,
+            keyword_location: location(keyword_range), colon_location: location(colon_range), name: name, args: list(args),
             open_bracket_location: location(open_range), close_bracket_location: location(close_range), args_comma_locations: commas,
             comment_location: location(comment_range)
           )
@@ -1908,7 +1916,7 @@ module RBS
           close_range = range(@next)
           advance
           RBS::AST::Ruby::Annotations::TypeApplicationAnnotation.new(
-            location: location([prefix_range[0], close_range[1]]), prefix_location: location(prefix_range), type_args: type_args,
+            location: location([prefix_range[0], close_range[1]]), prefix_location: location(prefix_range), type_args: list(type_args),
             close_bracket_location: location(close_range), comma_locations: commas
           )
         else

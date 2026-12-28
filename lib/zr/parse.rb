@@ -13,7 +13,7 @@ require_relative "line_cursor"
 # sees them when it compiles zr (`Library::Ports.lib("prism")` names the first;
 # prism_test.rb checks that they agree). A binary that carries the compiler
 # found them when it was built, and its program sees ruby's load path.
-$LOAD_PATH.unshift(File.expand_path("../../vendor/ruby/lib/ruby/gems/4.1.0+5/gems/prism-1.9.0/lib", __dir__),
+$LOAD_PATH.unshift(File.expand_path("../../vendor/ruby/lib/ruby/gems/4.1.0/gems/prism-2.3.0/lib", __dir__),
                    File.expand_path("prism_shim", __dir__)) unless Zr::Binary.running?
 require "prism"
 

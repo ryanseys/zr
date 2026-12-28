@@ -785,6 +785,11 @@ class File < IO
       negated = at(@pat, p) == BANG || at(@pat, p) == CARET
       p += 1 if negated
       ok = false
+      # A `]` that stands first is a member of the set.
+      if at(@pat, p) == CLOSE
+        ok = at(@str, s) == CLOSE
+        p += 1
+      end
       while at(@pat, p) != CLOSE
         t1 = @escape && at(@pat, p) == BACKSLASH ? p + 1 : p
         return nil if at(@pat, t1).zero?
@@ -1013,27 +1018,11 @@ class File < IO
 
   def self.timespecs(atime, mtime)
     Primitive.attr! :hidden
-    timespec(atime) + timespec(mtime) unless atime.nil? && mtime.nil?
+    return if atime.nil? && mtime.nil?
+
+    [atime, mtime].flat_map { |time| time.is_a?(Time) ? [time.tv_sec, time.tv_nsec] : Time.send(:timespec, time, false) }
   end
-
-  # time_timespec: a Time, a number, or an object that responds to
-  # `divmod(1)`, as [seconds, nanoseconds].
-  def self.timespec(time)
-    Primitive.attr! :hidden
-    return [time.tv_sec, time.tv_nsec] if time.is_a?(Time)
-    return [time, 0] if time.is_a?(Integer)
-
-    if time.is_a?(Float)
-      seconds = time.floor
-      nanoseconds = ((time - seconds) * 1e9 + 0.5).to_i
-      return nanoseconds >= 1_000_000_000 ? [seconds + 1, nanoseconds - 1_000_000_000] : [seconds, nanoseconds]
-    end
-    raise TypeError, cant_convert(time, "time") unless time.respond_to?(:divmod)
-
-    whole, part = time.divmod(1)
-    [Integer.send(:int_operand, whole), Integer.send(:int_operand, part * 1_000_000_000)]
-  end
-  private_class_method :timespecs, :timespec
+  private_class_method :timespecs
 
   # apply2files: runs the block over each path in one call that can
   # block, and returns how many paths it changed. The first failure
@@ -1418,8 +1407,13 @@ class Dir
   def initialize(name, encoding: nil)
     Primitive.attr! :ruby
     # dir_initialize finds the encoding before it reads the path.
-    @encoding = encoding.nil? ? nil : Encoding.find(encoding)
-    @path = File.path(name)
+    encoding = encoding.nil? ? nil : Encoding.find(encoding)
+    path = File.path(name)
+    Primitive.zr_frozen_error(self) if frozen?
+    raise TypeError, "already initialized #{Primitive.zr_real_class(self)}" if @names || @path
+
+    @encoding = encoding
+    @path = path
     names = IO.send(:gc_for_fd) { Primitive.zr_io_dir_names(File.send(:os_path, @path)) }
     raise SystemCallError.new(@path, -names, +"dir_initialize") if names.is_a?(Integer)
 
@@ -1447,11 +1441,48 @@ class Dir
     return dir unless block
 
     begin
+      dir.send(:used_by, Thread.current)
       yield dir
     ensure
       dir.close
     end
   end
+
+  # dir_using: the thread that walks the Dir, or that Dir.open's block
+  # runs in, is the only one that can use it.
+  def used_by(thread)
+    Primitive.attr! :hidden
+    @user = thread
+  end
+  private :used_by
+
+  def check_use
+    Primitive.attr! :hidden
+    name = @user_in
+    @user_in = nil
+    return if @user.nil? || @user.equal?(Thread.current)
+
+    raise IOError, "dir_using: #{self} is used#{" at '#{name}'" if name} by #{@user}"
+  end
+  private :check_use
+
+  # The body of a walk, which is a use by this thread. A Dir that the
+  # block closed says so after the block, however the block ends.
+  def walk(name)
+    Primitive.attr! :hidden
+    check_use
+    prev = @user
+    @user = Thread.current
+    @user_in = name
+    begin
+      yield
+    ensure
+      @user = prev
+      @user_in = nil
+      raise IOError, +"closed directory" unless @names
+    end
+  end
+  private :walk
 
   # A Dir's path, a new String each time, as dir_path dups it.
   def path = @path&.dup
@@ -1461,7 +1492,10 @@ class Dir
 
   # closedir: a descriptor that another Dir closed fails with EBADF.
   def close
-    result = Primitive.zr_io_close(@fd) if @names && @fd
+    return unless @names
+
+    check_use
+    result = Primitive.zr_io_close(@fd) if @fd
     @names = nil
     raise SystemCallError.new(+"closedir", -result) if result.is_a?(Integer) && result < 0
 
@@ -1506,9 +1540,13 @@ class Dir
     # dir_each's Enumerator has no size, as CRuby's has none.
     return to_enum(:each) unless block
 
-    rewind
-    while (name = read)
-      yield name
+    open_names
+    @pos = 0
+    walk("each") do
+      while @names && (name = @names[@pos])
+        @pos += 1
+        yield Dir.send(:external_name, name, @encoding)
+      end
     end
     self
   end
@@ -1518,10 +1556,12 @@ class Dir
   def each_child(&block)
     return to_enum(:each_child) unless block
 
-    # The next read finds a directory that the block closed (ruby 4.1).
-    children.each do |name|
-      yield name
-      open_names
+    names = children
+    walk("each_child") do
+      names.each do |name|
+        yield name
+        break unless @names
+      end
     end
     self
   end
@@ -1543,9 +1583,11 @@ class Dir
     end
     return rows unless block_given?
 
-    rows.each do |name, type|
-      yield name, type
-      open_names
+    walk("scan") do
+      rows.each do |name, type|
+        yield name, type
+        break unless @names
+      end
     end
     nil
   end
@@ -1557,10 +1599,14 @@ class Dir
     @fd
   end
 
-  # The names, or the error that a closed directory raises.
+  # The names, or the error that a closed directory raises, or one that
+  # another thread uses.
   def open_names
     Primitive.attr! :hidden
-    @names or raise IOError, +"closed directory"
+    raise IOError, +"closed directory" unless @names
+
+    check_use
+    @names
   end
   private :open_names
 
@@ -1584,25 +1630,105 @@ class Dir
   def self.getwd = pwd
   def self.exist?(path) = File.send(:kind_of_path, path) == 1
 
-  def self.mkdir(path, mode = 0o777)
-    path = File.send(:path_of, path)
-    mode = File.send(:mode_operand, mode)
-    result = File.send(:without_gvl) { Primitive.zr_io_mkdir(File.send(:os_path, path), mode) }
+  def self.mkdir(dirpath, permissions = 0o777, perm: permissions, parents: false)
+    Primitive.attr! :ruby
+    path = File.send(:path_of, dirpath)
+    mode = perm.nil? ? 0o777 : File.send(:mode_operand, perm)
+    raise ArgumentError, "expected true or false as parents: #{parents.inspect}" unless true.equal?(parents) || false.equal?(parents)
+
+    os = File.send(:os_path, path)
+    result = File.send(:without_gvl) { parents ? make_parents(os.b, mode) : Primitive.zr_io_mkdir(os, mode) }
     raise SystemCallError.new(path, -result, +"dir_s_mkdir") if result < 0
 
     0
   end
 
-  def self.rmdir(path)
-    path = File.send(:path_of, path)
-    result = File.send(:without_gvl) { Primitive.zr_io_rmdir(File.send(:os_path, path)) }
-    raise SystemCallError.new(path, -result, +"dir_s_rmdir") if result < 0
+  # nogvl_makedirs: makes the directory, or the deepest parent of it that
+  # can be made, and then each one below that. A directory that is there
+  # already counts as made. Only the last one takes the mode.
+  def self.make_parents(path, mode)
+    Primitive.attr! :hidden
+    ending = path_ending(path)
+    result = make_directory(path, mode)
+    at = ending
+    while result == -Errno::ENOENT::Errno
+      up = last_separator(path, at) or break
+      at = up
+      result = make_directory(path.byteslice(0, at), 0o777)
+    end
+    while result == 0 && at < ending
+      at += 1 while at < ending && path.getbyte(at) == 0x2F
+      at += 1 while at < ending && path.getbyte(at) != 0x2F
+      result = make_directory(path.byteslice(0, at), at < ending ? 0o777 : mode)
+    end
+    result
+  end
+  private_class_method :make_parents
 
-    0
+  def self.make_directory(path, mode)
+    Primitive.attr! :hidden
+    result = Primitive.zr_io_mkdir(path, mode)
+    result == -Errno::EEXIST::Errno && File.directory?(path) ? 0 : result
+  end
+  private_class_method :make_directory
+
+  # rb_enc_path_end: the length of a path without the slashes at its end.
+  def self.path_ending(path)
+    Primitive.attr! :hidden
+    size = path.bytesize
+    size -= 1 while size > 1 && path.getbyte(size - 1) == 0x2F
+    size
+  end
+  private_class_method :path_ending
+
+  # rb_enc_path_last_separator: where the slashes before the last name of
+  # `path[0, size]` start, or nil when no name is before it.
+  def self.last_separator(path, size)
+    Primitive.attr! :hidden
+    size -= 1 while size > 0 && path.getbyte(size - 1) == 0x2F
+    size -= 1 while size > 0 && path.getbyte(size - 1) != 0x2F
+    size -= 1 while size > 0 && path.getbyte(size - 1) == 0x2F
+    size > 0 ? size : nil
+  end
+  private_class_method :last_separator
+
+  def self.rmdir(dirpath, parents: false, ignore_non_empty: false)
+    Primitive.attr! :ruby
+    path = File.send(:path_of, dirpath)
+    unless true.equal?(ignore_non_empty) || false.equal?(ignore_non_empty) || :parents.equal?(ignore_non_empty)
+      raise ArgumentError, "expected true, false or :parents as ignore_non_empty: #{ignore_non_empty.inspect}"
+    end
+    raise ArgumentError, "expected true or false as parents: #{parents.inspect}" unless true.equal?(parents) || false.equal?(parents)
+
+    os = File.send(:os_path, path)
+    result = File.send(:without_gvl) do
+      parents ? remove_parents(os.b, :parents.equal?(ignore_non_empty)) : Primitive.zr_io_rmdir(os)
+    end
+    return 0 if result == 0 || (true.equal?(ignore_non_empty) && [-Errno::ENOTEMPTY::Errno, -Errno::EEXIST::Errno].include?(result))
+
+    raise SystemCallError.new(path, -result, +"dir_s_rmdir")
   end
 
-  def self.unlink(path) = rmdir(path)
-  def self.delete(path) = rmdir(path)
+  # nogvl_rmdirs: the directory, then each of its parents up to the first
+  # that cannot go. A leading `.` stays.
+  def self.remove_parents(path, ignore)
+    Primitive.attr! :hidden
+    result = Primitive.zr_io_rmdir(path)
+    at = path.bytesize
+    while result == 0 && (at = last_separator(path, at))
+      break if at == 1 && path.getbyte(0) == 0x2E
+
+      result = Primitive.zr_io_rmdir(path.byteslice(0, at))
+      return 0 if ignore && [-Errno::ENOTEMPTY::Errno, -Errno::EEXIST::Errno, -Errno::ENOENT::Errno].include?(result)
+    end
+    result
+  end
+  private_class_method :remove_parents
+
+  class << self
+    alias unlink rmdir
+    alias delete rmdir
+  end
 
   # Every name in the directory, including `.` and `..`. `encoding:`
   # gives the encoding of the names. The runtime reads the file system
@@ -1885,7 +2011,10 @@ class Dir
       open = false
       while (c = at(bytes, p)) != 0
         case c
-        when 0x5B, 0x7B then open = true
+        when 0x5B
+          open = true
+          p += 1 if at(bytes, p + 1) == 0x5D
+        when 0x7B then open = true
         when 0x5D, 0x7D then open = false
         when 0x2F then return p unless open
         when 0x5C

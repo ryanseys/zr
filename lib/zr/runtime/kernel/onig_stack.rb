@@ -631,11 +631,11 @@ module Zr::Kern
             pstart = Machine.ptr(OnigStk[k].b)
             if pend != 0
               s = Machine.ptr(Machine.load64(ps, 0))
-              return false if pend - pstart > send - s
               if ignore_case != 0
                 ss = zr_onig_string_cmp_ic(OnigMatch[m].enc, OnigMatch[m].case_fold, pstart, s, Machine.word(pend - pstart), send)
                 return false if ss == 0
               else
+                return false if pend - pstart > send - s
                 p = pstart
                 ss = s
                 while p < pend

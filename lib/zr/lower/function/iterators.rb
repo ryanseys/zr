@@ -114,11 +114,12 @@ module Zr
             switch(fast)
             @f.jump(merge, [loop_in_place(node, recv, :array)])
           when :upto
-            # From one fixnum to another, Ruby's C counts with no send. The
-            # loop is the one of a Range of fixnums, over these two ends.
+            # From one fixnum to another, the loop is the one of a Range of
+            # fixnums, over these two ends. <internal:numeric> counts with
+            # `>` and `succ`, so a program that redefines either sends them.
             limit = @f.fetch("i64", argv)
             fix = @f.icmp("ne", @f.band(@f.band(recv, limit), imm(1)), imm(0))
-            @f.brif(@f.band(fix, gates_clear("GATE_UPTO")), fast, slow)
+            @f.brif(@f.band(fix, gates_clear("GATE_UPTO", "GATE_GT", "GATE_SUCC")), fast, slow)
             switch(fast)
             bounds = @f.stack_addr(@f.slot(16))
             @f.store(recv, bounds, 0)

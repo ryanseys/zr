@@ -172,9 +172,12 @@ module OpenSSL
       ctx = Ossl::CIPHER.fetch(self)
       key = Lib.buffer(Lib::EVP_MAX_KEY_LENGTH)
       iv = Lib.buffer(Lib::EVP_MAX_IV_LENGTH)
-      Lib.EVP_BytesToKey(Lib.EVP_CIPHER_CTX_get0_cipher(ctx), md, salt, pass, pass.bytesize, iterations, key, iv)
+      if Lib.EVP_BytesToKey(Lib.EVP_CIPHER_CTX_get0_cipher(ctx), md, salt, pass, pass.bytesize, iterations, key, iv).zero?
+        raise Ossl.error(CipherError, "EVP_BytesToKey")
+      end
+
       begin
-        raise Ossl.error(CipherError) if Lib.EVP_CipherInit_ex(ctx, nil, nil, key, iv, -1) != 1
+        raise Ossl.error(CipherError, "EVP_CipherInit_ex") if Lib.EVP_CipherInit_ex(ctx, nil, nil, key, iv, -1) != 1
       ensure
         Lib.OPENSSL_cleanse(key, key.bytesize)
         Lib.OPENSSL_cleanse(iv, iv.bytesize)
@@ -184,14 +187,15 @@ module OpenSSL
     end
 
     def update(data, buffer = nil)
+      ctx = Ossl::CIPHER.fetch(self)
       raise Ossl.error(CipherError, "key not set") unless Native.hidden_get(self, :key_set)
 
       data = Ossl.string_value(data)
-      ctx = Ossl::CIPHER.fetch(self)
+      buffer = Ossl.string_value(buffer) unless buffer.nil?
       length = data.bytesize
       raise Ossl.error(RangeError, "data too big to make output buffer: #{length} bytes") if length > (1 << 63) - 1 - Lib::EVP_MAX_BLOCK_LENGTH
 
-      buffer = Ossl.string_value(buffer).tap { |b| Ossl.check_frozen(b) } unless buffer.nil?
+      Ossl.check_frozen(buffer) unless buffer.nil?
       out = Lib.buffer(length + Lib::EVP_MAX_BLOCK_LENGTH)
       written = Ossl.cipher_update(ctx, Native.address(out), Native.address(data), length)
       raise Ossl.error(CipherError, "EVP_CipherUpdate") if written.nil?

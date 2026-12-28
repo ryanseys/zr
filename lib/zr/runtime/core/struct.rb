@@ -16,28 +16,18 @@ class Struct
     def new(*members, keyword_init: nil, &body)
       # rb_struct_s_def: a first argument that is no Symbol is the name,
       # or nil for none.
-      name = class_name(members.shift) unless members.empty? || members.first.is_a?(Symbol)
+      name = members.shift unless members.empty? || members.first.is_a?(Symbol)
       keyword_init = keyword_init ? true : false unless keyword_init.nil?
       members = members.map { |m| member_name(m) }
       dup = members.find { |m| members.count(m) > 1 }
       raise ArgumentError, "duplicate member: #{dup}" if dup
 
-      klass = Class.new(self)
+      klass = Primitive.zr_class_new_m(self)
       Primitive.zr_define_alloc(klass)
       # The members come first, where the kernel looks first
       # (zr_struct_row).
       Primitive.zr_hidden_set(klass, :__members__, members.freeze)
       Primitive.zr_hidden_set(klass, :__keyword_init__, keyword_init)
-      # new_struct: the constant goes under the receiver, a subclass of
-      # Struct too, and replaces one already there with a warning.
-      if name
-        if const_defined?(name, false)
-          # rb_warn: with the caller's position, unless $VERBOSE is nil.
-          Warning.warn("#{Primitive.zr_warn_position}warning: redefining constant #{self}::#{name}\n") unless $VERBOSE.nil?
-          send(:remove_const, name)
-        end
-        const_set(name, klass)
-      end
       # setup_struct: each member's setter is its name with `=`, which an
       # operator other than [] cannot take (rb_id_attrset).
       operator = members.find { |m| Primitive.zr_table_member_p(OPERATORS, m) }
@@ -51,6 +41,19 @@ class Struct
       # The accessors are entries of the kernel's (lib/zr/runtime/kernel/struct.rb).
       Primitive.zr_struct_readers(klass, members)
       Primitive.zr_struct_writers(klass, members)
+      # struct_register_under: the constant goes under the receiver, a
+      # subclass of Struct too, and replaces one already there with a
+      # warning. The class is whole by then, also for `inherited`.
+      unless name.nil?
+        name = class_name(name)
+        if const_defined?(name, false)
+          # rb_warn: with the caller's position, unless $VERBOSE is nil.
+          Warning.warn("#{Primitive.zr_warn_position}warning: redefining constant #{self}::#{name}\n") unless $VERBOSE.nil?
+          send(:remove_const, name)
+        end
+        const_set(name, klass)
+      end
+      Primitive.zr_class_inherited_m(self, klass)
       Primitive.zr_mod_eval_block(klass, body) if body
       klass
     end
@@ -69,11 +72,9 @@ class Struct
 
     private
 
-    # The first argument when it is not a member: nil, or a String
-    # that is the name of a constant under Struct.
+    # The first argument when it is not a member nor nil: a String that
+    # is the name of a constant under Struct.
     def class_name(arg)
-      return nil if arg.nil?
-
       arg = Primitive.zr_str_operand(arg)
       raise NameError, "identifier #{arg} needs to be constant" unless arg.getbyte(0).between?(65, 90)
 

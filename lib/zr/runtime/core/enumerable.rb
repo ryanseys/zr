@@ -932,16 +932,11 @@ module Enumerable
   # sum goes on without it, with that value's own `+`.
   def sum(init = 0, &block)
     # A Range of Integers adds in closed form, as enum_sum does.
-    if !block && !init.is_a?(Float) && is_a?(Range) && self.begin.is_a?(Integer) && self.end.is_a?(Integer)
+    if !block && (init.is_a?(Integer) || init.is_a?(Rational)) && is_a?(Range) && self.begin.is_a?(Integer) && self.end.is_a?(Integer)
       last = exclude_end? ? self.end - 1 : self.end
       return init if last < self.begin
 
-      # rb_int_plus(total, init): an Integer seed adds; any other coerces.
-      total = (self.begin + last) * (last - self.begin + 1) / 2
-      return init + total if init.is_a?(Integer)
-
-      a, b = total.coerce(init)
-      return a + b
+      return ((self.begin + last) * (last - self.begin + 1) / 2) + init
     end
 
     acc = init
@@ -1260,10 +1255,8 @@ module Enumerable
 
   def lazy = Enumerator::Lazy.from(self)
 
-  # CRuby writes this one in Ruby, so it returns its own parameters.
   # Ruby 4.1 takes no class argument.
   def to_set(&block)
-    Primitive.attr! :ruby
     Set.new(self, &block)
   end
 end

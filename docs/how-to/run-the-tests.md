@@ -388,21 +388,19 @@ shards and its settings. A unit file goes to a lane through its
 Every expected output comes from the ruby that `.ruby-version` names
 (`test/support/harness/reference.rb`). That ruby runs with the gems of
 its own install, and without this checkout's bundle, `RUBYOPT` or
-`RUBYLIB`. A stock install is enough for most tests. When `vendor/`
-carries another version of a gem than the install has (a port at zr's
-version, see `lib/zr/library/ports.rb`), install that version into the
-pinned ruby, so both sides load the same code:
-
-```console
-$ gem install json -v 3.0.2
-```
+`RUBYLIB`. A stock install is enough: each gem in `vendor/` is at the
+version that the install has. A newer version of one of those gems in the
+install (from a `gem install`) changes what the reference loads, so
+remove it. When a port is at another version than ruby ships
+(`lib/zr/library/ports.rb`), install that version into the pinned ruby,
+so both sides load the same code.
 
 To keep the reference apart from your other gems, fill a directory and
 name it in `ZR_REFERENCE_GEM_HOME`. The reference ruby then uses it as
 its `GEM_HOME` and `GEM_PATH`:
 
 ```console
-$ gem install --install-dir ~/zr-reference --no-document json:3.0.2 rbs:4.2.0
+$ gem install --install-dir ~/zr-reference --no-document json:3.3.2
 $ export ZR_REFERENCE_GEM_HOME=~/zr-reference
 ```
 

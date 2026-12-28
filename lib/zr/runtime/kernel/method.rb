@@ -520,11 +520,12 @@ module Zr::Kern
     if meta != 0 && (FrameMeta[meta].file_len > 0 || FrameMeta[meta].ruby != 0 || MEntry[e].kind == KIND_BMETHOD)
       return zr_param_rows(FrameMeta[meta].params, false)
     end
-    # A struct writer calls its one parameter `_`, as ruby does.
-    if MEntry[e].kind == KIND_STRUCT_ASET
+    # A struct writer calls its one parameter `_`, as ruby does, and
+    # <internal:numeric> calls Integer#upto's `to`.
+    if MEntry[e].kind == KIND_STRUCT_ASET || MEntry[e].fn == Machine.addr(:zr_int_upto)
       row = zr_ary_new(2)
       zr_ary_push(row, zr_sym(Machine.id(:req)))
-      zr_ary_push(row, zr_sym(Machine.id(:_)))
+      zr_ary_push(row, zr_sym(MEntry[e].kind == KIND_STRUCT_ASET ? Machine.id(:_) : Machine.id(:to)))
       out = zr_ary_new(1)
       zr_ary_push(out, row)
       return out
@@ -732,11 +733,30 @@ module Zr::Kern
     RMethod[bound].recv = obj
     # convert_umethod_to_method_components: a module's method is bound at
     # the module's node in the object's ancestors, or at the module when
-    # the object does not include it.
-    RMethod[bound].klass = zr_type(owner) == T_MODULE ? zr_owner_node(zr_class_of(obj), owner) : zr_class_of(obj)
+    # the object does not include it. The node that the UnboundMethod came
+    # from is that node when the object has it.
+    klass = zr_class_of(obj)
+    if zr_type(owner) == T_MODULE
+      node = zr_owner_node(RMethod[m].klass, owner)
+      klass = zr_type(node) == T_ICLASS && zr_ancestor_node_p(klass, node) ? node : zr_owner_node(klass, owner)
+    end
+    RMethod[bound].klass = klass
     RMethod[bound].owner = owner
     zr_memcpy(Machine.ptr(RMethod[bound].entry), Machine.ptr(RMethod[m].entry), MEntry.size)
     bound
+  end
+
+  # Whether `node` itself is in the ancestor list of `klass`.
+  #: (value, value) -> bool
+  def zr_ancestor_node_p(klass, node)
+    k = klass
+    while k != QNIL
+      if k == node
+        return true
+      end
+      k = RClass[k].superclass
+    end
+    false
   end
 
   # Whether the core's own code binds a method of the builtin class
@@ -1094,7 +1114,8 @@ module Zr::Kern
 
   # `#<Method: C#name(params) file:line>`. A singleton method shows its
   # object and a dot. A method found in an ancestor of the lookup class
-  # shows the owner in parentheses. An UnboundMethod shows only the owner.
+  # shows that ancestor in parentheses. An UnboundMethod shows its owner in
+  # place of the lookup class.
   #: (value, word, ptr, value, value) -> value
   def zr_method_inspect(recv, argc, argv, cref, blk)
     b = Machine.slot(Buf.size)
@@ -1130,6 +1151,11 @@ module Zr::Kern
       if zr_type(klass) == T_ICLASS
         klass = RClass[klass].attached
       end
+      # super_method of a class's method starts its search further up, but
+      # the receiver's class is what it shows.
+      if RMethod[recv].recv != QUNDEF && zr_type(klass) == T_CLASS
+        klass = zr_class_of(RMethod[recv].recv)
+      end
       if zr_singleton_p(klass)
         attached = RClass[klass].attached
         if zr_special_p(attached) || (zr_type(attached) != T_CLASS && zr_type(attached) != T_MODULE)
@@ -1141,7 +1167,7 @@ module Zr::Kern
       end
       defined = zr_method_defined_in(recv)
       if RMethod[recv].recv == QUNDEF
-        klass = defined
+        klass = owner
       end
       s = zr_inspect(klass)
       return s if s == QUNDEF

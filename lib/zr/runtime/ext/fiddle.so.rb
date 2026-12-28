@@ -5,7 +5,7 @@
 
 Object.send(:native_module, :Fiddle)
 
-# `fiddle.so`: the C part of the fiddle gem (1.1.8), in ruby over the ffi
+# `fiddle.so`: the C part of the fiddle gem (1.1.9), in ruby over the ffi
 # gem. Each section represents the C file in its heading and follows the
 # order in which Init_fiddle defines things: fiddle.c, function.c,
 # closure.c, handle.c, pointer.c, pinned.c and memory_view.c.
@@ -735,6 +735,15 @@ module Fiddle
       @return_type = ret_type
       @abi = abi
       @is_variadic = variadic
+
+      # A call reads these, not the instance variables.
+      state = Native.reset_state(self, Native::FunctionState)
+      state.address = Native.unsigned(ptr)
+      state.argument_types = @argument_types
+      state.return_type = ret_type
+      state.abi = abi
+      state.variadic = variadic
+      state.need_gvl = need_gvl
       nil
     end
 
@@ -743,8 +752,9 @@ module Fiddle
     # Calls the C function with +args+. A variadic function takes its fixed
     # arguments, then a type and a value for each further argument.
     def call(*args)
-      fixed_types = @argument_types
-      variadic = @is_variadic
+      state = Native.state(self, Native::FunctionState)
+      fixed_types = state.argument_types
+      variadic = state.variadic
       fixed = fixed_types.size
       if variadic
         Native.check_arity(args.size, fixed, nil)
@@ -761,10 +771,10 @@ module Fiddle
         types << type
         values << value
       end
-      return_type = @return_type
+      return_type = state.return_type
       ffi_result = Native.ffi_type(return_type)
       ffi_params = types.map { |type| Native.ffi_type(type) }
-      Native.check_abi(@abi, "error creating CIF")
+      Native.check_abi(state.abi, "error creating CIF")
       ffi_params[fixed..].each { |type| Native.variadic_ffi_type(type) } if variadic
       # A void argument passes nothing that libffi reads. ffi has no void
       # argument, so a zero int is used in its place.
@@ -772,29 +782,30 @@ module Fiddle
 
       keep = []
       mirrors = []
-      pointer_class = Fiddle.const_get(:Pointer)
       native_values = types.each_with_index.map do |type, i|
         value = values[i]
         if type == Types::VOIDP
-          if value.nil?
-            value = 0
-          else
+          unless value.nil?
             mirrors << Native::Mirror.of(value) if value.is_a?(Pointer)
-            unless value.instance_of?(pointer_class) && value.singleton_methods.empty?
-              value = pointer_class.__send__(:[], value)
+            unless value.instance_of?(Pointer) && value.singleton_methods.empty?
+              value = Pointer.__send__(:[], value)
               keep << value
-              mirrors << Native::Mirror.of(value) if value.is_a?(Pointer)
             end
-            value = Kernel.Integer(value)
+            unless value.nil?
+              raise TypeError, "Fiddle::Pointer was expected" unless value.is_a?(Pointer)
+
+              mirrors << Native::Mirror.of(value)
+            end
           end
+          value = value.nil? ? 0 : Native.state(value, Native::PointerState).address
         end
         Native.to_native(type, value, keep)
       end
       mirrors.compact!
       mirrors.each(&:refresh)
 
-      address = Native.unsigned(@ptr)
-      blocking = !@need_gvl
+      address = state.address
+      blocking = !state.need_gvl
       result =
         if variadic
           invoker = Native.variadic(address, ffi_params.first(fixed), ffi_result, blocking)
@@ -802,11 +813,24 @@ module Fiddle
         else
           Native.function(address, ffi_params, ffi_result, blocking).call(*native_values)
         end
-      errno = FFI.errno
-      Fiddle.__send__(:last_error=, errno)
+      Thread.current[:__FIDDLE_LAST_ERROR__] = FFI.errno
       mirrors.each(&:flush)
 
-      Native.from_native(@return_type, result)
+      Native.from_native(return_type, result)
+    end
+  end
+
+  module Native
+    # The C struct behind a Function: what #initialize checked and converted.
+    class FunctionState
+      attr_accessor :address, :argument_types, :return_type, :abi, :variadic, :need_gvl
+
+      def initialize
+        @address = 0
+        @argument_types = [].freeze
+        @return_type = Types::VOID
+        @abi = 0
+      end
     end
   end
 
@@ -911,7 +935,7 @@ module Fiddle
         case type
         when 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 11 then value
         when 7, 8 then value.to_f
-        when 1 then Fiddle.const_get(:Pointer).__send__(:[], Native.signed(value.address))
+        when 1 then Pointer.__send__(:[], Native.signed(value.address))
         when 10 then Native.read_cstring(value.address)
         else raise RuntimeError, "closure args: #{type}"
         end
@@ -1688,11 +1712,32 @@ module Fiddle
   # A byte view of a Fiddle::Pointer, the one class here that exports
   # memory: other objects have no memory view to give.
   class MemoryView
-    # call-seq: export(target) { |memory_view| ... }
+    # ruby/memory_view.h: what a view is asked to give.
+    SIMPLE = 0
+    WRITABLE = 1 << 0
+    FORMAT = 1 << 1
+    MULTI_DIMENSIONAL = 1 << 2
+    STRIDES = (1 << 3) | MULTI_DIMENSIONAL
+    ROW_MAJOR = (1 << 4) | STRIDES
+    COLUMN_MAJOR = (1 << 5) | STRIDES
+    ANY_CONTIGUOUS = ROW_MAJOR | COLUMN_MAJOR
+    INDIRECT = (1 << 6) | STRIDES
+
+    # call-seq: available?(target)
+    #
+    # Whether +target+ has a memory view to give.
+    def self.available?(target)
+      return false unless target.is_a?(Pointer)
+
+      state = Native.state(target, Native::PointerState)
+      !state.address.zero? && !state.size.zero?
+    end
+
+    # call-seq: export(target, flags = SIMPLE) { |memory_view| ... }
     #
     # Yields a view of +target+ and releases it after.
-    def self.export(target)
-      view = new(target)
+    def self.export(...)
+      view = new(...)
       begin
         raise LocalJumpError, "no block given" unless block_given?
 
@@ -1702,17 +1747,19 @@ module Fiddle
       end
     end
 
-    # call-seq: new(target)
+    # call-seq: new(target, flags = SIMPLE)
     #
-    # A view of the memory of +target+.
-    def initialize(target)
+    # A view of the memory of +target+, read-only unless +flags+ is WRITABLE.
+    def initialize(target, flags = nil)
+      flags = flags.nil? ? SIMPLE : Native.num2int(flags)
       state = Native.state(self, Native::MemoryViewState)
-      pointer_state = target.is_a?(Pointer) ? Native.state(target, Native::PointerState) : nil
-      if pointer_state.nil? || pointer_state.address.zero? || pointer_state.size.zero?
+      unless MemoryView.available?(target) && (flags == SIMPLE || flags == WRITABLE)
         state.obj = nil
         raise ArgumentError, "Unable to get a memory view from #{target.inspect}"
       end
+      pointer_state = Native.state(target, Native::PointerState)
       state.obj = target
+      state.readonly = flags == SIMPLE
       state.address = pointer_state.address
       state.byte_size = pointer_state.size
       nil
@@ -1728,7 +1775,7 @@ module Fiddle
 
     def obj = Native.state(self, Native::MemoryViewState).obj
     def byte_size = viewed(&:byte_size)
-    def readonly? = viewed { true }
+    def readonly? = viewed(&:readonly)
     def format = viewed { nil }
     def item_size = viewed { 1 }
     def ndim = viewed { 1 }
@@ -1771,7 +1818,7 @@ module Fiddle
   module Native
     # The C struct behind a MemoryView: the viewed object and its bytes.
     class MemoryViewState
-      attr_accessor :obj, :address, :byte_size
+      attr_accessor :obj, :address, :byte_size, :readonly
 
       def pointer_state = Native.state(@obj, PointerState)
 

@@ -211,11 +211,7 @@ class Thread
     # wait converts it before it parks.
     def interval(timeout)
       Primitive.attr! :hidden
-      raise TypeError, cant_convert(timeout, "time interval") unless timeout.is_a?(Numeric)
-      raise ArgumentError, +"time interval must not be negative" if timeout.negative?
-      raise RangeError, +"NaN out of Time range" if timeout.is_a?(Float) && timeout.nan?
-
-      timeout.to_f
+      IO.send(:time_interval, timeout).to_f
     end
 
     # A limit in seconds, as `rb_to_float` takes one: a wait that
@@ -235,9 +231,10 @@ class Thread
 
         limit = converted
       end
-      # A NaN limit waits for nothing, as Queue#pop and Thread#join take it.
+      # A NaN limit waits for nothing, as Queue#pop and Thread#join take it,
+      # and so does a limit of minus infinity.
       limit = limit.to_f
-      limit.nan? ? 0.0 : limit
+      limit.nan? || limit == -Float::INFINITY ? 0.0 : limit
     end
 
     # Wakes the waiters that still sleep, `count` of them at the most.
@@ -2211,13 +2208,10 @@ class Thread::Queue
 
       items = converted
     end
-    # queue_initialize gives the queue a new buffer, and with no items it
-    # keeps the old count: a queue initialized again holds that many slots
-    # that nothing wrote, which read nil here.
-    @items = if items then items.dup
-             elsif @items then Array.new(@items.size)
-             else []
-             end
+    # ring_buffer_init
+    raise "cannot initialize twice" if @items
+
+    @items = items ? items.dup : []
     @waiters = []
     nil
   end

@@ -18,6 +18,9 @@ class IO
                 | ...
 
     def get_values: (Array[Symbol] types, Integer offset) -> Array[Integer]
+                  | ...
+
     def set_values: (Array[Symbol] types, Integer offset, Array[Integer] values) -> Integer
+                  | ...
   end
 end

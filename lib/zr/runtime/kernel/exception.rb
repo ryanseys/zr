@@ -668,6 +668,14 @@ end
     Task[zr_task()].errinfo
   end
 
+  # `$!`: the error, or nil where the unwind has no error object, as when
+  # a fiber is killed (get_errinfo).
+  #: () -> value
+  def zr_gvar_errinfo
+    v = zr_errinfo()
+    zr_special_p(v) ? Machine.value(QNIL) : v
+  end
+
   #: (value) -> void
   def zr_errinfo_set(v)
     Task[zr_task()].errinfo = v
@@ -821,9 +829,9 @@ end
       owner = zr_entry_holder(zr_box_view(zr_class_of(Frame[rec].self)), entry)
       r = zr_trace_c_send(TRACE_C_RETURN, entry, owner, Frame[rec].self, Machine.value(QNIL))
       return r if r == QUNDEF
+      Machine.store64(Machine.static(:raise_jumped, 16), 0, Machine.word(t))
+      Machine.store64(Machine.static(:raise_jumped, 16), 8, Machine.word(Frame[rec].prev))
     end
-    Machine.store64(Machine.static(:raise_jumped, 16), 0, Machine.word(t))
-    Machine.store64(Machine.static(:raise_jumped, 16), 8, Machine.word(Frame[rec].prev))
     Machine.value(QNIL)
   end
 

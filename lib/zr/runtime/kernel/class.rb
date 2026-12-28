@@ -125,6 +125,7 @@ module Zr::Kern
     attr_accessor :file_len #: word
     attr_accessor :line #: word
     attr_accessor :private #: word
+    # 0, or the constant stamp after deprecate_constant.
     attr_accessor :deprecated #: word
     attr_accessor :owner #: value
     attr_accessor :concealed #: word
@@ -611,6 +612,8 @@ module Zr::Kern
     if !zr_special_p(obj) && zr_frozen_p(obj)
       return zr_frozen_error(obj)
     end
+    r = zr_class_modify_check(s)
+    return r if r == QUNDEF
     zr_include_module(s, recv)
     obj
   end
@@ -1263,6 +1266,12 @@ module Zr::Kern
     zr_bool(zr_class_owned_p(klass))
   end
 
+  # Whether the main ractor created `klass`.
+  #: (value) -> value
+  def zr_class_owned_by_main_m(klass)
+    zr_bool(ClassExt[RClass[klass].ext].owner == 0)
+  end
+
   # rb_class_owner_check: raises unless the current ractor owns `klass`.
   #: (value) -> value
   def zr_class_owner_check(klass)
@@ -1270,57 +1279,6 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     zr_ractor_refuse(Machine.id(:foreign_class!), klass, Machine.value(QNIL), Machine.value(QNIL))
-  end
-
-  # Gives the Ractor class's refusal `mid` each value in the own tables of
-  # `klass` and of up to `levels - 1` of its own singleton classes above
-  # it: the constants (but an autoload's), then the instance and the
-  # class variables. The refusal raises for an unshareable value: a class
-  # that another ractor made, copied (init_copy_owner_check), or a
-  # singleton class that moves with its object
-  # (rb_class_check_singleton_movable).
-  #: (value, word, word) -> value
-  def zr_class_tables_refuse(klass, mid, levels)
-    k = klass
-    n = 0
-    while k != QNIL && n < levels
-      ext = RClass[k].ext
-      i = 0
-      while i < ClassExt[ext].clen
-        e = ClassExt[ext].ctab + (i * CEntry.size)
-        if CEntry[e].value != QUNDEF
-          r = zr_ractor_refuse(mid, k, zr_sym(CEntry[e].id), CEntry[e].value)
-          return r if r == QUNDEF
-        end
-        i += 1
-      end
-      r = zr_ivtab_refuse(zr_ivtab(k), k, mid)
-      return r if r == QUNDEF
-      r = zr_ivtab_refuse(Machine.ptr(ClassExt[ext].cv), k, mid)
-      return r if r == QUNDEF
-      k = zr_own_metaclass(k)
-      n += 1
-    end
-    Machine.value(QNIL)
-  end
-
-  # Gives the refusal `mid` each variable of the table `t` (0 for none)
-  # whose name is an instance or a class variable's.
-  #: (ptr, value, word) -> value
-  def zr_ivtab_refuse(t, klass, mid)
-    if t == 0
-      return Machine.value(QNIL)
-    end
-    i = 0
-    while i < IvTab[t].len
-      e = IvTab[t].rows + (i * IvEntry.size)
-      if Machine.u8(Machine.load8(zr_symbol_name_ptr(IvEntry[e].id), 0)) == 64
-        r = zr_ractor_refuse(mid, klass, zr_sym(IvEntry[e].id), IvEntry[e].value)
-        return r if r == QUNDEF
-      end
-      i += 1
-    end
-    Machine.value(QNIL)
   end
 
   # The singleton class of `klass` itself (class_own_metaclass), or nil.
@@ -2377,12 +2335,12 @@ module Zr::Kern
       return mid == Machine.id(:==) || mid == Machine.id(:===) || mid == Machine.id(:=~) ||
         mid == Machine.id(:hash)
     elsif klass == zr_global(G_NIL)
-      return mid == Machine.id(:===) || mid == Machine.id(:=~) || mid == Machine.id(:&) || mid == Machine.id(:|) ||
-        mid == Machine.id(:nil?)
+      return mid == Machine.id(:==) || mid == Machine.id(:===) || mid == Machine.id(:=~) || mid == Machine.id(:&) ||
+        mid == Machine.id(:|) || mid == Machine.id(:nil?)
     elsif klass == zr_global(G_TRUE)
-      return mid == Machine.id(:===) || mid == Machine.id(:&) || mid == Machine.id(:|)
+      return mid == Machine.id(:==) || mid == Machine.id(:===) || mid == Machine.id(:&) || mid == Machine.id(:|)
     elsif klass == zr_global(G_FALSE)
-      return mid == Machine.id(:===) || mid == Machine.id(:&) || mid == Machine.id(:|)
+      return mid == Machine.id(:==) || mid == Machine.id(:===) || mid == Machine.id(:&) || mid == Machine.id(:|)
     elsif klass == zr_global(G_PROC)
       return mid == Machine.id(:==) || mid == Machine.id(:===) || mid == Machine.id(:<<) ||
         mid == Machine.id(:[]) || mid == Machine.id(:hash) || mid == Machine.id(:call)

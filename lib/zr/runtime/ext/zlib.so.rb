@@ -10,7 +10,7 @@
 # in a hidden slot, as a TypedData object keeps its struct.
 Object.send(:native_module, :Zlib)
 module Zlib
-  VERSION = "3.2.4"
+  VERSION = "3.3.3"
   ZLIB_VERSION = "1.3.1"
 
   class Error < StandardError; end
@@ -85,6 +85,9 @@ module Zlib
     def inflate(src, &block)
       Inflate.send(:inflated, src, &block)
     end
+
+    alias dump deflate
+    alias load inflate
 
     # zlib_s_gzip: one gzip member of `src`, header and footer included.
     def gzip(*args, &block)
@@ -250,14 +253,20 @@ module Zlib
 
   def adler32(*args) = Zlib.send(:checksum, args, ADLER)
 
+  # Only the length modulo adler32's base counts, and for crc32 modulo the
+  # order of its polynomial.
   def adler32_combine(adler1, adler2, len2)
-    Primitive.zr_zlib_combine(ADLER, Zlib.send(:unsigned, adler1) & 0xffff_ffff, Zlib.send(:unsigned, adler2) & 0xffff_ffff, Primitive.zr_index_operand_m(len2))
+    len = Primitive.zr_index_operand_m(len2)
+    Primitive.zr_zlib_combine(ADLER, Zlib.send(:unsigned, adler1) & 0xffff_ffff, Zlib.send(:unsigned, adler2) & 0xffff_ffff, len.negative? ? -1 : len % 65521)
   end
 
   def crc32(*args) = Zlib.send(:checksum, args, CRC)
 
   def crc32_combine(crc1, crc2, len2)
-    Primitive.zr_zlib_combine(CRC, Zlib.send(:unsigned, crc1) & 0xffff_ffff, Zlib.send(:unsigned, crc2) & 0xffff_ffff, Primitive.zr_index_operand_m(len2))
+    len = Zlib.send(:unsigned, len2)
+    raise ArgumentError, "negative length" if len >= 1 << 63 || len2 < 0
+
+    Primitive.zr_zlib_combine(CRC, Zlib.send(:unsigned, crc1) & 0xffff_ffff, Zlib.send(:unsigned, crc2) & 0xffff_ffff, len % 0xffff_ffff)
   end
 
   def crc_table = Primitive.zr_zlib_crc_table.unpack("V256")
@@ -278,8 +287,6 @@ module Zlib
     UNUSED = 1 << 7
 
     INITIAL_BUFSIZE = 1024
-    # The maximum number of bytes that a String keeps inside its own slot.
-    EMBED_MAX = 615
     AVAIL_OUT_STEP_MAX = 16384
     AVAIL_OUT_STEP_MIN = 2048
 
@@ -293,8 +300,10 @@ module Zlib
     INFLATE_SYNC = 6
     INFLATE_SYNC_POINT = 7
 
-    attr_accessor :flags, :avail_out, :capa
-    attr_reader :buf, :input, :kind, :mutex
+    # `buf` is what a stream reads out of and writes into by itself, or a
+    # user's String for Inflate#inflate's `buffer:`.
+    attr_accessor :flags, :avail_out, :buf, :capa
+    attr_reader :input, :kind, :mutex
 
     # A stream `holder` owns frees its z_stream once the holder is
     # gone, as the extension's free function does; `opaque` is the
@@ -305,7 +314,6 @@ module Zlib
       @flags = 0
       @buf = nil
       @capa = 0
-      @shared = false
       @input = nil
       @input_hidden = false
       @avail_out = 0
@@ -326,6 +334,12 @@ module Zlib
     def closing? = @flags.anybits?(CLOSING)
     def gzfile? = @flags.anybits?(GZFILE)
     def reuse_buffer? = @flags.anybits?(REUSE_BUFFER)
+
+    # zstream_check_not_in_progress
+    def idle!
+      raise InProgressError, "zlib stream is in progress" if @flags.anybits?(IN_PROGRESS)
+    end
+
     def deflate? = @kind == DEFLATE
 
     def buf_filled = @buf.nil? ? 0 : @buf.bytesize
@@ -347,21 +361,13 @@ module Zlib
 
       @input = other.input&.dup
       @input_hidden = true
-      @buf = other.buf&.dup
-      # rb_str_dup shares a buffer too big to embed, and a shared String
-      # has no room past its end and takes no new length.
-      @shared = !@buf.nil? && other.capa > EMBED_MAX
-      @capa = @shared ? buf_filled : other.capa
-      @avail_out = other.avail_out
+      # A copy of the output so far, with no room yet for more.
+      @buf = other.buf && String.new(other.buf, encoding: Encoding::BINARY)
+      @capa = buf_filled
+      @avail_out = @buf ? 0 : other.avail_out
       @flags = other.flags
     end
 
-    # The buffer a stream reads out of and writes into by itself; a
-    # user's String for Inflate#inflate's `buffer:`.
-    def buf=(str)
-      @buf = str
-      @shared = false
-    end
 
     def call(op, flush = 0) = Primitive.zr_zlib_call(@stream, op, flush, nil, 0)
 
@@ -377,9 +383,8 @@ module Zlib
           ensure
             if reuse_buffer?
               @buf.clear
-              @shared = false
             else
-              self.buf = nil
+              @buf = nil
             end
             expand_buffer_into(AVAIL_OUT_STEP_MAX)
           end
@@ -416,12 +421,6 @@ module Zlib
     # rb_str_modify_expand: room for `n` more bytes past the end.
     def expand(n)
       @capa = [@capa, buf_filled + n].max
-      @shared = false
-    end
-
-    # rb_str_set_len, which a shared buffer refuses.
-    def settable
-      raise RuntimeError, "can't set length of shared string" if @shared
     end
 
     def append_buffer(bytes)
@@ -438,7 +437,6 @@ module Zlib
       else
         @avail_out = @avail_out >= bytes.bytesize ? @avail_out - bytes.bytesize : 0
       end
-      @shared = false
       Zlib.send(:cat, @buf, bytes)
     end
 
@@ -446,7 +444,8 @@ module Zlib
       return nil if !finished? && !gzfile? && block
 
       dst = @buf || "".b
-      self.buf = nil
+      @buf = nil
+      @flags &= ~REUSE_BUFFER
       @avail_out = 0
       return dst unless !gzfile? && block
 
@@ -460,7 +459,6 @@ module Zlib
         return detach_buffer(block) if dst.nil? || (!finished? && !gzfile? && block)
 
         Zlib.send(:fill_in, dst, @buf)
-        settable
         @buf.clear
       else
         head = @buf.byteslice(0, len)
@@ -469,7 +467,6 @@ module Zlib
         else
           Zlib.send(:fill_in, dst, head)
         end
-        settable
         @buf.replace(@buf.byteslice(len, filled - len))
       end
       @avail_out = [@capa - buf_filled, AVAIL_OUT_STEP_MAX].min
@@ -479,7 +476,6 @@ module Zlib
     def buffer_ungets(bytes)
       len = bytes.bytesize
       expand_buffer_into(len)
-      settable
       @buf.prepend(bytes.b)
       @avail_out -= [len, @avail_out].min if @avail_out > 0
     end
@@ -545,7 +541,7 @@ module Zlib
       Zlib.send(:raise_error, err, message) unless err == Z_OK
 
       @flags = READY
-      self.buf = nil
+      @buf = nil
       @avail_out = 0
       reset_input
     end
@@ -570,28 +566,34 @@ module Zlib
 
     def dictionary(dic)
       src = Primitive.zr_str_operand(dic)
-      err = Primitive.zr_zlib_dictionary(@stream, @kind, src)
-      Zlib.send(:raise_error, err, message) unless err == Z_OK
-
+      idle!
+      use_dictionary(src)
       dic
     end
 
+    def use_dictionary(src)
+      src = Primitive.zr_str_operand(src)
+      err = Primitive.zr_zlib_dictionary(@stream, @kind, src)
+      Zlib.send(:raise_error, err, message) unless err == Z_OK
+    end
+
     # deflateParams, flushing what the old parameters left pending.
-    def params(level, strategy)
+    def params(level, strategy, block)
+      idle!
+      expand_buffer(block) if @buf.nil? || @avail_out.zero?
       err = Primitive.zr_zlib_params(@stream, level, strategy, @buf, @avail_out)
-      @avail_out = fields[2] unless @buf.nil?
+      @avail_out = fields[2]
       while err == Z_BUF_ERROR
         warning("deflateParams() returned Z_BUF_ERROR")
-        expand_buffer(nil)
+        expand_buffer(block)
         err = Primitive.zr_zlib_params(@stream, level, strategy, @buf, @avail_out)
         @avail_out = fields[2]
       end
       Zlib.send(:raise_error, err, message) unless err == Z_OK
-
-      settable
     end
 
     def sync_point?
+      idle!
       err = call(INFLATE_SYNC_POINT)
       return true if err == 1
 
@@ -603,8 +605,7 @@ module Zlib
     # `flush`, the output into the buffer. A block given to the method
     # that runs takes the output as it fills, a buffer at a time.
     def run(src, flush, block)
-      raise InProgressError, "zlib stream is in progress" if @flags.anybits?(IN_PROGRESS)
-
+      idle!
       @flags |= IN_PROGRESS
       begin
         run_try(src, flush, !gzfile? && block)
@@ -614,6 +615,7 @@ module Zlib
     end
 
     def sync(src)
+      idle!
       if @input
         Primitive.zr_zlib_input(@stream, @input, 0)
         err = call(INFLATE_SYNC)
@@ -645,14 +647,14 @@ module Zlib
     private
 
     def run_try(src, flush, block)
-      if @input.nil? && src.empty?
-        source = nil
-      else
-        append_input(src)
-        source = detach_input
-      end
-      Primitive.zr_zlib_input(@stream, source, 0)
+      # The user may have changed the buffer since the last run.
+      @avail_out = 0 if reuse_buffer?
+      append_input(src)
+      # The block may take the pending output here and exit, which leaves
+      # the input for the next run.
       expand_buffer(block) if @avail_out.zero?
+      source = @input && detach_input
+      Primitive.zr_zlib_input(@stream, source, 0)
 
       while settle(source, run_func(source, flush, block), flush)
       end
@@ -663,16 +665,18 @@ module Zlib
     # that the stream requested was set and the pass runs again.
     def settle(source, err, flush)
       left = avail_in
+      # A flush with nothing new since the last one writes nothing.
+      err = Z_OK if err == Z_BUF_ERROR && deflate? && left.zero?
       @flags |= IN_STREAM if flush != FINISH && err == Z_BUF_ERROR && @avail_out > 0
       reset_input
       rest = source.byteslice(source.bytesize - left, left) if left > 0
       if err != Z_OK && err != Z_STREAM_END
         append_input(rest)
         if err == Z_NEED_DICT && @opaque
-          dict = @opaque.instance_variable_get(:@dictionaries)[adler]
-          if dict
-            dictionary(dict)
-            return true
+          dict = Primitive.zr_hidden_get(@opaque, :dictionaries)[adler]
+          unless dict.nil?
+            use_dictionary(dict)
+            return left > 0
           end
         end
         Zlib.send(:raise_error, err, message)
@@ -681,18 +685,27 @@ module Zlib
       false
     end
 
+    # zstream_run_once_begin: zlib runs without the GVL, and with the
+    # buffer locked against changes. A failure leaves the stream as a
+    # finished pass would.
+    def without_gvl(source, flush)
+      locked = false
+      Primitive.zr_str_locktmp_m(@buf)
+      locked = true
+      Thread.send(:nogvl_point)
+    ensure
+      if locked
+        Primitive.zr_str_unlocktmp_m(@buf)
+      else
+        settle(source, Z_OK, flush)
+      end
+    end
+
     def run_func(source, flush, block)
       while true
-        filled = buf_filled
-        # zstream_run_once_begin: zlib runs without the GVL.
-        Thread.send(:nogvl_point)
+        without_gvl(source, flush)
         err = Primitive.zr_zlib_call(@stream, @kind, flush, @buf, @avail_out)
         left, _, @avail_out = fields
-        if @shared
-          @buf.replace(@buf.byteslice(0, filled))
-          settable
-        end
-
         if err == Z_STREAM_END
           @flags &= ~IN_STREAM
           @flags |= FINISHED
@@ -735,7 +748,12 @@ module Zlib
     def avail_out = zstream.avail_out
 
     def avail_out=(size)
-      ready_zstream.expand_buffer_into(Zlib.send(:int, size))
+      z = ready_zstream
+      len = Zlib.send(:int, size)
+      raise ArgumentError, "negative size" if len < 0
+
+      z.idle!
+      z.expand_buffer_into(len)
       size
     end
 
@@ -757,18 +775,12 @@ module Zlib
 
     def ended? = !zstream.ready?
 
-    def close
-      ready_zstream.end_stream
-      nil
-    end
+    def close = idle_zstream.end_stream
 
-    def end
-      ready_zstream.end_stream
-      nil
-    end
+    def end = idle_zstream.end_stream
 
     def reset
-      ready_zstream.reset
+      idle_zstream.reset
       nil
     end
 
@@ -778,9 +790,17 @@ module Zlib
       z.detach_buffer(block)
     end
 
-    def flush_next_in = zstream.detach_input
+    def flush_next_in
+      z = zstream
+      z.idle!
+      z.detach_input
+    end
 
-    def flush_next_out(&block) = zstream.detach_buffer(block)
+    def flush_next_out(&block)
+      z = zstream
+      z.idle!
+      z.detach_buffer(block)
+    end
 
     private
 
@@ -804,6 +824,13 @@ module Zlib
       z = zstream
       raise Error, "stream is not ready" unless z.ready?
 
+      z
+    end
+
+    def idle_zstream
+      Primitive.attr! :hidden
+      z = ready_zstream
+      z.idle!
       z
     end
 
@@ -864,6 +891,7 @@ module Zlib
       z2 = orig.send(:ready_zstream)
       return self if equal?(orig)
 
+      z2.idle!
       z1 = Stream.new(Stream::DEFLATE, holder: self, opaque: self)
       Primitive.zr_state_set(self, :__zstream__, z1)
       z1.copy_from(z2)
@@ -890,8 +918,8 @@ module Zlib
       z.detach_buffer(block)
     end
 
-    def params(level, strategy)
-      ready_zstream.params(Zlib.send(:level_arg, level), Zlib.send(:strategy_arg, strategy))
+    def params(level, strategy, &block)
+      ready_zstream.params(Zlib.send(:level_arg, level), Zlib.send(:strategy_arg, strategy), block)
       nil
     end
 
@@ -923,7 +951,7 @@ module Zlib
       def allocate
         Primitive.attr! :hidden
         inflate = Primitive.zr_class_build(self)
-        inflate.instance_variable_set(:@dictionaries, {})
+        Primitive.zr_hidden_set(inflate, :dictionaries, {})
         inflate
       end
 
@@ -974,11 +1002,9 @@ module Zlib
       self
     end
 
-    # rb_inflate_add_dictionary: the ivar that rb_inflate_s_allocate set,
-    # which the program sees.
+    # rb_inflate_add_dictionary, onto the ones rb_inflate_s_allocate made.
     def add_dictionary(dictionary)
-      Primitive.attr! :ivars
-      @dictionaries[Zlib.adler32(dictionary)] = dictionary
+      Primitive.zr_hidden_get(self, :dictionaries)[Zlib.adler32(dictionary)] = dictionary
       self
     end
 
@@ -989,26 +1015,17 @@ module Zlib
         args.pop if opts
         buffer, = Zlib.send(:keywords, opts, :buffer)
         buffer = Primitive.zr_str_operand(buffer) unless buffer.nil?
-        if buffer
-          unless z.reuse_buffer? && z.buf.equal?(buffer)
-            z.capa = [buffer.bytesize, Stream::AVAIL_OUT_STEP_MAX].max
-            buffer.clear
-            z.flags |= Stream::REUSE_BUFFER
-            z.buf = buffer
-          end
-        elsif z.reuse_buffer?
-          z.flags &= ~Stream::REUSE_BUFFER
-          z.buf = nil
-        end
         raise ArgumentError, wrong_arity(args.size, 1) unless args.size == 1
 
         src = args[0]
+        src = Primitive.zr_str_operand(src) unless src.nil?
+        reuse(z, buffer, src)
         if z.finished?
           if src.nil?
             z.detach_buffer(block)
           else
-            z.append_buffer(Primitive.zr_str_operand(src))
-            z.reuse_buffer? ? buffer.clear : "".b
+            z.append_buffer(src)
+            z.reuse_buffer? ? z.detach_buffer(block) : "".b
           end
         else
           run_inflate(z, src, block)
@@ -1043,13 +1060,38 @@ module Zlib
       Stream::INFLATE
     end
 
+    # The output goes into the String of `buffer:`, after what the stream
+    # has not given out yet; without one, back into a buffer of its own.
+    def reuse(z, buffer, src)
+      Primitive.attr! :hidden
+      if buffer
+        raise ArgumentError, "cannot inflate into the input string" if buffer.equal?(src)
+
+        if z.reuse_buffer? && z.buf.equal?(buffer)
+          Primitive.zr_frozen_error(buffer) if buffer.frozen?
+        else
+          z.capa = [buffer.bytesize, Stream::AVAIL_OUT_STEP_MAX].max
+          buffer.clear
+          Zlib.send(:cat, buffer, z.buf) if z.buf_filled > 0
+          z.flags |= Stream::REUSE_BUFFER
+          z.buf = buffer
+        end
+      elsif z.reuse_buffer?
+        pending = z.buf
+        z.flags &= ~Stream::REUSE_BUFFER
+        z.buf = nil
+        z.avail_out = 0
+        z.append_buffer(pending) unless pending.empty?
+      end
+    end
+
     # do_inflate: nil finishes the stream; nothing to read runs nothing.
     def run_inflate(z, src, block)
       Primitive.attr! :hidden
       return z.run("", FINISH, block) if src.nil?
 
       src = Primitive.zr_str_operand(src)
-      z.run(src, SYNC_FLUSH, block) if !src.empty? || z.avail_in > 0
+      z.run(src, SYNC_FLUSH, block) unless src.empty? && (z.input.nil? || z.input.empty?)
     end
   end
 
@@ -1082,7 +1124,7 @@ module Zlib
     MAGIC1 = 0x1f
     MAGIC2 = 0x8b
     METHOD_DEFLATE = 8
-    FLAG_MULTIPART = 0x2
+    FLAG_HEAD_CRC = 0x2
     FLAG_EXTRA = 0x4
     FLAG_ORIG_NAME = 0x8
     FLAG_COMMENT = 0x10
@@ -1100,11 +1142,6 @@ module Zlib
 
     # The io of Zlib.gunzip, which reads a String that it already has.
     STRING = Object.new.freeze
-
-    # The most bytes one character takes, which a read that must not
-    # split one looks ahead by.
-    MBMAXLEN = { "UTF-8" => 4, "EUC-JP" => 3, "Shift_JIS" => 2, "Windows-31J" => 2, "GBK" => 2, "GB18030" => 4,
-                 "Big5" => 2, "EUC-KR" => 2, "UTF-16LE" => 4, "UTF-16BE" => 4, "UTF-32LE" => 4, "UTF-32BE" => 4 }.freeze
 
     attr_accessor :io, :level, :os_code, :mtime, :orig_name, :comment, :crc, :lineno, :ungetc, :path, :enc, :enc2
     attr_reader :z
@@ -1207,6 +1244,8 @@ module Zlib
         at = @z.input.byteindex("\0", offset)
         return at if at
 
+        raise GzipFile::Error, "unexpected end of string" if @io.equal?(STRING)
+
         str = read_raw(nil)
         raise GzipFile::Error, "unexpected end of file" if str.nil?
 
@@ -1243,7 +1282,15 @@ module Zlib
       flag(FLAG_FOOTER_FINISHED)
     end
 
+    # gzfile_discard_header: `len` bytes of the header, which its
+    # checksum counts, off the input.
+    def discard_header(len)
+      @head_crc = Zlib.send(:checksum_of, CRC, @head_crc, @z.input.byteslice(0, len))
+      @z.discard_input(len)
+    end
+
     def read_header(outbuf)
+      @head_crc = 0
       raise_input(GzipFile::Error, "not in gzip format") unless read_raw_ensure(10, outbuf)
 
       head = @z.input.byteslice(0, 10).bytes
@@ -1251,13 +1298,10 @@ module Zlib
       raise GzipFile::Error, "unsupported compression method #{head[2]}" if head[2] != METHOD_DEFLATE
 
       flags = head[3]
-      if flags.anybits?(FLAG_MULTIPART)
-        raise GzipFile::Error, "multi-part gzip file is not supported"
-      elsif flags.anybits?(FLAG_ENCRYPT)
+      if flags.anybits?(FLAG_ENCRYPT)
         raise GzipFile::Error, "encrypted gzip file is not supported"
       elsif flags.anybits?(FLAG_UNKNOWN_MASK)
-        # A char, which the format widens as an int.
-        raise GzipFile::Error, format("unknown flags 0x%02x", flags >= 0x80 ? flags | 0xffff_ff00 : flags)
+        raise GzipFile::Error, format("unknown flags 0x%02x", flags)
       end
 
       @level = if head[8].anybits?(EXTRAFLAG_FAST) then BEST_SPEED
@@ -1266,7 +1310,7 @@ module Zlib
                end
       @mtime = @z.input.byteslice(4, 4).unpack1("V")
       @os_code = head[9]
-      @z.discard_input(10)
+      discard_header(10)
 
       if flags.anybits?(FLAG_EXTRA)
         raise GzipFile::Error, "unexpected end of file" unless read_raw_ensure(2, outbuf)
@@ -1274,10 +1318,16 @@ module Zlib
         len = @z.input.byteslice(0, 2).unpack1("v")
         raise GzipFile::Error, "unexpected end of file" unless read_raw_ensure(2 + len, outbuf)
 
-        @z.discard_input(2 + len)
+        discard_header(2 + len)
       end
       @orig_name = read_zero_terminated(outbuf) if flags.anybits?(FLAG_ORIG_NAME)
       @comment = read_zero_terminated(outbuf) if flags.anybits?(FLAG_COMMENT)
+      if flags.anybits?(FLAG_HEAD_CRC)
+        raise GzipFile::Error, "unexpected end of file" unless read_raw_ensure(2, outbuf)
+        raise GzipFile::Error, "header crc mismatch" if @z.input.byteslice(0, 2).unpack1("v") != @head_crc & 0xffff
+
+        @z.discard_input(2)
+      end
 
       @z.run("", SYNC_FLUSH, nil) if @z.input && !@z.input.empty?
     end
@@ -1329,6 +1379,7 @@ module Zlib
     # the external one where two were given.
     def newstr(str)
       return str.force_encoding(@enc) if @enc2.nil?
+      return @ec.convert(str) if @ec
 
       begin
         str.dup.force_encoding(@enc2).encode(@enc, **(@ecopts || {}))
@@ -1384,30 +1435,45 @@ module Zlib
     end
 
     def read_all(dst)
+      Primitive.zr_frozen_error(dst) if dst.frozen? && !dst.nil?
       read_more(dst) until @z.finished?
       if finished?
         check_footer(dst) unless flag?(FLAG_FOOTER_FINISHED)
-        return dst.nil? ? "".b : dst.clear
+        return (dst.nil? ? +"" : dst.clear).force_encoding(@enc)
       end
 
-      dst = @z.detach_buffer(nil)
-      return dst if dst.nil?
-
-      calc_crc(dst)
-      newstr(dst)
+      str = @z.detach_buffer(nil)
+      calc_crc(str)
+      str = newstr(str)
+      dst.nil? ? str : dst.replace(str)
     end
 
     def getc
-      len = mbmaxlen
+      len = raw.max_len
       read_more(nil) while !@z.finished? && @z.buf_filled < len
       if finished?
         check_footer(nil) unless flag?(FLAG_FOOTER_FINISHED)
         return nil
       end
 
-      found, size = char_at(@z.buf, 0)
-      dst = read(found == :found ? size : 1, nil)
+      return converted_getc if @ec
+
+      # rb_enc_mbclen
+      size = raw.precise_len(@z.buf, 0, @z.buf_filled)
+      size = [raw.min_len, @z.buf_filled].min if size < 1
+      dst = read(size, nil)
       dst.nil? ? nil : newstr(dst)
+    end
+
+    # The next output of the converter from an encoding with states.
+    def converted_getc
+      source = @z.buf.b
+      out = +""
+      result = @ec.primitive_convert(source, out, nil, 10, partial_input: true, after_output: true)
+      raise @ec.last_error if %i[invalid_byte_sequence undefined_conversion incomplete_input].include?(result)
+
+      calc_crc(@z.shift_buffer(@z.buf_filled - source.bytesize, nil))
+      out
     end
 
     def ungets(bytes)
@@ -1452,61 +1518,28 @@ module Zlib
         @enc = internal
         @enc2 = external
         @ecopts = opts.except(:external_encoding, :internal_encoding, :encoding)
+        @ec = Encoding::Converter.new(external.name, internal.name, **@ecopts) if external.dummy?
       end
     end
 
-    def mbmaxlen = MBMAXLEN.fetch(@enc.name, 1)
+    # The encoding that the bytes in the file are in, and what reads its
+    # characters.
+    def raw_enc = @enc2 || @enc
+    def raw = Regexp.encoder(raw_enc)
 
-    # rb_enc_left_char_head and rb_enc_precise_mbclen at `at` in `bytes`:
-    # where the character holding that byte starts, and whether it is
-    # whole there (:found, its length), cut short by the end
-    # (:needmore, the bytes it lacks) or no character at all.
-    def char_head(bytes, at)
-      return at unless @enc == Encoding::UTF_8
-
-      at -= 1 while at > 0 && (bytes.getbyte(at) & 0xc0) == 0x80
-      at
-    end
-
-    def char_at(bytes, at)
-      lead = bytes.getbyte(at)
-      return [:found, 1] if lead < 0x80 || mbmaxlen == 1
-      unless @enc == Encoding::UTF_8
-        char = bytes.byteslice(at, mbmaxlen).force_encoding(@enc)[0]
-        return [char.valid_encoding? ? :found : :invalid, char.bytesize]
-      end
-
-      need = if lead.between?(0xc2, 0xdf) then 2
-             elsif lead.between?(0xe0, 0xef) then 3
-             elsif lead.between?(0xf0, 0xf4) then 4
-             end
-      return [:invalid, 1] if need.nil?
-
-      (1...need).each do |i|
-        byte = bytes.getbyte(at + i)
-        return [:needmore, need - i] if byte.nil?
-
-        low, high = if i == 1 && lead == 0xe0 then [0xa0, 0xbf]
-                    elsif i == 1 && lead == 0xed then [0x80, 0x9f]
-                    elsif i == 1 && lead == 0xf0 then [0x90, 0xbf]
-                    elsif i == 1 && lead == 0xf4 then [0x80, 0x8f]
-                    else [0x80, 0xbf]
-                    end
-        return [:invalid, 1] unless byte.between?(low, high)
-      end
-      [:found, need]
-    end
+    # rb_enc_left_char_head: where the character with byte `at` starts.
+    def char_head(at) = raw.left_adjust_char_head(@z.buf, 0, at, @z.buf_filled)
 
     # gzreader_charboundary: a limit that falls inside a character moved
     # to its end.
     def charboundary(n)
-      head = char_head(@z.buf, n - 1)
+      head = char_head(n - 1)
       if head < n
-        found, size = char_at(@z.buf, head)
-        if found == :needmore
-          got = fill(n + size, nil)
+        size = raw.precise_len(@z.buf, head, @z.buf_filled)
+        if size < -1
+          got = fill(@z.buf_filled - 1 - size, nil)
           return got if got > 0
-        elsif found == :found
+        elsif size > 0
           return head + size
         end
       end
@@ -1538,10 +1571,11 @@ module Zlib
     # gzreader_gets.
     def gets(args)
       limit = -1
+      maxlen = raw.max_len
       if args.empty?
         rs = $/
       else
-        raise ArgumentError, wrong_arity(args.size, 0..2) if args.size > 2
+        raise ArgumentError, wrong_arity(args.size, 1..2) if args.size > 2
 
         rs, lim = args
         if !lim.nil?
@@ -1569,7 +1603,7 @@ module Zlib
           n = fill(limit, nil)
           return nil if n <= 0
 
-          n = mbmaxlen > 1 && n >= limit && !finished? ? charboundary(n) : limit
+          n = maxlen > 1 && n >= limit && !finished? ? charboundary(n) : limit
           dst = @z.shift_buffer(n, nil)
           return nil if dst.nil?
 
@@ -1585,10 +1619,12 @@ module Zlib
       rslen = sep.bytesize
       skip_linebreaks if paragraph
 
-      while @z.buf_filled < rslen
+      short = limit > 0 && limit < rslen
+      least = short ? limit : rslen
+      while @z.buf_filled < least
         if @z.finished?
           @lineno += 1 if @z.buf_filled > 0
-          return read(rslen, nil)
+          return read(least, nil)
         end
         read_more(nil)
       end
@@ -1597,12 +1633,18 @@ module Zlib
       p = 0
       n = rslen
       while true
+        if short
+          n = limit
+          break
+        end
         if n > @z.buf_filled
           break if @z.finished?
 
           read_more(nil)
           p = n - rslen
         end
+        raise "rs modified" if !paragraph && rs.bytesize != rslen
+
         filled = @z.buf_filled
         filled = limit if limit > 0 && filled >= limit
         at = @z.buf.byteindex(first, p)
@@ -1615,13 +1657,19 @@ module Zlib
         else
           n += at - p
           p = at
+          # A match that starts inside a character is none.
+          if maxlen > 1 && char_head(p) != p
+            p += 1
+            n += 1
+            next
+          end
           break if rslen == 1 || @z.buf.byteslice(p, rslen) == sep
 
           p += 1
           n += 1
         end
       end
-      n = charboundary(n) if mbmaxlen > 1 && n == limit && (@z.buf_filled > n || !@z.finished?)
+      n = charboundary(n) if maxlen > 1 && n == limit && (@z.buf_filled > n || !@z.finished?)
 
       @lineno += 1
       dst = read(n, nil)
@@ -1638,7 +1686,7 @@ module Zlib
 
       at = read_raw_until_zero(0)
       str = @z.input.byteslice(0, at)
-      @z.discard_input(at + 1)
+      discard_header(at + 1)
       str
     end
 
@@ -1732,6 +1780,7 @@ module Zlib
       gz = gzfile
       return nil unless gz.z.ready?
 
+      gz.z.idle!
       io = gz.io
       gz.close(true)
       io
@@ -1777,6 +1826,7 @@ module Zlib
       gz = gzfile
       raise Error, "closed gzip stream" unless gz.z.ready?
 
+      gz.z.idle!
       gz
     end
 
@@ -1925,13 +1975,14 @@ module Zlib
         opened(args, opts, "rb", &block)
       end
 
-      def zcat(*args, &block)
-        raise ArgumentError, wrong_arity(args.size, 1..2) unless args.size.between?(1, 2)
+      def zcat(*args, **opts, &block)
+        size = args.size + (opts.empty? ? 0 : 1)
+        raise ArgumentError, wrong_arity(size, 1..2) unless size.between?(1, 2)
 
         io = args[0]
         buf = nil
         while true
-          reader = new(*args)
+          reader = new(*args, **opts)
           gz = reader.send(:ready_gzfile)
           if block
             while (line = gz.gets([]))
@@ -1995,10 +2046,15 @@ module Zlib
       0
     end
 
-    def unused = gzfile.unused
+    def unused
+      gz = gzfile
+      gz.z.idle!
+      gz.unused
+    end
 
     def read(len = nil, outbuf = nil)
       gz = ready_gzfile
+      string_buffer!(outbuf)
       return gz.read_all(outbuf) if len.nil?
 
       len = Zlib.send(:int, len)
@@ -2011,10 +2067,7 @@ module Zlib
       gz = ready_gzfile
       len = Zlib.send(:int, len)
       raise ArgumentError, "negative length #{len} given" if len < 0
-      unless outbuf.nil? || outbuf.is_a?(String)
-        raise TypeError, "wrong argument type #{conversion_name(outbuf)} (expected String)"
-      end
-
+      string_buffer!(outbuf)
       gz.readpartial(len, outbuf)
     end
 
@@ -2070,8 +2123,9 @@ module Zlib
     def readline(*args) = gets(*args) || raise(EOFError, "end of file reached")
 
     def each(*args)
-      return enum_for(:each) unless block_given?
+      return enum_for(:each, *args) unless block_given?
 
+      check_limit(args, "each_line")
       gz = ready_gzfile
       while (line = gz.gets(args))
         yield line
@@ -2080,8 +2134,9 @@ module Zlib
     end
 
     def each_line(*args)
-      return enum_for(:each_line) unless block_given?
+      return enum_for(:each_line, *args) unless block_given?
 
+      check_limit(args, "each_line")
       gz = ready_gzfile
       while (line = gz.gets(args))
         yield line
@@ -2090,6 +2145,7 @@ module Zlib
     end
 
     def readlines(*args)
+      check_limit(args, "readlines")
       gz = ready_gzfile
       lines = []
       while (line = gz.gets(args))
@@ -2098,9 +2154,27 @@ module Zlib
       lines
     end
 
-    def external_encoding = ready_gzfile.enc
+    def external_encoding = ready_gzfile.raw_enc
 
     private
+
+    # gzreader_check_limit: a limit of 0 would give empty lines for ever.
+    def check_limit(args, name)
+      Primitive.attr! :hidden
+      return if args.empty?
+      raise ArgumentError, wrong_arity(args.size, 1..2) if args.size > 2
+
+      rs, lim = args
+      lim = rs if lim.nil? && !rs.nil? && String.try_convert(rs).nil?
+      raise ArgumentError, "invalid limit: 0 for #{name}" if !lim.nil? && Primitive.zr_index_operand_m(lim).zero?
+    end
+
+    def string_buffer!(outbuf)
+      Primitive.attr! :hidden
+      return if outbuf.nil? || outbuf.is_a?(String)
+
+      raise TypeError, "wrong argument type #{conversion_name(outbuf)} (expected String)"
+    end
 
     def file_ending
       Primitive.attr! :hidden

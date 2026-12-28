@@ -474,9 +474,6 @@ module Zr::Kern
     while ((Machine.u8(Machine.load8(p, 0)) - 161) & 255) <= 93 && p > start
       p = p - 1
     end
-    if zr_onig_enc_kind(enc) == ONIG_ENC_KIND_EUC_JP
-      return zr_onig_adjust_tail(s, p, zr_onig_mb_precise_len(enc, p, e))
-    end
     zr_onig_adjust_tail(s, p, zr_onig_enclen(enc, p, e))
   end
 
@@ -493,9 +490,6 @@ module Zr::Kern
           break
         end
       end
-    end
-    if zr_onig_enc_kind(enc) == ONIG_ENC_KIND_SHIFT_JIS
-      return zr_onig_adjust_tail(s, p, zr_onig_mb_precise_len(enc, p, e))
     end
     zr_onig_adjust_tail(s, p, zr_onig_enclen(enc, p, e))
   end
@@ -537,6 +531,7 @@ module Zr::Kern
   def zr_onig_left_adjust(enc, start, s, e)
     kind = zr_onig_enc_kind(enc)
     return s if kind == ONIG_ENC_KIND_SINGLE_BYTE
+    return s if s >= e && kind != ONIG_ENC_KIND_UTF16LE && kind < ONIG_ENC_KIND_UTF32LE
     return zr_onig_gb18030_left_adjust(enc, start, s, e) if kind == ONIG_ENC_KIND_GB18030
     return s if s <= start
     if kind == ONIG_ENC_KIND_UTF8 || kind == ONIG_ENC_KIND_CESU8
@@ -544,7 +539,7 @@ module Zr::Kern
       while (Machine.u8(Machine.load8(p, 0)) & 192) == 128 && p > start
         p = p - 1
       end
-      if kind == ONIG_ENC_KIND_CESU8 && p > start && Machine.word(s - p) == 2 && (zr_onig_decode3(p) >> 10) == 55
+      if kind == ONIG_ENC_KIND_CESU8 && p > start && Machine.word(e - p) >= 3 && (zr_onig_decode3(p) >> 10) == 55
         pair = p - 1
         while (Machine.u8(Machine.load8(pair, 0)) & 192) == 128 && pair > start
           pair = pair - 1
@@ -570,7 +565,7 @@ module Zr::Kern
       p = s
       p = p - 1 if (Machine.word(p - start) & 1) == 1
       at = kind == ONIG_ENC_KIND_UTF16LE ? 1 : 0
-      if (Machine.u8(Machine.load8(p + at, 0)) & 252) == 220 && p > start + 1
+      if p + at < e && (Machine.u8(Machine.load8(p + at, 0)) & 252) == 220 && p > start + 1
         p = p - 2
       end
       return p
@@ -685,7 +680,7 @@ module Zr::Kern
       return (code & 4294934656) == 32896
     end
     return true if kind == ONIG_ENC_KIND_SHIFT_JIS
-    (code & 4278190080) >= 2147483648 || (code & 16711680) >= 8388608 || (code & 65280) >= 32768
+    (code & 2155905152) == 2155905152 || (code & 4286611584) == 8421504 || (code & 4294934656) == 32896
   end
 
   # ONIGENC_IS_CODE_WORD: each encoding's is_code_ctype(code, WORD).
@@ -872,7 +867,7 @@ module Zr::Kern
       Machine.store64(pp, 0, Machine.word(p + len))
       return len
     end
-    len = kind == ONIG_ENC_KIND_EMACS_MULE ? zr_onig_mb_precise_len(enc, p, e) : zr_onig_enclen(enc, p, e)
+    len = zr_onig_enclen(enc, p, e)
     i = 0
     while i < len
       Machine.store8(fold + i, 0, Machine.load8(p + i, 0))
@@ -895,6 +890,7 @@ module Zr::Kern
     Machine.store64(cell2, 0, Machine.word(s2))
     end1 = s1 + mblen
     while Machine.ptr(Machine.load64(cell1, 0)) < end1
+      return Machine.ptr(0) if Machine.ptr(Machine.load64(cell2, 0)) >= text_end
       len1 = zr_onig_mbc_case_fold(enc, flag, cell1, text_end, buf1)
       len2 = zr_onig_mbc_case_fold(enc, flag, cell2, text_end, buf2)
       return Machine.ptr(0) if len1 != len2
@@ -915,7 +911,9 @@ module Zr::Kern
     cell = Machine.slot(8)
     Machine.store64(cell, 0, Machine.word(p))
     while t < tend
+      return false if Machine.ptr(Machine.load64(cell, 0)) >= e
       lowlen = zr_onig_mbc_case_fold(enc, flag, cell, e, lowbuf)
+      return false if Machine.word(tend - t) < lowlen
       q = lowbuf
       while lowlen > 0
         return false if Machine.load8(t, 0) != Machine.load8(q, 0)

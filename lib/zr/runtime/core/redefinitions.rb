@@ -14,8 +14,8 @@ module Warning
     <<~ROWS
       Array# & * + - << <=> == [] []= all? any? append,- assoc at bsearch bsearch_index clear collect
       Array# collect! combination compact compact! concat count cycle deconstruct delete delete_at
-      Array# delete_if detect difference dig drop drop_while each each_index empty? eql? fetch
-      Array# fetch_values,<internal:array>:210 fill filter filter! find find_index
+      Array# delete_if detect difference dig drop drop_while each each_index,<internal:array>:246 empty?
+      Array# eql? fetch fetch_values,<internal:array>:210 fill filter filter! find find_index
       Array# first,<internal:array>:129 flatten flatten! freeze hash include? index initialize
       Array# initialize_copy insert inspect,- intersect? intersection join keep_if
       Array# last,<internal:array>:166 length map map! max min minmax none? one? pack,<internal:pack>:7
@@ -30,8 +30,8 @@ module Warning
       Binding# clone dup eval implicit_parameter_defined? implicit_parameter_get implicit_parameters irb,-
       Binding# local_variable_defined? local_variable_get local_variable_set local_variables receiver
       Binding# source_location
-      Class# allocate attached_object inherited initialize new subclasses superclass
-      Class. allocate
+      Class# allocate attached_object clone dup inherited new subclasses superclass
+      Class. allocate new
       Comparable# < <= == > >= between? clamp
       Complex# * ** + - -@ / <=> == abs abs2 angle arg coerce conj conjugate denominator eql? fdiv finite?
       Complex# hash imag imaginary infinite? inspect magnitude marshal_dump numerator phase polar quo
@@ -42,9 +42,9 @@ module Warning
       Data. define
       Dir# chdir children close each each_child fileno initialize,<internal:dir>:211 inspect path pos pos=
       Dir# read rewind scan seek tell to_path
-      Dir. [],<internal:dir>:223 chdir children chroot delete each_child empty? entries exist? fchdir
-      Dir. for_fd foreach getwd glob,<internal:dir>:239 home mkdir open,<internal:dir>:183 pwd rmdir scan
-      Dir. unlink
+      Dir. [],<internal:dir>:223 chdir children chroot delete,- each_child empty? entries exist? fchdir
+      Dir. for_fd foreach getwd glob,<internal:dir>:239 home mkdir,<internal:dir>:282
+      Dir. open,<internal:dir>:183 pwd rmdir,- scan unlink,-
       Encoding# _dump ascii_compatible? dummy? inspect name,- names to_s,-
       Encoding. _load aliases compatible? default_external default_external= default_internal
       Encoding. default_internal= find list locale_charmap name_list
@@ -62,8 +62,8 @@ module Warning
       Enumerable# entries filter,- filter_map,- find find_all,- find_index first flat_map,- grep,-
       Enumerable# grep_v,- group_by include? inject lazy map,- max max_by member? min min_by minmax
       Enumerable# minmax_by none? one? partition reduce reject,- reverse_each select,- slice_after
-      Enumerable# slice_before slice_when sort sort_by sum take,- take_while,- tally to_a,- to_h
-      Enumerable# to_set,<internal:prelude>:38 uniq,- zip,-
+      Enumerable# slice_before slice_when sort sort_by sum take,- take_while,- tally to_a,- to_h to_set
+      Enumerable# uniq,- zip,-
       Enumerator# + each each_with_index,- each_with_object feed initialize initialize_copy inspect next
       Enumerator# next_values peek peek_values rewind size with_index,- with_object
       Enumerator. produce product
@@ -84,11 +84,10 @@ module Warning
       Enumerator::Producer# each
       Enumerator::Product# each initialize initialize_copy inspect rewind size
       Enumerator::Yielder# << initialize to_proc yield
-      Exception# == backtrace backtrace_locations cause detailed_message exception full_message
-      Exception# initialize,- inspect message,- method_missing,- respond_to?,- respond_to_missing?,-
-      Exception# set_backtrace to_s
+      Exception# == backtrace backtrace_locations cause detailed_message exception full_message initialize
+      Exception# inspect message,- method_missing,- respond_to?,- respond_to_missing?,- set_backtrace to_s
       Exception. exception to_tty?
-      FalseClass# & === ^ inspect,- to_s,- |
+      FalseClass# & == === ^ inspect,- to_s,- |
       Fiber# alive? backtrace backtrace_locations blocking? initialize inspect,- kill raise resume storage
       Fiber# storage= to_s,- transfer
       Fiber. [] []= blocking blocking? current current_scheduler schedule scheduler set_scheduler yield
@@ -110,19 +109,19 @@ module Warning
       FileTest. blockdev? chardev? directory? empty? executable? executable_real? exist? file? grpowned?
       FileTest. identical? owned? pipe? readable? readable_real? setgid? setuid? size size? socket?
       FileTest. sticky? symlink? world_readable? world_writable? writable? writable_real? zero?
-      Float# % * ** + - -@,<internal:numeric>:389 / < <= <=> == === > >= abs,- angle arg ceil coerce
+      Float# % * ** + - -@,<internal:numeric>:428 / < <= <=> == === > >= abs,- angle arg ceil coerce
       Float# denominator divmod eql? fdiv finite? floor hash infinite? inspect,- magnitude,- modulo nan?
-      Float# negative?,<internal:numeric>:416 next_float numerator phase positive?,<internal:numeric>:407
-      Float# prev_float quo rationalize round to_f,<internal:numeric>:360 to_i to_int to_r to_s,- truncate
-      Float# zero?,<internal:numeric>:398
+      Float# negative?,<internal:numeric>:455 next_float numerator phase positive?,<internal:numeric>:446
+      Float# prev_float quo rationalize round to_f,<internal:numeric>:399 to_i to_int to_r to_s,- truncate
+      Float# zero?,<internal:numeric>:437
       FrozenError# initialize receiver
-      GC# garbage_collect,<internal:gc>:69
-      GC. auto_compact auto_compact= compact config,<internal:gc>:534 count,<internal:gc>:148
-      GC. disable,<internal:gc>:97 enable,<internal:gc>:83 latest_compact_info
-      GC. latest_gc_info,<internal:gc>:590 measure_total_time,<internal:gc>:645
-      GC. measure_total_time=,<internal:gc>:631 start,<internal:gc>:64 stat,<internal:gc>:324
-      GC. stat_heap,<internal:gc>:479 stress,<internal:gc>:108 stress=,<internal:gc>:133
-      GC. total_time,<internal:gc>:684 verify_compaction_references verify_internal_consistency
+      GC# garbage_collect,<internal:gc>:70
+      GC. auto_compact auto_compact= compact config,<internal:gc>:551 count,<internal:gc>:150
+      GC. disable,<internal:gc>:98 enable,<internal:gc>:84 latest_compact_info
+      GC. latest_gc_info,<internal:gc>:607 measure_total_time,<internal:gc>:662
+      GC. measure_total_time=,<internal:gc>:648 start,<internal:gc>:65 stat,<internal:gc>:348
+      GC. stat_heap,<internal:gc>:496 stress,<internal:gc>:109 stress=,<internal:gc>:134
+      GC. total_time,<internal:gc>:701 verify_compaction_references verify_internal_consistency
       GC::Profiler. clear configure disable enable enabled? raw_data report result total_time
       Hash# < <= == > >= [] []= any? assoc clear compact compact! compare_by_identity compare_by_identity?
       Hash# deconstruct_keys default default= default_proc default_proc= delete delete_if dig each
@@ -132,7 +131,7 @@ module Warning
       Hash# reject! replace select select! shift size slice store to_a to_h to_hash to_proc to_s,-
       Hash# transform_keys transform_keys! transform_values transform_values! update value? values
       Hash# values_at
-      Hash. [] ruby2_keywords_hash ruby2_keywords_hash? try_convert
+      Hash. [] new ruby2_keywords_hash ruby2_keywords_hash? try_convert
       IO# << advise autoclose= autoclose? binmode binmode? close close_on_exec= close_on_exec? close_read
       IO# close_write closed? each each_byte each_char each_codepoint each_line eof eof? external_encoding
       IO# fcntl fdatasync fileno,- flush fsync getbyte getc gets initialize initialize_copy inspect
@@ -143,7 +142,7 @@ module Warning
       IO# wait_priority wait_readable wait_writable write write_nonblock,<internal:io>:120
       IO. binread binwrite copy_stream for_fd foreach new open pipe popen read readlines select sysopen
       IO. try_convert write
-      IO::Buffer# & <=> ^ advance and! bit_count clear copy each each_byte empty? get_string get_value
+      IO::Buffer# & <=> == ^ advance and! bit_count clear copy each each_byte empty? get_string get_value
       IO::Buffer# get_values hexdump inspect locked locked? not! null? or! pread pwrite read readonly?
       IO::Buffer# set_string set_value set_values size slice source to_s valid? values write xor! | ~
       IO::Buffer. for map new size_of string
@@ -158,10 +157,11 @@ module Warning
       Integer# numerator,<internal:numeric>:318 odd?,<internal:numeric>:212 ord,<internal:numeric>:222 pow
       Integer# pred rationalize remainder round size,<internal:numeric>:239 succ
       Integer# times,<internal:numeric>:255 to_f to_i,<internal:numeric>:272 to_int,<internal:numeric>:280
-      Integer# to_r to_s,- truncate upto zero?,<internal:numeric>:288 | ~,<internal:numeric>:123
+      Integer# to_r to_s,- truncate upto,<internal:numeric>:346 zero?,<internal:numeric>:288 |
+      Integer# ~,<internal:numeric>:123
       Integer. sqrt try_convert
       Interrupt# initialize
-      Kernel# !~ <=> === Array Complex Float,<internal:kernel>:184 Hash Integer,<internal:kernel>:277
+      Kernel# !~ <=> === Array Complex Float,<internal:kernel>:184 Hash Integer,<internal:kernel>:279
       Kernel# Pathname,- Rational String __callee__ __dir__ __method__ ` abort at_exit autoload autoload?
       Kernel# autoload_relative binding block_given? caller caller_locations catch
       Kernel# class,<internal:kernel>:18 clone,<internal:kernel>:47 define_singleton_method display dup
@@ -176,7 +176,7 @@ module Warning
       Kernel# singleton_class singleton_method singleton_methods sleep spawn sprintf srand syscall system
       Kernel# tap,<internal:kernel>:79 test then,- throw to_enum to_s trace_var trap untrace_var
       Kernel# warn,<internal:warning>:52 yield_self,-
-      Kernel. Array Complex Float,<internal:kernel>:184 Hash Integer,<internal:kernel>:277 Pathname,-
+      Kernel. Array Complex Float,<internal:kernel>:184 Hash Integer,<internal:kernel>:279 Pathname,-
       Kernel. Rational String __callee__ __dir__ __method__ ` abort at_exit autoload autoload?
       Kernel. autoload_relative binding block_given? caller caller_locations catch eval exec exit exit!
       Kernel. fail fork format gets global_variables iterator? lambda load local_variables
@@ -196,7 +196,7 @@ module Warning
       Math. acos acosh asin asinh atan atan2 atanh cbrt cos cosh erf erfc exp expm1 frexp gamma hypot
       Math. ldexp lgamma log log10 log1p log2 sin sinh sqrt tan tanh
       Method# << == === >> [] arity box call clone curry dup eql? hash inspect name original_name owner
-      Method# parameters receiver source_location source_range super_method syntax_tree,<internal:ast>:443
+      Method# parameters receiver source_location source_range super_method syntax_tree,<internal:ast>:444
       Method# to_proc to_s unbind
       Module# < <= <=> == === > >= alias_method ancestors append_features attr attr_accessor attr_reader
       Module# attr_writer autoload autoload? autoload_relative class_eval class_exec
@@ -213,7 +213,7 @@ module Warning
       Module# set_temporary_name singleton_class? to_s,- undef_method undefined_instance_methods using
       Module. constants nesting used_modules used_refinements
       NameError# initialize local_variables name receiver
-      NilClass# & === =~ ^ inspect nil? rationalize,<internal:nilclass>:12 to_a
+      NilClass# & == === =~ ^ inspect nil? rationalize,<internal:nilclass>:12 to_a
       NilClass# to_c,<internal:nilclass>:24 to_f,<internal:nilclass>:48 to_h to_i,<internal:nilclass>:36
       NilClass# to_r,<internal:nilclass>:60 to_s |
       NoMatchingPatternKeyError# initialize key matchee
@@ -231,58 +231,58 @@ module Warning
       ObjectSpace::WeakMap# length member? size values
       Pathname# +,- /,- <=> ==,- ===,- absolute? add_trailing_separator
       Pathname# ascend,<internal:pathname_builtin>:837 atime,<internal:pathname_builtin>:1403
-      Pathname# basename,<internal:pathname_builtin>:2086 binread,<internal:pathname_builtin>:1238
+      Pathname# basename,<internal:pathname_builtin>:2082 binread,<internal:pathname_builtin>:1238
       Pathname# binwrite,<internal:pathname_builtin>:1364 birthtime,<internal:pathname_builtin>:1423
-      Pathname# blockdev?,<internal:pathname_builtin>:2283 chardev?,<internal:pathname_builtin>:2303
-      Pathname# children,<internal:pathname_builtin>:1018 chmod,<internal:pathname_builtin>:1527
-      Pathname# chop_basename chown,<internal:pathname_builtin>:1606
+      Pathname# blockdev?,<internal:pathname_builtin>:2279 chardev?,<internal:pathname_builtin>:2299
+      Pathname# children,<internal:pathname_builtin>:1018 chmod,<internal:pathname_builtin>:1523
+      Pathname# chop_basename chown,<internal:pathname_builtin>:1602
       Pathname# cleanpath,<internal:pathname_builtin>:629
       Pathname# cleanpath_aggressive,<internal:pathname_builtin>:641
       Pathname# cleanpath_conservative,<internal:pathname_builtin>:667
       Pathname# ctime,<internal:pathname_builtin>:1462 del_trailing_separator delete,-
-      Pathname# descend,<internal:pathname_builtin>:813 directory?,<internal:pathname_builtin>:2418
-      Pathname# dirname,<internal:pathname_builtin>:2105 each_child,<internal:pathname_builtin>:1062
-      Pathname# each_entry,<internal:pathname_builtin>:2882 each_filename,<internal:pathname_builtin>:780
-      Pathname# each_line,<internal:pathname_builtin>:1169 empty?,<internal:pathname_builtin>:2330
-      Pathname# entries,<internal:pathname_builtin>:2859 eql?,-
-      Pathname# executable?,<internal:pathname_builtin>:2356
-      Pathname# executable_real?,<internal:pathname_builtin>:2365 exist?,<internal:pathname_builtin>:2380
-      Pathname# expand_path,<internal:pathname_builtin>:2182 extname,<internal:pathname_builtin>:2143
-      Pathname# file?,<internal:pathname_builtin>:2434 fnmatch,<internal:pathname_builtin>:1662
-      Pathname# fnmatch?,<internal:pathname_builtin>:1670 freeze,<internal:pathname_builtin>:396
-      Pathname# ftype,<internal:pathname_builtin>:1709 glob,<internal:pathname_builtin>:2820
-      Pathname# grpowned?,<internal:pathname_builtin>:2402 has_separator? has_trailing_separator?
+      Pathname# descend,<internal:pathname_builtin>:813 directory?,<internal:pathname_builtin>:2414
+      Pathname# dirname,<internal:pathname_builtin>:2101 each_child,<internal:pathname_builtin>:1062
+      Pathname# each_entry,<internal:pathname_builtin>:2877 each_filename,<internal:pathname_builtin>:780
+      Pathname# each_line,<internal:pathname_builtin>:1169 empty?,<internal:pathname_builtin>:2326
+      Pathname# entries,<internal:pathname_builtin>:2854 eql?,-
+      Pathname# executable?,<internal:pathname_builtin>:2352
+      Pathname# executable_real?,<internal:pathname_builtin>:2361 exist?,<internal:pathname_builtin>:2376
+      Pathname# expand_path,<internal:pathname_builtin>:2178 extname,<internal:pathname_builtin>:2139
+      Pathname# file?,<internal:pathname_builtin>:2430 fnmatch,<internal:pathname_builtin>:1658
+      Pathname# fnmatch?,<internal:pathname_builtin>:1666 freeze,<internal:pathname_builtin>:396
+      Pathname# ftype,<internal:pathname_builtin>:1705 glob,<internal:pathname_builtin>:2815
+      Pathname# grpowned?,<internal:pathname_builtin>:2398 has_separator? has_trailing_separator?
       Pathname# hash,<internal:pathname_builtin>:422 initialize,<internal:pathname_builtin>:385
       Pathname# inspect,<internal:pathname_builtin>:443 join,<internal:pathname_builtin>:978
-      Pathname# lchmod,<internal:pathname_builtin>:1553 lchown,<internal:pathname_builtin>:1652
-      Pathname# lstat,<internal:pathname_builtin>:1906 lutime,<internal:pathname_builtin>:2050
-      Pathname# make_link,<internal:pathname_builtin>:1733 make_symlink,<internal:pathname_builtin>:1940
-      Pathname# mkdir,<internal:pathname_builtin>:2906 mkpath,<internal:pathname_builtin>:466
+      Pathname# lchmod,<internal:pathname_builtin>:1549 lchown,<internal:pathname_builtin>:1648
+      Pathname# lstat,<internal:pathname_builtin>:1902 lutime,<internal:pathname_builtin>:2046
+      Pathname# make_link,<internal:pathname_builtin>:1729 make_symlink,<internal:pathname_builtin>:1936
+      Pathname# mkdir,<internal:pathname_builtin>:2901 mkpath,<internal:pathname_builtin>:466
       Pathname# mountpoint?,<internal:pathname_builtin>:725 mtime,<internal:pathname_builtin>:1495
-      Pathname# open,<internal:pathname_builtin>:1759 opendir,<internal:pathname_builtin>:2953
-      Pathname# owned?,<internal:pathname_builtin>:2503 parent,<internal:pathname_builtin>:708 path
-      Pathname# pipe?,<internal:pathname_builtin>:2452 plus,<internal:pathname_builtin>:916
+      Pathname# open,<internal:pathname_builtin>:1755 opendir,<internal:pathname_builtin>:2948
+      Pathname# owned?,<internal:pathname_builtin>:2501 parent,<internal:pathname_builtin>:708 path
+      Pathname# pipe?,<internal:pathname_builtin>:2450 plus,<internal:pathname_builtin>:916
       Pathname# prepend_prefix,<internal:pathname_builtin>:490 read,<internal:pathname_builtin>:1230
-      Pathname# readable?,<internal:pathname_builtin>:2524 readable_real?,<internal:pathname_builtin>:2556
-      Pathname# readlines,<internal:pathname_builtin>:1294 readlink,<internal:pathname_builtin>:1781
-      Pathname# realdirpath,<internal:pathname_builtin>:2259 realpath,<internal:pathname_builtin>:2230
+      Pathname# readable?,<internal:pathname_builtin>:2522 readable_real?,<internal:pathname_builtin>:2553
+      Pathname# readlines,<internal:pathname_builtin>:1294 readlink,<internal:pathname_builtin>:1777
+      Pathname# realdirpath,<internal:pathname_builtin>:2255 realpath,<internal:pathname_builtin>:2226
       Pathname# relative?,<internal:pathname_builtin>:754
       Pathname# relative_path_from,<internal:pathname_builtin>:1102
-      Pathname# rename,<internal:pathname_builtin>:1855 rmdir,<internal:pathname_builtin>:2925 root?
-      Pathname# same_paths? setgid?,<internal:pathname_builtin>:2602
-      Pathname# setuid?,<internal:pathname_builtin>:2579 size,<internal:pathname_builtin>:2618
-      Pathname# size?,<internal:pathname_builtin>:2645 socket?,<internal:pathname_builtin>:2481
-      Pathname# split,<internal:pathname_builtin>:2200 split_names stat,<internal:pathname_builtin>:1880
-      Pathname# sticky?,<internal:pathname_builtin>:2667 sub sub_ext
-      Pathname# symlink?,<internal:pathname_builtin>:2686 sysopen,<internal:pathname_builtin>:1320
-      Pathname# to_path,- to_s,- truncate,<internal:pathname_builtin>:1965 unlink,-
-      Pathname# utime,<internal:pathname_builtin>:1997 world_readable?,<internal:pathname_builtin>:2547
-      Pathname# world_writable?,<internal:pathname_builtin>:2732
-      Pathname# writable?,<internal:pathname_builtin>:2709 writable_real?,<internal:pathname_builtin>:2744
-      Pathname# write,<internal:pathname_builtin>:1357 zero?,<internal:pathname_builtin>:2786
-      Pathname. getwd,- glob,<internal:pathname_builtin>:2805 pwd,-
+      Pathname# rename,<internal:pathname_builtin>:1851 rmdir,<internal:pathname_builtin>:2920 root?
+      Pathname# same_paths? setgid?,<internal:pathname_builtin>:2599
+      Pathname# setuid?,<internal:pathname_builtin>:2576 size,<internal:pathname_builtin>:2613
+      Pathname# size?,<internal:pathname_builtin>:2640 socket?,<internal:pathname_builtin>:2479
+      Pathname# split,<internal:pathname_builtin>:2196 split_names stat,<internal:pathname_builtin>:1876
+      Pathname# sticky?,<internal:pathname_builtin>:2662 sub sub_ext
+      Pathname# symlink?,<internal:pathname_builtin>:2681 sysopen,<internal:pathname_builtin>:1320
+      Pathname# to_path,- to_s,- truncate,<internal:pathname_builtin>:1961 unlink,-
+      Pathname# utime,<internal:pathname_builtin>:1993 world_readable?,<internal:pathname_builtin>:2544
+      Pathname# world_writable?,<internal:pathname_builtin>:2727
+      Pathname# writable?,<internal:pathname_builtin>:2704 writable_real?,<internal:pathname_builtin>:2739
+      Pathname# write,<internal:pathname_builtin>:1357 zero?,<internal:pathname_builtin>:2781
+      Pathname. getwd,- glob,<internal:pathname_builtin>:2800 pwd,-
       Proc# << == === >> [] arity binding call clone curry dup eql? hash inspect,- lambda? parameters
-      Proc# refined ruby2_keywords source_location source_range syntax_tree,<internal:ast>:428 to_proc
+      Proc# refined ruby2_keywords source_location source_range syntax_tree,<internal:ast>:429 to_proc
       Proc# to_s,- yield
       Proc. new
       Process# argv0 clock_getres clock_gettime daemon detach egid egid= euid euid= getpgid getpgrp
@@ -297,8 +297,8 @@ module Warning
       Process::GID# sid_available? switch
       Process::GID. change_privilege eid eid=,- from_name grant_privilege,- re_exchange re_exchangeable?
       Process::GID. rid sid_available? switch
-      Process::Status# == coredump? exited? exitstatus inspect pid signaled? stopped? stopsig success?
-      Process::Status# termsig to_i to_s
+      Process::Status# == coredump? exited? exitstatus initialize_copy inspect pid signaled? stopped?
+      Process::Status# stopsig success? termsig to_i to_s
       Process::Status. wait
       Process::Sys# getegid geteuid getgid getuid issetugid setegid seteuid setgid setregid setresgid
       Process::Sys# setresuid setreuid setrgid setruid setuid
@@ -311,19 +311,21 @@ module Warning
       Process::UID. change_privilege eid eid=,- from_name grant_privilege,- re_exchange re_exchangeable?
       Process::UID. rid sid_available? switch
       Process::Waiter# pid
-      Ractor# <<,- [],<internal:ractor>:493 []=,<internal:ractor>:502 close,<internal:ractor>:423
-      Ractor# default_port,<internal:ractor>:593 inspect,- join,<internal:ractor>:613
-      Ractor# monitor,<internal:ractor>:673 name,<internal:ractor>:406 receive,- recv,- send,- to_s,-
-      Ractor# unmonitor,<internal:ractor>:683 value,<internal:ractor>:641
-      Ractor. [],<internal:ractor>:510 []=,<internal:ractor>:515 _activated,<internal:ractor>:567
-      Ractor. _require,<internal:ractor>:555 count,<internal:ractor>:259 current,<internal:ractor>:244
-      Ractor. main,<internal:ractor>:539 main?,<internal:ractor>:547 make_shareable,<internal:ractor>:479
-      Ractor. new,<internal:ractor>:229 receive,- recv,- select,<internal:ractor>:314
-      Ractor. shareable?,<internal:ractor>:438 shareable_lambda,<internal:ractor>:718
-      Ractor. shareable_proc,<internal:ractor>:706 store_if_absent,<internal:ractor>:533
+      Ractor# <<,- [],<internal:ractor>:523 []=,<internal:ractor>:532 alive?,<internal:ractor>:423
+      Ractor# close,<internal:ractor>:447 default_port,<internal:ractor>:623 inspect,-
+      Ractor# join,<internal:ractor>:643 monitor,<internal:ractor>:695 name,<internal:ractor>:430
+      Ractor# receive,- recv,- send,- to_s,- unmonitor,<internal:ractor>:705 value,<internal:ractor>:663
+      Ractor. [],<internal:ractor>:540 []=,<internal:ractor>:545 _activated,<internal:ractor>:597
+      Ractor. _require,<internal:ractor>:585 count,<internal:ractor>:260 current,<internal:ractor>:245
+      Ractor. main,<internal:ractor>:569 main?,<internal:ractor>:577 make_shareable,<internal:ractor>:509
+      Ractor. new,<internal:ractor>:234 receive,- recv,- select,<internal:ractor>:320
+      Ractor. shareable?,<internal:ractor>:462 shareable_lambda,<internal:ractor>:741
+      Ractor. shareable_proc,<internal:ractor>:729 store_if_absent,<internal:ractor>:563
+      Ractor::Error# detailed_message
       Ractor::MovedObject# ! != == __id__ __send__ equal? instance_eval instance_exec method_missing
-      Ractor::Port# <<,- close,<internal:ractor>:863 closed?,<internal:ractor>:874 initialize
-      Ractor::Port# initialize_copy inspect,<internal:ractor>:883 receive,<internal:ractor>:793 send,-
+      Ractor::Port# <<,- close,<internal:ractor>:884 closed?,<internal:ractor>:893
+      Ractor::Port# inspect,<internal:ractor>:900 receive,<internal:ractor>:816 send,-
+      Ractor::Port. new
       Ractor::RemoteError# ractor
       Random# == initialize_copy left marshal_dump marshal_load state
       Random. bytes left new_seed rand seed srand state urandom
@@ -360,35 +362,10 @@ module Warning
       RubyVM::AbstractSyntaxTree::Node# type,<internal:ast>:134
       RubyVM::InstructionSequence# absolute_path base_label disasm disassemble each_child eval
       RubyVM::InstructionSequence# first_lineno inspect label node_id path script_lines source_hash
-      RubyVM::InstructionSequence# syntax_tree,<internal:ast>:356 to_a to_binary trace_points
+      RubyVM::InstructionSequence# syntax_tree,<internal:ast>:361 to_a to_binary trace_points
       RubyVM::InstructionSequence. compile compile_file compile_file_prism compile_option compile_option=
       RubyVM::InstructionSequence. compile_parsey compile_prism disasm disassemble load_from_binary
       RubyVM::InstructionSequence. load_from_binary_extra_data new of
-      RubyVM::YJIT. _dump_locations,<internal:yjit>:319 _print_stats,<internal:yjit>:370
-      RubyVM::YJIT. _print_stats_reasons,<internal:yjit>:329 add_jit_hook,<internal:yjit>:299
-      RubyVM::YJIT. call_jit_hooks,<internal:yjit>:304 code_gc,<internal:yjit>:278
-      RubyVM::YJIT. disasm,<internal:yjit>:238 dump_exit_locations,<internal:yjit>:199
-      RubyVM::YJIT. enable,<internal:yjit>:71 enabled?,<internal:yjit>:12
-      RubyVM::YJIT. exit_locations,<internal:yjit>:97 format_number,<internal:yjit>:557
-      RubyVM::YJIT. format_number_pct,<internal:yjit>:565 insns_compiled,<internal:yjit>:268
-      RubyVM::YJIT. log,<internal:yjit>:229 log_enabled?,<internal:yjit>:22
-      RubyVM::YJIT. max_compile_time_ns,<internal:yjit>:50 max_compile_time_ns=,<internal:yjit>:55
-      RubyVM::YJIT. print_and_dump_stats,<internal:yjit>:312 print_counters,<internal:yjit>:529
-      RubyVM::YJIT. print_sorted_exit_counts,<internal:yjit>:501
-      RubyVM::YJIT. print_sorted_method_calls,<internal:yjit>:481 reset_stats!,<internal:yjit>:32
-      RubyVM::YJIT. runtime_stats,<internal:yjit>:211 simulate_oom!,<internal:yjit>:282
-      RubyVM::YJIT. stats_enabled?,<internal:yjit>:17 stats_string,<internal:yjit>:219
-      RubyVM::YJIT. total_compile_time_ns,<internal:yjit>:38
-      RubyVM::YJIT. trace_exit_locations_enabled?,<internal:yjit>:27
-      RubyVM::ZJIT. add_jit_hook,<internal:zjit>:214 assert_compiles,<internal:zjit>:206
-      RubyVM::ZJIT. call_jit_hooks,<internal:zjit>:219 enable,<internal:zjit>:28
-      RubyVM::ZJIT. enabled?,<internal:zjit>:23 induce_breakpoint!,<internal:zjit>:61
-      RubyVM::ZJIT. induce_compile_failure!,<internal:zjit>:49 induce_side_exit!,<internal:zjit>:56
-      RubyVM::ZJIT. number_with_delimiter,<internal:zjit>:279 print_counters,<internal:zjit>:224
-      RubyVM::ZJIT. print_counters_with_prefix,<internal:zjit>:256 print_stats,<internal:zjit>:287
-      RubyVM::ZJIT. print_stats_file,<internal:zjit>:292 reset_stats!,<internal:zjit>:74
-      RubyVM::ZJIT. stats,<internal:zjit>:69 stats_enabled?,<internal:zjit>:64
-      RubyVM::ZJIT. stats_string,<internal:zjit>:79 trace_exit_locations_enabled?,<internal:zjit>:40
       Set# &,- +,- -,- <,- <<,- <=,- <=> ==,- ===,- >,- >=,- ^ add,- add? classify clear collect!,-
       Set# compare_by_identity compare_by_identity? delete delete? delete_if difference,- disjoint? divide
       Set# each empty? eql?,- filter!,- flatten flatten! hash include?,- initialize initialize_copy
@@ -400,21 +377,21 @@ module Warning
       Signal. list signame trap
       SignalException# initialize signm,- signo
       StopIteration# result
-      String# % * + +@ -@,- << <=> == === =~ [] []= append_as_bytes ascii_only?,<internal:string>:21 b
-      String# bit_clear bit_count bit_flip bit_get bit_set bit_set? bitwise_and bitwise_and! bitwise_not
-      String# bitwise_not! bitwise_or bitwise_or! bitwise_xor bitwise_xor! byteindex byterindex bytes
-      String# bytesize byteslice bytesplice capitalize capitalize! casecmp casecmp? center chars chomp
-      String# chomp! chop chop! chr clear codepoints concat count crypt dedup,- delete delete!
-      String# delete_prefix delete_prefix! delete_suffix delete_suffix! downcase downcase! dump dup
-      String# each_byte each_char each_codepoint each_grapheme_cluster each_line empty? encode encode!
-      String# encoding end_with? eql? force_encoding freeze getbyte grapheme_clusters gsub gsub! hash hex
-      String# include? index initialize initialize_copy insert inspect intern length lines ljust lstrip
-      String# lstrip! match match? next next! oct ord partition prepend replace reverse reverse! rindex
-      String# rjust rpartition rstrip rstrip! scan scrub scrub! setbyte size slice slice! split squeeze
-      String# squeeze! start_with? strip strip! sub sub! succ succ! sum swapcase swapcase! to_c to_f to_i
-      String# to_r to_s to_str to_sym tr tr! tr_s tr_s! undump unicode_normalize unicode_normalize!
-      String# unicode_normalized? unpack,<internal:pack>:25 unpack1,<internal:pack>:37 upcase upcase! upto
-      String# valid_encoding?,<internal:string>:7
+      String# % * + +@ -@,- << <=> == === =~ [] []= append_as_bytes ascii_only?,<internal:string>:28 b
+      String# bit_clear bit_count bit_flip bit_get bit_index bit_put bit_set bit_set? bitwise_and
+      String# bitwise_and! bitwise_not bitwise_not! bitwise_or bitwise_or! bitwise_xor bitwise_xor!
+      String# byteindex byterindex bytes bytesize byteslice bytesplice capitalize capitalize! casecmp
+      String# casecmp? center chars chomp chomp! chop chop! chr clear codepoints concat count crypt
+      String# dedup,- delete delete! delete_prefix delete_prefix! delete_suffix delete_suffix! downcase
+      String# downcase! dump dup each_byte each_char each_codepoint each_grapheme_cluster each_line empty?
+      String# encode encode! encoding end_with? eql? force_encoding freeze getbyte grapheme_clusters gsub
+      String# gsub! hash hex include? index initialize,<internal:string>:87 initialize_copy insert inspect
+      String# intern length lines ljust lstrip lstrip! match match? next next! oct ord partition prepend
+      String# replace reverse reverse! rindex rjust rpartition rstrip rstrip! scan scrub scrub! setbyte
+      String# size slice slice! split squeeze squeeze! start_with? strip strip! sub sub! succ succ! sum
+      String# swapcase swapcase! to_c to_f to_i to_r to_s to_str to_sym tr tr! tr_s tr_s! undump
+      String# unicode_normalize unicode_normalize! unicode_normalized? unpack,<internal:pack>:25
+      String# unpack1,<internal:pack>:37 upcase upcase! upto valid_encoding?,<internal:string>:14
       String. new try_convert
       Struct# == [] []= deconstruct deconstruct_keys dig each each_pair eql? filter hash initialize
       Struct# initialize_copy inspect,- length members select size to_a to_h to_s,- values values_at
@@ -435,25 +412,25 @@ module Warning
       Thread. abort_on_exception abort_on_exception= current each_caller_location exit fork
       Thread. handle_interrupt ignore_deadlock ignore_deadlock= kill list main new pass pending_interrupt?
       Thread. report_on_exception report_on_exception= start stop
-      Thread::Backtrace# clone dup initialize_copy
+      Thread::Backtrace# clone dup
       Thread::Backtrace. limit
       Thread::Backtrace::Location# absolute_path base_label inspect label lineno path source_range
-      Thread::Backtrace::Location# syntax_tree,<internal:ast>:471 to_s
+      Thread::Backtrace::Location# syntax_tree,<internal:ast>:472 to_s
       Thread::ConditionVariable# broadcast,<internal:thread_sync>:513
       Thread::ConditionVariable# initialize,<internal:thread_sync>:493
       Thread::ConditionVariable# marshal_dump,<internal:thread_sync>:499 signal,<internal:thread_sync>:506
       Thread::ConditionVariable# wait,<internal:thread_sync>:528
-      Thread::Monitor# enter,<internal:thread_sync>:572 exit,<internal:thread_sync>:580
-      Thread::Monitor# mon_check_owner,<internal:thread_sync>:585 mon_locked?,<internal:thread_sync>:589
-      Thread::Monitor# mon_owned?,<internal:thread_sync>:593 new_cond,<internal:thread_sync>:605
-      Thread::Monitor# synchronize,<internal:thread_sync>:556 try_enter,<internal:thread_sync>:564
-      Thread::Monitor# wait_for_cond,<internal:thread_sync>:598
-      Thread::Monitor::ConditionVariable# broadcast,<internal:thread_sync>:703
-      Thread::Monitor::ConditionVariable# initialize,<internal:thread_sync>:659
-      Thread::Monitor::ConditionVariable# signal,<internal:thread_sync>:695
-      Thread::Monitor::ConditionVariable# wait,<internal:thread_sync>:669
-      Thread::Monitor::ConditionVariable# wait_until,<internal:thread_sync>:686
-      Thread::Monitor::ConditionVariable# wait_while,<internal:thread_sync>:677
+      Thread::Monitor# enter,<internal:thread_sync>:573 exit,<internal:thread_sync>:581
+      Thread::Monitor# mon_check_owner,<internal:thread_sync>:586 mon_locked?,<internal:thread_sync>:590
+      Thread::Monitor# mon_owned?,<internal:thread_sync>:594 new_cond,<internal:thread_sync>:606
+      Thread::Monitor# synchronize,<internal:thread_sync>:556 try_enter,<internal:thread_sync>:565
+      Thread::Monitor# wait_for_cond,<internal:thread_sync>:599
+      Thread::Monitor::ConditionVariable# broadcast,<internal:thread_sync>:704
+      Thread::Monitor::ConditionVariable# initialize,<internal:thread_sync>:660
+      Thread::Monitor::ConditionVariable# signal,<internal:thread_sync>:696
+      Thread::Monitor::ConditionVariable# wait,<internal:thread_sync>:670
+      Thread::Monitor::ConditionVariable# wait_until,<internal:thread_sync>:687
+      Thread::Monitor::ConditionVariable# wait_while,<internal:thread_sync>:678
       Thread::Mutex# initialize,<internal:thread_sync>:336 lock,<internal:thread_sync>:360
       Thread::Mutex# locked?,<internal:thread_sync>:343 owned?,<internal:thread_sync>:351
       Thread::Mutex# sleep,<internal:thread_sync>:407 synchronize,<internal:thread_sync>:387
@@ -469,11 +446,11 @@ module Warning
       Thread::SizedQueue# push,- shift,-
       ThreadGroup# add enclose enclosed? list
       Time# + - <=> _dump asctime ceil ctime day deconstruct_keys dst? eql? floor friday? getgm getlocal
-      Time# getutc gmt? gmt_offset gmtime gmtoff hash hour initialize,<internal:timev>:440 initialize_copy
+      Time# getutc gmt? gmt_offset gmtime gmtoff hash hour initialize,<internal:timev>:602 initialize_copy
       Time# inspect isdst iso8601,- localtime mday min mon monday? month nsec round saturday? sec strftime
       Time# subsec sunday? thursday? to_a to_f to_i to_r to_s tuesday? tv_nsec tv_sec tv_usec usec utc
       Time# utc? utc_offset wday wednesday? xmlschema,- yday year zone
-      Time. _load at,<internal:timev>:329 gm,- local,- mktime,- now,<internal:timev>:270 utc,-
+      Time. _load at,<internal:timev>:491 gm,- local,- mktime,- now,<internal:timev>:432 utc,-
       TracePoint# binding,<internal:trace_point>:383 callee_id,<internal:trace_point>:339
       TracePoint# defined_class,<internal:trace_point>:375 disable,<internal:trace_point>:297
       TracePoint# enable,<internal:trace_point>:261 enabled?,<internal:trace_point>:306
@@ -485,9 +462,9 @@ module Warning
       TracePoint# self,<internal:trace_point>:393
       TracePoint. allow_reentry,<internal:trace_point>:200 new,<internal:trace_point>:96
       TracePoint. stat,<internal:trace_point>:119 trace,<internal:trace_point>:134
-      TrueClass# & === ^ inspect,- to_s,- |
+      TrueClass# & == === ^ inspect,- to_s,- |
       UnboundMethod# == arity bind bind_call clone dup eql? hash inspect name original_name owner
-      UnboundMethod# parameters source_location source_range super_method syntax_tree,<internal:ast>:458
+      UnboundMethod# parameters source_location source_range super_method syntax_tree,<internal:ast>:459
       UnboundMethod# to_s
       UncaughtThrowError# initialize tag to_s value
       Warning# warn,-

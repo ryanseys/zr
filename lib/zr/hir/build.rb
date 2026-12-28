@@ -1239,9 +1239,9 @@ module Zr
         mark = body_mark(node)
         @body_marks |= [mark] if mark
         return Not.new(expr(node.receiver), node.location.start_line) if node.name == :! && node.receiver && node.arguments.nil? && node.call_operator != "&."
-        return FrozenString.new(unescaped(node.receiver), node.location.start_line) if node.name == :freeze && node.receiver.is_a?(Prism::StringNode) && node.arguments.nil? && node.block.nil?
+        return FrozenString.new(static_text(node.receiver), node.location.start_line) if node.name == :freeze && string_literal?(node.receiver) && node.arguments.nil? && node.block.nil?
         # `-"text"`: CRuby's opt_str_uminus, the fstring with no new String.
-        return FrozenString.new(unescaped(node.receiver), node.location.start_line, :uminus) if node.name == :-@ && node.receiver.is_a?(Prism::StringNode) && node.arguments.nil? && node.block.nil?
+        return FrozenString.new(static_text(node.receiver), node.location.start_line, :uminus) if node.name == :-@ && string_literal?(node.receiver) && node.arguments.nil? && node.block.nil?
         # The core's `+"text"` under its frozen_string_literal comment: a
         # new String, as its C makes, with no send of +@.
         return Literal.new(unescaped(node.receiver), node.location.start_line, false) if node.name == :+@ && node.receiver.is_a?(Prism::StringNode) && node.block.nil? && Library::Roots.runtime_file?(@file)
@@ -1757,15 +1757,15 @@ module Zr
       # node's first line, and `taken` is the flag of `built`.
       private
 
-      # The block starts at its `{` or `do`, the line that ruby gives as
-      # the lambda's source_location.
+      # The block starts at the `->`, the line that ruby gives as the
+      # lambda's source_location.
       #: (Prism::LambdaNode node, Integer line) -> Lambda
       def lambda_literal(node, line)
         in_block do
           params, extra = block_params(node.parameters)
           body = node.body ? expr(node.body) : Literal.new(nil, line)
           exit_event(node.location.end_line)
-          Lambda.new(noted(Block.new(params, with_temps(node.locals + extra + (params.names - node.locals - extra)), body, node.opening_loc.start_line,
+          Lambda.new(noted(Block.new(params, with_temps(node.locals + extra + (params.names - node.locals - extra)), body, line,
                                      node.location.end_line, method_cover(node), entry_using, span(node.location)), node), line)
         end
       end
@@ -1887,6 +1887,7 @@ module Zr
             was, @in_sclass = @in_sclass, true
             body = node.body ? expr(node.body) : Literal.new(nil, line)
             @in_sclass = was
+            exit_event(node.location.end_line)
             SingletonClassDef.new(target, with_temps(node.locals), body, line, node.location.end_line)
           end
         end
@@ -1936,11 +1937,10 @@ module Zr
 
       #: (Prism::InterpolatedStringNode node, Integer line) -> node
       def interpolated_string(node, line)
-        if node.frozen? then frozen_literal_string(static_text(node), line)
-        # Adjacent literals with nothing interpolated are one literal.
-        elsif static_string?(node) then Literal.new(static_text(node), line, !node.mutable?)
-        else interpolation(node, line)
-        end
+        return interpolation(node, line) unless node.literal_content?
+        return frozen_literal_string(static_text(node), line) if node.frozen?
+
+        Literal.new(static_text(node), line, !node.mutable?)
       end
 
       #: (Prism::RangeNode node, Integer line) -> RangeLit

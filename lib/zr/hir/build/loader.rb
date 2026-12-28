@@ -1009,7 +1009,7 @@ module Zr
         # so a file loaded through a symlink requires relative to the file
         # that the link names.
         #: (String path) -> String
-        def self.real_path(path) = File.exist?(path) ? File.realpath(path) : path
+        def self.real_path(path) = !path.include?("\0") && File.exist?(path) ? File.realpath(path) : path
 
         # Whether `path` is a file of ruby's library whose C this build
         # links (`--native-ext`, or a port that puts its gem's C first):

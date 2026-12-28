@@ -75,7 +75,7 @@ module Zr::Kern
       RFiber[copy].yielding = 0
       RFiber[copy].transferred = 0
     elsif t == T_REGEXP
-      RRegexp[copy].usecnt = 0
+      RRegexp[copy].variants = 0
       RRegexp[copy].source = Machine.value(QNIL)
       RRegexp[copy].names = Machine.value(QNIL)
       RRegexp[copy].options = 0
@@ -232,9 +232,10 @@ module Zr::Kern
   # Copies a class or module. The copy is anonymous, with the same
   # ancestors, its own method and constant tables with the same entries,
   # the same class-level instance and class variables, and the original's
-  # singleton methods.
-  #: (value) -> value
-  def zr_class_copy(orig)
+  # singleton methods. `clone` is true for a clone, which reads the
+  # singleton class's variables before it asks who owns the class.
+  #: (value, value) -> value
+  def zr_class_copy(orig, clone)
     # class_init_copy_check: BasicObject has no copy.
     if orig == zr_global(G_BASIC_OBJECT)
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("can't copy the root class"), 25)
@@ -242,12 +243,9 @@ module Zr::Kern
     if zr_singleton_p(orig)
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("can't copy singleton class"), 26)
     end
-    # init_copy_owner_check: the copy is the copying ractor's, so a class
-    # that another ractor made copies only shareable values, its singleton
-    # class's too.
-    if !zr_class_owned_p(orig)
-      r = zr_class_tables_refuse(orig, Machine.id(:copy_entry), 2)
-      return r if r == QUNDEF
+    # init_copy_owner_check
+    if !zr_class_owned_p(orig) || (zr_singleton_p(RBasic[orig].klass) && !zr_class_owned_p(RBasic[orig].klass))
+      return zr_ractor_refuse(Machine.id(:foreign_copy!), orig, clone, Machine.value(QNIL))
     end
     # The copy is of the original's own class, a subclass of Module too.
     klass = zr_real_class(orig)
@@ -284,12 +282,8 @@ module Zr::Kern
     if zr_type(orig) == T_CLASS
       zr_make_metaclass(copy)
       # rb_class_init_copy: the copy allocates as the original does, so a
-      # copy of String makes Strings. A copy of an uninitialized class has
-      # no allocator yet: it takes one from the superclass that its own
-      # `initialize` gives it.
-      if RClass[orig].superclass != QNIL || orig == zr_global(G_BASIC_OBJECT)
-        ClassExt[ext].alloc = zr_alloc_kind(orig)
-      end
+      # copy of String makes Strings.
+      ClassExt[ext].alloc = zr_alloc_kind(orig)
     end
     if zr_singleton_p(RBasic[orig].klass)
       zr_include_singleton(copy, RBasic[orig].klass)
@@ -316,6 +310,15 @@ module Zr::Kern
       ClassExt[ext].mlen = ClassExt[from].mlen
       ClassExt[ext].mcap = ClassExt[from].mlen
     end
+    zr_class_copy_proxies(copy, orig)
+  end
+
+  # The proxies between `orig` and its origin, copied for `copy`, which
+  # has an origin already.
+  #: (value, value) -> void
+  def zr_class_copy_proxies(copy, orig)
+    oo = RClass[orig].origin
+    co = RClass[copy].origin
     # Pairs of [the copy of a proxy, the original origin of that proxy].
     waiting = zr_ary_new(2)
     prev = copy
@@ -356,7 +359,7 @@ module Zr::Kern
     if zr_type(recv) == T_CLASS || zr_type(recv) == T_MODULE
       # The copy is whole before initialize_dup runs, so the hook sees its
       # ancestors (Bug #21538).
-      copy = zr_class_copy(recv)
+      copy = zr_class_copy(recv, Machine.value(QFALSE))
       return copy if copy == QUNDEF
       slot = Machine.slot(8)
       Machine.store64(slot, 0, Machine.word(recv))
@@ -403,7 +406,7 @@ module Zr::Kern
       return recv
     end
     if zr_type(recv) == T_CLASS || zr_type(recv) == T_MODULE
-      copy = zr_class_copy(recv)
+      copy = zr_class_copy(recv, Machine.value(QTRUE))
       return copy if copy == QUNDEF
     else
       r = zr_copy_allocatable(recv)
@@ -449,7 +452,9 @@ module Zr::Kern
   #: (value, value) -> void
   def zr_include_singleton(copy, meta)
     own = zr_singleton_class(copy)
-    ext = RClass[meta].ext
+    # Its methods are in its origin when modules are prepended to it.
+    origin = zr_origin(meta)
+    ext = RClass[origin].ext
     i = 0
     while i < ClassExt[ext].mlen
       e = ClassExt[ext].mtab + (i * MEntry.size)
@@ -457,13 +462,14 @@ module Zr::Kern
       i += 1
     end
     # rb_singleton_class_clone copies the constants too.
+    ext = RClass[meta].ext
     i = 0
     while i < ClassExt[ext].clen
       c = ClassExt[ext].ctab + (i * CEntry.size)
       zr_const_write(own, CEntry[c].id, CEntry[c].value)
       i += 1
     end
-    k = RClass[meta].superclass
+    k = RClass[origin].superclass
     mods = zr_ary_new(4)
     while k != QNIL && zr_type(k) == T_ICLASS
       zr_ary_push(mods, RClass[k].attached)
@@ -473,6 +479,11 @@ module Zr::Kern
     while i >= 0
       zr_include_module(own, zr_ary_at(mods, i))
       i -= 1
+    end
+    # The modules prepended to it, each on a proxy of the clone's own.
+    if RClass[meta].origin != QNIL
+      zr_ensure_origin(own)
+      zr_class_copy_proxies(own, meta)
     end
     # rb_singleton_class_clone clones the singleton class's own singleton
     # class too, with its methods.

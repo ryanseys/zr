@@ -391,9 +391,11 @@ class Regexp
         add_ctype_to_cc(node, ctype, false, false)
         node.cclass_set_not if tok.prop_not
 
+        cc = node
         if @env.ignorecase? && ctype != CType::ASCII
           node = cclass_case_fold(node, node, node)
         end
+        @env.count_cclass_size(cc)
         node
       end
 
@@ -556,9 +558,9 @@ class Regexp
               raise Error.new(Err::TOO_SHORT_MULTI_BYTE_STRING) if i < @enc.min_len
 
               bytes = buf.pack("C*")
-              len = @enc.enclen(bytes, 0, i)
-              if i < len
-                raise Error.new(Err::TOO_SHORT_MULTI_BYTE_STRING)
+              len = @enc.precise_mbclen(bytes, 0)
+              if len <= 0
+                raise Error.new(len < -1 ? Err::TOO_SHORT_MULTI_BYTE_STRING : Err::INVALID_CODE_POINT_VALUE)
               elsif i > len # fetch back
                 @p = psave
                 (len - 1).times { @p = fetch_token_in_cc(tok, @p) }
@@ -570,7 +572,7 @@ class Regexp
                 v = buf[0]
                 in_type = CCV_SB
               else
-                v = @enc.mbc_to_code(bytes, 0, bytes.bytesize)
+                v = @enc.mbc_to_code(bytes, 0, len)
                 in_type = CCV_CODE_POINT
               end
             else
@@ -581,6 +583,7 @@ class Regexp
             entry = :val_entry2
           when Token::CODE_POINT
             v = tok.code
+            check_code_point(v)
             in_israw = true
             entry = :val_entry
           when Token::POSIX_BRACKET_OPEN
@@ -918,19 +921,10 @@ class Regexp
           xp_list << quantify_node(node_from_array(:list, ex_list), 0, REPEAT_INFINITE)
           core_alts << node_from_array(:list, xp_list)
 
-          # conjunctCluster := \p{InCB=Consonant} ([\p{InCB=Extend} \p{InCB=Linker}]* \p{InCB=Linker} [\p{InCB=Extend} \p{InCB=Linker}]* \p{InCB=Consonant})+
-          cc_list = [create_property_node("InCB=Consonant")]
-          inner = []
-          n = create_property_node("InCB=Extend")
-          add_property_to_cc(n, "InCB=Linker", false)
-          inner << quantify_node(n, 0, REPEAT_INFINITE)
-          inner << create_property_node("InCB=Linker")
-          n = create_property_node("InCB=Extend")
-          add_property_to_cc(n, "InCB=Linker", false)
-          inner << quantify_node(n, 0, REPEAT_INFINITE)
-          inner << create_property_node("InCB=Consonant")
-          cc_list << quantify_node(node_from_array(:list, inner), 1, REPEAT_INFINITE)
-          core_alts << node_from_array(:list, cc_list)
+          # A cluster that starts with a linker:
+          # \p{InCB=Linker} \p{InCB=Extend}* \p{InCB=Consonant}
+          core_alts << node_from_array(:list, [create_property_node("InCB=Linker"), quantify_property_node("InCB=Extend", "*"),
+                                               create_property_node("InCB=Consonant")])
 
           # [^Control CR LF]
           rest = Node.cclass
@@ -951,11 +945,15 @@ class Regexp
 
           list << node_from_array(:alt, core_alts)
 
-          # postcore*; postcore = [Extend ZWJ SpacingMark]
+          # postcore*; postcore := conjunct | [Extend ZWJ SpacingMark]
+          # conjunct := [\p{InCB=Linker}&&\p{Extend}] \p{InCB=Extend}* \p{InCB=Consonant}
+          linker = create_property_node("InCB=Linker")
+          CClassOps.and(linker, create_property_node("Grapheme_Cluster_Break=Extend"), @env)
+          conjunct = node_from_array(:list, [linker, quantify_property_node("InCB=Extend", "*"), create_property_node("InCB=Consonant")])
           post = create_property_node("Grapheme_Cluster_Break=Extend")
           add_property_to_cc(post, "Grapheme_Cluster_Break=SpacingMark", false)
           post.mbuf = CodeRange.add(post.mbuf, @env, 0x200d, 0x200d)
-          list << quantify_node(post, 0, REPEAT_INFINITE)
+          list << quantify_node(node_from_array(:alt, [conjunct, post]), 0, REPEAT_INFINITE)
 
           alts << node_from_array(:list, list)
         end
@@ -1264,6 +1262,7 @@ class Regexp
         when Token::RAW_BYTE
           return parse_raw_byte(tok, term, parse_depth)
         when Token::CODE_POINT
+          check_code_point(tok.code)
           np = Node.empty
           np.str_cat(@enc.code_to_mbc(tok.code))
           return string_loop(np, tok, term, parse_depth)
@@ -1285,6 +1284,7 @@ class Regexp
             np = Node.cclass
             add_ctype_to_cc(np, tok.prop_ctype, false, @env.ascii_range?)
             np.cclass_set_not if tok.prop_not
+            @env.count_cclass_size(np)
           else
             raise Error.new(Err::PARSER_BUG)
           end
@@ -1298,7 +1298,9 @@ class Regexp
             np.str_cat(@enc.code_to_mbc(code))
             return string_loop(np, tok, term, parse_depth)
           end
+          cc = np
           np = cclass_case_fold(np, np, asc_node) if @env.ignorecase?
+          @env.count_cclass_size(cc)
         when Token::ANYCHAR
           np = Node.anychar
         when Token::ANYCHAR_ANYTIME
@@ -1311,6 +1313,8 @@ class Regexp
         when Token::CALL
           gnum = tok.call_gnum
           if gnum < 0 || tok.call_rel
+            raise Error.new(Err::INVALID_BACKREF) if gnum > MAX_CAPTURE_GROUP_NUM
+
             gnum -= 1 if gnum > 0
             gnum = backref_rel_to_abs(gnum)
             raise Error.new(Err::INVALID_BACKREF) if gnum <= 0
@@ -1336,6 +1340,14 @@ class Regexp
         parse_repeat(np, tok, group, parse_depth)
       end
 
+      # check_code_point: a Unicode pattern has only code points that
+      # Unicode has.
+      def check_code_point(code)
+        return unless @enc.unicode? && (code > 0x10ffff || code.between?(0xd800, 0xdfff))
+
+        raise Error.new(Err::INVALID_CODE_POINT_VALUE)
+      end
+
       # the `tk_byte:` label: a run of literal characters.
       def parse_string(tok, term, parse_depth)
         np = Node.str(@pat.byteslice(tok.backp, @p - tok.backp))
@@ -1349,6 +1361,7 @@ class Regexp
           if tok.type == Token::STRING
             np.str_cat(@pat.byteslice(tok.backp, @p - tok.backp))
           elsif tok.type == Token::CODE_POINT
+            check_code_point(tok.code)
             np.str_cat(@enc.code_to_mbc(tok.code))
           else
             break
@@ -1362,10 +1375,14 @@ class Regexp
         np = Node.str_raw_char(tok.c)
         len = 1
         loop do
-          if len >= @enc.min_len && len == @enc.enclen(np.s, 0, np.s.bytesize)
-            @p = fetch_token(tok, @p)
-            np.flag &= ~StrFlag::RAW
-            return parse_repeat(np, tok, false, parse_depth)
+          if len >= @enc.min_len
+            n = @enc.singlebyte? ? 1 : @enc.precise_mbclen(np.s, 0)
+            if n == len
+              @p = fetch_token(tok, @p)
+              np.flag &= ~StrFlag::RAW
+              return parse_repeat(np, tok, false, parse_depth)
+            end
+            raise Error.new(Err::INVALID_CODE_POINT_VALUE) unless n < -1
           end
 
           @p = fetch_token(tok, @p)

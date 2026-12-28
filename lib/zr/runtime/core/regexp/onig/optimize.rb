@@ -73,22 +73,35 @@ class Regexp
 
       # OptAncInfo
       class AncInfo
-        attr_accessor :left, :right
+        # `head_asserts`: the anchors that a match checks before its first
+        # character.
+        attr_accessor :left, :right, :head_asserts
 
-        def initialize(left = 0, right = 0)
+        def initialize(left = 0, right = 0, head_asserts = 0)
           @left = left
           @right = right
+          @head_asserts = head_asserts
         end
 
-        def copy = AncInfo.new(@left, @right)
-        def clear = (@left = 0; @right = 0)
-        def copy_from(other) = (@left = other.left; @right = other.right)
+        def copy = AncInfo.new(@left, @right, @head_asserts)
+        def clear = (@left = 0; @right = 0; @head_asserts = 0)
+        def copy_from(other) = (@left = other.left; @right = other.right; @head_asserts = other.head_asserts)
 
         # concat_opt_anc_info
         def self.concat(left, right, left_len, right_len)
           to = AncInfo.new
           to.left = left.left
-          to.left |= right.left if left_len == 0
+          to.head_asserts = left.head_asserts
+          if left_len == 0
+            right_left = right.left
+            if (left.head_asserts & ~Anchor::BEGIN_LINE) != 0
+              right_left &= ~Anchor::ANYCHAR_STAR_MASK
+            elsif (left.head_asserts & Anchor::BEGIN_LINE) != 0
+              right_left &= ~Anchor::ANYCHAR_STAR_ML
+            end
+            to.left |= right_left
+            to.head_asserts |= right.head_asserts
+          end
           to.right = right.right
           if right_len == 0
             to.right |= left.right
@@ -124,6 +137,7 @@ class Regexp
         def alt_merge(other)
           @left &= other.left
           @right &= other.right
+          @head_asserts |= other.head_asserts
         end
       end
 
@@ -407,7 +421,7 @@ class Regexp
 
           if @expr.len > 0
             if add.len.max > 0
-              @expr.s = @expr.s.byteslice(0, add.len.max) if @expr.len > add.len.max
+              @expr.s = @expr.s.byteslice(0, whole_chars(enc, @expr.s, add.len.max)) if @expr.len > add.len.max
               if @expr.mmd.max == 0
                 @exb.select(@expr, enc)
               else
@@ -420,6 +434,18 @@ class Regexp
 
           @map.select(add.map)
           @len.add(add.len)
+        end
+
+        # The bytes of the whole characters in the first `max` bytes of `s`.
+        def whole_chars(enc, s, max)
+          i = 0
+          while i < max
+            len = enc.enclen(s, i, s.bytesize)
+            break if i + len > max
+
+            i += len
+          end
+          i
         end
 
         # alt_merge_node_opt_info
@@ -578,8 +604,10 @@ class Regexp
             opt.map.add_char(s.getbyte(0), env.enc) if slen > 0
             opt.len.set(slen, slen)
           else
+            min = slen
             if node.str_dont_get_opt_info?
               n = env.enc.strlen(s, 0, slen)
+              min = Tune.case_fold_rem_string_min_len(env.enc, s)
               max = env.enc.max_len * n
             else
               opt.exb.concat_str(s, env.enc)
@@ -587,7 +615,7 @@ class Regexp
               opt.map.add_char_amb(s, env.enc, env.case_fold_flag) if slen > 0
               max = slen
             end
-            opt.len.set(slen, max)
+            opt.len.set(min, max)
           end
           opt.exb.reach_end = true if opt.exb.len == slen
         when Node::CCLASS
@@ -625,6 +653,9 @@ class Regexp
         when Node::CANY
           opt.len.set(env.enc.min_len, env.enc.max_len)
         when Node::ANCHOR
+          if (node.type & ~(Anchor::BEGIN_BUF | Anchor::BEGIN_POSITION | Anchor::KEEP)) != 0
+            opt.anc.head_asserts |= node.type
+          end
           case node.type
           when Anchor::BEGIN_BUF, Anchor::BEGIN_POSITION, Anchor::BEGIN_LINE, Anchor::END_BUF,
                Anchor::SEMI_END_BUF, Anchor::END_LINE, Anchor::LOOK_BEHIND, Anchor::PREC_READ_NOT
@@ -652,6 +683,10 @@ class Regexp
               tmax = Tune.max_match_length(nodes[b], env.scan_env)
               min = tmin if min > tmin
               max = tmax if max < tmax
+            end
+            if node.status?(Status::FOLD_VARLEN)
+              min = env.enc.min_len if min > env.enc.min_len
+              max = Onig.distance_multiply(max, env.enc.max_len)
             end
             opt.len.set(min, max)
           end
@@ -765,7 +800,7 @@ class Regexp
 
         reg.dmin = e.mmd.min
         reg.dmax = e.mmd.max
-        reg.threshold_len = reg.dmin + reg.exact.bytesize if reg.dmin != INFINITE_DISTANCE
+        reg.threshold_len = [Onig.distance_add(reg.dmin, reg.exact.bytesize), INT_MAX_LIMIT].min if reg.dmin != INFINITE_DISTANCE
       end
 
       # set_optimize_map_info
@@ -774,7 +809,7 @@ class Regexp
         reg.optimize = OPTIMIZE_MAP
         reg.dmin = m.mmd.min
         reg.dmax = m.mmd.max
-        reg.threshold_len = reg.dmin + 1 if reg.dmin != INFINITE_DISTANCE
+        reg.threshold_len = [Onig.distance_add(reg.dmin, 1), INT_MAX_LIMIT].min if reg.dmin != INFINITE_DISTANCE
       end
 
       def set_sub_anchor(reg, anc)

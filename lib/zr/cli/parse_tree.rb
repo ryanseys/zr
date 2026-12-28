@@ -58,7 +58,7 @@ module Zr
         when Prism::Reflection::LocationField, Prism::Reflection::OptionalLocationField
           out << (value.nil? ? " nil" : " #{location(value)} = \"#{escaped(value.slice)}\"") << "\n"
         when Prism::Reflection::IntegerField then out << " #{value}\n"
-        when Prism::Reflection::FloatField then out << " #{double(value)}\n"
+        when Prism::Reflection::FloatField then out << " #{value}\n"
         when Prism::Reflection::FlagsField then out << flags(node, field) << "\n"
         end
       end
@@ -106,14 +106,6 @@ module Zr
 
           ESCAPES[byte] || format("\\x%02X", byte.ord)
         end
-      end
-
-      # printf's "%f", which writes the infinities and NaN in lowercase.
-      #: (Float value) -> String
-      def self.double(value)
-        return value.to_s.downcase.sub("infinity", "inf") unless value.finite?
-
-        format("%f", value)
       end
     end
   end

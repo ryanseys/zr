@@ -5,7 +5,7 @@
 # Onigmo's Unicode encodings: UTF-8 (enc/utf_8.c), CESU-8 (cesu_8.c),
 # UTF-16LE/BE (utf_16le.c, utf_16be.c) and UTF-32LE/BE (utf_32le.c,
 # utf_32be.c), over the tables and folds of enc/unicode.c with Unicode
-# 17.0's data. A port under the BSD-2-Clause license reproduced in
+# 18.0's data. A port under the BSD-2-Clause license reproduced in
 # regexp.rb.
 class Regexp
   module Onig
@@ -150,7 +150,7 @@ class Regexp
         end
       end
 
-      # OnigEncodingUTF_8 with Unicode 17.0's tables.
+      # OnigEncodingUTF_8 with Unicode 18.0's tables.
       class UTF8 < Base
         include UnicodeEncoding
 
@@ -271,8 +271,8 @@ class Regexp
           end
         end
 
-        def left_adjust_char_head(s, start, p, _e)
-          return p if p <= start
+        def left_adjust_char_head(s, start, p, e)
+          return p if p >= e || p <= start
 
           p -= 1 while (s.getbyte(p) & 0xc0) == 0x80 && p > start
           p
@@ -379,12 +379,12 @@ class Regexp
           end
         end
 
-        def left_adjust_char_head(s, start, p, _e)
-          return p if p <= start
+        def left_adjust_char_head(s, start, p, e)
+          return p if p >= e || p <= start
 
           q = p
           q -= 1 while (s.getbyte(q) & 0xc0) == 0x80 && q > start
-          if q > start && p - q == 2 && (decode3(s, q) >> 10) == 0x37
+          if q > start && e - q >= 3 && (decode3(s, q) >> 10) == 0x37
             pair = q - 1
             pair -= 1 while (s.getbyte(pair) & 0xc0) == 0x80 && pair > start
             return pair if q - pair == 3 && (decode3(s, pair) >> 10) == 0x36
@@ -469,11 +469,11 @@ class Regexp
           unicode_mbc_case_fold(s, p, e)
         end
 
-        def left_adjust_char_head(s, start, p, _e)
+        def left_adjust_char_head(s, start, p, e)
           return p if p <= start
 
           p -= 1 if (p - start).odd?
-          p -= 2 if Enc.surrogate_second?(s.getbyte(p + 1)) && p > start + 1
+          p -= 2 if p + 1 < e && Enc.surrogate_second?(s.getbyte(p + 1)) && p > start + 1
           p
         end
 
@@ -529,8 +529,8 @@ class Regexp
           unicode_mbc_case_fold(s, p, e)
         end
 
-        def left_adjust_char_head(s, start, p, _e)
-          return p if p <= start
+        def left_adjust_char_head(s, start, p, e)
+          return p if p >= e || p <= start
 
           p -= 1 if (p - start).odd?
           p -= 2 if Enc.surrogate_second?(s.getbyte(p)) && p > start + 1

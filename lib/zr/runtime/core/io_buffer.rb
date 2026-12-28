@@ -154,7 +154,6 @@ class IO
     # for the length of the block.
     def self.for(string)
       klass = storage_class
-      Buffer.send(:announce)
       string = Primitive.zr_str_operand(string)
       return Primitive.zr_class_build(klass).send(:over, string.frozen? ? string : string.dup.freeze, READONLY) unless block_given?
 
@@ -162,22 +161,25 @@ class IO
       locked = false
       begin
         buffer = Primitive.zr_class_build(klass).send(:over, string, 0)
+        # io_buffer_for_lock: the String and its buffer lock together, and
+        # the last unlock gives the String back (unlock!).
         unless string.frozen?
           Primitive.zr_str_locktmp_m(string)
+          buffer.send(:lock!)
           locked = true
         end
         yield buffer
       ensure
-        # rb_io_buffer_free, which a block that froze the buffer allows.
+        # io_buffer_for_release. rb_io_buffer_free allows a block that
+        # froze the buffer.
+        buffer.send(:unlock!) if locked
         buffer&.send(:c_free)
-        Primitive.zr_str_unlocktmp_m(string) if locked
       end
     end
 
     # The String a block filled, which is how ruby builds one.
     def self.string(length)
       klass = storage_class
-      Buffer.send(:announce)
       length = Primitive.zr_index_operand_m(length)
       raise ArgumentError, +"negative string size (or size too big)" if length.negative?
       raise LocalJumpError, +"no block given" unless block_given?
@@ -192,7 +194,6 @@ class IO
     # the file at once, and a private one keeps its changes to itself.
     def self.map(file, size = nil, offset = (no_offset = true; 0), flags = 0)
       klass = storage_class
-      Buffer.send(:announce)
       unless file.is_a?(IO) || file.respond_to?(:fileno)
         raise TypeError, "expected IO or #fileno, #{Primitive.zr_class_name_of(file)} given"
       end
@@ -231,24 +232,10 @@ class IO
     # scheduler hook: locked while the hook has it, and freed when the
     # hook returns.
     def self.lent(bytes, readonly: false)
-      # rb_io_buffer_new allocates as IO::Buffer.new does, so it announces.
-      announce
       buffer = Primitive.zr_class_build(Storage).send(:borrowed, bytes, readonly ? READONLY : 0)
       yield buffer
     ensure
       buffer&.send(:free_locked)
-    end
-
-    # Ruby says once per process that the class may still change, when
-    # the experimental category is on at that first time. The flag is
-    # Buffer's, whichever class makes the buffer.
-    def self.announce
-      return if @announced
-
-      @announced = true
-      return unless Warning[:experimental]
-
-      warn("IO::Buffer is experimental and both the Ruby and C interface may change in the future!", uplevel: 2, category: :experimental)
     end
 
     # io_buffer_storage_class: the class that `for`, `string` and `map`
@@ -339,7 +326,7 @@ class IO
       Primitive.attr! :hidden
       IO.try_convert(io) || raise(TypeError, "no implicit conversion of #{Primitive.zr_class_name_of(io)} into IO")
     end
-    private_class_method :lent, :announce, :storage_class, :flags_for, :new_flags, :map_flags,
+    private_class_method :lent, :storage_class, :flags_for, :new_flags, :map_flags,
                          :size_operand, :flags_operand, :index_operand, :row, :io_of
 
     def size = fields.size
@@ -539,6 +526,13 @@ class IO
       i = 0
       i += 1 while i < size && mine.getbyte(i) == theirs.getbyte(i)
       i == size ? 0 : mine.getbyte(i) - theirs.getbyte(i)
+    end
+
+    # io_buffer_equal: a value that is no buffer is only different.
+    def ==(other)
+      return false unless other.is_a?(Buffer)
+
+      (self <=> other).zero?
     end
 
     def &(mask) = combined(mask) { |a, b| a & b }
@@ -1067,7 +1061,6 @@ class IO
       # no allocation kind in the flags, a buffer of a page or more is
       # mapped and a smaller one is internal.
       def initialize(size = DEFAULT_SIZE, flags = (none = true; 0))
-        Buffer.send(:announce)
         unfrozen!
         size = Buffer.send(:size_operand, size)
         flags = none ? 0 : Buffer.send(:flags_operand, flags)
@@ -1127,8 +1120,8 @@ class IO
         unfrozen!
         size = Buffer.send(:size_operand, size)
         readable
-        raise LockedError, +"Cannot resize locked buffer!" if locks.positive?
         raise AccessError, +"Cannot resize external buffer!" if external?
+        raise LockedError, +"Cannot resize locked buffer!" if locks.positive?
         return allocated(size, Buffer.send(:flags_for, size)) if fields.memory.nil?
         return released if size.zero?
 
@@ -1142,7 +1135,9 @@ class IO
           return self
         end
         kept = fields.memory.byteslice(fields.offset, [size, self.size].min)
-        allocated(size, Buffer.send(:flags_for, size) | (flags & READONLY))
+        # mremap (Linux) keeps what the memory is, except a file's.
+        remaps = RUBY_PLATFORM.include?("linux") && mapped? && flags & FILE == 0
+        allocated(size, remaps ? flags : Buffer.send(:flags_for, size) | (flags & READONLY))
         store(base(0), 0, kept)
         self
       end
@@ -1189,6 +1184,13 @@ class IO
         raise LockedError, +"Buffer not locked!" if locks.zero?
 
         fields.locks = locks - 1
+        # A buffer over a String that is not frozen has the String locked,
+        # so the last unlock ends both.
+        string = fields.source
+        return unless locks.zero? && string.is_a?(String) && !string.frozen?
+
+        released
+        Primitive.zr_str_unlocktmp_m(string)
       end
 
       # rb_io_buffer_free, which C may call on a frozen buffer.

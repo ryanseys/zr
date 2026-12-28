@@ -1,12 +1,5 @@
 module Zr::Kern
-  # The parts of wasi-libc that ruby behavior shows: the sort, which sets
-  # the order of equal elements. wasi-libc's qsort_r is musl's smoothsort
-  # (kernel/libc/musl/smoothsort.rb), and the wasi lane checks a module
-  # against the musl recordings.
-  #: (ptr, word) -> void
-  def zr_os_sort(st, n)
-    zr_smoothsort(st, n)
-  end
+  # The parts of wasi-libc that ruby behavior shows.
 
   # ruby_qsort: a module runs no C extension.
   #: (ptr, word, word, ptr, word) -> void

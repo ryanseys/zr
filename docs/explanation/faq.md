@@ -78,7 +78,7 @@ A WASI module needs an engine such as [wasmtime](https://wasmtime.dev).
 ## Why do some paths in a backtrace start with /zr?
 
 A binary names the files of ruby's library and of zr's runtime below
-`/zr` (for example `/zr/vendor/ruby/lib/ruby/4.1.0+5/set.rb`), not
+`/zr` (for example `/zr/vendor/ruby/lib/ruby/4.1.0/set.rb`), not
 below the directory where you installed zr. Then the runtime that one
 install builds is the same for every install, and `zr cache fetch` can
 download it. `/zr` is no real directory. A program finds those files

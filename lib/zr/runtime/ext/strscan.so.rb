@@ -29,7 +29,7 @@ class StringScanner
   # T_DATA, of a type that is not frozen-shareable.
   Ractor.send(:data_class!, self)
   # strscan 3.1.9 no longer defines Id, or ScanError on Object.
-  Version = "3.1.9.dev"
+  Version = "3.2.1"
 
   # The second argument is the old `dup` flag, which ruby takes and drops.
   # ruby counts `fixed_anchor:` as a third argument beside it.
@@ -383,9 +383,14 @@ class StringScanner
     return nil if pos > text.bytesize
 
     was = pos
-    # curr_char_head_p: no match starts inside a character.
-    return nil unless char_head?(text, was)
+    # curr_char_head_p: no match starts inside a character, but one of
+    # UTF-8. A pattern that cannot meet the text raises even so.
+    head = text.encoding == Encoding::UTF_8 || char_head?(text, was)
     if pattern.is_a?(Regexp)
+      unless head
+        pattern.send(:scan_in, text, text.bytesize, text.bytesize, false)
+        return nil
+      end
       m = pattern.send(:scan_in, text, fixed_anchor? ? 0 : was, was, !anchored)
       return nil unless m
 
@@ -399,12 +404,12 @@ class StringScanner
       end
       if anchored
         enc_check(text, pattern)
-        return nil unless text.byteslice(was, len).b == pattern.b
+        return nil unless head && text.byteslice(was, len).b == pattern.b
 
         from = was
       else
         Encoding.compatible?(text, pattern) or Encoding.send(:incompatible, text, pattern)
-        from = Primitive.zr_str_find_from(text, pattern, was)
+        from = head ? find(text, pattern, was) : nil
         return nil unless from
       end
       m = nil
@@ -416,6 +421,22 @@ class StringScanner
     span = from + len - was
     Primitive.zr_hidden_set(self, :__pos__, from + len) if advance
     answer ? text.byteslice(was, span) : span
+  end
+
+  # Where the bytes of `pattern` are in `text` at `from` or after it, at
+  # the start of a character: rb_memsearch, and on from the next character
+  # (rb_enc_right_char_head) where they start inside one.
+  def find(text, pattern, from)
+    Primitive.attr! :hidden
+    bytes = text.b
+    pattern = pattern.b
+    while (at = bytes.byteindex(pattern, from))
+      left = at
+      left -= 1 until left <= from || char_head?(text, left)
+      return at if left == at
+
+      from = left + text.byteslice(left, 8)[0].bytesize
+    end
   end
 
   # Whether byte `at` of `text` starts a character, as

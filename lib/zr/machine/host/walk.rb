@@ -46,6 +46,7 @@ module Zr
         # @rbs @ids: Hash[Symbol, Integer]
         # @rbs @sites: Hash[Hir::node, Integer]
         # @rbs @cells: Hash[Hir::node, Hash[Symbol, Integer]]
+        # @rbs @path_cells: Hash[untyped, Hash[Array[Symbol], Integer]]
         # @rbs @metas: Hash[Hir::node | Hir::Program | Hir::Unit, Integer]
         # @rbs @fns: Hash[untyped, untyped]
         # @rbs @tables: Hash[Array[Integer], Integer]
@@ -203,6 +204,8 @@ module Zr
           @sites = Hash.new { |h, node| h[node] = h.size + 1 }.compare_by_identity
           @cells = {} #: Hash[Hir::node, Hash[Symbol, Integer]]
           @cells.compare_by_identity
+          @path_cells = {} #: Hash[untyped, Hash[Array[Symbol], Integer]]
+          @path_cells.compare_by_identity
           @metas = {} #: Hash[Hir::node | Hir::Program | Hir::Unit, Integer]
           @metas.compare_by_identity
           @fns = {} #: Hash[untyped, untyped]

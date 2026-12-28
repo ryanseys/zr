@@ -51,6 +51,7 @@ module Zr
     # @rbs @defined: Hash[Hir::Def, bool]
     # @rbs @block_names: Hash[Hir::Block, String]
     # @rbs @site_cells: Hash[untyped, String]
+    # @rbs @path_cells: Hash[untyped, Hash[Array[Symbol], String]]
 
     # A scope that an eval runs inside: the names of its locals in Env
     # order, and the enclosing scope. It is used in place of a block's
@@ -262,6 +263,8 @@ module Zr
       @block_names.compare_by_identity
       @site_cells = {} #: Hash[untyped, String]
       @site_cells.compare_by_identity
+      @path_cells = {} #: Hash[untyped, Hash[Array[Symbol], String]]
+      @path_cells.compare_by_identity
     end
 
     # The def in this unit that a send of `name` can inline, or nil. It
@@ -287,6 +290,12 @@ module Zr
     #: (untyped node, String prefix, Integer bytes) -> String
     def site_cell(node, prefix, bytes)
       @site_cells[node] ||= cache_cell(prefix, bytes)
+    end
+
+    # The cell of the constant `path` for every read of it in `scope`.
+    #: (untyped scope, Array[Symbol] path, Integer bytes) -> String
+    def path_cell(scope, path, bytes)
+      (@path_cells[scope] ||= {})[path] ||= cache_cell("cc", bytes)
     end
 
     # The fixed id of `name`, or nil. An id is fixed for a name of the

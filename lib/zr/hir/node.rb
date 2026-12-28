@@ -458,6 +458,21 @@ module Zr
     # nil, as the read of `scope::Name op= value` and `scope::Name &&=
     # value` does in ruby (getconstant with allow_nil).
     ConstRead = Node.new(:scope, :name, :line, :nil_lexical)
+
+    class ConstRead
+      # The names of a path of constants, such as [:A, :B] for `A::B` and
+      # [:top, :A] for `::A`, or nil where an expression gives the scope.
+      #: () -> Array[Symbol]?
+      def path
+        return if nil_lexical
+        return [name] if scope.nil?
+        return [:top, name] if scope == :top
+
+        above = scope.path if scope.is_a?(ConstRead)
+        [*above, name] if above
+      end
+    end
+
     ConstWrite = Node.new(:scope, :name, :value, :line)
     IvarRead = Node.new(:name, :line)
     GvarRead = Node.new(:name, :line)
@@ -507,9 +522,8 @@ module Zr
     # `low..high` / `low...high`. A missing bound is nil. `static` if both
     # ends are Integer or nil literals: one frozen Range for the site.
     RangeLit = Node.new(:low, :high, :exclusive, :line, :static)
-    # `"a#{b}c"`: literal and expression parts in order. `held` marks
-    # `"#{b}#{""}"`, one part whose String the literal gives itself.
-    Interp = Node.new(:parts, :line, :held)
+    # `"a#{b}c"`: literal and expression parts in order.
+    Interp = Node.new(:parts, :line)
     # `/#{x}/o`: the interpolated regexp that its site keeps after the
     # first run.
     RegexpOnce = Node.new(:value, :line)

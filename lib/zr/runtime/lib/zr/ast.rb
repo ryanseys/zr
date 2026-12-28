@@ -197,7 +197,7 @@ module Zr
                     :ainfo, :pconst, :pre_args, :rest_arg, :post_args, :pre_rest,
                     :post_rest, :kw_rest, :undefs, :aid, :index, :op,
                     :beg_node, :fin_node, :orig, :new_name, :path, :keyword_locations,
-                    :tail_cell
+                    :tail_cell, :brace
       attr_writer :type
 
       def first_pos = [first_lineno, first_column]
@@ -351,9 +351,6 @@ module Zr
         source = source.to_str
         result = prism_parse(source)
         raise SyntaxError, syntax_error_message(source, result) if result.failure? && !error_tolerant
-        if !error_tolerant && (node = retry_in_postexe(result.value))
-          raise SyntaxError, caret_message(source, node.location, "Invalid retry without rescue")
-        end
 
         lines = keep_script_lines ? script_lines_of(source, result) : nil
         tokens = keep_tokens ? Tokens.new(source, result).to_a : nil
@@ -377,7 +374,15 @@ module Zr
       end
 
       # CRuby's message shape: the complaint, the source line, and a caret.
+      # What parse.y finds after the grammar, such as a `retry` out of
+      # place, has a shape of its own.
       def syntax_error_message(source, result)
+        placed = result.errors.select { |error| error.message.start_with?("Invalid ") }
+        if placed.size == result.errors.size
+          placed.sort_by! { |error| error.location.start_offset }
+          return placed.map { |error| caret_message(source, error.location, error.message) }.join
+        end
+
         error = result.errors.first
         location = error.location
         line = source.byteslice(location.start_offset - location.start_column, source.bytesize)
@@ -388,27 +393,11 @@ module Zr
       # parse.y's message shape: the complaint, the source line, and a caret
       # with a tilde under each further byte of the node.
       def caret_message(source, location, text)
+        return text if text == "Invalid next"
+
         line = source.byteslice(location.start_offset - location.start_column, source.bytesize)
         line = line.b[/\A[^\n]*/n].force_encoding(source.encoding)
-        "#{text}\n#{line}\n#{' ' * location.start_column}^#{'~' * (location.length - 1)}\n"
-      end
-
-      # The first retry in an END block with no rescue of its own. prism
-      # takes it, as the retry is in a rescue clause outside the block;
-      # parse.y does not.
-      def retry_in_postexe(node, inside = false)
-        case node
-        when Prism::RetryNode then return node if inside
-        when Prism::PostExecutionNode then inside = true
-        when Prism::RescueNode, Prism::DefinedNode then inside = false
-        when Prism::RescueModifierNode
-          return retry_in_postexe(node.expression, inside) || retry_in_postexe(node.rescue_expression)
-        end
-        node.compact_child_nodes.each do |child|
-          found = retry_in_postexe(child, inside)
-          return found if found
-        end
-        nil
+        "#{text}\n#{line}\n#{line.b[0, location.start_column].gsub(/[^\t]/n, ' ')}^#{'~' * (location.length - 1)}\n"
       end
 
       # The lines parse.y read: through an `__END__` line, and no further.
@@ -920,7 +909,7 @@ module Zr
 
       def splat_array(node)
         node = node.head if node.type == :SPLAT
-        node.type == :LIST ? node : nil
+        node.type == :LIST && !last_keyword_arg?(node) ? node : nil
       end
 
       def arg_append(node1, node2, first, last)
@@ -974,12 +963,25 @@ module Zr
         mk(:ARGSCAT, first, last, head: node1, body: node2)
       end
 
-      def rest_arg_append(args, rest, first, last)
-        if rest.type == :LIST && (list = splat_array(args))
-          return list_concat(list, rest)
+      # `splat` is the SPLAT node. A list that ends in keywords stays one,
+      # as flattened they would be keywords of the call.
+      def rest_arg_append(args, splat, first, last)
+        rest = splat.head
+        if rest.type == :LIST
+          return arg_concat(args, splat, first, last) if last_keyword_arg?(rest)
+
+          list = splat_array(args)
+          return list_concat(list, rest) if list
         end
 
         arg_concat(args, rest, first, last)
+      end
+
+      # Whether a LIST ends in a Hash that was written with no braces.
+      def last_keyword_arg?(list)
+        node = list
+        node = node.next while node.next
+        node.head.type == :HASH && !node.head.brace
       end
 
       def last_arg_append(args, last_arg, first, last)
@@ -2199,7 +2201,7 @@ module Zr
           last = last_of(element)
           if element.is_a?(Prism::SplatNode)
             splat = splat_node(element)
-            node = node ? rest_arg_append(node, splat.head, first, last) : splat
+            node = node ? rest_arg_append(node, splat, first, last) : splat
           else
             item = visit(element)
             node = node ? last_arg_append(node, item, first, last) : new_list(item, first, last)
@@ -2252,7 +2254,7 @@ module Zr
       end
 
       def visit_hash_node(node)
-        mk(:HASH, first_of(node), last_of(node), head: assocs(node.elements))
+        mk(:HASH, first_of(node), last_of(node), head: assocs(node.elements), brace: true)
       end
 
       def visit_keyword_hash_node(node)
@@ -2267,7 +2269,10 @@ module Zr
             list = tail
           else
             if tail.head.nil? && tail.next&.type == :LIST && tail.next.head&.type == :HASH
-              tail = tail.next.head.head
+              # A second splat makes the compiler build a fresh keyword hash,
+              # so an empty one stays after a list that is only a splat.
+              hash = tail.next.head.head
+              tail = hash if hash || list.head || list.next.next
             end
             list = list_concat(list, tail) if tail
           end
@@ -2538,9 +2543,10 @@ module Zr
         at_first = first_of(forwarding)
         at_last = last_of(forwarding)
         rest = lvar(:*, at_first, at_last)
+        splat = mk(:SPLAT, at_first, at_last, head: rest)
         kwrest = list_append(new_list(nil, at_first, at_last), lvar(:**, at_first, at_last))
         block = mk(:BLOCK_PASS, args_first, args_last, head: nil, body: lvar(:&, at_first, at_last))
-        args = leading ? rest_arg_append(leading, rest, args_first, args_last) : mk(:SPLAT, at_first, at_last, head: rest)
+        args = leading ? rest_arg_append(leading, splat, args_first, args_last) : splat
         args = arg_append(args, mk(:HASH, at_first, at_last, head: kwrest), args_first, args_last)
         arg_blk_pass(args, block)
       end
@@ -2849,8 +2855,7 @@ module Zr
             item = visit(exceptions.first)
             args = new_list(item)
           else
-            args = args_list(exceptions)
-            args = splat_array(args) || args
+            args = match_list(exceptions)
           end
         end
         exc_var = nil
@@ -3308,7 +3313,7 @@ module Zr
       end
 
       def when_clause(node)
-        args = case_args(node.conditions)
+        args = match_list(node.conditions)
         if (keyword = node.then_keyword_loc)
           body, _first, last, = compstmt(node.statements, last_of(keyword), end_offset(keyword))
         else
@@ -3320,20 +3325,19 @@ module Zr
                                          keyword_locations: [kw(node.when_keyword_loc), then_loc]), last]
       end
 
-      def case_args(conditions)
+      # match_args: the conditions of a `when` and the classes of a
+      # `rescue`. A splat stays a SPLAT, a literal Array's too.
+      def match_list(conditions)
         node = nil
         first = first_of(conditions.first)
         conditions.each do |condition|
           last = last_of(condition)
           if condition.is_a?(Prism::SplatNode)
-            if node
-              node = rest_arg_append(node, visit(condition.expression), first, last)
-            else
-              node = splat_node(condition)
-            end
+            splat = splat_node(condition)
+            node = node ? mk(:ARGSCAT, first, last, head: node, body: splat) : splat
           else
             item = visit(condition)
-            node = node ? last_arg_append(node, item, first, last) : new_list(item, first, last)
+            node = node ? arg_append(node, item, first, last) : new_list(item, first, last)
           end
         end
         node

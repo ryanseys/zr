@@ -86,17 +86,18 @@ module Zr
 
       # An `ensure` body whose statements all compile to nothing leaves
       # their event waiting. CRuby compiles the body twice. On the raise
-      # path the event goes to the `throw` at the `ensure` line. On the
-      # normal path it goes to what follows (`exit_event`): the next
-      # statement's own event, at the end of a method or block the
-      # `leave` at its `end`, and inside a statement the instruction that
-      # takes the value, such as the write of `x = begin`.
+      # path the event goes to the `throw`, at the line of the body's
+      # first statement. On the normal path it goes to what follows
+      # (`exit_event`): the next statement's own event, at the end of a
+      # method or block the `leave` at its `end`, and inside a statement
+      # the instruction that takes the value, such as the write of `x =
+      # begin`.
       #: (node body, Prism::EnsureNode clause) -> node
       def silent_ensure(body, clause)
         statements = clause.statements
         return body unless statements && traces_here? && @dead.zero? && @pending_events.last && statements_line(statements, false).nil?
 
-        raised = Trace.new(:raise_line, clause.ensure_keyword_loc.start_line)
+        raised = Trace.new(:raise_line, statements.location.start_line)
         @loader.line_event!(@file, raised.line)
         left = Trace.new(:unused, raised.line)
         @ensure_exits[-1] = left
@@ -153,6 +154,11 @@ module Zr
 
           node.receiver ? first_line(node.receiver) : node.location.start_line
         when Prism::ArrayNode
+          if !taken && unused_array?(node)
+            first = node.elements.find { |e| !silent?(e) }
+            return first && first_line(first, taken: false)
+          end
+
           first = node.elements.first
           first = first.expression if first.is_a?(Prism::SplatNode)
           first.nil? || node.static_literal? ? node.location.start_line : first_line(first)
@@ -287,8 +293,8 @@ module Zr
           value = node.value
           value.is_a?(Prism::LocalVariableReadNode) && value.name == node.name && value.depth == node.depth
         when *SILENT then true
-        when Prism::ArrayNode then node.static_literal?
-        when Prism::HashNode then node.elements.all? { |e| e.is_a?(Prism::AssocNode) && silent?(e.key) && silent?(e.value) }
+        when Prism::ArrayNode then unused_array?(node) && node.elements.all? { |e| silent?(e) }
+        when Prism::HashNode, Prism::KeywordHashNode then node.elements.all? { |e| e.is_a?(Prism::AssocNode) && silent?(e.key) && silent?(e.value) }
         when Prism::RangeNode then silent?(node.left) && silent?(node.right)
         when Prism::ParenthesesNode
           body = node.body
@@ -296,6 +302,11 @@ module Zr
         else false
         end
       end
+
+      # Whether an Array whose value nothing uses compiles to its elements
+      # alone, which are not used either: one with no splat.
+      #: (Prism::ArrayNode node) -> bool
+      def unused_array?(node) = !node.contains_splat?
 
       # The id of the def-site entry that a `def` or a block uses when it
       # makes a method, or nil if coverage is not measured.

@@ -354,7 +354,7 @@ module Zr::Kern
     zr_builtin(zr_global(G_MODULE), Machine.id(:instance_method), Machine.addr(:zr_mod_instance_method), 1)
     zr_builtin(zr_global(G_KERNEL), Machine.id(:public_method), Machine.addr(:zr_obj_public_method), 1)
     zr_builtin(zr_global(G_MODULE), Machine.id(:public_instance_method), Machine.addr(:zr_mod_public_instance_method), 1)
-    zr_builtin_private(zr_global(G_CLASS), Machine.id(:initialize), Machine.addr(:zr_class_initialize), 0 - 1)
+    zr_builtin(zr_singleton_class(zr_global(G_CLASS)), Machine.id(:new), Machine.addr(:zr_class_s_make), 0 - 1)
     zr_builtin_private(zr_global(G_MODULE), Machine.id(:initialize), Machine.addr(:zr_module_initialize), 0)
     zr_builtin_private(zr_global(G_MODULE), Machine.id(:prepend_features), Machine.addr(:zr_mod_prepend_features), 1)
     zr_builtin_private(zr_global(G_MODULE), Machine.id(:append_features), Machine.addr(:zr_mod_append_features), 1)
@@ -420,12 +420,14 @@ module Zr::Kern
     zr_builtin(zr_global(G_BASIC_OBJECT), Machine.id(:!=), Machine.addr(:zr_obj_ne), 1)
     zr_builtin(zr_global(G_BASIC_OBJECT), Machine.id(:!), Machine.addr(:zr_obj_not), 0)
     zr_builtin(zr_global(G_CLASS), Machine.id(:allocate), Machine.addr(:zr_class_allocate_m), 0)
-    # `Class.allocate` is defined on Class itself. It makes a class that
-    # is not set up yet.
+    # rb_class_dup, which takes no argument (Object#dup of a class).
+    zr_builtin(zr_global(G_CLASS), Machine.id(:dup), Machine.addr(:zr_obj_dup), 0)
+    # `Class.allocate` is defined on Class itself, and always refuses.
     zr_builtin(zr_singleton_class(zr_global(G_CLASS)), Machine.id(:allocate), Machine.addr(:zr_class_allocate_m), 0)
     zr_builtin(zr_global(G_CLASS), Machine.id(:new), Machine.addr(:zr_class_new_instance), 0 - 1)
     zr_builtin(zr_singleton_class(zr_global(G_ARRAY)), Machine.id(:new), Machine.addr(:zr_class_s_new), 0 - 1)
-    zr_builtin(zr_singleton_class(zr_global(G_STRING)), Machine.id(:new), Machine.addr(:zr_class_s_new), 0 - 1)
+    zr_builtin(zr_singleton_class(zr_global(G_STRING)), Machine.id(:new), Machine.addr(:zr_str_s_new), 0 - 1)
+    zr_builtin(zr_singleton_class(zr_global(G_HASH)), Machine.id(:new), Machine.addr(:zr_hash_s_new), 0 - 1)
     zr_builtin(zr_global(G_CLASS), Machine.id(:superclass), Machine.addr(:zr_class_superclass), 0)
     zr_builtin(zr_global(G_MODULE), Machine.id(:name), Machine.addr(:zr_class_name), 0)
     zr_builtin(zr_global(G_MODULE), Machine.id(:include?), Machine.addr(:zr_mod_include_p), 1)
@@ -490,6 +492,10 @@ module Zr::Kern
     zr_builtin(zr_global(G_SYMBOL), Machine.id(:==), Machine.addr(:zr_obj_eq), 1)
     zr_builtin(zr_global(G_SYMBOL), Machine.id(:to_proc), Machine.addr(:zr_sym_to_proc_m), 0)
     zr_builtin(zr_global(G_SYMBOL), Machine.id(:inspect), Machine.addr(:zr_sym_inspect), 0)
+    # rb_obj_equal again, on the class of each of the three singletons.
+    zr_builtin(zr_global(G_NIL), Machine.id(:==), Machine.addr(:zr_obj_eq), 1)
+    zr_builtin(zr_global(G_TRUE), Machine.id(:==), Machine.addr(:zr_obj_eq), 1)
+    zr_builtin(zr_global(G_FALSE), Machine.id(:==), Machine.addr(:zr_obj_eq), 1)
     zr_builtin(zr_global(G_NIL), Machine.id(:to_s), Machine.addr(:zr_nil_to_s), 0)
     zr_builtin(zr_global(G_NIL), Machine.id(:inspect), Machine.addr(:zr_nil_inspect), 0)
     # CRuby defines these method entries on each class, with the same

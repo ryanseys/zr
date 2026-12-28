@@ -212,7 +212,7 @@ module Zr
       def require_hidden(path) = Primitive.zr_walk_require_hidden_m(path)
       # `$!`, which no global table holds.
       #: () -> Exception?
-      def errinfo = Primitive.zr_errinfo
+      def errinfo = Primitive.zr_gvar_errinfo
       def gvar_defined?(name) = Primitive.zr_gvar_defined_m(name)
       def gvar_set(shown, name, value) = Primitive.zr_gvar_hooked_m(shown, name, value)
       def gvar_alias(new_name, old_name) = Primitive.zr_gvar_alias_m(new_name, old_name)

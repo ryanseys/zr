@@ -285,6 +285,23 @@ module Zr::Kern
     RProc[p].self
   end
 
+  # Whether the core makes `p`, so it has no code of the program: a
+  # Symbol's Proc, a Method's, a Hash's, a curry.
+  #: (value) -> value
+  def zr_proc_core_m(p)
+    meta = RProc[p].meta
+    zr_bool(meta == 0 || meta == zr_anonymous_meta() || meta == zr_anonymous_meta1())
+  end
+
+  # The Method that Method#to_proc made `p` from, or nil.
+  #: (value) -> value
+  def zr_proc_method_m(p)
+    if RProc[p].fn == Machine.addr(:zr_method_block)
+      return RProc[p].self
+    end
+    Machine.value(QNIL)
+  end
+
   # Whether `p` is one of the Procs the core makes in C in CRuby (an
   # ifunc): a Method's, a Hash's, a curry. A Symbol's Proc is a block of
   # its own kind there, so it is not one.
@@ -308,28 +325,6 @@ module Zr::Kern
 
   # A captures table entry that stands for `yield`, not for a local.
   CAPTURE_YIELD = 4
-
-  # Returns the outer locals that a block uses, as Symbols. A Ractor
-  # refuses a block that uses one, and gives their names. A block that
-  # uses none has no table.
-  #: (value) -> value
-  def zr_proc_captures_m(p)
-    out = zr_ary_new(4)
-    table = zr_proc_captures_table(p)
-    if table == 0
-      return out
-    end
-    n = Machine.load64(table, 0)
-    i = 0
-    while i < n
-      row = table + 8 + (i * 16)
-      if (Machine.load64(row, 8) & CAPTURE_YIELD) == 0
-        zr_ary_push(out, zr_sym(Machine.load64(row, 0)))
-      end
-      i += 1
-    end
-    out
-  end
 
   # Whether a block, or a block in it, uses `yield`: ruby counts the
   # method's block as one more outer variable.
@@ -370,39 +365,31 @@ module Zr::Kern
     out
   end
 
-  # Returns a copy of `p` that any ractor can call, with `self_` as self.
-  # A literal block becomes a lambda when `lambda` is true. A Proc that
-  # was passed in keeps its kind, as ruby's `shareable_lambda(&pr)` does.
-  #: (value, value, value) -> value
-  def zr_proc_isolated_m(p, self_, lambda)
-    copy = zr_copy_cell(p)
-    if copy == QUNDEF
-      return copy
-    end
-    RProc[copy].self = self_
-    if lambda == QTRUE && RProc[p].passed == 0
-      RProc[copy].lambda = 1
-    end
-    RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE | FL_ISOLATED | FL_SHAREABLE
-    copy
-  end
-
-  # rb_proc_isolate: a copy of `p` with none of its instance variables. A
-  # trap handler that a ractor other than the main one installs is such a
-  # copy. Ruby counts the copy as shareable, but it does not freeze it. A
-  # Proc of Ruby code gets nil as self and no Binding. A native Proc (a
-  # Method's or a Symbol's) keeps its self, which holds what it calls.
-  #: (value) -> value
-  def zr_proc_isolate_m(p)
+  # rb_proc_dup, with a self that is replaced later: a Proc of the same
+  # class and code with no instance variables. A literal block becomes a lambda when
+  # `lambda` is true. A Proc that was passed in keeps its kind, as ruby's
+  # `shareable_lambda(&pr)` does.
+  #: (value, value) -> value
+  def zr_proc_copy_m(p, lambda)
     bytes = zr_cell_bytes(p)
     copy = zr_alloc(T_PROC, zr_real_class(p), bytes)
     zr_memcpy(Machine.ptr(copy) + RBasic.size, Machine.ptr(p) + RBasic.size, bytes - RBasic.size)
-    RBasic[copy].flags = RBasic[copy].flags | FL_SHAREABLE
-    if RProc[copy].meta != 0
-      RProc[copy].self = Machine.value(QNIL)
-      RBasic[copy].flags = RBasic[copy].flags | FL_ISOLATED
+    if lambda == QTRUE && RProc[p].passed == 0
+      RProc[copy].lambda = 1
     end
     copy
+  end
+
+  # RB_OBJ_SET_FROZEN_SHAREABLE and is_isolated: from now on any ractor
+  # can call `p`, and no Binding reaches its scope.
+  #: (value) -> value
+  def zr_proc_isolate_m(p)
+    flags = RBasic[p].flags | FL_FREEZE | FL_SHAREABLE
+    if RProc[p].meta != 0 || RProc[p].fn == Machine.addr(:zr_method_block)
+      flags |= FL_ISOLATED
+    end
+    RBasic[p].flags = flags
+    p
   end
 
   # A native Proc has no meta, and no outer locals.
@@ -763,8 +750,8 @@ module Zr::Kern
   end
 
   # The values of one `each` step, packed as rb_enum_values_pack packs
-  # them, and whether there were several (enum_yield reads that, through
-  # zr_yield_packed). Two values always go, so a block of `|x, many|`
+  # them, and whether there were several, or nil for none (enum_yield reads
+  # that, through zr_yield_packed). Two values always go, so a block of `|x, many|`
   # never spreads a single Array.
   #: (value, word, ptr, value) -> value
   def zr_enum_each_block(p, argc, argv, blk)
@@ -772,18 +759,22 @@ module Zr::Kern
       return zr_yield2(RProc[p].self, Machine.value(Machine.load64(argv, 0)), Machine.value(QFALSE))
     end
     if argc == 0
-      return zr_yield2(RProc[p].self, Machine.value(QNIL), Machine.value(QFALSE))
+      return zr_yield2(RProc[p].self, Machine.value(QNIL), Machine.value(QNIL))
     end
     zr_yield2(RProc[p].self, zr_ary_of(argc, argv), Machine.value(QTRUE))
   end
 
   # enum_yield: values that `each` yielded several at a time go to a
   # lambda of more than one positional parameter spread
-  # (rb_yield_force_blockarg); any other block gets them packed.
+  # (rb_yield_force_blockarg); any other block gets them packed. A step of
+  # no values, whose `many` is nil, yields none.
   #: (value, value, value) -> value
   def zr_yield_packed(blk, x, many)
     if many == QTRUE && RProc[blk].lambda != 0 && RProc[blk].meta != 0 && zr_params_positional(FrameMeta[RProc[blk].meta].params) > 1
       return zr_yield(blk, RArray[x].len, RArray[x].ptr)
+    end
+    if many == QNIL
+      return zr_yield(blk, 0, Machine.ptr(0))
     end
     zr_yield1(blk, x)
   end
@@ -1753,6 +1744,10 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_upto(recv, argc, argv, cref, blk)
+    # A redefined Integer#> or Integer#succ runs for every stop.
+    if blk != QNIL && (Machine.gates & (GATE_GT | GATE_SUCC)) != 0
+      return zr_int_upto_sent(recv, Machine.value(Machine.load64(argv, 0)), blk)
+    end
     if !zr_fixnum_p(recv)
       return zr_big_route_blk(recv, Machine.id(:upto), argc, argv, blk)
     end
@@ -1767,7 +1762,7 @@ module Zr::Kern
       end
       return zr_enum_for(recv, Machine.id(:upto), argc, argv, zr_int_step_size(recv, argc, argv, 1))
     end
-    # A stop that is no number walks as int_upto's generic loop does.
+    # A stop that is no number is compared with a send for each step.
     if argc == 1 && zr_int_unsized_stop_p(Machine.value(Machine.load64(argv, 0)))
       slot = Machine.slot(16)
       Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:upto))))
@@ -1783,6 +1778,31 @@ module Zr::Kern
       r = zr_yield1(blk, zr_fix(i))
       return r if r == QUNDEF
       i += 1
+    end
+    recv
+  end
+
+  # Integer#upto as <internal:numeric> writes it, for a program that
+  # redefined Integer#> or Integer#succ: `until (cmp = from > to)`, then
+  # `from = from.succ`, each a send.
+  #: (value, value, value) -> value
+  def zr_int_upto_sent(recv, stop, blk)
+    slot = Machine.slot(8)
+    i = recv
+    while true
+      Machine.store64(slot, 0, Machine.word(stop))
+      past = zr_send(i, Machine.id(:>), 1, slot)
+      return past if past == QUNDEF
+      if past == QNIL
+        return zr_cmperr(i, stop)
+      end
+      if past != QFALSE
+        return recv
+      end
+      r = zr_yield1(blk, i)
+      return r if r == QUNDEF
+      i = zr_send(i, Machine.id(:succ), 0, slot)
+      return i if i == QUNDEF
     end
     recv
   end

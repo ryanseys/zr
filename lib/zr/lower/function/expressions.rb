@@ -222,21 +222,18 @@ module Zr
         end
 
         # `{k => v, **h}`: if there is a double splat, the pairs are stored
-        # one at a time into a Hash in a record slot. A literal that starts
-        # with `**h` starts from a copy of h (ruby 4.1's core#hash_coerce
-        # for `**h` alone, core#hash_merge_ptr before more), which keeps
-        # its compare_by_identity and calls no key's `hash`.
+        # one at a time into a Hash in a record slot. Only a call whose
+        # keywords are one `**h` alone passes h, and not a new Hash.
         #: (Hir::HashLit node) -> String
         def hash_literal(node)
-          first = node.pairs.first
           # The frame stands at the literal while a key's `hash` or a
           # `**value`'s to_hash runs, as newhash's node is.
           here = -> { at_node(node) if @l.node_id(node) != 0 }
-          if first.is_a?(Hir::HashSplat) && node.pairs.size == 2
+          first = node.pairs.first
+          if node.pairs.size == 2 && first.is_a?(Hir::HashSplat) && (kind = @keywords&.[](node))
             value = expr(first.value)
             here.call
-            keywords = @keywords
-            return checked(kernel(keywords ? KEYWORD_COERCE.fetch(keywords[node], "zr_hash_coerce") : "zr_hash_coerce", value))
+            return checked(kernel(KEYWORD_COERCE.fetch(kind), value))
           end
           if (words = immediate_words(node.pairs))
             hash = checked(kernel("zr_hash_of", imm(words.size / 2), @f.symbol_value(@f.symbol(@l.word_table(words)))))
@@ -251,31 +248,23 @@ module Zr
           end
 
           # As prism_compile.c builds it: each run of pairs runs all its
-          # keys and values, then stores them; a leading `**first` stays
-          # unconverted in the slot until the part after it merges in.
+          # keys and values, then stores them; a `**value` merges in before
+          # the part after it runs.
           slot = reserve(1)
           at = value_offset(slot)
           hash = -> { @f.fetch("i64", @rec, at) }
-          pairs = node.pairs
-          leading = first.is_a?(Hir::HashSplat)
-          pairs = pairs.drop(2) if leading
-          @f.store(first.is_a?(Hir::HashSplat) ? expr(first.value) : @qnil, @rec, at)
-          parts = pairs.each_slice(2).slice_when { |(a, _), (b, _)| a.is_a?(Hir::HashSplat) || b.is_a?(Hir::HashSplat) }
-          parts.each_with_index do |run, i|
+          @f.store(kernel("zr_hash_new"), @rec, at)
+          parts = node.pairs.each_slice(2).slice_when { |(a, _), (b, _)| a.is_a?(Hir::HashSplat) || b.is_a?(Hir::HashSplat) }
+          parts.each do |run|
             part = run.flatten(1)
-            fresh = i.zero? && !leading
             if part.first.is_a?(Hir::HashSplat)
               splat = expr(part.first.value)
               here.call
-              merged = checked(kernel(leading && i.zero? ? "zr_hash_splat_merge" : "zr_hash_update", hash.call, splat))
-              @f.store(merged, @rec, at)
+              @f.store(checked(kernel("zr_hash_update", hash.call, splat)), @rec, at)
             else
               staged(part) do |argv|
                 here.call
-                count = imm(part.size / 2)
-                base = fresh ? kernel("zr_hash_new") : hash.call
-                base = checked(kernel("zr_hash_splat_copy", base)) if leading && i.zero?
-                @f.store(checked(kernel("zr_hash_store_pairs", base, count, argv)), @rec, at)
+                @f.store(checked(kernel("zr_hash_store_pairs", hash.call, imm(part.size / 2), argv)), @rec, at)
               end
             end
           end
@@ -285,12 +274,18 @@ module Zr
 
         # A statement whose value is not used. A range literal there makes
         # no Range, as compile.c drops newrange when it is popped: only its
-        # ends run. A parenthesized one is a Seq, all of it unused.
+        # ends run. An Array literal with no splat likewise makes no Array.
+        # A parenthesized one is a Seq, all of it unused.
         #: (Hir::node node) -> String
         def unused(node)
           case node
           when Hir::RangeLit
             [node.low, node.high].each { |part| expr(part) unless @f.terminated? }
+            @qnil
+          when Hir::ArrayLit
+            return expr(node) if Scope.spread?(node.elements)
+
+            node.elements.each { |part| unused(part) unless @f.terminated? }
             @qnil
           when Hir::Seq then seq(node, used: false)
           else expr(node)
@@ -362,8 +357,6 @@ module Zr
         # This saves an allocation, a malloc and a copy per part.
         #: (Hir::Interp node) -> String
         def interp(node)
-          return checked(kernel("zr_obj_as_string", expr(node.parts.first))) if node.held
-
           staged(node.parts, evaluate: ->(part) { interp_part(part) }) do |argv|
             checked(kernel("zr_str_interp", imm(node.parts.size), argv))
           end
@@ -448,7 +441,7 @@ module Zr
         # globals table, where the core sets them.
         #: (Hir::GvarRead node) -> String
         def gvar_read(node)
-          return kernel("zr_errinfo") if node.name == :$!
+          return kernel("zr_gvar_errinfo") if node.name == :$!
           return kernel("zr_backref_get") if node.name == :$~
           return kernel("zr_lastline_get") if node.name == :$_
 
@@ -575,7 +568,8 @@ module Zr
 
         #: (Hir::GvarAlias node) -> String
         def alias_global(node)
-          kernel("zr_gvar_alias", sym_word(node.new_name), sym_word(node.old_name))
+          at_node(node)
+          checked(kernel("zr_gvar_alias", sym_word(node.new_name), sym_word(node.old_name)))
           @qnil
         end
 

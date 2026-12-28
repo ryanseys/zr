@@ -57,13 +57,14 @@ module Zr::Kern
     zr_raise_msg(zr_global(G_LOCAL_JUMP_ERROR), Machine.bytes("no block given"), 14)
   end
 
-  # `Class#initialize(superclass) { }`, on a class that `Class#new` made
-  # with no superclass. It sets the ancestor list, calls the `inherited`
-  # hook, then runs the block with the class as self and as argument.
+  # `Class.new(superclass) { }` (rb_class_s_new): makes the class, calls
+  # the `inherited` hook, then runs the block with the class as self and
+  # as argument. No `initialize` runs. A singleton class inherits this
+  # `new` too, and has no instances.
   #: (value, word, ptr, value, value) -> value
-  def zr_class_initialize(recv, argc, argv, cref, blk)
-    if RClass[recv].superclass != QNIL || recv == zr_global(G_BASIC_OBJECT)
-      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("already initialized class"), 25)
+  def zr_class_s_make(recv, argc, argv, cref, blk)
+    if recv != zr_global(G_CLASS)
+      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("can't create instance of singleton class"), 40)
     end
     if argc > 1
       return zr_wrong_arity_range(argc, 0, 1)
@@ -73,23 +74,28 @@ module Zr::Kern
       sup = Machine.value(Machine.load64(argv, 0))
       r = zr_check_inheritable(sup)
       return r if r == QUNDEF
-      if RClass[sup].superclass == QNIL && sup != zr_global(G_BASIC_OBJECT)
-        return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("can't inherit uninitialized class"), 33)
-      end
     end
-    RClass[recv].superclass = sup
-    zr_methods_changed()
-    zr_class_rank(recv)
-    zr_make_metaclass(recv)
-    r = zr_hook(sup, Machine.id(:inherited), recv)
+    klass = zr_class_new(sup)
+    r = zr_hook(sup, Machine.id(:inherited), klass)
     return r if r == QUNDEF
     if blk != QNIL
-      slot = Machine.slot(8)
-      Machine.store64(slot, 0, Machine.word(recv))
-      r = zr_yield_under(blk, recv, recv, 1, slot)
+      r = zr_mod_eval_block(klass, blk)
       return r if r == QUNDEF
     end
-    recv
+    klass
+  end
+
+  # rb_class_inherited called from C (Struct.new, Data.define), for a
+  # class that is set up before its superclass hears of it.
+  #: (value, value) -> value
+  def zr_class_inherited_m(sup, klass)
+    zr_hook(sup, Machine.id(:inherited), klass)
+  end
+
+  # rb_class_new: a class with no call of `inherited`.
+  #: (value) -> value
+  def zr_class_new_m(sup)
+    zr_class_new(sup)
   end
 
   # rb_mod_module_eval called from C (Struct.new, Data.define): the block
@@ -237,6 +243,11 @@ module Zr::Kern
       if !zr_special_p(body) && zr_type(body) == T_METHOD
         e = Machine.ptr(RMethod[body].entry)
         owner = FrameMeta[MEntry[e].meta].owner
+        # A method of a refinement of a class takes the instances of that
+        # class, as for `bind`.
+        if owner != recv && !zr_special_p(owner) && zr_type(owner) == T_MODULE && ClassExt[RClass[owner].ext].refined != QNIL
+          owner = ClassExt[RClass[owner].ext].refined
+        end
         if MEntry[e].meta != 0 && owner != recv && zr_type(owner) != T_MODULE && !zr_class_inherits(recv, owner)
           if zr_singleton_p(owner)
             return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("can't bind singleton method to a different class"), 48)

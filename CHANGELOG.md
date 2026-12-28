@@ -7,6 +7,19 @@ can change the command line or the environment variables.
 
 ## [Unreleased]
 
+### Changed
+
+- The pinned ruby is 4.1.0, the release, in place of 4.1.0-preview1. A
+  program that zr compiles gives the output of ruby 4.1.0, and the
+  standard library that zr carries is the one of that release, with
+  Prism 2.3.0, RBS 4.4.0, BigDecimal 4.1.4 and Fiddle 1.1.9.
+- Each change of behaviour between the two is in zr's core library, in
+  the ports of the C extensions and in the compiler. Among them are the
+  new syntax error report, the class names in method labels
+  (`Class#dup`), the errors for a class that another Ractor made, and
+  the conversions that `eval` and `Process.spawn` make of their
+  arguments.
+
 ## [0.1.0] - 2026-10-20
 
 The first public release.

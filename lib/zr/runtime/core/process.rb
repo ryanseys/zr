@@ -123,6 +123,16 @@ module Process
       @to_i = raw
     end
 
+    # process_status_init_copy.
+    def initialize_copy(other)
+      return self if equal?(other)
+
+      super
+      @pid = other.pid
+      @to_i = other.to_i
+      self
+    end
+
     # rb_process_status_for: the frozen status that C makes.
     def self.made(pid, raw)
       Primitive.attr! :hidden
@@ -451,7 +461,7 @@ module Process
       dup2(fd, io.fileno)
     end
 
-    def path_of(value) = String.try_convert(value) || value.to_path
+    def path_of(value) = File.send(:path_of, value)
   end
   private_constant :Redirects
 
@@ -918,7 +928,7 @@ module Process
   # The `chdir:` directory of `options` that a child cannot enter, or nil.
   def self.unenterable(options)
     Primitive.attr! :hidden
-    dir = options[:chdir] && (String.try_convert(options[:chdir]) || options[:chdir].to_path)
+    dir = options[:chdir] && File.send(:path_of, options[:chdir])
     dir unless dir.nil? || Primitive.zr_path_access(dir, 1)
   end
 
@@ -996,21 +1006,29 @@ module Process
     if first
       raise ArgumentError, +"wrong first argument" unless first.size == 2
 
-      first = first.map { |part| Primitive.zr_convert_type(part, String, :to_str) }
-      raise ArgumentError, +"string contains null byte" if first[1].include?("\0")
-
-      args = [[first[0]]] + args.drop(1)
+      first = first.map { |part| exported(part) }
     end
-    words = args.size == 1 ? shell_words(args.first) : args.map { |arg| arg.is_a?(Array) ? arg.first : arg }
-    words = words.map do |word|
-      string = Primitive.zr_convert_type(word, String, :to_str)
-
-      string
-    end
-    words.each do |word|
-      raise ArgumentError, +"string contains null byte" if word.include?("\0")
-    end
+    # The first word of a pair is not split and reaches no shell.
+    rest = args.drop(first ? 1 : 0).map { |arg| exported(arg) }
+    words = first ? [first[0], *rest] : rest
+    words = shell_words(words.first) if first.nil? && words.size == 1
     [words, first&.last]
+  end
+
+  # export_str: a word, or a name or value of the environment, as the
+  # child gets it. macOS's child gets UTF-8 (DEFAULT_PROCESS_ENCODING).
+  def self.exported(text)
+    Primitive.attr! :hidden
+    text = Primitive.zr_str_operand(text)
+    raise ArgumentError, "wide char encoding: #{text.encoding}" if Encoding.wide?(text.encoding)
+
+    if RUBY_PLATFORM.include?("darwin")
+      text = File.send(:os_name, text)
+      raise ArgumentError, "invalid byte sequence in #{text.encoding}" unless text.valid_encoding?
+    end
+    raise ArgumentError, +"string contains null byte" if text.b.include?("\0")
+
+    text
   end
 
   # A one-String command as the shell reads it: bytes, when it is not
@@ -1049,8 +1067,6 @@ module Process
   end
 
   def self.shell_words(command)
-    return [command.first] if command.is_a?(Array)
-
     command = script_text(command)
     # rb_exec_fillarg gives the shell its own name as argv[0], which is
     # the name that a shell puts in front of its own error messages, and
@@ -1071,21 +1087,19 @@ module Process
 
     table = options[:unsetenv_others] ? {} : ENV.to_h
     env&.each do |key, value|
-      key = Primitive.zr_convert_type(key, String, :to_str)
-      # check_exec_env: no = in a name, and no NUL in a name or a value.
-      raise ArgumentError, +"string contains null byte" if key.include?("\0")
+      key = exported(key)
+      # check_exec_env: no = in a name.
       raise ArgumentError, "environment name contains a equal : #{key}" if key.include?("=")
       if value.nil?
         table.delete(key)
       else
-        table[key] = Primitive.zr_convert_type(value, String, :to_str)
-        raise ArgumentError, +"string contains null byte" if table[key].include?("\0")
+        table[key] = exported(value)
       end
     end
-    table.map { |key, value| "#{key}=#{value}" }
+    table.map { |key, value| key.b << "=" << value.b }
   end
 
-  private_class_method :spawn_command, :start_error, :unenterable, :command_words, :command_line, :search_path, :shell_words, :environment, :exec_args, :executable, :forked_spawn, :tty_spawn,
+  private_class_method :spawn_command, :start_error, :unenterable, :command_words, :command_line, :search_path, :shell_words, :environment, :exported, :exec_args, :executable, :forked_spawn, :tty_spawn,
                        :script_text, :shell_script?, :failed_name
 end
 

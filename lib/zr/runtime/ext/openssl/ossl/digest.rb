@@ -21,6 +21,8 @@ module OpenSSL
     EVP_DigestInit_ex: [%i[pointer pointer pointer], :int],
     EVP_DigestUpdate: [%i[pointer buffer size_t], :int],
     EVP_DigestFinal_ex: [%i[pointer buffer pointer], :int],
+    EVP_DigestSqueeze: [%i[pointer buffer size_t], :int],
+    EVP_MD_get_flags: [%i[pointer], :ulong],
     OBJ_txt2obj: [%i[string int], :pointer],
     OBJ_obj2nid: [%i[pointer], :int],
     OBJ_nid2sn: [%i[int], :pointer],
@@ -29,6 +31,7 @@ module OpenSSL
 
   module Lib
     OBJ_NAME_TYPE_MD_METH = 0x01 # objects.h
+    EVP_MD_FLAG_XOF = 0x0002 # evp.h
 
     # EVP_MD_CTX_size (evp.h): the output length, which an XOF's context
     # sets where the library knows how.
@@ -131,11 +134,33 @@ module OpenSSL
 
     def name = Lib.EVP_MD_get0_name(Lib.EVP_MD_CTX_get0_md(Ossl::DIGEST.fetch(self)))
 
+    if Lib.respond_to?(:EVP_DigestSqueeze)
+      def squeeze(length)
+        ctx = Ossl::DIGEST.fetch(self)
+        length = Ossl.long(length)
+        raise ArgumentError, "length must be non-negative" if length.negative?
+
+        out = Lib.buffer(length)
+        raise Ossl.error(DigestError, "EVP_DigestSqueeze") if Lib.EVP_DigestSqueeze(ctx, out, length).zero?
+
+        out
+      end
+    else
+      # A library before 3.3 has no EVP_DigestSqueeze: rb_f_notimplement.
+      Primitive.zr_define_notimplement(self, :squeeze)
+    end
+
     private
 
     def finish
       ctx = Ossl::DIGEST.fetch(self)
-      out = Lib.buffer(Lib.EVP_MD_CTX_size(ctx))
+      size = Lib.EVP_MD_CTX_size(ctx)
+      if size <= 0 && Lib.EVP_MD_get_flags(Lib.EVP_MD_CTX_get0_md(ctx)) & Lib::EVP_MD_FLAG_XOF != 0
+        raise Ossl.error(DigestError, "output length not set for XOF; use OpenSSL::Digest#squeeze instead")
+      end
+      raise Ossl.error(DigestError, "EVP_MD_CTX_size") if size.negative?
+
+      out = Lib.buffer(size)
       raise Ossl.error(DigestError, "EVP_DigestFinal_ex") if Lib.EVP_DigestFinal_ex(ctx, out, nil) != 1
 
       out

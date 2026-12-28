@@ -427,6 +427,14 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
+  # rb_ractor_make_shareable: Ractor.make_shareable(obj).
+  #: (value) -> value
+  def rb_ractor_make_shareable(obj)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call1(zr_core_class(Machine.id(:Ractor)), Machine.id(:make_shareable), obj)
+  end
+
   # rb_ractor_local_storage_value_newkey: a key of Ractor-local storage.
   # It is a word that holds a Symbol only C knows (`__c_key_<n>`), under
   # which each Ractor keeps its value, as `Ractor[key]` does.

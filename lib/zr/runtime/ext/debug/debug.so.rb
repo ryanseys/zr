@@ -7,7 +7,7 @@
 # kernel lets a debugger read (zr_debug_frames). The Ruby half is the
 # gem's own.
 module DEBUGGER__
-  SO_VERSION = "1.11.1"
+  SO_VERSION = "1.13.3"
 
   # Every frame outward from the caller, as a FrameInfo, but for the ones
   # whose file starts with `skip_path_prefix`: the debugger's own.

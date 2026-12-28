@@ -128,8 +128,6 @@ module Zr::Kern
     attr_accessor :freed_pages #: word
     attr_accessor :by_address #: ptr
     attr_accessor :collecting #: word
-    attr_accessor :malloc_total #: word
-    attr_accessor :free_total #: word
   end
 
   # The bits of Heap#last_info, which GC.latest_gc_info reads: GC.start
@@ -1502,9 +1500,15 @@ module Zr::Kern
     target == QUNDEF ? id : zr_fix2long(target)
   end
 
-  #: (word, word) -> void
+  #: (word, word) -> value
   def zr_gvar_alias(new_id, old_id)
+    if Task[zr_task()].ractor != 0
+      args = Machine.slot(8)
+      Machine.store64(args, 0, Machine.word(Machine.value(QNIL)))
+      return zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
+    end
     zr_ivtab_set(zr_gvar_aliases(), new_id, zr_fix(zr_gvar_resolve(old_id)))
+    Machine.value(QNIL)
   end
 
   #: (word) -> value
@@ -1601,8 +1605,11 @@ module Zr::Kern
       id == Machine.id(:$-p) || id == Machine.id(:$-l) || id == Machine.id(:$-a)
   end
 
+  # Outside the main ractor, only a global of each ractor has an answer.
   #: (word) -> value
   def zr_gvar_defined(id)
+    r = zr_ractor_gvar_check(id)
+    return r if r == QUNDEF
     b = zr_box_current()
     if b != QNIL
       return zr_bool(zr_hash_lookup(zr_box_gvars(b), zr_fix(zr_gvar_resolve(id))) != QUNDEF)
@@ -1744,7 +1751,6 @@ module Zr::Kern
   #: (value, value) -> value
   def zr_gvar_alias_m(new_name, old_name)
     zr_gvar_alias(zr_sym2id(new_name), zr_sym2id(old_name))
-    Machine.value(QNIL)
   end
 
   #: () -> void
@@ -2623,17 +2629,6 @@ module Zr::Kern
     zr_ary_push(out, zr_fix(Heap[h].last_info))
     zr_ary_push(out, zr_bool(zr_major_due()))
     zr_ary_push(out, zr_fix(Heap[h].weak_refs))
-    out
-  end
-
-  # The bytes that the runtime has allocated and freed since it started,
-  # as GC.stat's total_malloc_bytes and total_free_bytes count them.
-  #: () -> value
-  def zr_gc_malloc_totals
-    h = zr_heap()
-    out = zr_ary_new(2)
-    zr_ary_push(out, zr_fix(Heap[h].malloc_total))
-    zr_ary_push(out, zr_fix(Heap[h].free_total))
     out
   end
 

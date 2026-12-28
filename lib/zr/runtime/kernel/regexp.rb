@@ -44,13 +44,14 @@ module Zr::Kern
   # in nanoseconds, or 0 for none.
   #
   # The first fields are CRuby's struct RRegexp, which C reads inline:
-  # `source` is RREGEXP_SRC; `usecnt` counts C matches in progress. C's
-  # regex_t (RREGEXP_PTR) is the address just past them, which C passes
-  # back to onig_search and the like (capi/regex.rb).
+  # `source` is RREGEXP_SRC; `variants` is ruby's list of compiles for
+  # other encodings, always empty here (`alt` has them). C's regex_t
+  # (RREGEXP_PTR) is the address just past them, which C passes back to
+  # onig_search and the like (capi/regex.rb).
   class RRegexp < Layout
     attr_reader :basic #: RBasic
     attr_accessor :source #: value
-    attr_accessor :usecnt #: word
+    attr_accessor :variants #: word
     attr_accessor :options #: word
     attr_accessor :program #: value
     attr_accessor :names #: value
@@ -70,7 +71,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_regexp_alloc(klass)
     re = zr_alloc(T_REGEXP, klass, RRegexp.size)
-    RRegexp[re].usecnt = 0
+    RRegexp[re].variants = 0
     RRegexp[re].source = Machine.value(QNIL)
     RRegexp[re].options = 0
     RRegexp[re].names = Machine.value(QNIL)

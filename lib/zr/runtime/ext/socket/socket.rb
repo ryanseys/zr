@@ -170,6 +170,7 @@ class Socket < BasicSocket
       sockaddr, = Socket.sockaddr_string(addr)
       raise ArgumentError, "too short sockaddr" if sockaddr.bytesize < 2
       raise ArgumentError, "not an AF_INET/AF_INET6 sockaddr" unless [AF_INET, AF_INET6].include?(Socket.sockaddr_family(sockaddr))
+      raise ArgumentError, "too short sockaddr" if sockaddr.bytesize < (Socket.sockaddr_family(sockaddr) == AF_INET6 ? 28 : 16)
 
       [sockaddr.byteslice(2, 2).unpack1("n"), Socket.make_ipaddr(sockaddr)]
     end

@@ -53,7 +53,8 @@ module Zr
             truth(checked(kernel("zr_ivar_defined", @self, sym_word(ivar_name(name)))))
           when :gvar
             name = target #: Symbol
-            truth(kernel("zr_gvar_defined", sym_word(name)))
+            at_node(node)
+            truth(checked(kernel("zr_gvar_defined", sym_word(name))))
           when :backref
             ref = target #: Hir::node
             @f.icmp("ne", expr(ref), @qnil)

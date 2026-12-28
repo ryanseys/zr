@@ -253,7 +253,8 @@ module OpenSSL
       def cert_requested? = !Lib.TS_REQ_get_cert_req(Ossl::TS_REQUEST.fetch(self)).zero?
 
       def cert_requested=(requested)
-        Lib.TS_REQ_set_cert_req(Ossl::TS_REQUEST.fetch(self), requested ? 1 : 0)
+        raise Ossl.error(TimestampError, "TS_REQ_set_cert_req") if Lib.TS_REQ_set_cert_req(Ossl::TS_REQUEST.fetch(self), requested ? 1 : 0).zero?
+
         requested
       end
 
@@ -307,7 +308,10 @@ module OpenSSL
         return nil if p7.zero?
 
         signers = Lib.read_pointer(Ossl.pkcs7_signed(p7) + Lib::PKCS7_SIGNED_SIGNER_INFO)
-        cert = Lib.PKCS7_cert_from_signer_info(p7, Lib.OPENSSL_sk_value(signers, 0))
+        info = Lib.OPENSSL_sk_value(signers, 0)
+        return nil if info.zero?
+
+        cert = Lib.PKCS7_cert_from_signer_info(p7, info)
         cert.zero? ? nil : Ossl.x509_new(cert)
       end
 
@@ -352,8 +356,11 @@ module OpenSSL
           Lib.TS_VERIFY_CTX_set_store(ctx, x509store)
         end
         Lib.TS_VERIFY_CTX_add_flags(ctx, Lib::TS_VFY_SIGNATURE)
-        ok = Lib.TS_RESP_verify_response(ctx, resp)
-        Lib.TS_VERIFY_CTX_free(ctx)
+        begin
+          ok = Ossl.with_callbacks { Lib.TS_RESP_verify_response(ctx, resp) }
+        ensure
+          Lib.TS_VERIFY_CTX_free(ctx)
+        end
         raise Ossl.error(TimestampError, "TS_RESP_verify_response") if ok.zero?
 
         self
@@ -397,64 +404,69 @@ module OpenSSL
       end
 
       def create_timestamp(key, certificate, request)
-        tsresp = Native.allocate(Response)
-        tsa_cert = Ossl.x509(certificate)
-        sign_key = Ossl.private_pkey(key)
-        req = Ossl::TS_REQUEST.fetch(request)
         serial_holder = Lib.buffer(8)
-        def_policy_id_obj = ctx = nil
+        def_policy_id_obj = inter_certs = nil
+        ctx = Lib.TS_RESP_CTX_new
+        raise Ossl.error(TimestampError, "TS_RESP_CTX_new") if ctx.zero?
+
         begin
-          gen_time = instance_variable_get(:@gen_time)
-          raise Ossl.error(TimestampError, "@gen_time must be a Time.") unless gen_time.instance_of?(Time)
-
-          seconds = [Ossl.long(gen_time.to_i)].pack("q")
-          serial_number = instance_variable_get(:@serial_number)
-          raise Ossl.error(TimestampError, "@serial_number must be set.") if serial_number.nil?
-
-          Lib.write(Native.address(serial_holder), [Ossl.num_to_asn1integer(serial_number)].pack("J"))
-          def_policy_id = instance_variable_get(:@default_policy_id)
-          request_policy = Lib.TS_REQ_get_policy_id(req)
-          raise Ossl.error(TimestampError, "No policy id in the request and no default policy set") if def_policy_id.nil? && request_policy.zero?
-
-          def_policy_id_obj = Ossl.to_asn1obj(def_policy_id) if !def_policy_id.nil? && request_policy.zero?
-          ctx = Lib.TS_RESP_CTX_new
-          raise Ossl.error(TimestampError, "Memory allocation failed.") if ctx.zero?
-
-          Lib.TS_RESP_CTX_set_serial_cb(ctx, Ossl::TS_SERIAL_CB, serial_holder)
+          tsa_cert = Ossl.x509(certificate)
           raise Ossl.error(TimestampError, "Certificate does not contain the timestamping extension") if Lib.TS_RESP_CTX_set_signer_cert(ctx, tsa_cert).zero?
 
           additional_certs = instance_variable_get(:@additional_certs)
           if additional_certs.is_a?(Array)
             inter_certs = Ossl.x509_ary2sk(additional_certs)
-            Lib.TS_RESP_CTX_set_certs(ctx, inter_certs)
-            Ossl.free_x509_stack(inter_certs)
+            raise Ossl.error(TimestampError, "TS_RESP_CTX_set_certs") if Lib.TS_RESP_CTX_set_certs(ctx, inter_certs).zero?
           end
-          Lib.TS_RESP_CTX_set_signer_key(ctx, sign_key)
-          Lib.TS_RESP_CTX_set_def_policy(ctx, def_policy_id_obj) if def_policy_id_obj
-          Lib.TS_RESP_CTX_set_def_policy(ctx, request_policy) unless request_policy.zero?
+          sign_key = Ossl.private_pkey(key)
+          raise Ossl.error(TimestampError, "TS_RESP_CTX_set_signer_key") if Lib.TS_RESP_CTX_set_signer_key(ctx, sign_key).zero?
+
+          gen_time = instance_variable_get(:@gen_time)
+          raise Ossl.error(TimestampError, "@gen_time must be a Time") unless gen_time.instance_of?(Time)
+
+          seconds = [Ossl.long(gen_time.to_i)].pack("q")
           Lib.TS_RESP_CTX_set_time_cb(ctx, Ossl::TS_TIME_CB, seconds)
+
+          serial_number = instance_variable_get(:@serial_number)
+          raise Ossl.error(TimestampError, "@serial_number must be set") if serial_number.nil?
+
+          Lib.write(Native.address(serial_holder), [Ossl.num_to_asn1integer(serial_number)].pack("J"))
+          Lib.TS_RESP_CTX_set_serial_cb(ctx, Ossl::TS_SERIAL_CB, serial_holder)
+
+          req = Ossl::TS_REQUEST.fetch(request)
+          def_policy = Lib.TS_REQ_get_policy_id(req)
+          def_policy_id = instance_variable_get(:@default_policy_id)
+          if def_policy.zero?
+            raise Ossl.error(TimestampError, "No policy id in the request and no default policy set") if def_policy_id.nil?
+
+            def_policy = def_policy_id_obj = Ossl.to_asn1obj(def_policy_id)
+          end
+          raise Ossl.error(TimestampError, "TS_RESP_CTX_set_def_policy") if Lib.TS_RESP_CTX_set_def_policy(ctx, def_policy).zero?
+
           allowed_digests = instance_variable_get(:@allowed_digests)
           holders = []
           if allowed_digests.is_a?(Array)
             allowed_digests.each do |digest|
               md, holder = Ossl.fetch_md(digest)
               holders << holder
-              return nil if Lib.TS_RESP_CTX_add_md(ctx, md).zero?
+              raise Ossl.error(TimestampError, "TS_RESP_CTX_add_md") if Lib.TS_RESP_CTX_add_md(ctx, md).zero?
             end
           end
+
           str = Ossl.to_der(request)
           req_bio, _bytes = Ossl.obj2bio(str)
           response = Lib.TS_RESP_create_response(ctx, req_bio)
           Lib.BIO_free(req_bio)
           raise Ossl.error(TimestampError, "Error during response generation") if response.zero?
 
+          tsresp = Ossl::TS_RESPONSE.wrap(Response, response)
           Ossl.clear_error
-          Ossl::TS_RESPONSE.set(tsresp, response)
           tsresp
         ensure
           Lib.ASN1_INTEGER_free(Lib.pointer_at(serial_holder))
           Lib.ASN1_OBJECT_free(def_policy_id_obj) if def_policy_id_obj
-          Lib.TS_RESP_CTX_free(ctx) if ctx
+          Lib.TS_RESP_CTX_free(ctx)
+          Ossl.free_x509_stack(inter_certs)
         end
       end
     end

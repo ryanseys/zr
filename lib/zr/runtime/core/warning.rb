@@ -64,6 +64,15 @@ module Warning
     emit("#{Primitive.zr_warn_position}warning: #{message}\n", :deprecated)
   end
 
+  # rb_warn_to_remove: a method that the next ruby does not have. It warns
+  # whatever the categories say, and only `-W0` stops it.
+  def self.to_remove(message)
+    Primitive.attr! :hidden
+    return nil if $VERBOSE.nil?
+
+    warn("#{Primitive.zr_warn_position}warning: #{message}\n")
+  end
+
   # The same entry point for a feature that ruby calls experimental. The
   # notice gives the line that reached it, as ruby's does.
   def self.experimental(message)

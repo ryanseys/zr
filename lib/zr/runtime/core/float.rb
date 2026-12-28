@@ -216,8 +216,7 @@ module Math
 
   # rb_math_log, as clang builds it on arm64: the doublings of a wide
   # Bignum join through a fused multiply-add, and a base divides the
-  # base-2 logarithms. The difference of the two counts of doublings is
-  # a size_t, so it wraps when the base is the wider one.
+  # base-2 logarithms, each with its doublings.
   def log(x, base = (plain = true; nil))
     x, bits = split(x)
     x = check(x)
@@ -235,10 +234,7 @@ module Math
     return base == 0.0 ? Float::NAN : -Float::INFINITY if x == 0.0
     return -0.0 if base == 0.0
 
-    log2_base = Primitive.zr_math_call(13, base, 0.0)
-    wide = bits - base_bits
-    wide += 1 << 64 if wide < 0
-    (Primitive.zr_math_call(13, x, 0.0) / log2_base) + (INT_TO_F.bind_call(wide) / log2_base)
+    (Primitive.zr_math_call(13, x, 0.0) + INT_TO_F.bind_call(bits)) / (Primitive.zr_math_call(13, base, 0.0) + INT_TO_F.bind_call(base_bits))
   end
 
   def log2(x)

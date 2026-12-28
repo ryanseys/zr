@@ -69,6 +69,14 @@ class IO
   # Both ends are instances of the class it is called on, as rb_io_s_pipe
   # makes them.
   def self.pipe(external = nil, internal = nil, **options)
+    # rb_io_extract_encoding_option gives the read end's encodings too.
+    unless options.empty? || (named = c_encoding_option(options)).nil?
+      raise ArgumentError, +"encoding specified twice" unless external.nil?
+
+      first, second = named
+      external, internal = second ? [second, first] : [first || Encoding.default_external] * 2
+      options = options.except(:encoding, :external_encoding, :internal_encoding)
+    end
     # rb_class_new_instance: the class allocates and its initialize runs; a
     # `new` that the program wrote is not called.
     reader, writer = pipe_ends.map.with_index { |fd, i| allocate.tap { |io| io.send(:initialize, fd, i.zero? ? +"r" : +"w") } }
@@ -630,16 +638,14 @@ class IO
     raise NoMemoryError, +"failed to allocate memory" if length > ROOM_AT_MOST || !Primitive.zr_memory_for_p(length)
   end
 
-  # rb_time_interval: a wait is a number of seconds, and anything else
-  # refuses under its own name. A nil waits for good.
+  # rb_time_interval: a wait as a number of seconds, to the nanosecond. A
+  # nil waits for good.
   def self.time_interval(value)
     Primitive.attr! :hidden
     return nil if value.nil?
-    raise TypeError, cant_convert(value, "time interval") unless value.is_a?(Numeric)
-    raise ArgumentError, +"time interval must not be negative" if value.negative?
-    raise RangeError, +"NaN out of Time range" if value.is_a?(Float) && value.nan?
 
-    value
+    seconds, nanoseconds = Time.send(:timespec, value, true)
+    nanoseconds.zero? ? seconds : seconds + nanoseconds / 1e9
   end
 
   # select(2) over three lists of streams: the ones that came ready, or
@@ -648,9 +654,8 @@ class IO
     scheduler = Fiber.current_scheduler
     return scheduler.io_select(readers, writers, priority, timeout) if scheduler.respond_to?(:io_select)
 
-    timeout = time_interval(timeout)
     # An infinite timeout waits as none does.
-    timeout = nil if timeout == Float::INFINITY
+    timeout = timeout.is_a?(Float) && timeout == Float::INFINITY ? nil : time_interval(timeout)
     rows = []
     select_rows(rows, readers, POLL_IN)
     select_rows(rows, writers, POLL_OUT)
@@ -1049,7 +1054,9 @@ class IO
     clear_buffer
     @wbuf = +"".b
     @eof = false
-    strip_bom if conversion[:bom] && @readable
+    # FMODE_SETENC_BY_BOM: a seek to the start reads the mark again.
+    @bom = conversion[:bom] && @readable
+    strip_bom if @bom
   end
 
   # rb_io_check_byte_readable: a stream that converts what it reads keeps
@@ -1102,7 +1109,7 @@ class IO
   end
 
   # rb_io_set_sync only sets the mode: bytes that wait in the buffer go
-  # out with the next write, or are dropped at close (finalize_flush).
+  # out with the next write or the close.
   def sync=(flag)
     check_open
     @sync = flag ? true : false
@@ -1142,7 +1149,7 @@ class IO
     # ivar has no `@` in its name.
     interrupted = interrupt_blocking
     finish_writing
-    finalize_flush
+    write_pending
     Primitive.zr_state_set(self, :closed, true)
     own_descriptor
     Thread.send(:fd_closed, @fd) if Primitive.zr_threaded
@@ -1221,7 +1228,10 @@ class IO
     end
 
     other = File.send(:path_of, other)
-    opened = File.open(other, mode || @mode, **options)
+    # A popen's two-way stream only reads itself: its write end is a
+    # stream of its own (tied_io_for_writing), which the reopen closes.
+    split = @twin && mode.nil? && options.empty?
+    opened = File.open(other, mode || (split ? "r" : @mode), **options)
     if @closed
       # A closed stream takes the new descriptor itself, as rb_sysopen
       # gives one to a stream that has none.
@@ -1233,8 +1243,13 @@ class IO
     else
       write_pending
       move_from(opened, other)
+      if @twin
+        twin = @twin
+        @twin = nil
+        Fiber.send(:offloaded) { Primitive.zr_io_close(twin) }
+      end
     end
-    adopt_mode(opened.send(:mode_state)) if mode || !options.empty?
+    adopt_mode(opened.send(:mode_state)) if split || mode || !options.empty?
     opened.close unless opened.closed?
     @path = other
     clear_buffer
@@ -1265,8 +1280,7 @@ class IO
     unless @fd == other.fileno
       dup_from(other.fileno, @path)
       if pos
-        seek(pos)
-        other.seek(pos)
+        [@fd, other.fileno].each { |fd| Primitive.zr_io_seek(fd, pos, SEEK_SET) }
       end
     end
     clear_buffer
@@ -1317,12 +1331,12 @@ class IO
   # The mode and the conversions of a stream, which a reopen copies.
   def mode_state
     Primitive.attr! :hidden
-    [@mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options]
+    [@mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom]
   end
 
   def adopt_mode(state)
     Primitive.attr! :hidden
-    @mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options = state
+    @mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom = state
     @bom_written = false
   end
 
@@ -1359,7 +1373,7 @@ class IO
     until PENDING.empty?
       io = PENDING.pop
       begin
-        io.send(:finalize_flush)
+        io.send(:write_pending)
       rescue SystemCallError, IOError
         # What the stream kept stays with it, and the end goes on.
         PENDING.delete(io)
@@ -1594,20 +1608,14 @@ class IO
   # `pread` and `pwrite` leave the descriptor's own offset alone.
   # pread(2) and pwrite(2) name a file position and leave the stream's
   # own where it was, buffer included.
-  # rb_io_pread: the arguments convert first, and a length of 0 returns
-  # the buffer as it is, or an empty String, before the IO is checked.
-  # rb_io_pread: a negative length makes no new buffer, and pread(2)
-  # refuses it for a buffer that was given.
+  # rb_io_pread: the arguments convert first, then the IO is checked, and
+  # a length of 0 reads nothing.
   def pread(length, offset, buffer = nil)
-    length = size_length(length)
+    length = read_length(length)
     offset = Primitive.zr_index_operand_m(offset)
-    raise ArgumentError, +"negative string size (or size too big)" if length.negative? && buffer.nil?
-
     buffer = read_buffer(buffer)
-    return buffer || +"".b if length.zero?
-
     check_readable
-    raise SystemCallError.new(label, Errno::EINVAL::Errno, +"rb_io_pread") if length.negative?
+    return buffer ? buffer.clear : +"".b if length.zero?
 
     IO.send(:room_for!, length)
     text = if (scheduler = IO.send(:scheduler_taking, :io_pread))
@@ -2127,19 +2135,14 @@ class IO
   # These three all read what is there and fill a buffer when one is
   # given; the end of the stream is an error, not a nil.
   # rb_io_sysread: one read(2) of the descriptor, past the buffer, which
-  # must be empty. A negative length makes no new buffer, and read(2)
-  # refuses it for a buffer that was given.
+  # must be empty.
   def sysread(length, buffer = nil)
-    length = Primitive.zr_index_operand_m(length)
-    raise ArgumentError, +"negative string size (or size too big)" if length < 0 && buffer.nil?
-
+    length = read_length(length)
     buffer = read_buffer(buffer)
-    return buffer || +"".b if length.zero?
-
     check_readable
     check_byte_readable
     raise IOError, +"sysread for buffered IO" unless @buffer.empty?
-    raise SystemCallError.new(@name || @path, Errno::EINVAL::Errno, +"rb_io_sysread") if length < 0
+    return buffer ? buffer.clear : +"".b if length.zero?
 
     IO.send(:room_for!, length)
     # A scheduler's io_read answers once: rb_io_sysread fails on its
@@ -2169,9 +2172,9 @@ class IO
   # own parameters, under CRuby's names.
   def read_nonblock(len, buf = nil, exception: true)
     Primitive.attr! :ruby
+    exception = exception_flag(exception)
     len = read_length(len)
     buf = read_buffer(buf)
-    exception = exception_flag(exception)
     check_readable
     check_byte_readable
     set_nonblock(true) unless nonblock_flag?
@@ -2478,26 +2481,39 @@ class IO
     offset = IO.send(:offset_of, offset)
     check_open
     write_pending
-    whence = IO.send(:whence_of, whence)
-    offset -= @buffer.bytesize if whence == SEEK_CUR
-    clear_buffer
-    @eof = false
-    result = Primitive.zr_io_seek(@fd, offset, whence)
-    raise SystemCallError.new(label, -result, +"rb_io_seek") if result < 0
-
+    set_position(offset, IO.send(:whence_of, whence))
     0
   end
 
   def pos=(offset)
-    seek(offset)
-    offset
+    offset = IO.send(:offset_of, offset)
+    check_open
+    write_pending
+    set_position(offset, SEEK_SET)
   end
 
   def rewind
-    seek(0)
+    check_open
+    write_pending
+    set_position(0, SEEK_SET)
     @lineno = 0
     0
   end
+
+  # io_setpos: the new position. At the start of a stream that opened
+  # with `bom|`, the byte order mark gives the encoding again.
+  def set_position(offset, whence)
+    Primitive.attr! :hidden
+    offset -= @buffer.bytesize if whence == SEEK_CUR
+    clear_buffer
+    @eof = false
+    result = Primitive.zr_io_seek(@fd, offset, whence)
+    raise SystemCallError.new(label, -result, +"io_setpos") if result < 0
+
+    strip_bom if @bom && result.zero?
+    result
+  end
+  private :set_position
 
   def to_io = self
 
@@ -2941,23 +2957,6 @@ class IO
   end
 
   # Writes out the bytes in the buffer.
-  # fptr_finalize_flush: a close writes the buffered bytes, unless the
-  # stream is synchronous. Then they are what writes made before sync, and
-  # ruby drops them, so that `sync = true` abandons them.
-  def finalize_flush
-    Primitive.attr! :hidden
-    @sync ? clear_written : write_pending
-  end
-
-  # Drops the bytes that wait to be written.
-  def clear_written
-    Primitive.attr! :hidden
-    return if @wbuf.empty?
-
-    @wbuf = +"".b
-    PENDING.delete(self)
-  end
-
   def write_pending
     Primitive.attr! :hidden
     return nil if @wbuf.empty?
@@ -3058,16 +3057,6 @@ class IO
     raise ArgumentError, "negative length #{length} given" if length < 0
 
     length
-  end
-
-  # NUM2SIZET: an Integer below 2**64, which a read then takes as a long,
-  # so one from 2**63 up is negative there.
-  def size_length(length)
-    Primitive.attr! :hidden
-    return Primitive.zr_index_operand_m(length) unless length.is_a?(Integer) && length >= 0x8000_0000_0000_0000
-    raise RangeError, +"bignum too big to convert into 'unsigned long long'" if length > 0xffff_ffff_ffff_ffff
-
-    length - 0x1_0000_0000_0000_0000
   end
 
   # io_setstrbuf: a buffer is a String that the read may change.
@@ -4067,9 +4056,6 @@ class IO
     return IO.send(:blocking_operation, self) { scheduler.io_wait(self, events, timeout) } if scheduler
 
     timeout = IO.send(:time_interval, timeout.nil? ? @timeout : timeout)
-    # rb_timeout_to_hrtime: a wait takes no infinite timeout, where select does.
-    raise RangeError, +"Inf out of Time range" if timeout == Float::INFINITY
-
     deadline = timeout && Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) + (timeout * 1e9).round
     ready = Thread.current.send(:wait_io, fileno, events, deadline, gives_way: true)
     raise SystemCallError.new(label, -ready, +"io_wait") if ready.negative?

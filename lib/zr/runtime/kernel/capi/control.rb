@@ -11,6 +11,18 @@ module Zr::Kern
   TAG_THROW = 7
   TAG_FATAL = 8
 
+  # What ruby_stack_check keeps free for a C function
+  # (STACKFRAME_FOR_CALL_CFUNC words).
+  C_STACK_ROOM = 16_384
+
+  # ruby_stack_check: whether the machine stack is close to its end. C
+  # that recurses (json's generator) asks before each step down.
+  #: () -> i32
+  def ruby_stack_check
+    here = Machine.slot(8)
+    Machine.i32(Machine.word(here) < Machine.word(Task[zr_task()].stack_limit) + C_STACK_ROOM ? 1 : 0)
+  end
+
   # rb_exc_raise: raises the exception `exc`.
   #: (value) -> void
   def rb_exc_raise(exc)

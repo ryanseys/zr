@@ -315,7 +315,8 @@ module Zr
           return nil if answer.code == 0 && File.file?(object)
           return "the compile ran past #{COMPILE_SECONDS} s" if answer.code == :timeout
 
-          answer.stderr.to_s.scrub.lines.find { |line| line.include?("error") }&.strip&.[](0, 200) || "exit #{answer.code}"
+          said = answer.stderr.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+          said.lines.find { |line| line.include?("error") }&.strip&.[](0, 200) || "exit #{answer.code}"
         end
 
         # The host ruby's flags for an extension, its headers, the file's

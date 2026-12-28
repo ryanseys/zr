@@ -19,8 +19,10 @@ module Zr::Kern
   #   and on the constant stamp. The stamp changes on each constant write,
   #   removal and flag change, each ancestor list change, and each cref that
   #   the collector frees (its address can come back as another cref). The
-  #   entry never contains an autoload, a deprecated constant, or a read
-  #   made inside a box.
+  #   entry never contains an autoload or a read made inside a box. All
+  #   reads of one path in a scope share one entry, as they share one inline
+  #   cache in CRuby, so a deprecated constant warns only at the read that
+  #   fills the entry.
   # - A `case` on class arms has a table from the subject's class to the
   #   arm that the `when` chain selected. It is keyed on the cref and on
   #   both stamps, which it reads before the chain runs. The kernel adds a
@@ -314,7 +316,7 @@ module Zr::Kern
       return SHAPE_EQ
     end
     # A refined Class#new is a send at every site (zr_class_new_refined_p).
-    if fn == Machine.addr(:zr_class_new_instance) && !zr_class_new_refined_p()
+    if (fn == Machine.addr(:zr_class_new_instance) && !zr_class_new_refined_p()) || zr_class_new_estimate_p(fn)
       return SHAPE_NEW
     end
     if fn == Machine.addr(:zr_obj_ne) || fn == Machine.addr(:zr_obj_eqq)
@@ -742,8 +744,10 @@ module Zr::Kern
         zr_call_cache_fill(cc, klass, e, Machine.id(:new), mode, 0 - 2)
       end
     end
-    # `Array.new` and `String.new` have their own method entries
-    # (zr_class_s_new), so a program's backtrace includes them. A `new`
+    # `Array.new` has a method entry of its own (zr_class_s_new), so a
+    # program's backtrace includes it. `String.new` and `Hash.new` have
+    # theirs too, and opt_new runs them in place as it does `Class#new`
+    # (zr_class_new_estimate_p). A `new`
     # with a block is a call of `Class#new` with a frame, because opt_new
     # applies only without a block. A `new` from the core library is like
     # C's rb_ary_new or rb_class_new_instance, with no frame, so it always
@@ -751,8 +755,9 @@ module Zr::Kern
     core = (mode & SEND_CORE) != 0
     # A refinement of Class#new, in use or not, makes the program's `new`
     # a send, as in CRuby (zr_class_new_refined_p).
-    plain = e != 0 && (blk == QNIL || core) && (core || !zr_class_new_refined_p()) &&
-            (MEntry[e].fn == Machine.addr(:zr_class_new_instance) || (core && MEntry[e].fn == Machine.addr(:zr_class_s_new)))
+    plain = e != 0 && (blk == QNIL || core) &&
+            ((MEntry[e].fn == Machine.addr(:zr_class_new_instance) && (core || !zr_class_new_refined_p())) ||
+             zr_class_new_estimate_p(MEntry[e].fn) || (core && MEntry[e].fn == Machine.addr(:zr_class_s_new)))
     if !plain || MEntry[e].vis != VIS_PUBLIC
       return zr_send_cached(cc, recv, Machine.id(:new), argc, argv, blk, mode)
     end
@@ -761,21 +766,22 @@ module Zr::Kern
     # `initialize` is private, so this is an implicit send. A `new` from
     # the core library keeps SEND_CORE, so it finds the core's own method
     # entry when the program redefines it (`Array.new` in the core is
-    # rb_ary_new, which runs no program's initialize).
-    r = zr_send_cached(cc + (CallCache.size * CALL_WAYS), o, Machine.id(:initialize), argc, argv, blk, mode & (SEND_USING | SEND_CORE))
+    # rb_ary_new, which runs no program's initialize). The refinements in
+    # use at the site do not apply to it (VM_CALL_IGNORE_REFINEMENTS).
+    Task[zr_task()].refine = Machine.value(QNIL)
+    r = zr_send_cached(cc + (CallCache.size * CALL_WAYS), o, Machine.id(:initialize), argc, argv, blk, mode & SEND_CORE)
     return r if r == QUNDEF
     o
   end
 
   # Whether a cache entry can contain the value of constant entry `e`. The
-  # value must be set (not an autoload still to run), not deprecated (each
-  # read warns), and read outside a box (a box sees its own constant
+  # value must be set (not an autoload still to run), and read outside a box (a box sees its own constant
   # entries and classes). While a task reads the name's autoload file, a
   # value that the file set is that task's own, and other tasks wait for
   # the file, so no site keeps it yet.
   #: (ptr) -> bool
   def zr_const_cacheable(e)
-    CEntry[e].value != QUNDEF && CEntry[e].deprecated == 0 && zr_box_current() == QNIL && !zr_autoload_running(CEntry[e].owner, CEntry[e].id)
+    CEntry[e].value != QUNDEF && zr_box_current() == QNIL && !zr_autoload_running(CEntry[e].owner, CEntry[e].id)
   end
 
   # `stamp` is the value read before the lookup. Thus, a change that the
@@ -799,6 +805,21 @@ module Zr::Kern
     end
   end
 
+  # The value of constant entry `e`, which the cache entry then has. A
+  # deprecated constant warns first, unless the cache entry got this value
+  # since the deprecation and some other constant changed: CRuby drops an inline cache only
+  # when a constant of the same name changes.
+  #: (ptr, value, word, ptr, word) -> value
+  def zr_const_cache_read(cc, key, stamp, e, id)
+    v = CEntry[e].value
+    if CEntry[e].deprecated != 0 && (ConstCache[cc].key != key || ConstCache[cc].value != v || ConstCache[cc].stamp < CEntry[e].deprecated)
+      r = zr_const_deprecated(e, id)
+      return r if r == QUNDEF
+    end
+    zr_const_cache_fill(cc, key, stamp, v)
+    v
+  end
+
   # Reads a bare constant under `cref` at a site. Returns the same value as
   # `zr_const_get`.
   #: (ptr, value, word) -> value
@@ -812,8 +833,7 @@ module Zr::Kern
     end
     e = zr_const_row_under(cref, id)
     if e != 0 && zr_const_cacheable(e)
-      zr_const_cache_fill(cc, cref, stamp, CEntry[e].value)
-      return CEntry[e].value
+      return zr_const_cache_read(cc, cref, stamp, e, id)
     end
     zr_const_get(cref, id)
   end
@@ -854,6 +874,15 @@ module Zr::Kern
     zr_const_get_at_cached(cc, scope, id)
   end
 
+  # Reads a program's `A::Name`, where the scope is a path of constants.
+  #: (ptr, value, word) -> value
+  def zr_const_read_path_cached(cc, scope, id)
+    if (Machine.gates & GATE_RACTOR) == 0
+      return zr_const_scoped_cached(cc, scope, id, true)
+    end
+    zr_const_read_at_cached(cc, scope, id)
+  end
+
   # Checks `v`, a constant of `owner`: a ractor that did not create
   # `owner` reads it only if it is shareable. Returns `v` or undef.
   #: (value, word, value) -> value
@@ -866,9 +895,16 @@ module Zr::Kern
 
   # Reads `scope::Name` at a site. Returns the same value as
   # `zr_const_get_at`. A private constant raises each time, so its constant
-  # entry never goes into the cache entry.
+  # entry never goes into the cache entry. Neither does a deprecated one,
+  # which warns each time where the scope is not a path of constants: CRuby
+  # has no inline cache for that read.
   #: (ptr, value, word) -> value
   def zr_const_get_at_cached(cc, scope, id)
+    zr_const_scoped_cached(cc, scope, id, false)
+  end
+
+  #: (ptr, value, word, bool) -> value
+  def zr_const_scoped_cached(cc, scope, id, path)
     stamp = Machine.load64(Machine.static(:const_stamp, 8), 0)
     if ConstCache[cc].key == scope && ConstCache[cc].stamp == stamp
       if Machine.load64(Machine.static(:mcache_mode, 8), 0) == MCACHE_VERIFY
@@ -878,9 +914,8 @@ module Zr::Kern
     end
     if !zr_special_p(scope) && (zr_type(scope) == T_CLASS || zr_type(scope) == T_MODULE)
       e = zr_const_row_in(scope, id, scope != zr_global(G_OBJECT))
-      if e != 0 && CEntry[e].private == 0 && zr_const_cacheable(e)
-        zr_const_cache_fill(cc, scope, stamp, CEntry[e].value)
-        return CEntry[e].value
+      if e != 0 && CEntry[e].private == 0 && zr_const_cacheable(e) && (path || CEntry[e].deprecated == 0)
+        return zr_const_cache_read(cc, scope, stamp, e, id)
       end
     end
     zr_const_get_at(scope, id)
