@@ -41,6 +41,9 @@ can change the command line or the environment variables.
   an Array of 30-bit numbers, and the runtime's own code works on them. All
   arithmetic with long Integers is several times faster, with `**`, `pow`,
   `gcd`, `digits`, `to_s`, `to_i` and a Float operand, and uses less memory.
+- zr compiles the library files of a program at the same time on all
+  CPUs, and the functions of a large file too. The first build of a program
+  with many libraries takes less than half the time on four CPUs.
 - A method call takes less time. A call site compares one word to know
   that its method is still the right one, because a change of a method
   empties the caches. A method that calls nothing writes no frame record,

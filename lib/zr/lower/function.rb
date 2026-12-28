@@ -226,6 +226,7 @@ module Zr
               end
         @f = IR::Function.new(name, ABI.fetch(abi), "i64")
         @f.tagged = true
+        @f.once = kind != :def && kind != :block
         # The prologue (`enter`) sets the record's sizes and the IR names
         # of its values. They start here, so every instance has the same
         # ivar order, and so one shape (lib/zr/runtime/kernel/shape.rb).

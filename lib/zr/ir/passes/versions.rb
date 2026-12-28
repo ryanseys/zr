@@ -34,7 +34,9 @@ module Zr
       # a loop for the passes after this one.
       #
       # The pass reads only the code of Ruby (`Function#tagged`). There, a word
-      # that a test shows to be a pointer to a cell is one.
+      # that a test shows to be a pointer to a cell is one. Code that runs one
+      # time (`Function#once`) keeps its tests, unless it has a loop: the pass
+      # would cost more than they do.
       class Versions
         # @rbs @f: Function
         # @rbs @terms: Terms
@@ -64,6 +66,7 @@ module Zr
           return @f if !@f.tagged || @f.blocks.size < 4 || @f.blocks.size > BLOCKS
 
           @f.drop_unreachable
+          return @f if @f.once && @f.analysis.loops.empty?
           return @f unless @f.analysis.preds.fetch(@f.entry_block.name).empty?
 
           @terms = Terms.new(@f)

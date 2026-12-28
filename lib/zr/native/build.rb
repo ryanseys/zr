@@ -255,7 +255,7 @@ module Zr
         runtime.description
         runtime_object(runtime, jobs: jobs)
         runtime.release
-        Program.build(source, file, options, sources: sources) { |f, entry| assemble(f, entry, target: target) }
+        Program.build(source, file, options, jobs: jobs, sources: sources) { |f, entry| assemble(f, entry, target: target) }
       end
 
       # Prepares and assembles one function immediately after `Program.build`

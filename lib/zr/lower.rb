@@ -20,6 +20,7 @@ module Zr
     # @rbs @symbols: Machine::Symbols?
     # @rbs @fixed: Hash[String, Integer] | Hash[String?, Integer] | nil
     # @rbs @units: Cache::Unit?
+    # @rbs @unit_keys: Array[String?]?
     # @rbs @entry: String
     # @rbs @internal: bool
     # @rbs @plain_new: bool
@@ -215,6 +216,7 @@ module Zr
       @symbols = symbols
       @fixed = fixed
       @units = units
+      @unit_keys = nil
       @entry = entry
       @internal = internal
       @ext = ext
@@ -442,29 +444,63 @@ module Zr
     def run(&finish)
       finished = [] #: Array[Obj::Code]
       lower_top
+      close_pool
       finished.concat(finished_functions(&finish)) if finish
       (@program.units || []).each_with_index do |u, i|
-        enter_unit(u, i)
-        key = finish && @units&.key(u, @prefix)
-        kept = taken(key)
-        if kept
-          spent(u)
-          next finished.concat(kept)
+        unless finish
+          enter_unit(u, i)
+          next lower_body(u)
         end
 
-        from = @data.size
-        lower_body(u)
-        next unless finish
-
-        close_pool
-        made = finished_functions(&finish)
-        @units&.keep(key, made, @data[from..]) if key
+        key = unit_keys[i]
+        finished.concat(taken(key) || unit_code(u, i, key) { |functions| functions.map(&finish) })
         spent(u)
-        finished.concat(made)
       end
       leave_units
       [finish ? finished : @functions, @data]
     end
+
+    # The indexes of the units whose code no earlier build kept. `keep_unit`
+    # makes one of them for the cache, in a process of its own, and `run` then
+    # takes it from there.
+    #: () -> Array[Integer]
+    def uncached
+      units = @units or return []
+      unit_keys.each_index.select { |i| (key = unit_keys[i]) && !units.kept?(key) }
+    end
+
+    # Makes the code of the unit at `index` and keeps it in the cache, and
+    # only there. The block finishes the functions of the unit.
+    #: (Integer index) { (Array[IR::Function]) -> Array[Obj::Code] } -> void
+    def keep_unit(index, &)
+      from = @data.size
+      unit_code(@program.units[index], index, unit_keys[index], &)
+      @data.slice!(from..)
+      leave_units
+    end
+
+    # The key of each unit in the cache, or nil for one that has none.
+    #: () -> Array[String?]
+    def unit_keys
+      units = @units
+      @unit_keys ||= (@program.units || []).each_with_index.map { |u, i| units&.key(u, unit_entry(i)) }
+    end
+    private :unit_keys
+
+    # Lowers `u`, the unit at `index`, and keeps its code under `key`. The
+    # block finishes its functions. Its data goes to this build's data.
+    #: (Hir::Unit u, Integer index, String? key) { (Array[IR::Function]) -> Array[Obj::Code] } -> Array[Obj::Code]
+    def unit_code(u, index, key)
+      enter_unit(u, index)
+      from = @data.size
+      lower_body(u)
+      close_pool
+      made = yield @functions
+      @functions = []
+      @units&.keep(key, made, @data[from..]) if key
+      made
+    end
+    private :unit_code
 
     # The program's toplevel alone, as `run` lowers it first: its
     # `[functions, data]`. With `lower_unit`, a caller can lower the units

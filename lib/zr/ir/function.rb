@@ -114,6 +114,9 @@ module Zr
       # Whether this is the code of Ruby, whose operators test the tag and the
       # class of each operand. A function of the kernel has words and pointers.
       attr_accessor :tagged #: bool
+      # Whether the program runs the function one time: a file's toplevel, or
+      # a class body. Only a loop in it is worth work on its speed.
+      attr_accessor :once #: bool
 
       # `params`/`ret`: IR types. The entry block takes the parameters
       # as v0..vN-1. A `ret` of nil returns nothing.
@@ -704,6 +707,7 @@ module Zr
         @args = []
         @record = nil
         @tagged = false
+        @once = false
         @analysis = nil
       end
 

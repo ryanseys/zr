@@ -19,7 +19,7 @@ module Zr
     # a new field cannot be left out of the key.
     module Fingerprint
       FIELDS = {
-        Function => %i[@name @params @ret_type @args @slots @globals @sigs @callees @blocks @entry_block @record @tagged],
+        Function => %i[@name @params @ret_type @args @slots @globals @sigs @callees @blocks @entry_block @record @tagged @once],
         Block => %i[@name @params @insts @cold @aside @rejoined],
         Inst => %i[@op @type @args @results @cond @offset @targets @callee @flags @region]
       }.freeze
@@ -44,7 +44,7 @@ module Zr
         function.callees.each do |c|
           out << "c#{c.fn},#{c.symbol},#{c.sig},#{c.colocated},#{c.from},#{c.effects},#{defined.include?(c.symbol)};"
         end
-        out << "\n#{function.entry_block.name}#{" t" if function.tagged}\n"
+        out << "\n#{function.entry_block.name}#{" t" if function.tagged}#{" 1" if function.once}\n"
         if (r = function.record)
           out << "r#{r.slot},#{r.values},#{r.live},#{r.sees},#{r.shared.join("/")},#{r.written.join("/")},#{r.held.join("/")}," \
                  "#{r.named},#{r.relinks.join("/")}\n"

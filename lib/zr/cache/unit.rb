@@ -77,6 +77,10 @@ module Zr
         Store.key(@stamp, prefix, unit.file, *Unit.parts(unit) { |reached| entry(reached) })
       end
 
+      # Whether an earlier build left code under `key`.
+      #: (String key) -> bool
+      def kept?(key) = File.exist?(Store.path(:unit, key))
+
       # `[functions, data]` an earlier build left under `key`, or nil.
       # (Marshal gives the value, so its type is not checked.)
       #: (String key) -> untyped
