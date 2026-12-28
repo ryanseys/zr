@@ -111,14 +111,12 @@ module Zr
             @seen = {}
           end
 
-          # A copy has the same facts, for one side of a branch.
-          #: (Facts other) -> void
-          def initialize_copy(other)
-            super
-            @values = @values.dup
-            @words = @words.dup
-            @now = @now.dup
-            @seen = {}
+          # The same facts again, for one side of a branch.
+          #: () -> Facts
+          def copy
+            facts = Facts.new(@terms, @values.dup, @words.dup, written: @written, shown: @shown)
+            facts.now.update(@now)
+            facts
           end
 
           # Moves what is known of each loaded value from its word to the

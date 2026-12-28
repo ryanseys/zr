@@ -149,7 +149,7 @@ module Zr
           end
           single = {} #: Hash[String, bool]
           if blocks.size > 1
-            @walk.run(blocks, [[name, :fast, start.dup]], single) { |_, _, _| nil }
+            @walk.run(blocks, [[name, :fast, start.copy]], single) { |_, _, _| nil }
             single = meeting(blocks)
           end
           @walk.run(blocks, [[name, :fast, start]], single) { |from, k, facts| leave(from, k, facts) }

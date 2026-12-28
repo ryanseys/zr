@@ -37,9 +37,10 @@ module Zr
           # tests. `facts`: what they show.
           # @rbs skip
           Guarded = Data.define(:enter, :back, :facts)
-          # What the search found for the loop `loop`.
+          # What the search found for the loop that starts at the block
+          # `header`.
           # @rbs skip
-          Plan = Struct.new(:loop, :facts, :loads)
+          Plan = Struct.new(:header, :facts, :loads)
 
           # A loop with more instructions on its fast ways gets no version.
           MOST = 1500
@@ -79,7 +80,7 @@ module Zr
             return {} if plans.empty?
 
             preds = @f.analysis.preds
-            guarded = plans.to_h { |plan| [plan.loop.header, write(plan, preds.fetch(plan.loop.header).uniq)] }
+            guarded = plans.to_h { |plan| [plan.header, write(plan, preds.fetch(plan.header).uniq)] }
             @f.changed!(:cfg)
             guarded
           end
@@ -103,7 +104,7 @@ module Zr
             shown.list.each { |t, _, _, name| asked[t] = true if @walk.gains.key?(name) }
             facts = steady(l, body, facts.select { |t, _| asked.key?(t) }) or return
             blocks = body.select { |b| @walk.gains.key?(b.name) }
-            Plan.new(l, facts, early(l, blocks, facts)) if pays?(blocks)
+            Plan.new(l.header, facts, early(l, blocks, facts)) if pays?(blocks)
           end
 
           # Whether the compares that the iterations no longer do are worth the
@@ -299,7 +300,7 @@ module Zr
           # header there.
           #: (Plan plan, Array[String] preds) -> Guarded
           def write(plan, preds)
-            header = @f.block_named(plan.loop.header)
+            header = @f.block_named(plan.header)
             first = @f.unplaced_block
             enter = @f.unplaced_block
             leave = @f.unplaced_block

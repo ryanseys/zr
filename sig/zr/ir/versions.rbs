@@ -18,11 +18,11 @@ module Zr
           end
 
           class Plan < Struct[untyped]
-            attr_accessor loop: Analysis::Loop
+            attr_accessor header: String
             attr_accessor facts: Hash[Integer, fact]
             attr_accessor loads: Array[untyped]
 
-            def self.new: (Analysis::Loop loop, Hash[Integer, fact] facts, Array[untyped] loads) -> instance
+            def self.new: (String header, Hash[Integer, fact] facts, Array[untyped] loads) -> instance
           end
         end
       end

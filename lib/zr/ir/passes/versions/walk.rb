@@ -174,7 +174,7 @@ module Zr
           #: (Version version, Facts here, Inst last) -> Array[Facts?]
           def ways(version, here, last)
             return [here] if last.targets.size == 1
-            return last.targets.map { here.dup } unless last.op == :brif
+            return last.targets.map { here.copy } unless last.op == :brif
 
             condition = simpler(here, last.args[0])
             version.condition = condition unless condition == last.args[0]
@@ -183,7 +183,7 @@ module Zr
             when true then [here, nil]
             when false then [nil, here]
             else
-              other = here.dup
+              other = here.copy
               [here, other].each_with_index do |side, k|
                 side.shown = nil if version.kind == :general || @slow[version.block.name]&.[](k) || !@inside.key?(last.targets[k][0])
                 side.learn(t, k.zero?)
