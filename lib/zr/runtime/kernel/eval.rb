@@ -2,8 +2,8 @@
 # `Class.new { }`, and the methods that `define_method` makes from a
 # block.
 #
-# The kernel copies the block's Proc with the new self and pushes a cref
-# for the eval. A `def` in the block defines its method on that cref.
+# The kernel runs an image of the block's Proc with the new self, and pushes
+# a cref for the eval. A `def` in the block defines its method on that cref.
 # Constant and class variable lookups also go through it (see RCref).
 
 module Zr::Kern
@@ -14,16 +14,35 @@ module Zr::Kern
   # entry makes one time and keeps (`zr_bmethod_cref`).
   KIND_BMETHOD = 8
 
-  #: (value, value, value) -> value
-  def zr_proc_under(p, self_, cref)
-    blk = zr_block_proc(RProc[p].blk)
-    copy = zr_alloc(T_PROC, zr_global(G_PROC), RProc.size)
-    zr_memcpy(Machine.ptr(copy) + RBasic.size, Machine.ptr(p) + RBasic.size, RProc.size - RBasic.size)
-    RProc[copy].blk = blk
-    RProc[copy].self = self_
-    RProc[copy].cref = cref
-    copy
+  # Makes `p`, which has room for an RProc in the frame of a kernel
+  # function, the image of a Proc with the code and the scope of `from`
+  # (FL_STACK). A keeper copies the image to a cell (zr_block_proc). The
+  # copy is field by field: a libc call costs more.
+  #: (value, value) -> void
+  def zr_proc_image(p, from)
+    RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
+    RBasic[p].klass = RBasic[from].klass
+    RProc[p].fn = RProc[from].fn
+    RProc[p].meta = RProc[from].meta
+    RProc[p].env = RProc[from].env
+    RProc[p].self = RProc[from].self
+    RProc[p].cref = RProc[from].cref
+    RProc[p].blk = RProc[from].blk
+    RProc[p].home = RProc[from].home
+    RProc[p].serial = RProc[from].serial
+    RProc[p].site = RProc[from].site
+    RProc[p].ret_home = RProc[from].ret_home
+    RProc[p].ret_serial = RProc[from].ret_serial
+    RProc[p].spread = RProc[from].spread
+    RProc[p].lambda = RProc[from].lambda
+    RProc[p].passed = RProc[from].passed
+    # A body that a refined Proc made runs with the refinements it inherits.
+    if RProc[from].fn == Machine.addr(:zr_refined_block)
+      RProc[p].refined = RProc[from].refined
+    end
   end
+
+  inline :zr_proc_image
 
   # Runs the block with `self_` as self and `klass` as the definee.
   #: (value, value, value, word, ptr) -> value
@@ -46,7 +65,11 @@ module Zr::Kern
     if zr_singleton_refused_p(self_)
       RCref[c].eval = EVAL_NO_DEF
     end
-    p = zr_proc_under(blk, self_, c)
+    d = Machine.slot(RProc.size)
+    p = Machine.value(d)
+    zr_proc_image(p, blk)
+    RProc[p].self = self_
+    RProc[p].cref = c
     Block.call(RProc[p].fn, p, argc, argv, Machine.value(QNIL))
   end
 
@@ -388,25 +411,9 @@ module Zr::Kern
       # The Proc of a Symbol or a Method uses only its arguments.
       return Block.call(RProc[body].fn, body, argc, argv, blk)
     end
-    # The copy is field by field: a libc call costs more.
     d = Machine.slot(RProc.size)
     p = Machine.value(d)
-    RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
-    RBasic[p].klass = RBasic[body].klass
-    RProc[p].fn = RProc[body].fn
-    RProc[p].meta = RProc[body].meta
-    RProc[p].env = RProc[body].env
-    RProc[p].blk = RProc[body].blk
-    RProc[p].serial = RProc[body].serial
-    RProc[p].site = RProc[body].site
-    RProc[p].ret_home = RProc[body].ret_home
-    RProc[p].ret_serial = RProc[body].ret_serial
-    RProc[p].spread = RProc[body].spread
-    RProc[p].passed = RProc[body].passed
-    # A body that a refined Proc made runs with the refinements it inherits.
-    if RProc[body].fn == Machine.addr(:zr_refined_block)
-      RProc[p].refined = RProc[body].refined
-    end
+    zr_proc_image(p, body)
     RProc[p].self = recv
     if found != QNIL && !zr_special_p(found)
       RBasic[p].flags = RBasic[p].flags | FL_BMETHOD_RUN

@@ -2223,10 +2223,12 @@ module Zr::Kern
     out = zr_ary_new(n)
     i = 0
     while i < n
-      at = GcProfile[pr].max != 0 && n == GcProfile[pr].max ? (GcProfile[pr].head + i) % n : i
-      row = GcProfile[pr].rows + (at * PROFILE_ROW * 8)
       fields = zr_ary_new(PROFILE_ROW)
       zr_ary_push(out, fields)
+      # Only now, because the collection that an allocation starts can move
+      # the rows.
+      at = GcProfile[pr].max != 0 && n == GcProfile[pr].max ? (GcProfile[pr].head + i) % n : i
+      row = GcProfile[pr].rows + (at * PROFILE_ROW * 8)
       j = 0
       while j < PROFILE_ROW
         zr_ary_push(fields, zr_fix(Machine.load64(row + (j * 8), 0)))

@@ -31,6 +31,11 @@ can change the command line or the environment variables.
 - `defined?(x)` returns a US-ASCII String, as in ruby, and `-"text"`
   returns a String of the literal's own encoding when another String with
   the same bytes came first.
+- A program could crash in the collector some time after a call of
+  `instance_exec`, `instance_eval` or `class_eval` whose block ran for
+  more than two collections.
+- `GC::Profiler.raw_data` could give wrong rows, or crash, when a
+  collection ran while it made them.
 
 ## [0.1.0] - 2026-10-20
 
