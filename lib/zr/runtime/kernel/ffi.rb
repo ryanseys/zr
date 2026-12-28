@@ -80,16 +80,19 @@ module Zr::Kern
   end
 
   # libffi's function `name`, kept in `cell`. Where libffi does not open
-  # (a static musl binary has no dynamic loader), it raises LoadError with
-  # dlerror's text, before a call could jump to address 0.
+  # (a static musl binary has no dynamic loader), it is null, and the
+  # task's pending unwind is a LoadError with dlerror's text: the caller
+  # returns undef before it could jump to address 0.
   #: (ptr, ptr) -> ptr
   def zr_ffi_fn(cell, name)
     if Machine.load64(cell, 0) == 0
       image = zr_ffi_image()
-      if Machine.word(image) == 0
+      if Machine.word(image) != 0
+        Machine.store64(cell, 0, Machine.word(Libc.dlsym(image, name)))
+      end
+      if Machine.load64(cell, 0) == 0
         zr_raise(zr_exc_new_str(zr_core_class(Machine.id(:LoadError)), zr_ffi_dlerror()))
       end
-      Machine.store64(cell, 0, Machine.word(Libc.dlsym(image, name)))
     end
     Machine.ptr(Machine.load64(cell, 0))
   end
@@ -258,9 +261,15 @@ module Zr::Kern
   def zr_ffi_prep(cif, abi, nfixed, nargs, rtype, atypes)
     if zr_fix2long(nfixed) < 0
       plain = zr_ffi_fn(Machine.static(:ffi_prep_cif_fn, 8), Machine.bytes("ffi_prep_cif\0"))
+      if Machine.word(plain) == 0
+        return Machine.value(QUNDEF)
+      end
       return zr_fix(Machine.sword(FfiPrepCif.call(plain, zr_ffi_ptr(cif), Machine.i32(zr_fix2long(abi)), Machine.i32(zr_fix2long(nargs)), zr_ffi_ptr(rtype), zr_ffi_ptr(atypes))))
     end
     fn = zr_ffi_fn(Machine.static(:ffi_prep_cif_var_fn, 8), Machine.bytes("ffi_prep_cif_var\0"))
+    if Machine.word(fn) == 0
+      return Machine.value(QUNDEF)
+    end
     zr_fix(Machine.sword(FfiPrepCifVar.call(fn, zr_ffi_ptr(cif), Machine.i32(zr_fix2long(abi)), Machine.i32(zr_fix2long(nfixed)), Machine.i32(zr_fix2long(nargs)), zr_ffi_ptr(rtype), zr_ffi_ptr(atypes))))
   end
 
@@ -277,8 +286,11 @@ module Zr::Kern
   # back (zr_ffi_closure_run).
   #: (value, value, value, value, value) -> value
   def zr_ffi_call(cif, fn, rvalue, avalues, blocking)
-    outer = zr_ffi_unwind_keep()
     call = zr_ffi_fn(Machine.static(:ffi_call_fn, 8), Machine.bytes("ffi_call\0"))
+    if Machine.word(call) == 0
+      return Machine.value(QUNDEF)
+    end
+    outer = zr_ffi_unwind_keep()
     words = Machine.slot(64)
     Machine.store64(words, 0, Machine.word(zr_ffi_ptr(cif)))
     Machine.store64(words, 8, Machine.word(zr_ffi_ptr(fn)))
@@ -412,11 +424,14 @@ module Zr::Kern
   def zr_ffi_closure(cif, id)
     code = Machine.slot(8)
     alloc = zr_ffi_fn(Machine.static(:ffi_closure_alloc_fn, 8), Machine.bytes("ffi_closure_alloc\0"))
+    prep = zr_ffi_fn(Machine.static(:ffi_prep_closure_loc_fn, 8), Machine.bytes("ffi_prep_closure_loc\0"))
+    if Machine.word(alloc) == 0 || Machine.word(prep) == 0
+      return Machine.value(QUNDEF)
+    end
     closure = FfiClosureAlloc.call(alloc, FFI_CLOSURE_SIZE, code)
     if Machine.word(closure) == 0
       return Machine.value(QNIL)
     end
-    prep = zr_ffi_fn(Machine.static(:ffi_prep_closure_loc_fn, 8), Machine.bytes("ffi_prep_closure_loc\0"))
     status = FfiPrepClosureLoc.call(prep, closure, zr_ffi_ptr(cif), Machine.addr(:zr_ffi_closure_run), Machine.ptr(zr_fix2long(id)), Machine.ptr(Machine.load64(code, 0)))
     out = zr_ary_new(3)
     zr_ary_push(out, zr_ffi_addr(closure))
@@ -428,6 +443,9 @@ module Zr::Kern
   #: (value) -> value
   def zr_ffi_closure_free(closure)
     free_fn = zr_ffi_fn(Machine.static(:ffi_closure_free_fn, 8), Machine.bytes("ffi_closure_free\0"))
+    if Machine.word(free_fn) == 0
+      return Machine.value(QUNDEF)
+    end
     FfiClosureFree.call(free_fn, zr_ffi_ptr(closure))
     Machine.value(QNIL)
   end

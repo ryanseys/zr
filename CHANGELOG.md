@@ -50,6 +50,8 @@ can change the command line or the environment variables.
   the host's own format on Linux; `attach_variable`'s writer works;
   `FFI::Platform::GNU_LIBC` and `RTLD_DEEPBIND` are glibc's; and
   the collector frees the closure of a `FFI::Function` that nothing uses.
+- A static musl binary, which has no dynamic loader to open libffi with,
+  raises LoadError at its first ffi function. It crashed.
 - A thread that waits for the GVL after C gets it when another thread
   gives it away with nothing to run.
 - `Thread#status` is `"sleep"` and `Thread#stop?` is true while the thread
