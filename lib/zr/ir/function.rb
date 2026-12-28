@@ -49,13 +49,14 @@ module Zr
       # A block that runs rarely (a slow path: a miss, an overflow, a
       # poll that fired). The backend puts it after the other blocks, so
       # the common path falls through and fetches no taken branch.
-      attr_accessor :cold #: bool?
+      attr_accessor :cold #: bool
 
       #: (String name, Array[[String, String]] params) -> void
       def initialize(name, params)
         @name = name
         @params = params
         @insts = []
+        @cold = false
       end
 
       #: () -> bool

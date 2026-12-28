@@ -2,7 +2,7 @@
 
 require_relative "analysis"
 require_relative "function"
-require_relative "record"
+require_relative "record_words"
 require_relative "types"
 
 module Zr

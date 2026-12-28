@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../record"
+require_relative "../record_words"
 require_relative "../variables"
 
 module Zr

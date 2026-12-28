@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../../ir/record"
+require_relative "../../ir/record_words"
 
 module Zr
   module Backend
