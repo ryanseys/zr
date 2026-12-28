@@ -153,6 +153,15 @@ module Zr
           break_cycle(pending) until pending.empty?
         end
 
+        # Whether `parallel_copy` of these is no instruction.
+        #: (Array[[String, String]] params, Array[String] srcs) -> bool
+        def in_place?(params, srcs)
+          params.each_with_index.all? do |(d, _), n|
+            s = srcs[n]
+            place(d) == place(s) && type_of(d) == type_of(s)
+          end
+        end
+
         # Emits every copy whose destination no pending copy reads, then
         # every copy that this frees, until only cycles are left.
         # @rbs pending: Hash[Native::register | Integer | String, [String, String]]

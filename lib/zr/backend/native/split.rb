@@ -80,7 +80,7 @@ module Zr
         # `inst` makes it, and `uses` are the instructions that read it.
         # `word` is the offset of a word of the record that holds the value
         # there, or nil.
-        # @rbs skip -- in sig/zr/backend/native/split.rbs
+        # @rbs skip -- in sig/zr/backend/native/regalloc.rbs
         Site = Struct.new(:block, :before, :uses, :word, :inst)
 
         # The instructions that give the same address each time.
@@ -166,10 +166,10 @@ module Zr
 
           @f.blocks.each do |b|
             into = [] #: Array[String]
-            l = @frequency.loop_of(b.name)
-            while l && still.fetch(l.header) && open.fetch(l.header)
-              into << (up = idom.fetch(l.header)) #: String
-              l = @frequency.loop_of(up)
+            up = b.name
+            while (l = @frequency.loop_of(up)) && still.fetch(l.header) && open.fetch(l.header)
+              up = idom[l.header] || break
+              into << up
             end
             @lifts[b.name] = into unless into.empty?
           end
@@ -191,7 +191,7 @@ module Zr
             # A back edge of a loop with no call.
             next true if still.key?(name) && analysis.dominates?(name, p)
 
-            p = idom[p] while p != stop && quiet[p]
+            p = idom[p] || break while p != stop && quiet[p]
             p == stop
           end
         end
@@ -357,9 +357,10 @@ module Zr
 
             block = before
             at = nil
-            marks = @homes ? @homes.leave(before) : 0
+            marks = @homes&.leave(before) || 0
           end
-          site = Site.new(block, at, [])
+          uses = [] #: Array[IR::Inst]
+          site = Site.new(block, at, uses)
           if (made = t.made)
             i = IR::Inst.new(made.op, type: made.type, args: made.args.dup, offset: made.offset, flags: made.flags, region: made.region)
             i.args.each { |a| (o = @tracks[a] || again(a)) && find(o, block, at, region, marks).uses << i if IR.value?(a) }
@@ -404,7 +405,9 @@ module Zr
             cells = grid.cells(live.fetch(t.name))
             first = mates[t.name]&.filter_map { |m| at[m] }&.first
             r = first if first && Grid.free?(taken.fetch(first), cells)
-            r ||= taken.index { |words| Grid.free?(words, cells) } or next
+            r = taken.index { |words| Grid.free?(words, cells) } if r.nil?
+            next if r.nil?
+
             Grid.take(taken.fetch(r), cells)
             members.fetch(r) << t
             at[t.name] = r
@@ -423,7 +426,8 @@ module Zr
           while k < @reads.size
             if (blocks, points = reads[@reads[k]])
               b = walk.order.fetch(@reads[k + 1])
-              point = (2 * @reads[k + 3]) + 1
+              n = @reads[k + 3] #: Integer
+              point = (2 * n) + 1
               if blocks.last == b
                 points[-1] = point
               else
@@ -434,10 +438,10 @@ module Zr
             k += 5
           end
           loaded.to_h do |t|
-            blocks, points = reads.fetch(t.name)
-            home = @f.blocks.fetch(walk.order.fetch(t.home))
-            at = home.insts.index { |i| i.results.include?(t.name) }
-            [t.name, walk.pieces(walk.order.fetch(t.home), at ? (2 * at) + 2 : 0, blocks, points)]
+            home = walk.order.fetch(t.home)
+            at = @f.blocks.fetch(home).insts.index { |i| i.results.include?(t.name) }
+            read_in, read_at = reads.fetch(t.name)
+            [t.name, walk.pieces(home, at ? (2 * at) + 2 : 0, read_in, read_at)]
           end
         end
 

@@ -40,7 +40,7 @@ module Zr
         # the block, the instruction that the new one goes before, and the
         # instruction that reads the value: the two are different for a read
         # by a new instruction. An operand that reads the value is one read.
-        # @rbs skip -- in sig/zr/backend/native/sink.rbs
+        # @rbs skip -- in sig/zr/backend/native/regalloc.rbs
         Value = Struct.new(:inst, :block, :reads)
 
         # The instructions that give the same value at each place that their
@@ -59,7 +59,8 @@ module Zr
           @f = f
           @frequency = frequency
           @added = {}
-          @gone = {}.compare_by_identity
+          @gone = {} #: Hash[IR::Inst, String]
+                  .compare_by_identity
         end
 
         #: () -> IR::Function
@@ -84,7 +85,8 @@ module Zr
           @values = {}
           @constants = {}
           @symbols = {}
-          @block_of = {}.compare_by_identity
+          @block_of = {} #: Hash[IR::Inst, String]
+                      .compare_by_identity
           @f.analysis.rpo.each do |b|
             name = b.name
             before = nil #: IR::Inst?
@@ -199,13 +201,23 @@ module Zr
             read_more(a)
             (value = @values[a]) && found(value, name, at, made)
           end
-          into = ((@added[name] ||= {}.compare_by_identity)[at] ||= [])
+          into = added(name)[at] ||= []
           if branch?(readers.fetch(0), v) && comparison?(i)
             into.insert(into.index(readers[0]) || into.size, made)
           else
             into.unshift(made)
           end
           readers.each { |reader| read_instead(reader, v, copy) }
+        end
+
+        # The new instructions of the block `name`, each group with the
+        # instruction that it goes before.
+        #: (String name) -> Hash[IR::Inst, Array[IR::Inst]]
+        def added(name)
+          @added[name] ||= begin
+            groups = {} #: Hash[IR::Inst, Array[IR::Inst]]
+            groups.compare_by_identity
+          end
         end
 
         # Puts the new instructions in their places, and takes out the ones

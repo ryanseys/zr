@@ -1,10 +1,22 @@
 # The instructions that lib/zr/backend/x86_64/assembler.rb defines from
 # its tables (`ALU`, `SHIFTS`, `BIT_TESTS`, `SSE`) with `define_method`,
-# which inline RBS cannot see.
+# which inline RBS cannot see, and its record `Rip`.
 module Zr
   module Backend
     module X86_64
       class Assembler
+        # The memory `offset` bytes into `symbol`.
+        class Rip < Struct[untyped]
+          attr_accessor relocs: Array[Obj::Reloc]
+          attr_accessor symbol: String
+          attr_accessor offset: Integer
+
+          def self.new: (Array[Obj::Reloc] relocs, String symbol, Integer offset) -> instance
+        end
+
+        # The base of a memory operand.
+        type base = Registers::Register | Rip
+
         # `op d, s` of two registers, or of a register and a signed 32-bit
         # immediate.
         def add: (Registers::Register d, Registers::Register | Integer s) -> self

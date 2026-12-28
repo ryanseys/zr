@@ -109,6 +109,82 @@ class NativeSplitTest < Minitest::Test
     assert words.all? { |w| w < 1 << 60 }
   end
 
+  # The counter of a loop and its next value are never live together.
+  def test_values_that_a_move_connects_share_a_register
+    f = function("counted", %w[i64 i64], "i64") do |f, n, x|
+      head, (i, sum) = f.block(%w[i64 i64])
+      body, done = f.label, f.label
+      f.jump(head, [f.iconst("i64", 0), x])
+      f.switch(head)
+      f.brif(f.icmp("slt", i, n), body, done)
+      f.switch(body)
+      @moves = { i => f.iadd(i, f.iconst("i64", 1)), sum => f.iadd(sum, x) }
+      f.jump(head, @moves.values)
+      f.switch(done)
+      f.ret(sum)
+    end
+    given = registers(f).registers
+
+    @moves.each { |param, arg| assert_equal given.fetch(param), given.fetch(arg) }
+    assert_equal 2, @moves.keys.map { |v| given.fetch(v) }.uniq.size
+  end
+
+  # Two values that change places are live together.
+  def test_values_that_are_live_together_do_not_share_a_register
+    f = function("swapped", %w[i64 i64 i64], "i64") do |f, n, x, y|
+      head, (i, a, b) = f.block(%w[i64 i64 i64])
+      body, done = f.label, f.label
+      f.jump(head, [n, x, y])
+      f.switch(head)
+      f.brif(i, body, done)
+      f.switch(body)
+      f.jump(head, [f.isub(i, f.iconst("i64", 1)), b, a])
+      f.switch(done)
+      f.ret(f.isub(a, b))
+      @live = [i, a, b]
+    end
+    given = registers(f).registers
+
+    assert_equal 3, @live.map { |v| given.fetch(v) }.uniq.size
+  end
+
+  # Ten values are more than there are registers. The loop's values are one
+  # group for the whole loop, and then no register is free for all of it.
+  def test_a_group_without_a_register_comes_apart
+    f = function("crowded", ["i64"], "i64") do |f, x|
+      head, params = f.block(["i64"] * 10)
+      body, done = f.label, f.label
+      f.jump(head, [x] * 10)
+      f.switch(head)
+      f.brif(params[0], body, done)
+      f.switch(body)
+      next_ones = params.map { |v| f.iadd(v, x) }
+      f.jump(head, next_ones)
+      f.switch(done)
+      f.ret(params.reduce { |a, b| f.iadd(a, b) })
+      @values = params + next_ones
+    end
+    given = registers(f).registers
+
+    size = POOLS.callee.size + POOLS.caller_saved.size
+
+    assert_equal size, given.values.uniq.size
+    assert_operator @values.count { |v| given.key?(v) }, :>, size
+  end
+
+  # A call's result that the function returns is already where it must be.
+  def test_the_result_of_a_call_asks_for_the_register_of_a_result
+    pools = Native::Pools.new(callee: %i[s0], caller_saved: %i[t0 t1 t2], args: %i[t0 t1], result: :t2, open_cost: 2.0)
+    f = function("passed", ["i64"], "i64") do |f, x|
+      @result = f.call_val(f.callee("g", ["i64"], "i64"), [x])
+      f.ret(@result)
+    end
+    plan = Native::Regalloc.of(f, pools, Zr::IR::Frequency.new(f), types: Zr::IR::Types.of(f))
+
+    assert_equal :t2, plan.registers.fetch(@result)
+    assert_equal :t0, plan.registers.fetch(f.args[0])
+  end
+
   # A value that is read one time after a call is not worth a callee-saved
   # register, and no word of a record holds it.
   def test_a_value_read_after_a_call_goes_through_the_stack

@@ -46,8 +46,10 @@ module Zr
         # @rbs @home: Hash[String, Integer]
         # @rbs @labels: Hash[String, Assembler::Label]
         # @rbs @epilogue: Assembler::Label?
-        # @rbs @returns: Integer
-        # @rbs @next: String?
+        # The label of the block that comes next.
+        # @rbs @next: Assembler::Label?
+        # Whether the block is on the common path.
+        # @rbs @common: bool
         # @rbs @types: IR::Types
         # @rbs @uses: Hash[String, Integer]
         # @rbs @def_of: Hash[String, IR::Inst]
@@ -176,19 +178,14 @@ module Zr
           plan_pairs
           give_registers(POOLS, types) if @allocate
           assign_homes
-          @f.blocks.each { |b| @labels[b.name] = @asm.make_label(b.name) }
-          @epilogue = @asm.make_label("epilogue") if @returns > 1
+          order = place_blocks(@asm)
           prologue
-          order = laid_out
           order.each_with_index do |b, n|
             @asm.put_label(@labels[b.name])
-            @next = order[n + 1]&.name
+            @next = @labels[order[n + 1]&.name]
+            @common = common?(b)
             forget_doubles
             b.insts.each { |i| emit(i) }
-          end
-          if (shared = @epilogue)
-            @asm.put_label(shared)
-            epilogue
           end
           Obj::Code.new(@f.name, @asm.to_binary, relocs: @relocs, linkage: :export)
         rescue Assembler::OutOfReach
@@ -266,7 +263,7 @@ module Zr
           return @asm.mov(reg, GATES) if @pinned.include?(v)
 
           home = @reg[v]
-          return narrow(reg, home, @clean.include?(v) ? "i64" : type_of(v)) if home
+          return narrow(reg, home, type_of(v), @clean.include?(v)) if home
           return frame_address(reg, @stack[v]) if @stack.key?(v)
           if @remade.include?(v)
             s = @symbol[v]
@@ -316,13 +313,16 @@ module Zr
         def result_in(v, scratch) = @reg[v] || scratch
 
         # A register home contains the whole word, so a narrower value uses
-        # its low bits, the same bits that the narrow load gives.
-        #: (Registers::Register reg, Registers::Register home, String type) -> void
-        def narrow(reg, home, type)
+        # its low bits, the same bits that the narrow load gives. A `clean`
+        # value has zeros above them (`@clean`).
+        #: (Registers::Register reg, Registers::Register home, String type, bool clean) -> void
+        def narrow(reg, home, type, clean)
+          return if clean && reg.equal?(home)
+
           case type
           when "i64", "f64" then @asm.mov reg, home unless reg.equal?(home)
           when "i32" then @asm.mov w(reg), w(home)
-          when "i8" then @asm.uxtb w(reg), w(home)
+          when "i8" then clean ? @asm.mov(w(reg), w(home)) : @asm.uxtb(w(reg), w(home))
           else raise Refused, "#{@f.name}: a #{type} value"
           end
         end
@@ -473,23 +473,25 @@ module Zr
           end
         end
 
-        # A function with one return has its epilogue at that return. A
-        # function with more returns shares one epilogue. Each return branches
-        # to it, except the last, which ends the last block and falls into it.
+        # A return on the common path has its own epilogue. Another one
+        # branches to the first epilogue.
         #: (IR::Inst i) -> void
         def emit_return(i)
           unless i.args.empty?
             if (d = @doubles[i.args[0]])
               @asm.fmov D0, d
+            elsif float?(i.args[0])
+              @asm.fmov D0, value_in(i.args[0], X9)
             else
               load_value(i.args[0], X0)
-              @asm.fmov D0, X0 if float?(i.args[0])
             end
           end
-          shared = @epilogue
-          return epilogue unless shared
-
-          @asm.b shared unless @next.nil?
+          if (shared = @epilogue)
+            return @asm.b(shared) unless @common
+          else
+            @asm.put_label(@epilogue = @asm.make_label("epilogue"))
+          end
+          epilogue
         end
 
         #: () -> void
@@ -643,17 +645,17 @@ module Zr
         #: (IR::Inst i) -> void
         def emit_brif(i)
           yes, no = i.targets.map(&:first) #: [String, String]
+          turn = turned?(yes, no)
+          yes, no = no, yes if turn
           if (x, bit, op = @bit_tests[i])
             reg = value_in(x, X9)
-            reg = w(reg) if bit < 32
-            yes == @next ? branch_if(OPPOSITE.fetch(op), no, reg, bit) : branch_if(op, yes, reg, bit)
+            branch_if(turn ? OPPOSITE.fetch(op) : op, yes, bit < 32 ? w(reg) : reg, bit)
           elsif (cond = @fused[i])
-            yes == @next ? branch_on(INVERSE.fetch(cond), no) : branch_on(cond, yes)
+            branch_on(turn ? INVERSE.fetch(cond) : cond, yes)
           else
-            reg = reg_for(i.args[0], value_in(i.args[0], X9))
-            yes == @next ? branch_if(:cbz, no, reg) : branch_if(:cbnz, yes, reg)
+            branch_if(turn ? :cbz : :cbnz, yes, reg_for(i.args[0], value_in(i.args[0], X9)))
           end
-          @asm.b @labels.fetch(no) unless yes == @next || no == @next
+          @asm.b @labels.fetch(no) unless follows?(no)
         end
 
         # A jump table. The value less the lowest key is the index (a word
@@ -1181,7 +1183,7 @@ module Zr
         def emit_jump(i)
           name, args = i.targets[0]
           parallel_copy(block_named(name).params.map(&:first), args)
-          @asm.b @labels.fetch(name) unless name == @next
+          @asm.b @labels.fetch(name) unless follows?(name)
         end
 
         # The number of instructions that `materialize` uses for `n`.

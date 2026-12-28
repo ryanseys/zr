@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "grid"
+require_relative "groups"
 require_relative "pools"
 require_relative "ranges"
 require_relative "../../ir/inst"
@@ -18,9 +19,16 @@ module Zr
       # a register when they are not live at the same point, also when one
       # lives in a gap of the other.
       #
-      # A value first asks for the register that saves a move: the one of a
-      # block parameter that it goes to or comes from, the argument register
-      # of a call that reads it, or the register that it arrives in.
+      # Values that a move connects, such as an argument of a jump and the
+      # block's parameter, take one register together when they are not live
+      # at the same point (`Groups`). The moves that run most come first. A
+      # group that gets no register comes apart, and its values ask one by
+      # one.
+      #
+      # A group first asks for the register that saves a move: the one of a
+      # value that it goes to or comes from, the argument register of a call
+      # that reads it, the register that it arrives in, or the one of the
+      # function's result.
       #
       # A value that lives across a call needs a callee-saved register,
       # which the frame saves and restores. There is one exception: when
@@ -37,7 +45,11 @@ module Zr
         # @rbs @grid: Grid
         # @rbs @taken: Array[Array[Integer]]
         # @rbs @opened: Array[bool]
+        # @rbs @groups: Groups
+        # @rbs @pairs: Array[untyped]
         # @rbs @wishes: Array[Array[untyped]?]
+        # @rbs @fixed: Hash[register, Integer]
+        # @rbs @asked: Hash[Integer, Integer?]
         # @rbs @given: Array[Integer?]
 
         # `registers` is `{ value => register }`. `saves` gives, for a call,
@@ -76,15 +88,19 @@ module Zr
           @grid = Grid.new(function)
           @taken = Array.new(@registers.size) { @grid.words }
           @opened = Array.new(@saved, opened)
+          @groups = Groups.new(ranges, @grid)
+          @pairs = []
           @wishes = []
+          @asked = {}
           @given = []
         end
 
         #: () -> Plan
         def plan
           wish
+          @groups.join(@pairs)
           reserve unless @pools.clobbers.empty?
-          ranked.each { |v| give(v) }
+          share
           names = @ranges.names
           registers = {} #: Hash[String, register]
           @given.each_with_index { |r, v| registers[names[v]] = @registers[r] if r }
@@ -93,25 +109,43 @@ module Zr
 
         private
 
-        # The values in the order that they take registers. A value that
-        # lives across a call comes first, because it can use fewer registers.
-        # The key is one Integer, with the number of the value last: Ruby's
-        # sort is not stable, and the same function must give the same code.
-        #: () -> Array[Integer]
-        def ranked
-          weights = @ranges.weights
-          count = weights.size
-          keys = @ranges.pieces.map.with_index do |pieces, v|
-            size = 4
-            k = 0
-            while k < pieces.size
-              size += pieces[k + 2] - pieces[k + 1] + 1
-              k += 3
+        # Gives the groups their registers in the order of their worth. The
+        # values of a group that gets none have a turn of their own.
+        #: () -> void
+        def share
+          queue = @groups.leaders.map { |v| -rank(v) }.sort!
+          at = 0
+          while (key = queue[at])
+            at += 1
+            next if give(v = ranked(key))
+
+            @asked.delete(v)
+            @groups.part(v).map { |w| -rank(w) }.sort.each do |k|
+              # A value that is worth more than its group has its turn now.
+              if k < key then give(ranked(k))
+              else queue.insert(queue.bsearch_index { |other| other > k } || queue.size, k)
+              end
             end
-            worth = @ranges.hot[v] ? (weights[v] * 256.0) + (1 << 40) : weights[v] * 4096.0 / size
-            (worth.to_i * count) + (count - 1 - v)
           end
-          (0...count).sort_by { |v| -keys[v] }
+        end
+
+        # The group with the rank `-key`.
+        #: (Integer key) -> Integer
+        def ranked(key)
+          count = @ranges.weights.size
+          count - 1 - (-key % count)
+        end
+
+        # The worth of a group. One that lives across a call comes first,
+        # because it can use fewer registers. The key is one Integer, with the
+        # number of the group last: Ruby's sort is not stable, and the same
+        # function must give the same code.
+        #: (Integer v) -> Integer
+        def rank(v)
+          count = @ranges.weights.size
+          weight = @groups.weight(v)
+          worth = @ranges.hot[v] ? (weight * 256.0) + (1 << 40) : weight * 4096.0 / @groups.size(v)
+          (worth.to_i * count) + (count - 1 - v)
         end
 
         # --- wishes -------------------------------------------------------
@@ -129,9 +163,13 @@ module Zr
             runs = @ranges.runs(n)
             b.insts.each do |i|
               case i.op
-              when :call then pass(i.args, runs)
+              when :call
+                pass(i.args, runs)
+                answer(i.results[0], runs)
+              when :return then answer(i.args[0], runs)
               when :call_indirect
                 pass(i.args.drop(1), runs)
+                answer(i.results[0], runs)
                 if (r = @fixed[@pools.pointer]) && (v = numbers.fetch(i.args[0], nil))
                   (@wishes[v] ||= []).push(r, runs)
                 end
@@ -151,6 +189,31 @@ module Zr
           end
         end
 
+        # The register that the group of `v` asks for most, or nil when it
+        # asks only for the registers of other groups. A group that lives
+        # across a call cannot use the registers of a call.
+        #: (Integer v) -> Integer?
+        def asked(v)
+          v = @groups.leader(v)
+          @asked.fetch(v) { @asked[v] = @ranges.hot[v] ? nil : fixed(v) }
+        end
+
+        #: (Integer v) -> Integer?
+        def fixed(v)
+          best = nil #: Integer?
+          most = 0.0
+          @groups.members(v).each do |m|
+            wishes = @wishes[m] or next
+            k = 0
+            while k < wishes.size
+              w = wishes[k]
+              best, most = -1 - w, wishes[k + 1] if w.negative? && wishes[k + 1] > most
+              k += 2
+            end
+          end
+          best
+        end
+
         # Takes the registers that an instruction writes besides its result,
         # where it reads and where it writes.
         #: () -> void
@@ -160,7 +223,7 @@ module Zr
             b.insts.each_with_index do |i, at|
               registers = clobbers[i.op] or next
               registers.each do |r|
-                Grid.take(@taken.fetch(@registers.index(r)), @grid.cells([n, (2 * at) + 1, (2 * at) + 2]))
+                Grid.take(@taken[-1 - @fixed.fetch(r)], @grid.cells([n, (2 * at) + 1, (2 * at) + 2]))
               end
             end
           end
@@ -181,40 +244,56 @@ module Zr
           end
         end
 
+        # The result of a call, or of the function, is in one register.
+        #: (String? value, Float runs) -> void
+        def answer(value, runs)
+          return if value.nil? || @types[value] == "f64"
+
+          r = @fixed[@pools.result]
+          v = @ranges.numbers.fetch(value, nil)
+          (@wishes[v] ||= []).push(r, runs) if r && v
+        end
+
         #: (Hash[String, Integer] numbers, String a, untyped b, Float runs) -> void
         def pair(numbers, a, b, runs)
           v = numbers.fetch(a, nil) or return
           w = numbers.fetch(b, nil) or return
           return if v == w
 
+          @pairs.push(v, w, runs)
           (@wishes[v] ||= []).push(w, runs)
           (@wishes[w] ||= []).push(v, runs)
         end
 
         # --- registers ----------------------------------------------------
 
-        # Gives `v` a register that is free at each point where it is live,
-        # when there is one.
-        #: (Integer v) -> void
+        # Gives the group `v` a register that is free at each point where it
+        # is live. Returns it, or nil when there is none.
+        #: (Integer v) -> Integer?
         def give(v)
-          cells = @grid.cells(@ranges.pieces[v])
+          cells = @groups.cells(v)
           r = wished(v, cells) || first_free(v, cells) or return
-          @given[v] = r
+          @groups.members(v).each { |m| @given[m] = r }
           @opened[r] = true if r < @saved
           Grid.take(@taken[r], cells)
+          r
         end
 
         # The register with the most weight among the wishes that `v` can use.
+        # A group that `v` wants to share with and that has no register yet
+        # counts with the register that it asks for itself.
         #: (Integer v, Array[Integer] cells) -> Integer?
         def wished(v, cells)
-          wishes = @wishes[v] or return
-          tally = {} #: Hash[Integer, Float]
-          k = 0
-          while k < wishes.size
-            w = wishes[k]
-            r = w.negative? ? -1 - w : @given[w]
-            tally[r] = (tally[r] || 0.0) + wishes[k + 1] if r
-            k += 2
+          tally = {} #: Hash[Integer, untyped]
+          @groups.members(v).each do |m|
+            wishes = @wishes[m] or next
+            k = 0
+            while k < wishes.size
+              w = wishes[k]
+              r = w.negative? ? -1 - w : @given[w] || asked(w)
+              tally[r] = (tally[r] || 0.0) + wishes[k + 1] if r
+              k += 2
+            end
           end
           until tally.empty?
             r, = tally.max_by { |_, weight| weight } #: [Integer, Float]
@@ -225,21 +304,21 @@ module Zr
           nil
         end
 
-        # Whether `v` can be in register `r`.
+        # Whether the group `v` can be in register `r`.
         #: (Integer v, Integer r) -> bool
         def allowed?(v, r)
           return !@ranges.hot[v] if r >= @saved
 
-          @opened[r] || @ranges.hot[v] || @ranges.weights[v] > @pools.open_cost
+          @opened[r] || @ranges.hot[v] || @groups.weight(v) > @pools.open_cost
         end
 
-        # The first free register in the order that costs least: a value
+        # The first free register in the order that costs least: a group
         # that lives across a slow path takes a callee-saved register that
         # the frame saves anyway, and any other one leaves those for it. A
         # callee-saved register that nothing uses yet comes last.
         #: (Integer v, Array[Integer] cells) -> Integer?
         def first_free(v, cells)
-          across = @ranges.hot[v] || @ranges.cold[v]
+          across = @ranges.hot[v] || @groups.cold?(v)
           (r = opened(cells)) && (return r) if across
           unless @ranges.hot[v]
             r = @saved
@@ -249,7 +328,7 @@ module Zr
               r += 1
             end
             (r = opened(cells)) && (return r) unless across
-            return if @ranges.weights[v] <= @pools.open_cost
+            return if @groups.weight(v) <= @pools.open_cost
           end
           (0...@saved).find { |n| !@opened[n] && Grid.free?(@taken[n], cells) }
         end

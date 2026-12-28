@@ -30,6 +30,8 @@ module Zr
         # @rbs @starts: Hash[String, Integer]
         # @rbs @leaves: Hash[String, Integer]
         # @rbs @all: Integer
+        # @rbs @place: Hash[String, [String, Integer]]
+        # @rbs @written: Hash[Integer, Integer]
 
         # The analysis for the values `names`, or nil when the function has
         # no record that `RecordWords` can follow. `block_of` gives the block
@@ -47,6 +49,7 @@ module Zr
           @f = f
           @words = words
           @block_of = block_of
+          @written = {}
           pair(followed(names))
           solve
         end
@@ -145,14 +148,14 @@ module Zr
             break unless moved
           end
           count = 0
-          @of_word = Hash.new(0)
+          @of_word = {}
           @bits = words.transform_values do |mask|
             bits = {} #: Hash[Integer, Integer]
             n = 0
             until mask.zero?
               if mask.odd?
                 bits[n] = 1 << count
-                @of_word[n] |= 1 << count
+                @of_word[n] = @of_word.fetch(n, 0) | (1 << count)
                 count += 1
               end
               mask >>= 1
@@ -160,7 +163,6 @@ module Zr
             end
             bits
           end
-          @of_word.default = nil
           @all = (1 << count) - 1
         end
 
@@ -169,7 +171,7 @@ module Zr
         def written(words)
           return 0 if words.zero?
 
-          (@written ||= {})[words] ||= @of_word.sum { |n, bits| words[n] == 1 ? bits : 0 }
+          @written[words] ||= @of_word.sum { |n, bits| words[n] == 1 ? bits : 0 }
         end
 
         # Repeats over the blocks until nothing changes. It starts from

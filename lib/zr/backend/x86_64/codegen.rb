@@ -43,8 +43,10 @@ module Zr
         # @rbs @home: Hash[String, Integer]
         # @rbs @labels: Hash[String, Assembler::Label]
         # @rbs @epilogue: Assembler::Label?
-        # @rbs @returns: Integer
-        # @rbs @next: String?
+        # The label of the block that comes next.
+        # @rbs @next: Assembler::Label?
+        # Whether the block is on the common path.
+        # @rbs @common: bool
         # @rbs @types: IR::Types
         # @rbs @uses: Hash[String, Integer]
         # @rbs @def_of: Hash[String, IR::Inst]
@@ -161,18 +163,13 @@ module Zr
           plan_loads
           give_registers(POOLS, types) if @allocate
           assign_homes
-          @f.blocks.each { |b| @labels[b.name] = @asm.make_label(b.name) }
-          @epilogue = @asm.make_label("epilogue") if @returns > 1 && @saved.size > 2
+          order = place_blocks(@asm)
           prologue
-          order = laid_out
           order.each_with_index do |b, n|
             @asm.put_label(@labels[b.name])
-            @next = order[n + 1]&.name
+            @next = @labels[order[n + 1]&.name]
+            @common = common?(b)
             b.insts.each { |i| lower(i) }
-          end
-          if (shared = @epilogue)
-            @asm.put_label(shared)
-            epilogue
           end
           Obj::Code.new(@f.name, @asm.to_binary, relocs: @relocs, linkage: :export, align: 16)
         end
@@ -330,7 +327,7 @@ module Zr
         #: (String v, Registers::Register reg) -> void
         def load_value(v, reg)
           home = @reg[v]
-          return narrow(reg, home, @clean.include?(v) ? "i64" : type_of(v)) if home
+          return narrow(reg, home, type_of(v), @clean.include?(v)) if home
           return @asm.lea(reg, frame(@stack[v])) if @stack.key?(v)
           if @remade.include?(v)
             s = @symbol[v]
@@ -408,12 +405,14 @@ module Zr
         #: (String v, Registers::Register scratch) -> Registers::Register
         def result_in(v, scratch) = @reg[v] || scratch
 
-        #: (Registers::Register reg, Registers::Register home, String type) -> void
-        def narrow(reg, home, type)
+        #: (Registers::Register reg, Registers::Register home, String type, bool clean) -> void
+        def narrow(reg, home, type, clean)
+          return if clean && reg.equal?(home)
+
           case type
           when "i64", "f64" then @asm.mov(reg, home)
           when "i32" then @asm.mov(reg.w, home.w)
-          when "i8" then @asm.movzx8(reg.w, home.b)
+          when "i8" then clean ? @asm.mov(reg.w, home.w) : @asm.movzx8(reg.w, home.b)
           else raise Refused, "#{@f.name}: a #{type} value"
           end
         end
@@ -489,18 +488,20 @@ module Zr
           @asm.store([R10, 0], R11)
         end
 
-        # Every return has its own epilogue when that is as short as a jump to
-        # a shared one.
+        # A return has its own epilogue when it is on the common path, or when
+        # that is as short as a jump. Another one jumps to the first epilogue.
         #: (IR::Inst i) -> void
         def emit_return(i)
           unless i.args.empty?
             load_value(i.args[0], RAX)
             @asm.movq(XMM0, RAX) if float?(i.args[0])
           end
-          shared = @epilogue
-          return epilogue unless shared
-
-          @asm.jmp shared unless @next.nil?
+          if (shared = @epilogue)
+            return @asm.jmp(shared) unless @common || @saved.size <= 2
+          else
+            @asm.put_label(@epilogue = @asm.make_label("epilogue"))
+          end
+          epilogue
         end
 
         #: () -> void
@@ -625,12 +626,9 @@ module Zr
           else
             cond = truth(i.args[0])
           end
-          if yes == @next
-            @asm.j INVERSE.fetch(cond), @labels.fetch(no)
-          else
-            @asm.j cond, @labels.fetch(yes)
-            @asm.jmp @labels.fetch(no) unless no == @next
-          end
+          yes, no, cond = no, yes, INVERSE.fetch(cond) if turned?(yes, no)
+          @asm.j cond, @labels.fetch(yes)
+          @asm.jmp @labels.fetch(no) unless follows?(no)
         end
 
         # Tests the boolean or word `c`, for the condition `ne`.
@@ -1205,7 +1203,7 @@ module Zr
         def emit_jump(i)
           name, args = i.targets[0]
           parallel_copy(block_named(name).params.map(&:first), args)
-          @asm.jmp @labels.fetch(name) unless name == @next
+          @asm.jmp @labels.fetch(name) unless follows?(name)
         end
 
         # A relocation at the displacement `at`, which ends its instruction,

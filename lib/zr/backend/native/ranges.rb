@@ -142,16 +142,23 @@ module Zr
 
         # The estimated runs of block `n`.
         #: (Integer n) -> Float
-        def runs(n) = @runs[n]
+        def runs(n) = @runs.fetch(n)
 
         # Yields each call that the value is live across.
         #: (Integer v) { (IR::Inst) -> void } -> void
         def across(v)
-          @pieces[v].each_slice(3) do |b, from, to|
-            points = @call_at[b] or next
-            k = points.bsearch_index { |at| at >= from } or next
+          pieces = @pieces[v]
+          n = -3
+          while (n += 3) < pieces.size
+            points = @call_at[pieces[n]]
+            calls = @calls[pieces[n]]
+            next unless points && calls
+
+            from = pieces[n + 1]
+            to = pieces[n + 2]
+            k = points.bsearch_index { |at| at >= from } || points.size
             while k < points.size && points[k] < to
-              yield @calls[b][k]
+              yield calls[k]
               k += 1
             end
           end
@@ -208,27 +215,25 @@ module Zr
         # together, in order.
         #: (String name, Integer block, Integer at, Float runs) -> void
         def read(name, block, at, runs)
-          name = @via.fetch(name, name) if @via
+          name = @via&.[](name) || name
           return if @skip&.include?(name)
 
           v = @id[name]
           @weights[v] = (@weights[v] || 0.0) + runs
-          blocks = @read_in[v]
-          if blocks.nil?
-            @read_in[v] = [block]
-            @read_at[v] = [at]
-          elsif blocks.last == block
-            @read_at[v][-1] = at
+          blocks = @read_in[v] ||= []
+          points = @read_at[v] ||= []
+          if blocks.last == block
+            points[-1] = at
           else
             blocks << block
-            @read_at[v] << at
+            points << at
           end
         end
 
         #: () -> void
         def trace
           walk = Walk.new(@f)
-          @pieces = Array.new(@names.size) { |v| walk.pieces(@def_block[v], @def_at[v], @read_in[v], @read_at[v]) }
+          @pieces = Array.new(@names.size) { |v| walk.pieces(@def_block[v], @def_at[v], @read_in[v], @read_at[v] || []) }
         end
 
         # A value crosses a call when it is live both where the call reads

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "placement"
 require_relative "regalloc"
 require_relative "sink"
 require_relative "split"
@@ -49,7 +50,6 @@ module Zr
         # @rbs @mask_tests: Hash[IR::Inst, [String, Integer | String]]
         # @rbs @uses: Hash[String, Integer]
         # @rbs @def_of: Hash[String, IR::Inst]
-        # @rbs @returns: Integer
         # @rbs @enters: bool
         # @rbs @gated: bool
         # @rbs @pinned: Set[String]
@@ -64,33 +64,42 @@ module Zr
         # @rbs @via: Hash[String, String]
         # @rbs @silent: Set[String]
         # @rbs @from_sp: Hash[String, Integer]
-        # The `i8` values whose register has zeros above the byte. An
-        # operation can read these directly from their home.
+        # The `i8` and `i32` values whose register has zeros above the value.
+        # An operation can read such a byte directly from its home, and a copy
+        # is one plain move, or none.
         #
         # A register home contains a whole word, and most bytes have unknown
         # bits above them (a narrowing keeps the old word, and a call returns
-        # only its low byte), so a read needs a zero extension. A flag set, a
+        # only its low bits), so a read needs a zero extension. A flag set, a
         # byte load and a small constant write zeros above the byte, and so
         # do `band`, `bor` and `bxor` of two such bytes. Most bytes in a
         # kernel function are of this kind: every `&&` and `||` of tests
-        # joins two of them.
+        # joins two of them. A write of a 32-bit register clears the rest of
+        # it, so this holds for each `i32` that an operation or a load makes.
         # @rbs @clean: Set[String]
         # The additions of a constant, as `[value, base, root, k]`: the own
         # base of each, and the first base of its chain with the sum of the
         # constants.
         # @rbs @sums: Array[[String, String, String, Integer]]
         # @rbs @chain: Hash[String, [String, Integer]]
-        # @rbs @accesses: Hash[String, Array[Integer]]
+        # The offset and the width of each load and store through an address,
+        # one after the other.
+        # @rbs @accesses: Hash[String, Array[untyped]]
         # @rbs @home: Hash[String, Integer]
         # @rbs @frame: Integer
         # The backend's own registers.
         # @rbs @reg: Hash[String, untyped]
         # @rbs @saves: Hash[IR::Inst, Array[String]]
         # @rbs @frequency: IR::Frequency
+        # The label of each block, and the one of the block that comes next.
+        # @rbs @labels: Hash[String, untyped]
+        # @rbs @next: untyped
 
         # The bits that an operand of each type gives to an instruction:
         # the width that its load gives it.
         WIDTH_MASK = { "i8" => 0xFF, "i32" => 0xFFFF_FFFF, "i64" => 0xFFFF_FFFF_FFFF_FFFF }.freeze #: Hash[String, Integer]
+        # The types that do not fill a register.
+        NARROW = %w[i8 i32].freeze #: Array[String]
         # The number of bytes that a load or store of each type moves.
         WIDTHS = { "i8" => 1, "i32" => 4, "i64" => 8, "f64" => 8 }.freeze #: Hash[String, Integer]
         # The instructions whose second result is a flag that they also set
@@ -118,33 +127,61 @@ module Zr
           @saves = plan.saves
         end
 
-        # The blocks in the order of their code: the others in their own
-        # order, then the cold ones (`IR::Block#cold`), so that a common path
-        # falls through and fetches no taken branch over a slow path. A block
-        # is also cold when every block that jumps to it is cold. The entry
-        # stays first. The registers do not depend on this order: each value
-        # keeps one register or one home for its whole life.
-        #: () -> Array[IR::Block]
-        def laid_out
-          entry = @f.entry_block
-          before = @f.analysis.preds
-          cold = Set.new(@f.blocks.filter_map { |b| b.name if b.cold && !b.equal?(entry) })
-          # Most blocks come after the blocks that jump to them, so one pass
-          # in order finds most of them, and a loop's head needs another.
-          loop do
-            grew = false
-            @f.blocks.each do |b|
-              next if b.equal?(entry) || cold.include?(b.name) || before[b.name].empty?
-              next unless before[b.name].all? { |p| cold.include?(p) }
-
-              cold << b.name
-              grew = true
-            end
-            break unless grew
-          end
-          hot, slow = @f.blocks.partition { |b| !cold.include?(b.name) }
-          hot + slow
+        # A label for each block, and the blocks in the order of their code
+        # (`Placement`). A block without code has the label of the block that
+        # it jumps to.
+        #: (untyped assembler) -> Array[IR::Block]
+        def place_blocks(assembler)
+          onward = passed
+          @f.blocks.each { |b| @labels[b.name] = assembler.make_label(b.name) unless onward.key?(b.name) }
+          onward.each { |name, to| @labels[name] = @labels.fetch(to) }
+          @frequency ||= IR::Frequency.new(@f)
+          Placement.of(@f, @frequency, onward)
         end
+
+        # `{ name => name }`: the blocks that only jump, and the first block
+        # with code that each leads to. Every argument of such a jump is
+        # already in its parameter's place.
+        #: () -> Hash[String, String]
+        def passed
+          onward = {} #: Hash[String, String]
+          entry = @f.entry_block
+          @f.blocks.each do |b|
+            i = b.insts.last
+            next if i.op != :jump || b.equal?(entry)
+            next unless b.insts.size == 1 || b.insts.all? { |x| x.equal?(i) || @silent.include?(x.results[0]) }
+
+            to, args = i.targets[0]
+            onward[b.name] = to if in_place?(block_named(to).params, args)
+          end
+          onward.keys.each do |name|
+            to = onward[name] or next
+            steps = onward.size
+            to = onward[to] while onward.key?(to) && (steps -= 1) >= 0
+            # Such blocks can be a loop (`loop {}`), and then one of them
+            # keeps its jump.
+            onward.delete(to)
+            onward[name] = to unless to == name
+          end
+          onward
+        end
+
+        # Whether the code of the block `name` comes next.
+        #: (String name) -> bool
+        def follows?(name) = @labels.fetch(name).equal?(@next)
+
+        # Whether a branch tests the opposite condition, and goes to `no`: when
+        # `yes` comes next, or when neither does and `no` is the likely one, so
+        # that few runs take the jump after the branch.
+        #: (String yes, String no) -> bool
+        def turned?(yes, no)
+          follows?(yes) || (!follows?(no) && @frequency.of(no) > @frequency.of(yes))
+        end
+
+        # Whether the block runs in many of the calls. Its code can be longer
+        # when that saves a jump.
+        #: (IR::Block b) -> bool
+        def common?(b) = @frequency.of(b.name) >= 0.25
 
         #: () -> Hash[String, String?]
         def assign_types
@@ -284,7 +321,6 @@ module Zr
         def survey
           @uses = @f.analysis.uses
           @def_of = {}
-          @returns = 0
           # Whether foreign code calls this function. Such a function sets
           # up the gates and restores them before it returns.
           @enters = false
@@ -316,15 +352,20 @@ module Zr
                   @stack[v] = at
                   @remade << v
                 end
-              when :iadd then sum_at(i, v)
+              when :iadd
+                sum_at(i, v)
+                @clean << v if type_of(v) == "i32"
               when :load
                 @accesses[i.args[0]]&.push(i.offset, WIDTHS.fetch(i.type))
-                @clean << v if i.type == "i8"
+                @clean << v if NARROW.include?(i.type)
               when :store
                 @accesses[i.args[1]]&.push(i.offset, WIDTHS.fetch(type_of(i.args[0])))
               when :icmp, :fcmp then @clean << v
-              when :band, :bor, :bxor then @clean << v if type_of(v) == "i8" && i.args.all? { |a| @clean.include?(a) }
-              when :return then @returns += 1
+              when :isub, :imul, :udiv, :sdiv, :urem, :srem, :ishl, :ushr, :sshr, :ctz, :clz, :popcnt, :bswap
+                @clean << v if type_of(v) == "i32"
+              when :band, :bor, :bxor
+                type = type_of(v)
+                @clean << v if type == "i32" || (type == "i8" && i.args.all? { |a| @clean.include?(a) })
               when :gates_enter then @enters = true
               when :gates then @gated = true
               when :va_list then @va_list = i
