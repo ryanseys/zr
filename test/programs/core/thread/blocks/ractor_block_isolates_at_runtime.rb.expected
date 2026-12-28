@@ -1,4 +1,6 @@
 the argument still ran
+Ractor::IsolationError
+"cannot make a shareable Proc because the outer variable 'outer' may be reassigned."
 "no raise"
 ["Ractor::IsolationError", "can't modify instance variables of a shareable Ractor"]
 "no raise"
