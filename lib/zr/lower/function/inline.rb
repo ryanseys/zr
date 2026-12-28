@@ -105,28 +105,28 @@ module Zr
         # Every Def under `node`, at any depth, and whether it is directly in
         # a `class << self` (`singleton`). The walk goes into class bodies,
         # blocks and defs.
-        #: (Hir::node? node, ?bool singleton) { (Hir::Def, bool) -> void } -> void
-        def self.each_def(node, singleton = false, &)
+        #: (Hir::node? node, ?singleton: bool) { (Hir::Def, bool) -> void } -> void
+        def self.each_def(node, singleton: false, &)
           case node
           when Hir::Def
             yield node, singleton
             each_def(node.body, &)
-          when Hir::Seq then node.stmts.each { |n| each_def(n, singleton, &) }
+          when Hir::Seq then node.stmts.each { |n| each_def(n, singleton: singleton, &) }
           when Hir::ClassDef, Hir::ModuleDef then each_def(node.body, &)
-          when Hir::SingletonClassDef then each_def(node.body, true, &)
+          when Hir::SingletonClassDef then each_def(node.body, singleton: true, &)
           when Hir::If
-            each_def(node.cond, singleton, &)
-            each_def(node.yes, singleton, &) if node.yes
-            each_def(node.no, singleton, &) if node.no
+            each_def(node.cond, singleton: singleton, &)
+            each_def(node.yes, singleton: singleton, &) if node.yes
+            each_def(node.no, singleton: singleton, &) if node.no
           when Hir::While
-            each_def(node.cond, singleton, &)
-            each_def(node.body, singleton, &)
+            each_def(node.cond, singleton: singleton, &)
+            each_def(node.body, singleton: singleton, &)
           when Hir::Send
-            each_def(node.recv, singleton, &) if node.recv
-            node.args.each { |a| each_def(a, singleton, &) }
-            each_def(node.block.body, singleton, &) if node.block.is_a?(Hir::Block)
+            each_def(node.recv, singleton: singleton, &) if node.recv
+            node.args.each { |a| each_def(a, singleton: singleton, &) }
+            each_def(node.block.body, singleton: singleton, &) if node.block.is_a?(Hir::Block)
           when Hir::Begin
-            each_def(node.body, singleton, &) if node.body
+            each_def(node.body, singleton: singleton, &) if node.body
           end
         end
 
