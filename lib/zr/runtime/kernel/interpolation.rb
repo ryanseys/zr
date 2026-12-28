@@ -81,6 +81,9 @@ module Zr::Kern
     i = 0
     while i < n
       zr_piece_next(piece)
+      if Piece[piece].cr == 0
+        zr_piece_scan(piece)
+      end
       if i == 0
         Piece[piece].encoding = Piece[piece].index
       end
@@ -149,13 +152,14 @@ module Zr::Kern
       len = zr_symbol_name_len(id)
       index = zr_symbol_encoding_index(id)
       # The encoding is as in zr_sym_to_s. A name can be broken in US-ASCII,
-      # UTF-16 and UTF-32 (zr_str_to_sym), so the coderange is not known.
+      # UTF-16 and UTF-32 (zr_str_to_sym). zr_piece_scan finds the coderange
+      # of the last two.
       wide = !zr_enc_ascii_compat_p(index)
       ascii = !wide && zr_ascii_p(ptr, len)
       Piece[piece].ptr = ptr
       Piece[piece].len = len
       Piece[piece].index = ascii ? ENC_USASCII : index
-      Piece[piece].cr = ascii ? FL_CR_7BIT : (wide || index == ENC_USASCII ? 0 : FL_CR_VALID)
+      Piece[piece].cr = wide ? 0 : (ascii ? FL_CR_7BIT : (index == ENC_USASCII ? FL_CR_BROKEN : FL_CR_VALID))
     else
       if (RBasic[v].flags & FL_CR_MASK) == 0
         zr_str_valid_p(v)
@@ -165,6 +169,15 @@ module Zr::Kern
       Piece[piece].index = zr_str_encoding_index(v)
       Piece[piece].cr = RBasic[v].flags & FL_CR_MASK
     end
+  end
+
+  # Finds the coderange of a part that is the name of a Symbol in UTF-16 or
+  # UTF-32.
+  #: (ptr) -> void
+  def zr_piece_scan(piece)
+    s = zr_str_new_at(Piece[piece].ptr, Piece[piece].len, Piece[piece].index)
+    zr_str_valid_p(s)
+    Piece[piece].cr = RBasic[s].flags & FL_CR_MASK
   end
 
   # Appends this part to the String so far, for its encoding and its

@@ -258,6 +258,11 @@ module Zr::Kern
     # ASCII text; a name in UTF-16, UTF-32 or a dummy encoding keeps it.
     index = zr_symbol_encoding_index(id)
     zr_str_set_index(s, zr_enc_ascii_compat_p(index) && zr_str_ascii_only(s) ? ENC_USASCII : index)
+    # Ruby scans a name when it makes the Symbol, so the String of it has
+    # its coderange.
+    if (RBasic[s].flags & FL_CR_MASK) == 0
+      zr_str_valid_p(s)
+    end
     s
   end
 
