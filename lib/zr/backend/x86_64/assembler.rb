@@ -185,7 +185,7 @@ module Zr
         # --- arithmetic ---------------------------------------------------
 
         # The opcode of the r/m, reg form and the /digit of the immediate form.
-        ALU = { add: [0x01, 0], or: [0x09, 1], and: [0x21, 4],
+        ALU = { add: [0x01, 0], or: [0x09, 1], adc: [0x11, 2], and: [0x21, 4],
                 sub: [0x29, 5], xor: [0x31, 6], cmp: [0x39, 7] }.freeze #: Hash[Symbol, [Integer, Integer]]
 
         ALU.each do |op, (opcode, digit)|
@@ -276,6 +276,11 @@ module Zr
 
         #: (Registers::Register d) -> self
         def neg(d) = rr([0xF7], 3, d, w: d.wide?)
+        # `mul s`: rdx:rax is rax by `s`, a register or memory.
+        #: (untyped s) -> self
+        def mul(s)
+          s.is_a?(Registers::Register) ? rr([0xF7], 4, s, w: s.wide?) : rm([0xF7], 4, s, w: true)
+        end
         # `div s` and `idiv s`: rdx:rax by `s`.
         #: (Registers::Register s) -> self
         def div(s) = rr([0xF7], 6, s, w: s.wide?)

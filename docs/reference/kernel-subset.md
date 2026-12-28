@@ -157,6 +157,7 @@ view costs nothing.
 | `Machine.ptr(x)`, `Machine.value(x)` | `x` as a `ptr` or a `value`; `Machine.ptr(view)` is the view's address |
 | `Machine.add_wrap(a, b)`, `sub_wrap`, `mul_wrap`, `shl_wrap` | `a + b`, `a - b`, `a * b` or `a << b`, for a `word` operation that must wrap into the signed range |
 | `Machine.uadd_wrap(a, b)`, `usub_wrap`, `umul_wrap`, `ushl_wrap` | the same for a `ptr`, which wraps into [0, 2**64) |
+| `low, high = Machine.umul_add(x, y, a, b)` | the low and the high half of `x * y + a + b`, for four unsigned 64-bit numbers; both halves are a `ptr`, and the form is the one multiple assignment of the subset |
 | `Machine.sdiv(a, b)`, `Machine.srem(a, b)` | `a / b` or `a % b` (truncated), for an operand that can be negative; `a` and `b` are the same integer type |
 | `Machine.f64(w)`, `Machine.bits(f)` | the same 64 bits as the other type |
 | `Machine.to_f64(w)` | the value of a `word` as a double |

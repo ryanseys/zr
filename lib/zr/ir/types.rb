@@ -38,7 +38,7 @@ module Zr
         icmp: :flag, fcmp: :flag,
         stack_addr: :address, va_list: :address, symbol_value: :address, func_addr: :address,
         select: :second,
-        sadd_overflow: :first, ssub_overflow: :first, smul_overflow: :first
+        sadd_overflow: :first, ssub_overflow: :first, smul_overflow: :first, umul_add: :first
       }.merge((Inst::FBINOPS + Inst::FUNOPS).to_h { |op| [op, :float] }).freeze #: Hash[op, Symbol]
 
       # `{ "v3" => "i64", ... }`, in block layout order. A definition
@@ -65,7 +65,7 @@ module Zr
             type = @type[i.results[0]] = result_of(i)
             late << i if type.nil?
             # The second result of an overflow pair is the flag.
-            @type[i.results[1]] = "i8" if i.results.size > 1
+            @type[i.results[1]] = i.op == :umul_add ? "i64" : "i8" if i.results.size > 1
           end
         end
         settle(late) unless late.empty?

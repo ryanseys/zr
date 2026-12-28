@@ -194,7 +194,7 @@ module Zr
       # An i64 value from one instruction or a short run of them.
       def integer
         a = value("i64")
-        case @rng.rand(16)
+        case @rng.rand(17)
         when 0..8 then ["i64", @f.binop(pick(I64_OPS), a, value("i64"))]
         when 9 then ["i64", @f.csel(condition, a, value("i64"))]
         when 10 then ["i64", @f.bitop(pick(%i[ctz clz popcnt bswap]), a)]
@@ -202,6 +202,10 @@ module Zr
         when 12 then ["i64", @f.uextend("i64", value(pick(%w[i8 i32])))]
         when 13 then ["i64", @f.sextend("i64", value(pick(%w[i8 i32])))]
         when 14 then ["i64", @f.fcvt_to_sint_sat(value("f64"))]
+        when 15
+          low, high = @f.umul_add(a, value("i64"), value("i64"), chance?(0.3) ? @f.iconst("i64", @rng.rand(2)) : value("i64"))
+          add("i64", low)
+          ["i64", high]
         else ["i64", @f.band(@f.gates, @f.iconst("i64", 1 << @rng.rand(10)))]
         end
       end

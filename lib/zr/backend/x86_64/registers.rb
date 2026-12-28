@@ -74,7 +74,7 @@ module Zr
         # to a register that no argument uses.
         POOLS = Native::Pools.new(callee: [RBX, RBP, R12, R13, R14, R15], caller_saved: [R9, R8, R10, R11, RDX, RSI, RDI],
                                   args: ARGS, pointer: R11, open_cost: 2.0, two_address: true,
-                                  clobbers: { udiv: [RDX], sdiv: [RDX], urem: [RDX], srem: [RDX] }) #: Native::Pools
+                                  clobbers: { udiv: [RDX], sdiv: [RDX], urem: [RDX], srem: [RDX], umul_add: [RDX] }) #: Native::Pools
       end
     end
   end

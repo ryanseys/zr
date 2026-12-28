@@ -10,7 +10,7 @@ module Zr
             | :icmp | :fcmp | :select
             | :fcvt_from_sint | :fcvt_to_sint_sat | :bitcast
             | :ireduce | :sextend | :uextend
-            | :sadd_overflow | :ssub_overflow | :smul_overflow
+            | :sadd_overflow | :ssub_overflow | :smul_overflow | :umul_add
             | :iconst | :symbol_value | :func_addr | :stack_addr | :va_list
             | :load | :store
             | :gates | :gates_set | :gates_enter

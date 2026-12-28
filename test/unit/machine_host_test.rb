@@ -108,6 +108,7 @@ class MachineHostTest < Minitest::Test
     assert_equal [-3, -1, 3, 1], [m.sdiv(-7, 2), m.srem(-7, 2), m.sdiv(7, 2), m.srem(7, 2)]
     assert_equal [-(1 << 63), 0, (1 << 63)], [m.add_wrap((1 << 63) - 1, 1), m.uadd_wrap((1 << 64) - 1, 1), m.ushl_wrap(1, 63)]
     assert_equal [-1, (1 << 64) - 1], [m.word((1 << 64) - 1), m.ptr(-1)]
+    assert_equal [[(1 << 64) - 1, (1 << 64) - 1], [47, 0]], [m.umul_add(-1, -1, -1, -1), m.umul_add(6, 7, 2, 3)]
     assert_equal [1.5, 4_609_434_218_613_702_656], [m.f64(m.bits(1.5)), m.bits(1.5)]
     assert_equal [64, 0, 63, 2], [m.ctz(0), m.clz(-1), m.clz(1), m.popcnt(5)]
     assert_equal [-0.0, -1.0, 2.0], [m.ceil(-0.5), m.floor(-0.5), m.nearest(2.5)]

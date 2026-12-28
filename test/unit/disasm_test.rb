@@ -38,7 +38,7 @@ class DisasmTest < Minitest::Test
     lowered = Zr::Native::Ops.all.values.flat_map { |f| f.blocks.flat_map { |b| b.insts.map(&:op) } }.uniq
     missing = (Zr::IR::Inst::BINOPS + Zr::IR::Inst::BITOPS + Zr::IR::Inst::FBINOPS + Zr::IR::Inst::FUNOPS +
       Zr::IR::Inst::CONVERSIONS + Zr::IR::Inst::PAIRS +
-      %i[iconst load store stack_addr symbol_value func_addr call call_indirect
+      %i[iconst load store stack_addr symbol_value func_addr call call_indirect umul_add
          icmp fcmp select ireduce uextend sextend jump brif switch return]) - lowered
     assert_empty missing, "opcodes no fixture reaches"
   end

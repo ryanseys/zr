@@ -608,6 +608,7 @@ module Zr
           when :select then emit_select(i)
           when :sadd_overflow, :ssub_overflow then emit_overflow(i)
           when :smul_overflow then emit_mul_overflow(i)
+          when :umul_add then emit_umul_add(i)
           # IR::Inst::FBINOPS, written out.
           when :fadd, :fsub, :fmul, :fdiv
             a = double_in(i.args[0])
@@ -1173,6 +1174,37 @@ module Zr
           end
           @asm.cset X12, :ne
           store_value(i.results[1], X12)
+        end
+
+        # The two halves of the product, then each sum with its carry. A
+        # factor of 1, for a sum with a carry, needs no product. The last sum
+        # goes into the results' registers, which can be those of an operand:
+        # nothing reads an operand after it.
+        #: (IR::Inst i) -> void
+        def emit_umul_add(i)
+          x, y, *terms = i.args
+          x, y = y, x if constant(x, "i64") == 1
+          terms.reject! { |t| constant(t, "i64") == 0 }
+          low = value_in(x, X9)
+          high = XZR
+          unless constant(y, "i64") == 1
+            y = value_in(y, X10)
+            @asm.umulh X12, low, y
+            @asm.mul X11, low, y
+            low = X11
+            high = X12
+          end
+          until terms.empty?
+            term = value_in(terms.shift, X10)
+            sum = terms.empty? ? @reg[i.results[0]] || X11 : X11
+            carry = terms.empty? ? @reg[i.results[1]] || X12 : X12
+            @asm.adds sum, low, term
+            @asm.adc carry, high, XZR
+            low = sum
+            high = carry
+          end
+          store_value(i.results[0], low)
+          store_value(i.results[1], high)
         end
 
         # Block arguments as a parallel copy: every destination gets the

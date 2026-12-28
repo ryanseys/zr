@@ -47,6 +47,7 @@ module Zr
         when :add_wrap, :sub_wrap, :mul_wrap, :shl_wrap, :uadd_wrap, :usub_wrap, :umul_wrap, :ushl_wrap, :sdiv, :srem,
              :ctz, :clz, :popcnt, :bswap, :sqrt, :floor, :ceil, :trunc, :nearest, :fabs
           arithmetic(node, args, want)
+        when :umul_add then refuse(node, "Machine.umul_add gives two halves: write `low, high = Machine.umul_add(x, y, a, b)`")
         else refuse(node, "Machine.#{node.name} is not an intrinsic")
         end
       end

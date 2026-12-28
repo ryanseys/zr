@@ -83,6 +83,7 @@ module Zr
       def self.usub_wrap: (ptr a, word b) -> ptr
       def self.umul_wrap: (ptr a, word b) -> ptr
       def self.ushl_wrap: (ptr a, word b) -> ptr
+      def self.umul_add: (ptr x, ptr y, ptr a, ptr b) -> [ptr, ptr]
       def self.sdiv: (Integer a, Integer b) -> Integer
       def self.srem: (Integer a, Integer b) -> Integer
 

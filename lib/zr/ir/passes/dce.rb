@@ -24,7 +24,7 @@ module Zr
         include Counting
 
         PURE = (%i[iconst stack_addr symbol_value func_addr gates icmp fcmp select ireduce uextend sextend bitcast load
-                   fcvt_from_sint fcvt_to_sint_sat] +
+                   fcvt_from_sint fcvt_to_sint_sat umul_add] +
                 Inst::BINOPS + Inst::BITOPS + Inst::FBINOPS + Inst::FUNOPS + Inst::PAIRS).to_set.freeze
 
         #: (Function f) -> Function

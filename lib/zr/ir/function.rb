@@ -462,6 +462,15 @@ module Zr
       #: (String a, String b) -> [String, String]
       def smul_overflow(a, b) = pair_overflow(:smul_overflow, a, b)
 
+      # The low and the high half of `x * y + a + b`.
+      #: (String x, String y, String a, String b) -> [String, String]
+      def umul_add(x, y, a, b)
+        low = value
+        high = value
+        emit(Inst.new(:umul_add, results: [low, high], args: [x, y, a, b]))
+        [low, high]
+      end
+
       #: (String gv) -> String
       def symbol_value(gv)
         v = value

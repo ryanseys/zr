@@ -431,6 +431,11 @@ module Zr
         # Inst::BITOPS, written out.
         when :ctz, :clz, :popcnt, :bswap then assign(frame, i.results[0], bitop(frame, i))
         when :sadd_overflow, :ssub_overflow, :smul_overflow then step_overflow(frame, i)
+        when :umul_add
+          x, y, a, b = i.args.map { |v| read(frame, v) }
+          wide = (x * y) + a + b
+          assign(frame, i.results[0], wide & MASK[64])
+          assign(frame, i.results[1], wide >> 64)
         # Inst::FBINOPS and Inst::FUNOPS, written out.
         when :fadd, :fsub, :fmul, :fdiv, :fneg, :fabs, :sqrt, :floor, :ceil, :trunc, :nearest,
              :fcvt_from_sint, :fcvt_to_sint_sat

@@ -916,6 +916,32 @@ epilogue:
   ldp x29, x30, [sp], #16
   ret
 
+# umul_add
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+block0:
+  umulh x12, x0, x1
+  mul x11, x0, x1
+  adds x11, x11, x2
+  adc x12, x12, xzr
+  adds x8, x11, x3
+  adc x13, x12, xzr
+  eor x0, x8, x13
+epilogue:
+  ldp x29, x30, [sp], #16
+  ret
+
+# umul_add.sum
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+block0:
+  adds x8, x0, x1
+  adc x13, xzr, xzr
+  eor x0, x8, x13
+epilogue:
+  ldp x29, x30, [sp], #16
+  ret
+
 # fadd
   stp x29, x30, [sp, #-16]!
   mov x29, sp

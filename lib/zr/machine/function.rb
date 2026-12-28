@@ -242,6 +242,7 @@ module Zr
           local = declare_local(node, node.name.to_s, type)
           @f.store(value, local[:addr])
           [value, type]
+        when Prism::MultiWriteNode then halves(node)
         when Prism::LocalVariableOperatorWriteNode
           local = @locals[node.name.to_s] or refuse(node, "#{node.name} is read before it is assigned")
           current = @f.fetch(ir_type(local[:type]), local[:addr])
@@ -269,6 +270,28 @@ module Zr
         else
           refuse(node, "#{node.class.name.split("::").last.delete_suffix("Node")} is not in the kernel subset")
         end
+      end
+
+      # `low, high = Machine.umul_add(x, y, a, b)`: the one multiple
+      # assignment of the subset. Both halves are unsigned, so both locals
+      # are a Ptr.
+      #: (Prism::MultiWriteNode node) -> [nil, String]
+      def halves(node)
+        call = node.value
+        args = call.is_a?(Prism::CallNode) && call.name == :umul_add && @unit.machine?(call.receiver) ? call.arguments&.arguments : nil
+        targets = node.lefts.grep(Prism::LocalVariableTargetNode)
+        unless args&.size == 4 && targets.size == 2 && node.lefts.size == 2 && node.rest.nil? && node.rights.empty?
+          refuse(node, "a multiple assignment is `low, high = Machine.umul_add(x, y, a, b)` in the kernel subset")
+        end
+        words = args.map do |a|
+          value, type = expr(a, "Ptr")
+          refuse(a, "Machine.umul_add of a #{type}") unless %w[Ptr Word].include?(type)
+          value
+        end #: [String, String, String, String]
+        targets.zip(@f.umul_add(*words)) do |target, value|
+          @f.store(value, declare_local(node, target.name.to_s, "Ptr")[:addr])
+        end
+        [nil, "Void"]
       end
 
       # A size or an offset: an integer, a constant, or an operator over

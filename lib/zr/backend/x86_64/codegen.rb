@@ -581,6 +581,7 @@ module Zr
             store_value(i.results[0], d)
           when :select then emit_select(i)
           when :sadd_overflow, :ssub_overflow, :smul_overflow then emit_overflow(i)
+          when :umul_add then emit_umul_add(i)
           when :fadd, :fsub, :fmul, :fdiv
             @asm.movq XMM0, value_in(i.args[0], RAX)
             @asm.movq XMM1, value_in(i.args[1], RCX)
@@ -1171,6 +1172,33 @@ module Zr
           @asm.set :o, flag
           @asm.movzx8 flag.w, flag.b
           store_value(i.results[1], flag)
+        end
+
+        # `mul` leaves the product in rdx:rax, and each sum goes in there with
+        # its carry. A factor of 1, for a sum with a carry, needs no product.
+        #: (IR::Inst i) -> void
+        def emit_umul_add(i)
+          x, y, *terms = i.args
+          x, y = y, x if constant(x, "i64")
+          load_value(x, RAX)
+          if constant(y, "i64") == 1
+            @asm.mov_imm RDX.w, 0
+          else
+            factor = operand(y, RCX)
+            if factor.is_a?(Integer)
+              load_value(y, RCX)
+              factor = RCX
+            end
+            @asm.mul factor
+          end
+          terms.each do |t|
+            next if constant(t, "i64") == 0
+
+            @asm.add RAX, operand(t, RCX)
+            @asm.adc RDX, 0
+          end
+          store_value(i.results[0], RAX)
+          store_value(i.results[1], RDX)
         end
 
         # `cvttsd2si` gives the most negative number for NaN and for every

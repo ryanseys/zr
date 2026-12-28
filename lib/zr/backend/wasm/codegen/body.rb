@@ -544,6 +544,62 @@ module Zr
             set(i.results[1])
           end
 
+          # The low and the high 32 bits of the i64 on the stack.
+          LOW_HALF = "\x42#{Bytes.sleb(0xFFFF_FFFF)}\x83".b.freeze #: String
+          HIGH_HALF = "\x42\x20\x88".b.freeze #: String
+
+          # wasm has no product of 128 bits. The high half comes from the
+          # four products of the 32-bit halves, with the locals of the two
+          # results for what is added up on the way.
+          #: (IR::Inst i) -> void
+          def emit_umul_add(i)
+            x, y, *terms = i.args
+            low, high = i.results
+            part = lambda do |v, half|
+              get(v)
+              @code << (half == :low ? LOW_HALF : HIGH_HALF)
+            end
+            product = lambda do |v, w|
+              part.call(*v)
+              part.call(*w)
+              @code << "\x7E"
+            end
+            # low = x0 * y0; high = x1 * y0 + (low >> 32)
+            product.call([x, :low], [y, :low])
+            set(low)
+            product.call([x, :high], [y, :low])
+            part.call(low, :high)
+            @code << "\x7C"
+            set(high)
+            # low = x0 * y1 + (high & M); high = x1 * y1 + (high >> 32) + (low >> 32)
+            product.call([x, :low], [y, :high])
+            part.call(high, :low)
+            @code << "\x7C"
+            set(low)
+            product.call([x, :high], [y, :high])
+            part.call(high, :high)
+            @code << "\x7C"
+            part.call(low, :high)
+            @code << "\x7C"
+            set(high)
+            get(x)
+            get(y)
+            @code << "\x7E"
+            set(low)
+            # A sum below what was added has a carry.
+            terms.each do |t|
+              get(low)
+              get(t)
+              @code << "\x7C"
+              set(low)
+              get(high)
+              get(low)
+              get(t)
+              @code << "\x54\xAD\x7C"
+              set(high)
+            end
+          end
+
           #: (IR::Inst i) -> void
           def emit_brif(i)
             get(i.args[0])
@@ -657,6 +713,7 @@ module Zr
               set(i.results[0])
             when :sadd_overflow, :ssub_overflow then emit_overflow(i)
             when :smul_overflow then emit_smul_overflow(i)
+            when :umul_add then emit_umul_add(i)
             when :brif then emit_brif(i)
             when :switch then emit_switch(i)
             when :jump then emit_jump(i)
