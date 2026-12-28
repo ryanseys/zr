@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "regalloc"
+require_relative "sink"
 require_relative "split"
 require_relative "../../bytes"
 require_relative "../../ir/frequency"
@@ -104,6 +105,7 @@ module Zr
         #: (Pools pools) -> void
         def split_values(pools)
           @frequency = IR::Frequency.new(@f)
+          Sink.run(@f, @frequency)
           Split.run(@f, pools, @frequency, short: ->(k) { materialized(k) == 1 }, symbols: symbol_register?)
         end
 

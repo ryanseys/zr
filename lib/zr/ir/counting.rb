@@ -20,6 +20,37 @@ module Zr
         left = @uses.fetch(v) - count
         left.zero? ? @uses.delete(v) : @uses[v] = left
       end
+
+      # Makes `i` read `to` in place of `from`.
+      #: (Inst i, String from, String to) -> void
+      def read_instead(i, from, to)
+        count = replace(i.args, from, to)
+        i.targets&.each_with_index do |(name, args), k|
+          next unless args.include?(from)
+
+          # Two jumps can share the pair, so this makes a new one.
+          args = args.dup
+          count += replace(args, from, to)
+          i.targets[k] = [name, args]
+        end
+        return if count.zero?
+
+        read_more(to, count)
+        read_less(from, count)
+      end
+
+      # Returns how many it replaced.
+      #: (Array[untyped] args, String from, String to) -> Integer
+      def replace(args, from, to)
+        count = 0
+        args.each_with_index do |a, k|
+          next unless a == from
+
+          args[k] = to
+          count += 1
+        end
+        count
+      end
     end
   end
 end

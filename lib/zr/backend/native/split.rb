@@ -483,7 +483,8 @@ module Zr
           end
           stored.each_value { |i| i.args.each { |a| read_more(a) } }
           @tracks.each_value do |t|
-            t.sites.each_value { |sites| sites.each { |s| s.uses.each { |i| rename(i, t.name, names.fetch(s)) } } }
+            # An instruction that reads the value two times is there two times.
+            t.sites.each_value { |sites| sites.each { |s| s.uses.each { |i| read_instead(i, t.name, names.fetch(s)) } } }
           end
           insert(names, stored)
           IR::Passes::DCE.run(@f)
@@ -508,37 +509,6 @@ module Zr
         #: (String slot) -> String
         def address(slot)
           (@addresses[slot] ||= IR::Inst.new(:stack_addr, type: "i64", args: [slot], results: [@f.value])).results[0]
-        end
-
-        # An instruction that reads `from` two times comes here two times.
-        #: (IR::Inst i, String from, String to) -> void
-        def rename(i, from, to)
-          count = replace(i.args, from, to)
-          i.targets&.each_with_index do |(name, args), k|
-            next unless args.include?(from)
-
-            # Two jumps can share the pair, so this makes a new one.
-            args = args.dup
-            count += replace(args, from, to)
-            i.targets[k] = [name, args]
-          end
-          return if count.zero?
-
-          read_more(to, count)
-          read_less(from, count)
-        end
-
-        # Returns how many it replaced.
-        #: (Array[untyped] args, String from, String to) -> Integer
-        def replace(args, from, to)
-          count = 0
-          args.each_with_index do |a, k|
-            next unless a == from
-
-            args[k] = to
-            count += 1
-          end
-          count
         end
 
         # Puts each new instruction at its place, and each store after the
