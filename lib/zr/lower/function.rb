@@ -934,39 +934,29 @@ module Zr
       end
 
       # The collector's write barrier, for a site that stored `v` into
-      # `owner` without the kernel: an entry of self's ivar table, or an
-      # element of an Array.
+      # `owner` without the kernel: a field of self, or an element of an
+      # Array.
       #
       # A minor collection starts from the roots and the remembered set,
       # and stops at each object that is already marked. So an old object
       # that gets a reference to a young one must be remembered, or the
       # young one is swept while still in use.
       #
-      # This emits the fast half of `zr_write_barrier`: self is old, and
-      # `v` is a cell, not an immediate. The kernel's function does the
-      # rest, only when both are true. A store of a Fixnum, nil, true,
-      # false or a Symbol never gets there.
-      #
-      # `owner` is a cell in an arena, so its address gives the location
-      # of its age bit. For an ivar, `owner` is self: a plain object, a
-      # class or a module (`own_ivar_table` sends all other kinds, and a
-      # Proc or Env on the machine stack, to the kernel). For an element,
-      # it is the receiver, which the site already found to be an Array.
+      # This emits the fast half of `zr_write_barrier`: `owner` is old, a
+      # bit of its header (FL_OLD), and `v` is a cell, not an immediate. The
+      # kernel's function does the rest, only when both are true. The site
+      # already read the header, to find what `owner` is.
       #: (String owner, String v) -> void
       def cell_barrier(owner, v)
         return if immediate?(v)
 
-        head = @l.layout("ArenaHead")
-        marks = @l.const("MARK_BYTES")
-        arena = @f.band(owner, imm(~(@l.const("ARENA_BYTES") - 1)))
-        first = @f.iadd(arena, imm(@l.const("ARENA_HEAD") + (marks * @l.const("ARENA_MAPS"))))
-        index = @f.ushr(@f.isub(owner, first), @f.fetch("i64", arena, off(head, "shift")))
-        at = @f.iadd(@f.iadd(arena, imm(@l.const("ARENA_HEAD") + marks)), @f.ishl(@f.ushr(index, imm(6)), imm(3)))
-        aged = @f.icmp("ne", @f.band(@f.fetch("i64", at, 0), @f.ishl(imm(1), @f.band(index, imm(63)))), imm(0))
-        cell = @f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil))
-        remember = @f.label
+        flags = @f.fetch("i64", owner, off(@l.layout("RBasic"), "flags"))
+        old = @f.cold(@f.label)
+        remember = @f.cold(@f.label)
         done = @f.label
-        @f.brif(@f.band(aged, cell), remember, done)
+        @f.brif(@f.icmp("ne", @f.band(flags, imm(@l.const("FL_OLD"))), imm(0)), old, done)
+        switch(old)
+        @f.brif(@f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil)), remember, done)
         switch(remember)
         kernel("zr_write_barrier", owner, v)
         @f.jump(done)
@@ -1062,22 +1052,29 @@ module Zr
       # local. An Env that escaped to the heap lives longer than its frame,
       # so a store into its slots is a store into a cell. An Env still on
       # the machine stack has its slots in the frame, which each collection
-      # reads as a root. The kernel's barrier skips it by its FL_STACK.
+      # reads as a root, and it is never old.
       #
       # Use `zr_env_barrier`, not `zr_write_barrier`: `env` here is the
       # frame's image if the scope has one, and after the scope escapes,
       # the image's slots are the cell's. The barrier must get the cell.
       #
-      # This emits the test that `v` is a cell, not an immediate. A store
-      # of a Fixnum, nil, true, false or a Symbol fails it. The kernel's
-      # function does the rest.
+      # This emits the tests that `v` is a cell, not an immediate, and that
+      # the Env's cell is old. A store of a Fixnum, nil, true, false or a
+      # Symbol fails the first, and a scope whose frame still runs nearly
+      # always the second. The kernel's function does the rest.
       #: (String env, String v) -> void
       def env_barrier(env, v)
         return if immediate?(v)
 
-        remember = @f.label
+        stored = @f.label
+        remember = @f.cold(@f.label)
         done = @f.label
-        @f.brif(@f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil)), remember, done)
+        @f.brif(@f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil)), stored, done)
+        switch(stored)
+        cell = @f.fetch("i64", env, off(@env_layout, "cell"))
+        owner = @f.csel(@f.icmp("eq", cell, @qnil), env, cell)
+        flags = @f.fetch("i64", owner, off(@l.layout("RBasic"), "flags"))
+        @f.brif(@f.icmp("ne", @f.band(flags, imm(@l.const("FL_OLD"))), imm(0)), remember, done)
         switch(remember)
         kernel("zr_env_barrier", env, v)
         @f.jump(done)

@@ -72,12 +72,17 @@ the smallest size that contains the object and its contents. Short
 Strings and small Arrays fit in their cell. Larger contents go to a
 malloc block that the sweep frees.
 
-Each arena has four bitmaps before its cells, one bit for each cell:
-the marks, the ages, the remembered set, and the allocated cells. The
-state of a cell is in the bitmaps, never in the cell. Thus a new arena
-costs only its bitmaps, a collection does not write the pages that a
-fork shares, and every walk of the heap's objects steps through the
-allocated bitmap.
+Each arena has seven bitmaps before its cells, one bit for each cell:
+the marks, the ages, the remembered set, the allocated cells, and three
+that count the collections of a cell. The state of a cell is in the
+bitmaps, not in the cell. Thus a new arena costs only its bitmaps, a
+collection does not write the pages that a fork shares, and every walk
+of the heap's objects steps through the allocated bitmap.
+
+The age is also a bit of the object's header (`FL_OLD`). The collector
+writes it one time, when the object becomes old at its third collection.
+The write barrier of a compiled store tests this bit, because the store
+has just read the header.
 
 Each kernel constructor allocates inline. Each size class has a cursor
 at a word of an allocated bitmap. The constructor finds the first

@@ -36,11 +36,12 @@ end
 | Bits of `flags` | Meaning |
 |---|---|
 | 0-4 | the type (`T_MASK = 31`) |
-| 5 | `FL_ALLOCATED` |
+| 5 | `FL_OLD`: an old object, whose stores need the write barrier |
 | 10 | `FL_EXIVAR` |
 | 11 | `FL_FREEZE` |
 | 13 | `FL_SINGLETON` |
 | 22-28 | the encoding index of a String (CRuby's ENCODING_SHIFT) |
+| 62 | `FL_ALLOCATED` |
 
 | Type | Number | Type | Number |
 |---|---|---|---|

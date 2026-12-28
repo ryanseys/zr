@@ -10,11 +10,13 @@ module Zr::Kern
   #
   # An arena is ARENA_CELLS cells of one size after a head that describes
   # it. It is aligned to ARENA_BYTES, so a cell's arena is its address with
-  # the low bits cleared. Four bitmaps are between the head and the cells:
-  # the marks, the ages, the remembered set and the allocated cells. A mark
-  # is a bit, never a write into the cell. Thus a collection does not touch
-  # the pages that a fork shares, and a sweep reads one word to skip 64
-  # live cells.
+  # the low bits cleared. The bitmaps are between the head and the cells:
+  # the marks, the ages, the remembered set, the allocated cells and three
+  # more (ARENA_MAPS). A mark is a bit, never a write into the cell. Thus a
+  # collection does not touch the pages that a fork shares, and a sweep
+  # reads one word to skip 64 live cells. The one write into a live cell is
+  # FL_OLD, when the cell becomes old: the write barrier finds the age at
+  # hand in the header.
   #
   # An allocation (`zr_alloc`) takes the first clear bit of the allocated
   # word at its size class's cursor. No cell is read or written before an
@@ -38,8 +40,7 @@ module Zr::Kern
   # ARENA_MAPS: the number of bitmaps of that shape before the cells (the
   # marks, the ages, the remembered set, the allocated cells, the two bits
   # of each cell's count and the barrier's stores). ALL_MARKED:
-  # a bitmap word in which all cells are live. The compiler's barrier reads
-  # the first two (`Zr::Lower::Function#cell_barrier`).
+  # a bitmap word in which all cells are live.
   MARK_BYTES = ARENA_CELLS >> 3
   ARENA_MAPS = 7
   ALL_MARKED = 0 - 1
@@ -221,6 +222,19 @@ module Zr::Kern
     Heap[h].old_limit = limit < OLD_LIMIT_MIN ? OLD_LIMIT_MIN : limit
   end
 
+  # Sets FL_OLD in the header of each cell of `word`, one word of an
+  # arena's map. `first` is the cell of its lowest bit, and `bytes` the
+  # size of a cell. A collection writes into a live cell only here, one
+  # time in the cell's life, so the pages of a fork stay shared.
+  #: (ptr, word, word) -> void
+  def zr_cells_old(first, word, bytes)
+    while word != 0
+      cell = first + (Machine.ctz(word) * bytes)
+      Machine.store64(cell, 0, Machine.load64(cell, 0) | FL_OLD)
+      word &= Machine.sub_wrap(word, 1)
+    end
+  end
+
   # Makes each allocated cell old, as rb_gc_prepare_heap does for
   # Process.warmup after its major collection: then each live cell is
   # old, so none contains a young object and none needs to be remembered.
@@ -231,6 +245,12 @@ module Zr::Kern
     while i < n
       a = zr_arena_at(i)
       if ArenaHead[a].reserved == 0
+        w = 0
+        while w < MARK_BYTES
+          young = Machine.load64(zr_arena_allocated(a) + w, 0) & (0 - 1 - Machine.load64(zr_arena_ages(a) + w, 0))
+          zr_cells_old(zr_arena_first(a) + ((w << 3) * ArenaHead[a].cell), young, ArenaHead[a].cell)
+          w += 8
+        end
         zr_memcpy(zr_arena_ages(a), zr_arena_allocated(a), MARK_BYTES)
         Libc.memset(zr_arena_remembered(a), Machine.i32(0), MARK_BYTES)
         Libc.memset(zr_arena_count_low(a), Machine.i32(0), MARK_BYTES * 3)
@@ -497,12 +517,12 @@ module Zr::Kern
   end
 
   # Arena `a`'s age bitmap, next to its marks: the old objects, which lived
-  # through three collections (zr_arena_count_low). The write barrier and a
-  # minor collection read this
-  # map. The marks go back to zero at the end of each collection, so no
-  # cell is marked outside a collection. Thus ObjectSpace's walk of an
-  # object's references (lib/zr/runtime/kernel/objspace.rb) can use the mark
-  # bitmap as scratch.
+  # through three collections (zr_arena_count_low). A minor collection
+  # reads this map, and a write barrier reads the same fact in the cell's
+  # header (FL_OLD). The marks go back to zero at the end of each
+  # collection, so no cell is marked outside a collection. Thus
+  # ObjectSpace's walk of an object's references
+  # (lib/zr/runtime/kernel/objspace.rb) can use the mark bitmap as scratch.
   #: (ptr) -> ptr
   def zr_arena_ages(a)
     a + ARENA_HEAD + MARK_BYTES
@@ -677,9 +697,10 @@ module Zr::Kern
     Machine.store64(at, 0, Machine.load64(at, 0) & (0 - 1 - zr_marks_bit(i)))
   end
 
-  # Whether `v` survived a collection ("old" means this here). An immediate
-  # has no cell, and a Proc or an Env on the machine stack is in no arena,
-  # so neither has a bit to read.
+  # Whether the bit of `v` in its arena's map of ages is set: `v` is old.
+  # The header has the same fact (FL_OLD, `zr_old_p`). An immediate has no
+  # cell, and a Proc or an Env on the machine stack is in no arena, so
+  # neither has a bit to read here.
   #: (value) -> bool
   def zr_aged_p(v)
     a = zr_arena_of(v)
@@ -706,9 +727,11 @@ module Zr::Kern
     (high ? 2 : 0) + (low ? 1 : 0)
   end
 
+  # Whether `v` is an old cell. A minor collection starts from the arenas'
+  # maps, and a barrier from the header, which it has at hand.
   #: (value) -> bool
   def zr_old_p(v)
-    !zr_special_p(v) && (RBasic[v].flags & FL_STACK) == 0 && zr_aged_p(v)
+    !zr_special_p(v) && (RBasic[v].flags & FL_OLD) != 0
   end
 
   inline :zr_old_p
@@ -729,7 +752,7 @@ module Zr::Kern
     ArenaHead[a].remembered = 1
   end
 
-  # The write barrier: `owner` now contains a reference to `value`.
+  # The write barrier: the cell `owner` now contains a reference to `value`.
   #
   # A minor collection starts from the roots and the remembered cells, and
   # stops at each object that is already marked. Thus an old object that
@@ -747,7 +770,7 @@ module Zr::Kern
   # with an RBasic, which means a cell.
   #: (value, value) -> void
   def zr_write_barrier(owner, value)
-    if zr_old_p(owner) && !zr_old_p(value)
+    if (RBasic[owner].flags & FL_OLD) != 0 && !zr_old_p(value)
       zr_remember(owner)
     end
   end
@@ -759,7 +782,7 @@ module Zr::Kern
   # a time costs more than one more trace of the cell.
   #: (value) -> void
   def zr_write_barrier_all(owner)
-    if zr_old_p(owner)
+    if (RBasic[owner].flags & FL_OLD) != 0
       zr_remember(owner)
     end
   end
@@ -1907,6 +1930,9 @@ module Zr::Kern
         # Young: 0 -> 1 -> 2 -> old. Old: 2 -> 1 -> 0, and back to 2 on a
         # promotion or a store.
         promoted = young & was_high
+        if promoted != 0
+          zr_cells_old(first + ((w << 3) * bytes), promoted, bytes)
+        end
         old = was_old | promoted
         hit = (Machine.load64(stored + w, 0) | promoted) & old
         new_low = (young & (0 - 1 - (was_low | was_high))) | (was_old & was_high & (0 - 1 - hit))
@@ -2398,6 +2424,7 @@ module Zr::Kern
     Heap[zr_heap()].verifying = 0
     i = 0
     while i < n
+      zr_verify_ages(zr_arena_at(i))
       zr_verify_arena(zr_arena_at(i))
       i += 1
     end
@@ -2436,6 +2463,33 @@ module Zr::Kern
     end
     zr_buf_byte(b, 10)
     zr_bug(Buf[b].ptr, Buf[b].len)
+  end
+
+  # The cells of `a` whose headers and map of ages differ: a barrier reads
+  # the one, and a minor collection the other.
+  #: (ptr) -> void
+  def zr_verify_ages(a)
+    first = zr_arena_first(a)
+    bytes = ArenaHead[a].cell
+    w = 0
+    while w < MARK_BYTES
+      used = Machine.load64(zr_arena_allocated(a) + w, 0)
+      ages = Machine.load64(zr_arena_ages(a) + w, 0)
+      while used != 0
+        i = Machine.ctz(used)
+        used &= Machine.sub_wrap(used, 1)
+        flags = Machine.load64(first + (((w << 3) + i) * bytes), 0)
+        if ((flags & FL_OLD) != 0) != ((ages & zr_marks_bit(i)) != 0)
+          b = Machine.slot(Buf.size)
+          zr_buf_init(b)
+          zr_buf_push(b, Machine.bytes("the header and the map of ages differ for a cell of type "), 57)
+          zr_buf_long(b, flags & T_MASK)
+          zr_buf_byte(b, 10)
+          zr_bug(Buf[b].ptr, Buf[b].len)
+        end
+      end
+      w += 8
+    end
   end
 
   # Each cell of `a` that the full trace marked and the minor did not.

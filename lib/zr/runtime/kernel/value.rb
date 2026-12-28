@@ -106,7 +106,16 @@ module Zr::Kern
   T_FIXNUM = 21
   T_MASK = 31
   # Flag bits above the type.
-  FL_ALLOCATED = 1 << 5
+  #
+  # Each cell in use has FL_ALLOCATED. It is in the upper half of the word,
+  # so the upper half of a live cell's flags is never 0, and the zeroed
+  # cache of a site that reads an instance variable (IvarCache) matches no
+  # object.
+  FL_ALLOCATED = 1 << 62
+  # An old cell: a minor collection does not trace it, so a store into it
+  # needs the write barrier. The sweep that makes a cell old sets the bit
+  # (zr_cells_old). Bit 5 is CRuby's RUBY_FL_PROMOTED.
+  FL_OLD = 1 << 5
   # An object that every ractor reaches, but that is not frozen: a Ractor,
   # ENV, or a Proc that a ractor isolated. It takes no instance variable
   # (rb_check_ivar_modifiable). Bit 8 is CRuby's RUBY_FL_SHAREABLE.
