@@ -1013,6 +1013,22 @@ module Zr::Kern
     out
   end
 
+  # Returns `[line, column, end line, end column]` of the FrameMeta at
+  # `meta_word`, or nil for a scope with no code range.
+  #: (value) -> value
+  def zr_iseq_meta_span(meta_word)
+    meta = Machine.ptr(zr_fix2long(meta_word))
+    if FrameMeta[meta].span_line == 0
+      return Machine.value(QNIL)
+    end
+    out = zr_ary_new(4)
+    zr_ary_push(out, zr_fix(FrameMeta[meta].span_line))
+    zr_ary_push(out, zr_fix(FrameMeta[meta].column))
+    zr_ary_push(out, zr_fix(FrameMeta[meta].end_line))
+    zr_ary_push(out, zr_fix(FrameMeta[meta].end_column))
+    out
+  end
+
   # Returns the parameter list of the FrameMeta at `meta_word`: for a
   # method, as a method takes them; for a block, as a proc takes them.
   #: (value) -> value

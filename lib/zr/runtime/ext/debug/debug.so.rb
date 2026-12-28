@@ -46,8 +46,33 @@ class RubyVM
     def first_line = first_lineno
 
     # The line of the code's `end`, when the code has one (a method, a
-    # block, a class body), else its first line.
-    def last_line = last_of_meta || first_lineno
+    # block, a class body); a file's last line; else its first line.
+    def last_line = last_of_meta || last_of_file || first_lineno
+
+    # `[first line, first column, last line, last column]`. zr keeps the
+    # columns of a method and a block. A class body and a file go from the
+    # start of their first line to the end of their last one: the debugger
+    # only compares two locations, to find which code is inside the other.
+    def code_location
+      meta = Primitive.zr_hidden_get(self, :__meta__)
+      span = Primitive.zr_iseq_meta_span(meta) if meta&.nonzero?
+      span || [first_line, 0, last_line, LINE_END]
+    end
+
+    # A column after the end of any line: an int's largest value.
+    LINE_END = (1 << 31) - 1
+    private_constant :LINE_END
+
+    # Whether `other` is an object of the same code: two reads of one
+    # frame give two objects.
+    def same_iseq?(other)
+      return false unless other.is_a?(self.class)
+
+      meta = Primitive.zr_hidden_get(self, :__meta__)
+      return equal?(other) if meta.nil? || meta.zero?
+
+      meta == Primitive.zr_hidden_get(other, :__meta__)
+    end
 
     private
 
@@ -55,6 +80,11 @@ class RubyVM
       meta = Primitive.zr_hidden_get(self, :__meta__)
       last = Primitive.zr_iseq_meta_info(meta)[3] if meta&.nonzero?
       last if last&.positive?
+    end
+
+    def last_of_file
+      file = absolute_path if %i[main top].include?(type)
+      File.foreach(file).count if file && File.file?(file)
     end
   end
 end
