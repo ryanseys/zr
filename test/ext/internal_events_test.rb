@@ -75,7 +75,8 @@ class CExtInternalEventsTest < Minitest::Test
     static VALUE al_after(VALUE self) { return LONG2NUM(made); }
 
     /* A NEWOBJ hook that calls the C API, as ruby-prof's does, while a
-       point hears :c_call. */
+       point hears :c_call. It counts the Arrays: ruby also makes call
+       caches here, which are objects of its own. */
     static long busy, nested;
 
     static void on_c_call(VALUE tp, void *data) {
@@ -85,7 +86,7 @@ class CExtInternalEventsTest < Minitest::Test
 
     static void on_new_busy(VALUE tp, void *data) {
       rb_fiber_current();
-      busy++;
+      if (rb_obj_class(rb_tracearg_object(rb_tracearg_from_tracepoint(tp))) == rb_cArray) busy++;
     }
 
     static VALUE al_busy(VALUE self) {
@@ -97,7 +98,7 @@ class CExtInternalEventsTest < Minitest::Test
       rb_yield(Qnil);
       rb_tracepoint_disable(news);
       rb_tracepoint_disable(calls);
-      return rb_ary_new_from_args(2, busy > 0 ? Qtrue : Qfalse, LONG2NUM(nested));
+      return rb_ary_new_from_args(2, LONG2NUM(busy), LONG2NUM(nested));
     }
 
     void Init_alloc(void) {
@@ -148,7 +149,9 @@ class CExtInternalEventsTest < Minitest::Test
       end
     end
     show(:alive) { Widget.new(5).instance_variable_get(:@n) }
-    show(:busy) { Alloc.busy { i = 0; while i < 3; [i]; i += 1; end } }
+    # An Array that nothing reads (`[i]` alone) is not made.
+    show(:busy) { Alloc.busy { i = 0; while i < 3; kept = [i]; i += 1; end } }
+    show(:unread) { Alloc.busy { i = 0; while i < 3; [i]; i += 1; end } }
     show(:traced) do
       tp = TracePoint.new(:line, :call, :c_call) { |point| point.lineno }
       tp.enable
