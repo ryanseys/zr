@@ -16,9 +16,10 @@ can change the command line or the environment variables.
 - Each change of behaviour between the two is in zr's core library, in
   the ports of the C extensions and in the compiler. Among them are the
   new syntax error report, the class names in method labels
-  (`Class#dup`), the errors for a class that another Ractor made, and
-  the conversions that `eval` and `Process.spawn` make of their
-  arguments.
+  (`Class#dup`), the errors for a class that another Ractor made, the
+  conversions that `eval` and `Process.spawn` make of their arguments,
+  and the count of digits that `rb_int_parse_cstr` gives for a number
+  that starts with zeros.
 - An unwind out of `rb_thread_call_with_gvl`'s function (an exception, a
   throw) leaves the C that runs without the GVL, as in ruby. zr dropped
   it, so a `throw` out of an ffi callback of a `blocking: true` function
