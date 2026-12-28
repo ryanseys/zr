@@ -126,6 +126,7 @@ module Zr
                               extensions: extensions, aliases: aliases)
           loader.main!(file)
           loader.eval_using = using
+          loader.reports! if program && source.start_with?(Loader::REPORT)
           # Built before the main file, so that the main file's requires
           # search the -I roots that the prelude adds. It runs as a load: it
           # is not in $LOADED_FEATURES, and what its -r requires is the
@@ -1506,7 +1507,7 @@ module Zr
       # `defined?(value)`, as CRuby's defined_expr0: the result of each
       # form. The form decides at compile time. Only an ivar, gvar, cvar,
       # constant, method, yield or super is tested at run time.
-      #: (Prism::node node, Integer line) -> Defined
+      #: (Prism::node node, Integer line) -> node
       def defined(node, line)
         case node
         when Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode then Defined.new(:local, nil, line)
@@ -1521,7 +1522,10 @@ module Zr
         # part exists.
         when Prism::NumberedReferenceReadNode, Prism::BackReferenceReadNode then Defined.new(:backref, expr(node), line)
         when Prism::ClassVariableReadNode then Defined.new(:cvar, node.name, line)
-        when Prism::ConstantReadNode, Prism::ConstantPathNode then Defined.new(:const, naming { expr(node) }, line)
+        when Prism::ConstantReadNode, Prism::ConstantPathNode
+          return Literal.new(nil, line) if @loader&.searches_report?(@file) && ruby_prism?(node)
+
+          Defined.new(:const, naming { expr(node) }, line)
         when Prism::CallNode
           # `o.x = v` and `o[k] = v` are assignments if `o` has the writer.
           if node.attribute_write? then Defined.new(:attrasgn, plain_call(node), line)
@@ -1919,11 +1923,15 @@ module Zr
       def const_path_read(node, line)
         # `Prism::Ruby` is not Ruby::Box: only a top-level `Ruby` compiles.
         @loader&.compiles!(node.name) unless @naming || (node.name == :Ruby && node.parent)
-        @loader&.ruby_prisms! if node.name == :Prism && ruby_namespace?(node.parent)
+        @loader&.ruby_prisms! if ruby_prism?(node) && !@loader&.searches_report?(@file)
         gems!(node.name) if node.parent.nil?
         scope, name = constant_path(node)
         ConstRead.new(scope, name, line)
       end
+
+      # Whether `node` is `Ruby::Prism`.
+      #: (untyped node) -> bool
+      def ruby_prism?(node) = node.is_a?(Prism::ConstantPathNode) && node.name == :Prism && ruby_namespace?(node.parent)
 
       # Whether `node` is the top-level `Ruby` (`Ruby` or `::Ruby`).
       #: (Prism::node? node) -> bool
