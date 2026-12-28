@@ -417,6 +417,12 @@ class Encoding
     raise CompatibilityError, "incompatible character encodings: #{shown(a.encoding)} and #{shown(b.encoding)}"
   end
 
+  # The error that `to_sym` raises for broken text.
+  def self.symbol_broken(text)
+    Primitive.attr! :hidden
+    raise EncodingError, "invalid symbol in encoding #{text.encoding.name} :#{text.inspect}"
+  end
+
   # BINARY shows as both its names when an error gives it.
   def self.shown(encoding)
     Primitive.attr! :hidden

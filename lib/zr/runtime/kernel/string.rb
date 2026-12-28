@@ -1992,9 +1992,6 @@ module Zr::Kern
     zr_bool(RString[recv].len == 0)
   end
 
-  # `to_sym`: a Symbol is its bytes and their encoding, the key that
-  # rb_str_intern uses. ASCII bytes give the same Symbol in every encoding.
-  # Bytes that are invalid in their encoding give no Symbol.
   # rb_str_intern for the core: the Symbol of a String, which no
   # program's String#to_sym answers (Symbol#upcase and the others).
   #: (value) -> value
@@ -2002,28 +1999,22 @@ module Zr::Kern
     zr_str_to_sym(s, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
   end
 
+  # `to_sym`: a Symbol is its bytes and their encoding, the key that
+  # rb_str_intern uses. ASCII text gives the same Symbol in every encoding.
+  # Broken text raises an error, but ruby does not look for it in US-ASCII,
+  # UTF-16 and UTF-32 (sym_check_asciionly).
   #: (value, word, ptr, value, value) -> value
   def zr_str_to_sym(recv, argc, argv, cref, blk)
-    if zr_str_ascii_bytes_p(recv)
+    if RString[recv].len == 0 || zr_str_ascii_bytes_p(recv)
       return zr_sym(zr_intern(RString[recv].ptr, RString[recv].len))
     end
-    if zr_str_valid_p(recv) == QFALSE
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("invalid symbol in encoding "), 27)
-      if zr_str_wide_p(recv)
-        zr_buf_push(b, Machine.bytes("UTF-8"), 5)
-      else
-        zr_buf_push(b, Machine.bytes("US-ASCII"), 8)
-      end
-      zr_buf_push(b, Machine.bytes(" :"), 2)
-      s = zr_inspect(recv)
-      return s if s == QUNDEF
-      zr_buf_str(b, s)
-      return zr_raise_buf(zr_core_class(Machine.id(:EncodingError)), b)
+    index = zr_str_encoding_index(recv)
+    if index != ENC_USASCII && zr_enc_ascii_compat_p(index) && zr_str_valid_p(recv) == QFALSE
+      slot = Machine.slot(8)
+      Machine.store64(slot, 0, Machine.word(recv))
+      return zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:symbol_broken), 1, slot)
     end
-    tag = zr_enc_symbol_tag(zr_str_encoding_index(recv))
-    zr_sym(zr_intern_tagged(RString[recv].ptr, RString[recv].len, tag))
+    zr_sym(zr_intern_tagged(RString[recv].ptr, RString[recv].len, zr_enc_symbol_tag(index)))
   end
 
   # `+str`: returns the string itself unless it is frozen or chilled.

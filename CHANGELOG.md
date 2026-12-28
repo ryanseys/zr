@@ -101,6 +101,8 @@ can change the command line or the environment variables.
   more than two collections.
 - `GC::Profiler.raw_data` could give wrong rows, or crash, when a
   collection ran while it made them.
+- `to_sym` makes a Symbol of broken US-ASCII, UTF-16 and UTF-32 text, as
+  ruby does, and its error for other broken text has the encoding's name.
 - `Integer#upto` and `Integer#downto` go on past the last 62-bit number,
   and their enumerators have ruby's sizes, also for a Float stop.
 
