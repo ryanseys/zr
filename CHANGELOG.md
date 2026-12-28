@@ -44,6 +44,10 @@ can change the command line or the environment variables.
 
 ### Fixed
 
+- A signal that arrives while the main thread runs with the signal's
+  exception masked (`Thread.handle_interrupt`) is raised where the mask
+  ends. The exception was lost until the thread's next wait, so a process
+  that got SIGHUP there went on.
 - C that calls `xfree`, `errno` or `rb_nativethread_lock_lock` on a
   thread that ended, or on one that C started, no longer damages the
   thread that holds the GVL. The ffi gem frees each thread's errno that
