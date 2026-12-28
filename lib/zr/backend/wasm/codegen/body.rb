@@ -643,6 +643,8 @@ module Zr
             when :ireduce
               get(i.args[0])
               @code << "\xA7" if wide?(i.args[0])
+              # An i8 is in an i32 local, whose other bits stay clear.
+              @code << "\x41\xFF\x01\x71" if i.type == "i8"
               set(i.results[0])
             when :uextend
               get(i.args[0])
@@ -650,6 +652,7 @@ module Zr
               set(i.results[0])
             when :sextend
               get(i.args[0])
+              @code << "\xC0" if @type.fetch(i.args[0]) == "i8"
               @code << "\xAC" if i.type == "i64"
               set(i.results[0])
             when :sadd_overflow, :ssub_overflow then emit_overflow(i)
