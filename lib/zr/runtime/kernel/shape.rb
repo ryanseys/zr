@@ -4,8 +4,8 @@ module Zr::Kern
   # upper half of the header has the number of the object's *shape*, which
   # is the list of the names in the order in which the object got them.
   # Objects that got the same names in the same order have the same shape,
-  # whatever their class and the size of their cell. The design and the name
-  # are CRuby's (shape.c).
+  # whatever their class and the size of their cell. The name is CRuby's,
+  # whose objects have shapes too.
   #
   # The shapes are a tree. A shape is its parent plus one name, and the
   # shape of an object with no instance variable is the root.

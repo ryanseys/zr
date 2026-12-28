@@ -1,4 +1,4 @@
-# The records of lib/zr/ir/passes/records.rb and lib/zr/ir/verify/record.rb.
+# The records of lib/zr/ir/passes/records.rb and lib/zr/ir/verify/record_check.rb.
 # They are assigned to constants, which inline RBS cannot type.
 module Zr
   module IR

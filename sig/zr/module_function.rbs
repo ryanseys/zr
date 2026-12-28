@@ -159,6 +159,10 @@ module Zr::Native::Link::Static
   extend Zr::Native::Link::Static
 end
 
+module Zr::Native::Order
+  extend Zr::Native::Order
+end
+
 module Zr::Native::Parallel
   extend Zr::Native::Parallel
 end

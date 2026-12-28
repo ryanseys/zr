@@ -86,8 +86,9 @@ module Zr
        %w[shapes]],
       [:gvl, :vm_lock, "global variables, their aliases, guesses, mirrors and trace_var commands",
        %w[gvars gvar_aliases gvar_guesses gvar_mirrors gvar_traced]],
-      [:gvl, :vm_lock, "the method cache, the gates and their rows, and Refinement#import_methods' functions",
-       %w[mcache gate_rows gates gates_taken ruby2_fns c_undef]],
+      [:gvl, :vm_lock, "the method cache, the list of the call cells that hold a method, the gates and their rows, " \
+                       "and Refinement#import_methods' functions",
+       %w[mcache cells gate_rows gates gates_taken ruby2_fns c_undef]],
       [:gvl, :vm_lock, "boxes' constant and class snapshots",
        %w[master_consts]],
       [:gvl, :vm_lock, "the globals table (G_*): each slot has an entry of its own below",

@@ -4,7 +4,7 @@ require_relative "analysis"
 require_relative "function"
 require_relative "record_words"
 require_relative "types"
-require_relative "verify/record"
+require_relative "verify/record_check"
 
 module Zr
   module IR

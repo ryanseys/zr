@@ -115,7 +115,7 @@ module Zr
               wrong(b, i, "is called with the record in the chain on some ways only") if state.chain == :mixed
             end
             live = state.live or wrong(b, i, "is called, but the slots in use are not known")
-            stored(b, i, state, 0.step(@record.values - 8, 8).to_a + slots(live))
+            stored(b, i, state, Array.new(@record.values / 8) { |n| 8 * n } + slots(live))
           end
         end
 
