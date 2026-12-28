@@ -40,10 +40,11 @@ module Zr
           @words = RecordWords.new(@f)
           return @f unless @words.usable? && @words.events.any? { |_, events| events.any? { |kind,| kind == :load } }
 
-          values = Variables.new(@f, *summaries, @rename)
+          asked, set = summaries
+          values = Variables.new(@f, asked, set, @rename)
           reads = walk(values)
           values.settle
-          reads.each { |i, v| @rename[i.results[0]] = v if values.known?(v) }
+          reads.each { |i, v| @rename[i.results[0]] = v if v && values.known?(v) }
           values.drop_trivial
           values.apply
           @f.blocks.each { |b| b.insts.reject! { |i| i.op == :load && @rename.key?(i.results[0]) } }

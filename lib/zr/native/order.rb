@@ -103,7 +103,7 @@ module Zr
             end
           end
         end
-        keys.values_at(*names)
+        names.map { |name| keys.fetch(name) }
       end
     end
   end

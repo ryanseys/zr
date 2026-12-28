@@ -30,7 +30,7 @@ module Zr
           # What one more copy of a store costs, in runs of it for one call of
           # the function. Without it, a function with many slow paths gets a
           # copy of its header in each one.
-          COPY = 1.0 / 32
+          COPY = 1.0 / 32 #: Float
 
           # `{ store => true }`: the stores that stay where they are.
           attr_reader :kept #: Hash[Inst, bool]
@@ -54,7 +54,8 @@ module Zr
             end
             @edges = {}
             @places = {}
-            @kept = {}.compare_by_identity
+            @kept = {} #: Hash[Inst, bool]
+                    .compare_by_identity
             @starts = {}
             @links = {}
           end

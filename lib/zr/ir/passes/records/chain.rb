@@ -19,62 +19,60 @@ module Zr
           # @rbs @link: Inst
           # @rbs @in: Hash[String, Symbol]
 
-          class << self
-            # Marks each link in `steps` that puts the record back at the top
-            # of a chain that contains it, and each call that comes before the
-            # record is linked: that call does not see it. Answers false when a
-            # call can come both with and without the record in the chain, or
-            # when one gets its address before.
-            #: (Function f, Hash[String, Array[untyped]] steps) -> bool
-            def linked(f, steps)
-              into = flow(f, :below, ->(a, b) { a == b ? a : :mixed }) do |name|
-                last = steps[name]&.reverse_each&.find { |kind,| kind == :link || kind == :unlink }
-                last && (last[0] == :link ? :linked : :below)
-              end
-              steps.all? do |name, list|
-                state = into.fetch(name)
-                list.all? do |step|
-                  case step[0]
-                  when :call
-                    known = state == :linked || !(step[4] && state == :mixed) && !step[5]
-                    step[3], step[4] = step[2], false if state == :below
-                    known
-                  when :link
-                    known = state != :mixed
-                    step[2] = state == :linked
-                    state = :linked
-                    known
-                  when :unlink
-                    state = :below
-                  else true
-                  end
+          # Marks each link in `steps` that puts the record back at the top
+          # of a chain that contains it, and each call that comes before the
+          # record is linked: that call does not see it. Answers false when a
+          # call can come both with and without the record in the chain, or
+          # when one gets its address before.
+          #: (Function f, Hash[String, Array[untyped]] steps) -> bool
+          def self.linked(f, steps)
+            into = flow(f, :below, ->(a, b) { a == b ? a : :mixed }) do |name|
+              last = steps[name]&.reverse_each&.find { |kind,| kind == :link || kind == :unlink }
+              last && (last[0] == :link ? :linked : :below)
+            end
+            steps.all? do |name, list|
+              state = into.fetch(name)
+              list.all? do |step|
+                case step[0]
+                when :call
+                  known = state == :linked || !(step[4] && state == :mixed) && !step[5]
+                  step[3], step[4] = step[2], false if state == :below
+                  known
+                when :link
+                  known = state != :mixed
+                  step[2] = state == :linked
+                  state = :linked
+                  known
+                when :unlink
+                  state = :below
+                else true
                 end
               end
             end
+          end
 
-            # The state at the start of each block. The block gives the state
-            # that a block of the function leaves, or nil for one that leaves
-            # the state it got. `meet` joins two states.
-            #: (Function f, Symbol start, ^(Symbol, Symbol) -> Symbol meet) { (String) -> Symbol? } -> Hash[String, Symbol]
-            def flow(f, start, meet)
-              into = { f.entry_block.name => start }
-              order = f.analysis.rpo
-              left = order.to_h { |b| [b.name, yield(b.name)] } #: Hash[String, Symbol?]
-              loop do
-                changed = false
-                order.each do |b|
-                  state = left[b.name] || into.fetch(b.name)
-                  b.insts.last.targets&.each do |to, _|
-                    was = into[to]
-                    now = was ? meet.call(was, state) : state
-                    next if now == was
+          # The state at the start of each block. The block gives the state
+          # that a block of the function leaves, or nil for one that leaves
+          # the state it got. `meet` joins two states.
+          #: (Function f, Symbol start, ^(Symbol, Symbol) -> Symbol meet) { (String) -> Symbol? } -> Hash[String, Symbol]
+          def self.flow(f, start, meet)
+            into = { f.entry_block.name => start }
+            order = f.analysis.rpo
+            left = order.to_h { |b| [b.name, yield(b.name)] } #: Hash[String, Symbol?]
+            loop do
+              changed = false
+              order.each do |b|
+                state = left[b.name] || into.fetch(b.name)
+                b.insts.last.targets&.each do |to, _|
+                  was = into[to]
+                  now = was ? meet.call(was, state) : state
+                  next if now == was
 
-                    into[to] = now
-                    changed = true
-                  end
+                  into[to] = now
+                  changed = true
                 end
-                return into unless changed
               end
+              return into unless changed
             end
           end
 
@@ -98,7 +96,7 @@ module Zr
             @steps = steps
             @placement = placement
             @top = top
-            @link = steps.values.flatten(1).find { |kind,| kind == :link }[1]
+            @link = steps.values.flatten(1).find { |kind,| kind == :link }&.[](1)
           end
 
           # What stands in the place of each link and unlink, what goes at the
@@ -111,7 +109,8 @@ module Zr
 
           #: () -> self
           def run
-            @replaced = {}.compare_by_identity
+            @replaced = {} #: Hash[Inst, Array[Inst]]
+                        .compare_by_identity
             @starts = {}
             @ends = {}
             @edges = {}

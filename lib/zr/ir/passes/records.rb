@@ -65,6 +65,14 @@ module Zr
         # @rbs @writes: Hash[Inst, Write?]
         # @rbs @meets: Hash[String, Array[Meet]]
         # @rbs @wants: Hash[String, Array[[Inst, Integer]]]
+        # @rbs @placement: Placement
+        # The state of each word, and the words that are free, that need no
+        # collector, that only a Write has, and that nothing wrote.
+        # @rbs @current: Array[untyped]
+        # @rbs @free: Integer
+        # @rbs @still: Integer
+        # @rbs @pending: Integer
+        # @rbs @blank: Integer
         # @rbs @changed: bool
 
         # One write of a word: its number, the block that it is in, and the
@@ -117,7 +125,8 @@ module Zr
             up = @f.analysis.idom[b.name]
             @children[up] << b.name if up
           end
-          ways = Variables.new(@f, *summaries, {})
+          asked, set = summaries
+          ways = Variables.new(@f, asked, set, {})
           @joins = ways.joins
           @lost = ways.meets((2 << @top) - 1)
           gather
@@ -142,7 +151,7 @@ module Zr
 
           @slots = @words.all & (-1 << @first)
           @shift = slots.empty? ? 0 : (slots[0] - @record.values) / 8
-          @fixed = @record.shared.sum { |r| r.step(8).sum { |at| 1 << ((at - @record.values) / 8) } }
+          @fixed = @record.shared.sum { |r| r.step(8).sum { |at| 1 << ((at.to_int - @record.values) / 8) } }
           @counted = @shift + slots.size > LAST + 1 || @fixed >= 2 << LAST
           @header = @words.all & ~@slots & ~1
           @header &= ~(1 << @words.index.fetch(@record.live)) unless @counted
@@ -235,8 +244,8 @@ module Zr
 
         # Visits each block after its immediate dominator. `@current` has the
         # state of each word there, and the block changes it.
-        #: (Array[untyped] masks) { (Block) -> void } -> void
-        def descend(masks = [])
+        #: (?Array[Integer] masks) { (Block) -> void } -> void
+        def descend(masks = [0, 0, 0, 0])
           work = [[@f.entry_block.name, Array.new(@top + 1, BLANK), masks]] #: Array[untyped]
           while (name, current, masks = work.pop)
             @current = current.dup
@@ -252,7 +261,8 @@ module Zr
         # before the join leaves.
         #: () -> void
         def gather
-          @writes = {}.compare_by_identity
+          @writes = {} #: Hash[Inst, Write?]
+                    .compare_by_identity
           @meets = {}
           passed = Hash.new { |h, name| h[name] = [] } #: Hash[String, Array[untyped]]
           descend do |b|
@@ -373,7 +383,10 @@ module Zr
           stored = @meets.transform_values { |meets| meets.sum { |m| m.found.equal?(STORED) ? 1 << m.word : 0 } }
           all = (2 << @top) - 1
           descend([0, 0, 0, all]) do |b|
-            @meets[b.name]&.each { |m| write(m.word, m.found) unless m.rank.zero? && !m.found.equal?(STORED) }
+            @meets[b.name]&.each do |m|
+              found = m.found #: Write
+              write(m.word, found) unless m.rank.zero? && !found.equal?(STORED)
+            end
             @steps[b.name]&.each { |step| pass(b, step) }
             targets = b.insts.last.targets
             targets&.each do |to, _|
@@ -402,7 +415,8 @@ module Zr
             Variables.bits((writes & ~@slots) | (writes & in_use)).each { |w| write(w, STORED) }
           else
             read(b.name, 1 << @top) if n
-            write(@top, @writes.fetch(i))
+            w = @writes.fetch(i) #: Write
+            write(@top, w)
           end
         end
 
@@ -521,7 +535,8 @@ module Zr
         def live_stores
           into = known_masks
           values = {} #: Hash[Integer, String]
-          found = {}.compare_by_identity #: Hash[Inst, Inst]
+          found = {} #: Hash[Inst, Inst]
+                  .compare_by_identity
           @wants.each do |name, wants|
             have = into[name]
             wants.each do |i, mask|

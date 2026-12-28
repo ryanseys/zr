@@ -245,7 +245,7 @@ module Zr
             become_constant(i, 0, type) if kb.zero?
             become(i, a) if kb == MASK.fetch(type)
           end
-          learn(i, *i.args) if type == "i64" && i.op != :iconst && !@rename.key?(i.results[0])
+          learn(i, i.args[0], i.args[1]) if type == "i64" && i.op != :iconst && !@rename.key?(i.results[0])
         end
 
         # The operations where two in a row, each with a constant, are one

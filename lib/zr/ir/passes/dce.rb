@@ -55,19 +55,16 @@ module Zr
         #: (Block b) -> void
         def sweep(b)
           insts = b.insts
-          dead = false
           n = insts.size - 1
           while n >= 0
             i = insts[n]
             v = i.results[0]
             if v && !@uses.key?(v) && PURE.include?(i.op) && (i.results.size == 1 || !@uses.key?(i.results[1]))
               i.args.each { |a| read_less(a) if IR.value?(a) }
-              insts[n] = nil #: untyped
-              dead = true
+              insts.delete_at(n)
             end
             n -= 1
           end
-          insts.compact! if dead
         end
 
         # Removes the parameters of `b` that nothing reads.

@@ -62,7 +62,8 @@ module Zr
           b.insts.each do |i|
             next if i.results.empty?
 
-            @type[i.results[0]] = result_of(i) || (late << i && nil)
+            type = @type[i.results[0]] = result_of(i)
+            late << i if type.nil?
             # The second result of an overflow pair is the flag.
             @type[i.results[1]] = "i8" if i.results.size > 1
           end

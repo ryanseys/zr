@@ -34,6 +34,8 @@ module Zr
       # @rbs @unknown: Hash[String, true]
       # @rbs @rename: Hash[String, String]
       # @rbs @types: Array[String]?
+      # @rbs @current: Array[String?]
+      # @rbs @undo: Array[[Integer, String?]]
 
       # `{ block => mask }`: the variables whose values meet at the start of
       # the block, of those that something asks for after it.
@@ -135,7 +137,7 @@ module Zr
             @unknown[param] = true
             work << param
           else
-            args.each { |a| (users[a] ||= []) << param }
+            args.each { |a| (users[a] ||= []) << param if a }
           end
         end
         while (param = work.pop)
@@ -157,8 +159,8 @@ module Zr
         each_param do |param, args|
           next if @unknown.key?(param)
 
-          args_of[param] = args
-          args.each { |a| (users[resolve(a)] ||= []) << param }
+          args_of[param] = known = args.compact
+          known.each { |a| (users[resolve(a)] ||= []) << param }
         end
         work = args_of.keys.reverse
         while (param = work.pop)
@@ -192,9 +194,9 @@ module Zr
           next if kept.empty?
 
           join = @f.block_named(name)
-          kept.each { |(n, v), _| join.params << [v, @types ? @types.fetch(n) : "i64"] }
+          kept.each { |(n, v), _| join.params << [v, @types&.fetch(n) || "i64"] }
           @passed.fetch(name).each do |from, values|
-            args = kept.map { |_, k| values[k] }
+            args = kept.map { |(_, v), k| values[k] || raise("#{@f.name}: #{v} has no value from #{from}") }
             edges(@f.block_named(from), join, sides) { |target| target[1] += args }
           end
         end
@@ -272,9 +274,10 @@ module Zr
       def find_joins(live)
         set = @set.dup
         found = {} #: Hash[String, Integer]
-        places = @order.filter_map do |b|
+        places = [] #: Array[[String, Array[String]]]
+        @order.each do |b|
           from = @preds.fetch(b.name)
-          [b.name, from.uniq] if from.size > 1 && !live.fetch(b.name).zero?
+          places << [b.name, from.uniq] if from.size > 1 && !live.fetch(b.name).zero?
         end
         loop do
           moved = false

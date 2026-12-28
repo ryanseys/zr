@@ -148,7 +148,8 @@ module Zr
         # The readers of a parameter then read the argument.
         #: (Block p, Block b) -> void
         def take(p, b)
-          args = p.insts.pop.targets[0][1]
+          args = p.insts.last.targets[0][1]
+          p.insts.pop
           b.params.each_with_index do |(v, _), k|
             a = resolve(args[k])
             @rename[v] = a

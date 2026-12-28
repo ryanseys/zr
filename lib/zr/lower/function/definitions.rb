@@ -8,6 +8,7 @@ module Zr
         # @type instance: Function
         # @rbs @cref: String
         # @rbs @f: IR::Function
+        # @rbs @inline_scope: Iterators::InlineScope?
         # @rbs @l: Lower
         # @rbs @kind: Function::kind
         # @rbs @qnil: String

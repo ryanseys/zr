@@ -222,7 +222,7 @@ module Zr
         order.each { |b| at[b.name] = at.size }
         doms = Array.new(order.size) #: Array[Integer]
         doms[0] = 0
-        back = [] #: Array[Integer]
+        back = [] #: Array[untyped]
         n = 1
         while n < order.size
           new = nil #: Integer?
@@ -234,7 +234,7 @@ module Zr
               new = new ? intersect(new, p, doms) : p
             end
           end
-          doms[n] = new
+          doms[n] = new || raise(KeyError, "no block before #{order[n].name} comes before it")
           n += 1
         end
         settle_dominators(doms) unless back.each_slice(2).all? { |p, to| to == intersect(p, to, doms) }
