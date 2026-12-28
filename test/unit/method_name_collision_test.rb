@@ -20,6 +20,10 @@ class MethodNameCollisionTest < Minitest::Test
   # test must not examine everything that is loaded.
   LIB = File.join(ROOT, "lib")
 
+  # The methods of every object, read before the first test runs: a test
+  # can add one (EvalWalkTest evals a `def` in the main object's class).
+  INHERITED = (Object.instance_methods + Object.private_instance_methods).freeze
+
   # Module's own const_get: a module can answer the name with its own
   # (the eval walker's World.const_get takes a cref).
   CONST_GET = Module.instance_method(:const_get)
@@ -44,7 +48,6 @@ class MethodNameCollisionTest < Minitest::Test
   end
 
   def test_no_zr_method_shadows_an_object_method
-    inherited = Object.instance_methods + Object.private_instance_methods
     shadows = under(Zr, { Zr => true }).each_key.flat_map do |mod|
       # A BasicObject proxy (Eval::OnMain) has no Object method to shadow.
       next [] if mod.is_a?(Class) && !(mod <= Object)
@@ -54,7 +57,7 @@ class MethodNameCollisionTest < Minitest::Test
       next [] if mod.name.to_s.start_with?("Zr::Kern::")
 
       own = mod.instance_methods(false) + mod.private_instance_methods(false)
-      (own & inherited - DELIBERATE).map { |name| "#{mod}##{name}" }
+      (own & INHERITED - DELIBERATE).map { |name| "#{mod}##{name}" }
     end
     assert_empty shadows.sort, "zr shadows Object/Kernel methods"
   end

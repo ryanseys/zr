@@ -5,7 +5,6 @@
 ArgumentError: comparison of Integer with String failed: coercion was not possible
 ArgumentError: comparison of Integer with nil failed: coercion was not possible
 1
-StopIteration: iteration reached an end
 [1, 2, 3]
 [:succ, :succ, :succ]
 1

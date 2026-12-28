@@ -171,6 +171,39 @@ class ForkPoolTest < Minitest::Test
     end
   end
 
+  # A suite names its big examples (`big?`), which take more memory than a
+  # worker's share. Two of them never run at the same time, and each one
+  # has a worker of its own: a worker's first example sets the size that
+  # its growth counts from, so a worker kept after a big one stayed big.
+  HOARDER = <<~'RUBY'
+    require "test_helper"
+
+    class Hoarder < Minitest::Test
+      def self.big?(name) = name.include?("big")
+
+      6.times do |n|
+        define_method(:"test_small_#{n}") { assert(true) }
+        define_method(:"test_big_#{n}") do
+          File.open(ENV.fetch("ZR_POOL_PIDS"), "a") do |file|
+            assert file.flock(File::LOCK_EX | File::LOCK_NB), "two big examples run at once"
+            file.puts(Process.pid)
+            sleep(0.1)
+          end
+        end
+      end
+    end
+  RUBY
+
+  def test_big_examples_run_one_at_a_time_each_in_its_own_worker
+    Dir.mktmpdir("zr-pool-") do |work|
+      kept = File.join(work, "pids")
+      out, = child(HOARDER, work, "MT_CPU" => "3", "ZR_POOL_PIDS" => kept)
+
+      assert_match(/12 runs, 12 assertions, 0 failures, 0 errors/, out)
+      assert_equal 6, File.read(kept).lines.uniq.size
+    end
+  end
+
   # Minitest does not catch `exit`, a signal or NoMemoryError, so these
   # reach the worker loop. The worker reports the exception for the example
   # that it ran, and does not exit silently ("exited 0 without answering").

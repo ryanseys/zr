@@ -18,6 +18,11 @@ module Zr
         # Removes code that nothing calls. Each item is in its own section.
         STRIP_FLAGS = ["-Wl,--gc-sections"].freeze #: Array[String]
 
+        # The types of an ELF program header that names a dynamic loader,
+        # and of one that the kernel ignores.
+        PT_INTERP = 3
+        PT_NULL = 0
+
         module_function
 
         # Returns nil, or the linker's message. zr has no Ruby linker for
@@ -38,7 +43,28 @@ module Zr
 
           obj = File.join(work, "unit.o")
           File.binwrite(obj, Obj::Elf::ObjectFile.write(image, arch: target.arch))
-          Link.run(objects + [obj], out, flags: FLAGS + Toolchain.elf_linker_flags + (strip ? STRIP_FLAGS : []) + link, target: target)
+          why = Link.run(objects + [obj], out, flags: FLAGS + Toolchain.elf_linker_flags + (strip ? STRIP_FLAGS : []) + link, target: target)
+          drop_loader(out) unless why
+          why
+        end
+
+        # Removes the dynamic loader from the program headers of the ELF
+        # file at `path`. musl's wrapper (`musl-gcc`) names musl's loader in
+        # each link, also a static one. GNU ld leaves it out of a static
+        # binary, but lld and mold before 2.40 write it. The kernel then
+        # starts the loader, and it crashes: the binary has nothing for it
+        # to load. `--no-dynamic-linker` does the same in the link, but
+        # gold refuses it.
+        #: (String path) -> void
+        def drop_loader(path)
+          File.open(path, "r+b") do |file|
+            # e_phoff, then e_phentsize and e_phnum (the ELF-64 header).
+            first, size, count = file.read(64).to_s.unpack("@32Q<@54S<2") #: [Integer, Integer, Integer]
+            count.times do |i|
+              at = first + (i * size)
+              file.pwrite([PT_NULL].pack("L<"), at) if file.pread(4, at).unpack1("L<") == PT_INTERP
+            end
+          end
         end
 
         # The byte ranges of a linked binary that do not depend on the

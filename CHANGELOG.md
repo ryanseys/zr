@@ -92,6 +92,10 @@ can change the command line or the environment variables.
   the collector frees the closure of a `FFI::Function` that nothing uses.
 - A static musl binary, which has no dynamic loader to open libffi with,
   raises LoadError at its first ffi function. It crashed.
+- A static musl binary that `musl-gcc` links with lld or with mold before
+  2.40 starts. Those linkers put the dynamic loader that `musl-gcc` names
+  into the binary, and the loader crashed. Ubuntu 24.04 and Debian 13 have
+  such a mold, which zr uses when it is on the PATH.
 - A thread that waits for the GVL after C gets it when another thread
   gives it away with nothing to run.
 - `Thread#status` is `"sleep"` and `Thread#stop?` is true while the thread

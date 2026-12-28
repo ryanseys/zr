@@ -42,7 +42,13 @@ module Lanes
   # - shards: the number of nightly program shards, for about 45 minutes
   #   each.
   # - seconds: ZR_TEST_SECONDS, the bound of one program's build and run,
-  #   for a runner or a container that builds slowly.
+  #   for a runner or a container that builds slowly. wasmtime compiles a
+  #   program's module as it runs it, which took over a minute for the
+  #   program that loads typeprof.
+  # - test_timeout: ZR_TEST_TIMEOUT, the bound of one test, 600 without it.
+  #   A test worker builds a program that loads bundler, rdoc or typeprof
+  #   on one thread. wasm32-wasi's took up to 8.5 minutes, and darwin's 6
+  #   on one runner and over 10 on another.
   # - build_timeout: the minutes of the runtime build step, under the
   #   job's timeout, so a build that runs long fails, and the next steps
   #   keep its cache and its log. A runner that is lost keeps neither:
@@ -57,12 +63,12 @@ module Lanes
   #   did not pass is left out of it.
   RUNNERS = {
     "aarch64-apple-darwin" => { os: "macos-26", verify: "0", timeout: 150, build_timeout: 45, jobs: "2", slice: "core/string", shards: 6,
-                                stage1: true, tier: 1 },
+                                test_timeout: "900", stage1: true, tier: 1 },
     "aarch64-linux-gnu" => { os: "ubuntu-24.04-arm", shards: 4, seconds: "180" },
     "aarch64-linux-musl" => { os: "ubuntu-24.04-arm", container: true, vendor: true, shards: 4, seconds: "180" },
     "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1 },
     "x86_64-linux-musl" => { os: "ubuntu-24.04", container: true, shards: 2, seconds: "180" },
-    "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, tier: 3 },
+    "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, seconds: "180", test_timeout: "900", tier: 3 },
   }.freeze
 
   # The programs of a push: the cli tier and a slice where a libc, an ISA
@@ -86,7 +92,8 @@ module Lanes
         container: runner.fetch(:container, false), jobs: runner.fetch(:jobs, ""), verify: runner.fetch(:verify, "1"),
         timeout: runner.fetch(:timeout, 90), build_timeout: runner.fetch(:build_timeout, 60), builds: [target.triple, *runner[:host]],
         slice: runner[:slice] || (target.object_format == :wasm ? WASM_SLICE : SLICE), shards: (1..shards).to_a, of: shards,
-        test_seconds: runner.fetch(:seconds, "60"), vendor: runner.fetch(:vendor, false), stage1: runner.fetch(:stage1, false),
+        test_seconds: runner.fetch(:seconds, "60"), test_timeout: runner.fetch(:test_timeout, "600"),
+        vendor: runner.fetch(:vendor, false), stage1: runner.fetch(:stage1, false),
         glibc: target.libc == :glibc, tier: runner.fetch(:tier, 2), gem_platform: target.gem_platform }
     end
   end
