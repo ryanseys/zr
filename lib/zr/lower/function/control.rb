@@ -353,7 +353,7 @@ module Zr
                           @f.icmp("eq", @f.fetch("i64", cc, off(cell, "cref")), @cref))
           @f.brif(valid, probe, chain)
           switch(probe)
-          row = case_row(@f.fetch("i64", cc, off(cell, "table")), klass)
+          row = case_row(cc, klass)
           @f.brif(@f.icmp("eq", @f.fetch("i64", row, off(@l.layout("CaseRow"), "klass")), klass), found, chain)
           switch(found)
           arm_jump(@f.fetch("i64", row, off(@l.layout("CaseRow"), "arm")), bodies + [other], 0)
@@ -412,13 +412,13 @@ module Zr
           v
         end
 
-        # The row of `table` for class `klass`, by the hash of
-        # `zr_case_fill`: the address over CELL_MIN (32), mixed with the
-        # address over CELL_MIN * CASE_ROWS, modulo CASE_ROWS (32).
-        #: (String table, String klass) -> String
-        def case_row(table, klass)
-          h = @f.band(@f.bxor(@f.ushr(klass, imm(5)), @f.ushr(klass, imm(10))), imm(@l.const("CASE_ROWS") - 1))
-          @f.iadd(table, @f.ishl(h, imm(Math.log2(@l.layout("CaseRow").size).to_i)))
+        # The row for the class `klass` in the table of the cache entry
+        # `cc`, as `zr_case_at` finds it.
+        #: (String cc, String klass) -> String
+        def case_row(cc, klass)
+          cell = @l.layout("CaseCache")
+          h = @f.bxor(@f.ushr(klass, imm(@l.const("CASE_SHIFT"))), @f.ushr(klass, imm(@l.const("CASE_SHIFT_HIGH"))))
+          @f.iadd(@f.fetch("i64", cc, off(cell, "table")), @f.band(h, @f.fetch("i64", cc, off(cell, "mask"))))
         end
 
         # Jumps to `targets[arm - first]` by a balanced tree of branches on

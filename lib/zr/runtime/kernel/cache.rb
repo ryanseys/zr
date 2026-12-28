@@ -151,9 +151,11 @@ module Zr::Kern
     attr_accessor :fn #: ptr
   end
   # The cache entry of a `case` with class arms
-  # (`Zr::Lower::Function::Control#class_case`). `table` has CASE_ROWS
-  # rows of CaseRow, one for each class that hashes to it, and the kernel
-  # allocates it on the first reset. `mstamp`, `cstamp` and `cref` tell
+  # (`Zr::Lower::Function::Control#class_case`). `table` has rows of
+  # CaseRow, one for each class that hashes to it, and `mask` gives a row
+  # from a hash (zr_case_at). The kernel allocates the table on the first
+  # reset, with CASE_ROWS rows, and doubles it when two classes hash to one
+  # row, up to CASE_ROWS_MAX. `mstamp`, `cstamp` and `cref` tell
   # for which state the rows are valid. `proven` is the count of leading
   # `when` values that the kernel checked for that state: each read its
   # constant from its cache entry, and has Module#===. `due` is the index
@@ -165,6 +167,7 @@ module Zr::Kern
     attr_accessor :cstamp #: word
     attr_accessor :cref #: value
     attr_accessor :table #: ptr
+    attr_accessor :mask #: word
     attr_accessor :proven #: word
     attr_accessor :due #: word
   end
@@ -176,6 +179,7 @@ module Zr::Kern
   end
 
   CASE_ROWS = 32
+  CASE_ROWS_MAX = 512
 
   # Records a change that a constant lookup can see.
   #: () -> void
@@ -445,18 +449,59 @@ module Zr::Kern
     if CaseCache[cc].mstamp == ms && CaseCache[cc].cstamp == cs && CaseCache[cc].cref == cref
       return true
     end
-    t = CaseCache[cc].table
-    if t == 0
-      t = zr_xmalloc(CASE_ROWS * CaseRow.size)
-      CaseCache[cc].table = t
+    if CaseCache[cc].table == 0
+      zr_case_table(cc, CASE_ROWS)
+    else
+      Libc.memset(CaseCache[cc].table, Machine.i32(0), CaseCache[cc].mask + CaseRow.size)
     end
-    Libc.memset(t, Machine.i32(0), CASE_ROWS * CaseRow.size)
     CaseCache[cc].mstamp = ms
     CaseCache[cc].cstamp = cs
     CaseCache[cc].cref = cref
     CaseCache[cc].proven = 0
     CaseCache[cc].due = 0
     true
+  end
+
+  # Gives the entry a new table of `rows` empty rows.
+  #: (ptr, word) -> void
+  def zr_case_table(cc, rows)
+    bytes = rows * CaseRow.size
+    t = zr_xmalloc(bytes)
+    Libc.memset(t, Machine.i32(0), bytes)
+    CaseCache[cc].table = t
+    CaseCache[cc].mask = bytes - CaseRow.size
+  end
+
+  # The row of the class `klass` in the entry's table: the address of the
+  # class, without the bits that are the same for each cell. The site has
+  # the same code (`Control#case_row`). `mask` has a clear bit for each bit
+  # of a row's own size.
+  #: (ptr, value) -> ptr
+  def zr_case_at(cc, klass)
+    w = Machine.word(klass)
+    CaseCache[cc].table + (((w >> CASE_SHIFT) ^ (w >> CASE_SHIFT_HIGH)) & CaseCache[cc].mask)
+  end
+
+  # A row has 16 bytes, and a cell 32 at least.
+  CASE_SHIFT = 1
+  CASE_SHIFT_HIGH = 6
+
+  # Doubles the entry's table.
+  #: (ptr) -> void
+  def zr_case_grow(cc)
+    old = CaseCache[cc].table
+    bytes = CaseCache[cc].mask + CaseRow.size
+    zr_case_table(cc, (bytes / CaseRow.size) * 2)
+    i = 0
+    while i < bytes
+      if Machine.word(CaseRow[old + i].klass) != 0
+        row = zr_case_at(cc, CaseRow[old + i].klass)
+        CaseRow[row].klass = CaseRow[old + i].klass
+        CaseRow[row].arm = CaseRow[old + i].arm
+      end
+      i += CaseRow.size
+    end
+    zr_xfree(old)
   end
 
   # Checks `v`, the `when` value at index `j`, which the site read from its
@@ -504,10 +549,9 @@ module Zr::Kern
   # Adds the row `klass` => `arm` after the `when` chain selected `arm`
   # for a subject of class `klass`. `count` is how many `when` values the
   # chain tested. Each of them must be proven (`zr_case_prove`), because
-  # then each one's result depends only on `klass`. The site finds the row
-  # by the same hash (`Control#case_row`). A class with a box shadow, a
-  # read in a box, a ractor and a refinement in use each give no row,
-  # because the chain's result can differ for them.
+  # then each one's result depends only on `klass`. A class with a box
+  # shadow, a read in a box, a ractor and a refinement in use each give no
+  # row, because the chain's result can differ for them.
   #: (ptr, value, value, word, word, word, word) -> void
   def zr_case_fill(cc, cref, klass, arm, count, ms, cs)
     if !zr_case_current(cc, cref, ms, cs) || count > CaseCache[cc].proven
@@ -520,8 +564,13 @@ module Zr::Kern
     if Task[t].ractor != 0 || Task[t].refine != QNIL
       return
     end
-    w = Machine.word(klass)
-    row = CaseCache[cc].table + ((((w / CELL_MIN) ^ (w / (CELL_MIN * CASE_ROWS))) & (CASE_ROWS - 1)) * CaseRow.size)
+    row = zr_case_at(cc, klass)
+    # Two classes with one row would take it from each other for each
+    # subject.
+    if Machine.word(CaseRow[row].klass) != 0 && CaseRow[row].klass != klass && CaseCache[cc].mask < (CASE_ROWS_MAX - 1) * CaseRow.size
+      zr_case_grow(cc)
+      row = zr_case_at(cc, klass)
+    end
     CaseRow[row].klass = klass
     CaseRow[row].arm = arm
   end

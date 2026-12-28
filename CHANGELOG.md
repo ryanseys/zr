@@ -26,6 +26,8 @@ can change the command line or the environment variables.
   header has the number of its shape, as in ruby. A program with many
   objects uses less memory, and reads and writes instance variables
   faster.
+- A `case` with classes in its `when` lists remembers the arm of up to 512
+  classes, in place of 32.
 
 ### Fixed
 
