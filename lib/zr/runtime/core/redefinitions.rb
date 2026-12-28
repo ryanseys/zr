@@ -366,6 +366,33 @@ module Warning
       RubyVM::InstructionSequence. compile compile_file compile_file_prism compile_option compile_option=
       RubyVM::InstructionSequence. compile_parsey compile_prism disasm disassemble load_from_binary
       RubyVM::InstructionSequence. load_from_binary_extra_data new of
+      RubyVM::YJIT. _dump_locations,<internal:yjit>:319 _print_stats,<internal:yjit>:370
+      RubyVM::YJIT. _print_stats_reasons,<internal:yjit>:329 add_jit_hook,<internal:yjit>:299
+      RubyVM::YJIT. call_jit_hooks,<internal:yjit>:304 code_gc,<internal:yjit>:278
+      RubyVM::YJIT. disasm,<internal:yjit>:238 dump_exit_locations,<internal:yjit>:199
+      RubyVM::YJIT. enable,<internal:yjit>:71 enabled?,<internal:yjit>:12
+      RubyVM::YJIT. exit_locations,<internal:yjit>:97 format_number,<internal:yjit>:557
+      RubyVM::YJIT. format_number_pct,<internal:yjit>:565 insns_compiled,<internal:yjit>:268
+      RubyVM::YJIT. log,<internal:yjit>:229 log_enabled?,<internal:yjit>:22
+      RubyVM::YJIT. max_compile_time_ns,<internal:yjit>:50 max_compile_time_ns=,<internal:yjit>:55
+      RubyVM::YJIT. print_and_dump_stats,<internal:yjit>:312 print_counters,<internal:yjit>:529
+      RubyVM::YJIT. print_sorted_exit_counts,<internal:yjit>:501
+      RubyVM::YJIT. print_sorted_method_calls,<internal:yjit>:481 reset_stats!,<internal:yjit>:32
+      RubyVM::YJIT. runtime_stats,<internal:yjit>:211 simulate_oom!,<internal:yjit>:282
+      RubyVM::YJIT. stats_enabled?,<internal:yjit>:17 stats_string,<internal:yjit>:219
+      RubyVM::YJIT. total_compile_time_ns,<internal:yjit>:38
+      RubyVM::YJIT. trace_exit_locations_enabled?,<internal:yjit>:27
+      RubyVM::ZJIT. add_jit_hook,<internal:zjit>:248 assert_compiles,<internal:zjit>:240
+      RubyVM::ZJIT. call_jit_hooks,<internal:zjit>:253 enable,<internal:zjit>:29
+      RubyVM::ZJIT. enabled?,<internal:zjit>:24 induce_breakpoint!,<internal:zjit>:62
+      RubyVM::ZJIT. induce_compile_failure!,<internal:zjit>:50 induce_side_exit!,<internal:zjit>:57
+      RubyVM::ZJIT. max_compile_time_ns,<internal:zjit>:78 max_compile_time_ns=,<internal:zjit>:83
+      RubyVM::ZJIT. number_with_delimiter,<internal:zjit>:313 print_counters,<internal:zjit>:258
+      RubyVM::ZJIT. print_counters_with_prefix,<internal:zjit>:290 print_stats,<internal:zjit>:321
+      RubyVM::ZJIT. print_stats_file,<internal:zjit>:326 reset_stats!,<internal:zjit>:98
+      RubyVM::ZJIT. stats,<internal:zjit>:93 stats_enabled?,<internal:zjit>:88
+      RubyVM::ZJIT. stats_string,<internal:zjit>:103 total_compile_time_ns,<internal:zjit>:66
+      RubyVM::ZJIT. trace_exit_locations_enabled?,<internal:zjit>:41
       Set# &,- +,- -,- <,- <<,- <=,- <=> ==,- ===,- >,- >=,- ^ add,- add? classify clear collect!,-
       Set# compare_by_identity compare_by_identity? delete delete? delete_if difference,- disjoint? divide
       Set# each empty? eql?,- filter!,- flatten flatten! hash include?,- initialize initialize_copy
