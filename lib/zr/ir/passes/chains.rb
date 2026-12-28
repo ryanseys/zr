@@ -47,8 +47,10 @@ module Zr
             mid = split(b)
             work.push(b, mid) if mid
           end
-          lay_out unless @after.empty?
-          @f.changed!(:cfg)
+          return @f if @after.empty?
+
+          lay_out
+          @f.changed!(:edges)
         end
 
         private
@@ -92,6 +94,8 @@ module Zr
           mid.insts.concat(moved)
           mid.insts << Inst.new(:brif, args: [second], targets: [yes, no])
           b.insts.reject! { |i| i.equal?(gate) || moved.any? { |m| m.equal?(i) } }
+          # The two branches read what the gate read.
+          @uses.delete(gate.results[0])
           # `a && c` tests `c` only when `a` is true; `a || c` only when `a` is
           # false.
           to_mid = [mid.name, []] #: [String, Array[String]]

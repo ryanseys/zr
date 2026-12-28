@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../counting"
+
 module Zr
   module IR
     module Passes
@@ -17,9 +19,9 @@ module Zr
       # next reader of the analysis does not count again.
       class DCE
         # @rbs @f: Function
-        # @rbs @uses: Hash[String, Integer]
-        # @rbs @block: Hash[String, Block]?
         # @rbs @again: bool
+
+        include Counting
 
         PURE = (%i[iconst stack_addr symbol_value func_addr gates icmp fcmp select ireduce uextend sextend bitcast load
                    fcvt_from_sint fcvt_to_sint_sat] +
@@ -68,12 +70,6 @@ module Zr
           insts.compact! if dead
         end
 
-        #: (String v) -> void
-        def read_less(v)
-          count = @uses.fetch(v)
-          count == 1 ? @uses.delete(v) : @uses[v] = count - 1
-        end
-
         # Removes the parameters of `b` that nothing reads.
         #: (Block b) -> void
         def drop_params(b)
@@ -84,7 +80,7 @@ module Zr
             b.params.delete_at(k)
             # Only a jump passes arguments, so each edge has its own block.
             @f.analysis.preds.fetch(b.name).each do |p|
-              targets = named(p).insts.last.targets
+              targets = @f.block_named(p).insts.last.targets
               # Two jumps can share the pair, so this makes a new one.
               args = targets[0][1].dup
               a = args.delete_at(k) #: String
@@ -94,9 +90,6 @@ module Zr
             end
           end
         end
-
-        #: (String name) -> Block
-        def named(name) = (@block ||= @f.blocks.to_h { |b| [b.name, b] }).fetch(name)
       end
     end
   end

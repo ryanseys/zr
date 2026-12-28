@@ -31,15 +31,14 @@ module Zr
     # those loads when the walk enters the block. In a block, the pass
     # applies writes in order.
     class GVN
-      # A key of the table is an Array: an opcode and its fields.
+      # A key of the table is a String: an opcode and its fields.
       # @rbs @analysis: Analysis
       # @rbs @rename: Hash[String, String]
       # @rbs @dead: Hash[Inst, bool]
-      # @rbs @block: Hash[String, Block]
       # @rbs @between: Hash[String, Integer]
-      # @rbs @by_key: Hash[Array[untyped], [String, Integer?]]
-      # @rbs @loaded: Hash[Integer, Array[Array[untyped]]]
-      # @rbs @undo: Array[[Array[untyped], [String, Integer?]?]]
+      # @rbs @by_key: Hash[String, [String, Integer?]]
+      # @rbs @loaded: Hash[Integer, Array[String]]
+      # @rbs @undo: Array[[String, [String, Integer?]?]]
       # @rbs @types: Hash[String, String?]?
 
       include Regions
@@ -66,7 +65,6 @@ module Zr
       def run
         children = Hash.new { |h, k| h[k] = [] } #: Hash[String, Array[String]]
         @analysis.idom.each { |b, d| children[d] << b if d }
-        @block = @f.blocks.to_h { |b| [b.name, b] }
         @placed = placements
         @between = between_dominators
         # `@by_key`: expression to `[value, region bit]`. The bit is nil
@@ -105,9 +103,9 @@ module Zr
       # long as the function.
       #: (String root, Hash[String, Array[String]] children) -> void
       def walk(root, children)
-        work = [[root, nil]] #: Array[[String, Array[[Array[untyped], [String, Integer?]?]]?]]
+        work = [[root, nil]] #: Array[[String, Array[[String, [String, Integer?]?]]?]]
         until work.empty?
-          name, undo = work.pop #: [String, Array[[Array[untyped], [String, Integer?]?]]?]
+          name, undo = work.pop #: [String, Array[[String, [String, Integer?]?]]?]
           if undo
             undo.reverse_each { |key, held| held ? keep(key, held) : @by_key.delete(key) }
             next
@@ -115,13 +113,13 @@ module Zr
 
           @undo = []
           forget(@between.fetch(name, 0))
-          number(@block.fetch(name))
+          number(@f.block_named(name))
           work << [name, @undo]
           children[name].each { |c| work << [c, nil] }
         end
       end
 
-      #: (Array[untyped] key, [String, Integer?] held) -> void
+      #: (String key, [String, Integer?] held) -> void
       def keep(key, held)
         @by_key[key] = held
         @loaded[held[1]] << key if held[1]
@@ -156,7 +154,7 @@ module Zr
             region = region_of(i, i.args[0])
             next if region == :volatile || region == :slot
 
-            take(i, [:load, i.type, i.args[0], i.offset, region], region ? Effects.bit(region) : Effects::REGIONS)
+            take(i, load_key(i.type, i.args[0], i.offset, region), region ? Effects.bit(region) : Effects::REGIONS)
           when :store
             forget(write_bits(i))
             stored(i)
@@ -165,9 +163,9 @@ module Zr
           else
             next unless PURE.include?(i.op) && i.results.size == 1
 
-            args = i.args
-            args = args.sort_by(&:to_s) if Inst::COMMUTATIVE.include?(i.op)
-            take(i, [i.op, i.type, i.cond, i.offset, *args], nil)
+            a, b, c = i.args
+            a, b = b, a if b && Inst::COMMUTATIVE.include?(i.op) && a > b
+            take(i, "#{i.op} #{i.type} #{i.cond} #{a} #{b} #{c}", nil)
           end
         end
       end
@@ -186,16 +184,20 @@ module Zr
         types = @types ||= Types.of(@f)
         return unless (type = types[v])
 
-        key = [:load, type, addr, i.offset, region]
+        key = load_key(type, addr, i.offset, region)
         bit = region ? Effects.bit(region) : Effects::REGIONS
         @undo << [key, @by_key[key]]
         @by_key[key] = [v, bit]
         @loaded[bit] << key
       end
 
+      # A String, not an Array: a Hash finds it in half the time.
+      #: (String? type, String addr, Integer offset, region? region) -> String
+      def load_key(type, addr, offset, region) = "load #{type} #{addr} #{offset} #{region}"
+
       # If the table has a value for `key`, `i` becomes that value.
       # If not, the table adds `i` (under `bit` when `i` is a load).
-      #: (Inst i, Array[untyped] key, Integer? bit) -> void
+      #: (Inst i, String key, Integer? bit) -> void
       def take(i, key, bit)
         held = @by_key[key]
         if held

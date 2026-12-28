@@ -160,19 +160,20 @@ module Zr
       # block of its own.
       #: () -> void
       def apply
-        blocks = @order.to_h { |b| [b.name, b] }
         sides = {} #: Hash[String, Array[Block]]
         @params.each do |name, params|
           kept = params.each_value.with_index.reject { |v, _| @unknown.key?(v) || @rename.key?(v) }
           next if kept.empty?
 
-          join = blocks.fetch(name)
+          join = @f.block_named(name)
           kept.each { |v, _| join.params << [v, "i64"] }
           @passed.fetch(name).each do |from, values|
             args = kept.map { |_, k| values[k] }
-            edges(blocks.fetch(from), join, sides) { |target| target[1] += args }
+            edges(@f.block_named(from), join, sides) { |target| target[1] += args }
           end
         end
+        return @f.changed!(:insts) if sides.empty?
+
         @f.place_before(sides)
         @f.changed!(:cfg)
       end

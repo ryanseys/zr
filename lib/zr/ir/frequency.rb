@@ -18,7 +18,6 @@ module Zr
       # @rbs @runs: Hash[String, Float]
       # @rbs @cold: Hash[String, bool]
       # @rbs @inner: Hash[String, Analysis::Loop]
-      # @rbs @blocks: Hash[String, Block]?
 
       LOOP = 8.0
       COLD = 1.0 / 256
@@ -86,10 +85,9 @@ module Zr
       def shares(b, targets)
         return [1.0] if targets.size == 1
 
-        block_of = @blocks ||= @f.blocks.to_h { |x| [x.name, x] }
         inside = @inner[b.name]
         weights = targets.map do |to, _|
-          if block_of.fetch(to).cold then COLD
+          if @f.block_named(to).cold then COLD
           elsif inside && !inside.include?(to) then 1.0 / LOOP
           else 1.0
           end

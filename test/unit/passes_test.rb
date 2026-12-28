@@ -171,6 +171,87 @@ class PassesTest < Minitest::Test
     assert_equal %i[iconst store return], ops(f)
   end
 
+  # `keep` is read, and nothing reads `drop`. The value that only `drop` gets
+  # goes too, and the kept use counts agree with the function (the strict
+  # check).
+  def test_a_block_parameter_that_nothing_reads_goes_with_its_arguments
+    f = function("params", ["i64"], "i64") do |f, n|
+      one = f.iconst("i64", 1)
+      head, (keep,) = f.block(%w[i64 i64])
+      body = f.label
+      done = f.label
+      f.jump(head, [f.iconst("i64", 0), n])
+      f.switch(head)
+      f.brif(f.icmp("slt", keep, n), body, done)
+      f.switch(body)
+      f.jump(head, [f.iadd(keep, one), f.imul(keep, n)])
+      f.switch(done)
+      f.ret(keep)
+    end
+    f.analysis.uses
+    before = answer(f, [5])
+    Zr::IR::Passes::DCE.run(f)
+
+    assert_equal [1, 1], f.blocks.map { |b| b.params.size }.reject(&:zero?), "the entry and the loop"
+    refute_includes ops(f), :imul
+    Zr::IR::Verify.check(f, strict: true)
+    assert_equal before, answer(f, [5])
+  end
+
+  # A field of a struct in a struct: both sums go into the offsets.
+  def test_a_load_and_a_store_take_the_constant_of_their_address
+    f = function("fields", ["i64"], "i64") do |f, at|
+      inner = f.iadd(at, f.iconst("i64", 16))
+      f.store(f.iconst("i64", 9), f.iadd(inner, f.iconst("i64", 8)), 8)
+      far = f.iadd(at, f.iconst("i64", 1 << 20))
+      f.ret(f.iadd(f.fetch("i64", inner, 0), f.fetch("i64", far, 0)))
+    end
+    Zr::IR::Passes::Fold.run(f)
+    at = f.args[0]
+    accesses = f.blocks[0].insts.select { |i| %i[load store].include?(i.op) }
+
+    assert_equal [[at, 32], [at, 16]], accesses.first(2).map { |i| [i.args.last, i.offset] }
+    refute_equal at, accesses[2].args[0], "no target encodes this offset"
+  end
+
+  # `x | 1` has its lowest bit set, so a test of that bit has one answer.
+  def test_a_known_bit_decides_a_test
+    f = function("tagged", ["i64"], "i64") do |f, x|
+      tagged = f.bor(f.ishl(x, f.iconst("i64", 1)), f.iconst("i64", 1))
+      small = f.icmp("ne", f.band(tagged, f.iconst("i64", 1)), f.iconst("i64", 0))
+      f.ret(f.csel(small, tagged, f.iconst("i64", 0)))
+    end
+    Zr::IR::Passes::Fold.run(f)
+    Zr::IR::Passes::DCE.run(f)
+
+    assert_equal %i[iconst ishl bor return], ops(f)
+    assert_equal 11, answer(f, [5])
+  end
+
+  # Blocks that only jump, one after the other and in a circle.
+  def test_an_edge_skips_every_block_that_only_jumps
+    f = function("onward", ["i64"], "i64") do |f, x|
+      steps = Array.new(4) { f.label }
+      out, (r,) = f.block(["i64"])
+      spin = f.label
+      f.brif(x, steps[0], spin)
+      steps.each_with_index do |l, k|
+        f.switch(l)
+        k == 3 ? f.jump(out, [x]) : f.jump(steps[k + 1])
+      end
+      f.switch(spin)
+      f.jump(spin)
+      f.switch(out)
+      f.ret(r)
+    end
+    f.analysis.uses
+    Zr::IR::Passes::Blocks.run(f)
+
+    assert_equal [%i[brif], %i[return], %i[jump]], f.blocks.map { |b| b.insts.map(&:op) }.sort_by { |o| %i[brif return jump].index(o[0]) }
+    Zr::IR::Verify.check(f, strict: true)
+    assert_equal 3, answer(f, [3])
+  end
+
   def test_a_load_reads_what_the_last_store_to_its_slot_put
     f = function("forward", %w[i64 i64], "i64") do |f, x, y|
       rec = f.stack_addr(f.slot(32))

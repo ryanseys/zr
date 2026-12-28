@@ -151,15 +151,12 @@ module Zr
         def compile
           split_values(POOLS) if @allocate
           types = assign_types
-          count_uses
           @outgoing = outgoing
           @pinned = Set.new
           @pairs = {}
           @paired = Set.new
-          plan_slots
-          plan_constants
+          survey
           plan_addresses
-          plan_bytes
           plan_fusion
           plan_loads
           give_registers(POOLS, types) if @allocate

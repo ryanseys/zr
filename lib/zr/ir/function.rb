@@ -103,7 +103,7 @@ module Zr
         reset(name, params, ret)
         @args = params.map { value }
         pairs = @args.zip(params) #: Array[[String, String]]
-        @entry = block_named(pairs)
+        @entry = new_block(pairs)
         switch(@entry)
       end
 
@@ -143,7 +143,7 @@ module Zr
       def block(params = [])
         values = params.map { value }
         pairs = values.zip(params) #: Array[[String, String]]
-        [block_named(pairs), values]
+        [new_block(pairs), values]
       end
 
       # A block with no parameters, by name only.
@@ -588,7 +588,11 @@ module Zr
       # A new block with no parameters that is not in `blocks` yet. The pass
       # places it (`place_before`, `place_after`).
       #: () -> Block
-      def unplaced_block = @block_of.fetch(block_named([]))
+      def unplaced_block = @block_of.fetch(new_block([]))
+
+      # The block `name`. It can be one that a pass has removed.
+      #: (String name) -> Block
+      def block_named(name) = @block_of.fetch(name)
 
       # A value name that no instruction uses. A pass on a finished function
       # uses it for a new block parameter.
@@ -614,14 +618,16 @@ module Zr
 
       # A pass that changes the function calls this: `:cfg` when it adds,
       # removes or retargets a block or an edge, `:insts` when it changes
-      # only instructions. The strict check rejects a kept analysis when a
-      # change was not reported.
+      # only instructions, and `:edges` for a change of the graph after which
+      # it kept the counts of `Analysis#uses` right. The strict check rejects
+      # a kept analysis when a change was not reported.
       #: (Symbol what) -> self
       def changed!(what)
         case what
         when :cfg then @analysis = nil
         when :insts then @analysis&.insts_changed!
-        else raise ArgumentError, "changed!(:cfg) or changed!(:insts), not #{what.inspect}"
+        when :edges then @analysis&.edges_changed!
+        else raise ArgumentError, "changed!(:cfg), changed!(:insts) or changed!(:edges), not #{what.inspect}"
         end
         self
       end
@@ -670,7 +676,7 @@ module Zr
       end
 
       #: (Array[[String, String]] params) -> String
-      def block_named(params)
+      def new_block(params)
         name = -"block#{@next_block}"
         @next_block += 1
         b = Block.new(name, params)

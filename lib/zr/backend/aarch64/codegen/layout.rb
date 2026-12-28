@@ -85,6 +85,8 @@ module Zr
         #: () -> void
         def plan_pinned
           @pinned = Set.new
+          return unless @gated
+
           @f.blocks.each do |b|
             open = {} #: Hash[String, Integer]
             b.insts.each do |i|

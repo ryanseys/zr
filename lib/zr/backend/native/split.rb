@@ -3,6 +3,7 @@
 require_relative "grid"
 require_relative "homes"
 require_relative "ranges"
+require_relative "../../ir/counting"
 require_relative "../../ir/passes/dce"
 require_relative "../../ir/types"
 
@@ -36,7 +37,6 @@ module Zr
         # @rbs @short: ^(Integer) -> bool
         # @rbs @symbols: bool
         # @rbs @frequency: IR::Frequency
-        # @rbs @uses: Hash[String, Integer]
         # @rbs @tracks: Hash[String, Track]
         # @rbs @reads: Array[untyped]
         # @rbs @block_of: Hash[String, String]
@@ -51,6 +51,8 @@ module Zr
         # @rbs @addresses: Hash[String, IR::Inst]
         # @rbs @types: Hash[String, String?]?
         # @rbs @homes: Homes?
+
+        include IR::Counting
 
         # One value that this pass follows. `home` is the block that defines
         # it. `made` is the instruction that makes it again, or nil for a
@@ -223,9 +225,9 @@ module Zr
                 region = i.equal?(last) ? @ends.fetch(name) : (@regions += 1)
               end
               i.results.each do |v|
-                from = region_after(i, v, region) or next
-                region_of[v] = from
                 @block_of[v] = name
+                from = region_after(i, v, region)
+                region_of[v] = from if from
               end
               at += 1
             end
@@ -241,8 +243,6 @@ module Zr
           when :iconst
             @const[v] = true
             @again[v] = i
-            return NONE if i.type == "f64"
-
             NONE if i.type == "i64" && @uses.fetch(v, 0) > 1 && !@short.call(i.args[0])
           when :symbol_value
             @again[v] = i
@@ -275,11 +275,11 @@ module Zr
             end
             k += 5
           end
-          @homes = Homes.of(@f, loaded)
+          @homes = Homes.of(@f, loaded, @block_of)
         end
 
         #: (String v, IR::Inst? made) -> Track
-        def track(v, made) = @tracks[v] = Track.new(v, @block_of[v] || @f.entry_block.name, made)
+        def track(v, made) = @tracks[v] = Track.new(v, @block_of.fetch(v), made)
 
         # Whether `i` gives the same value at each place, and costs no more
         # than a load: a constant, the address of a symbol, a slot or a
@@ -477,11 +477,11 @@ module Zr
                 names[s] = name = @f.value
                 s.inst ||= load_of(t, s, stored)
                 s.inst.results = [name]
-                s.inst.args.each { |a| read_more(a, 1) if IR.value?(a) }
+                s.inst.args.each { |a| read_more(a) if IR.value?(a) }
               end
             end
           end
-          stored.each_value { |i| i.args.each { |a| read_more(a, 1) } }
+          stored.each_value { |i| i.args.each { |a| read_more(a) } }
           @tracks.each_value do |t|
             t.sites.each_value { |sites| sites.each { |s| s.uses.each { |i| rename(i, t.name, names.fetch(s)) } } }
           end
@@ -510,9 +510,6 @@ module Zr
           (@addresses[slot] ||= IR::Inst.new(:stack_addr, type: "i64", args: [slot], results: [@f.value])).results[0]
         end
 
-        #: (String v, Integer count) -> void
-        def read_more(v, count) = @uses[v] = @uses.fetch(v, 0) + count
-
         # An instruction that reads `from` two times comes here two times.
         #: (IR::Inst i, String from, String to) -> void
         def rename(i, from, to)
@@ -528,8 +525,7 @@ module Zr
           return if count.zero?
 
           read_more(to, count)
-          left = @uses.fetch(from) - count
-          left.zero? ? @uses.delete(from) : @uses[from] = left
+          read_less(from, count)
         end
 
         # Returns how many it replaced.
@@ -550,9 +546,8 @@ module Zr
         #: (Hash[Site, String] names, Hash[String, IR::Inst] stored) -> void
         def insert(names, stored)
           stores = stored.keys.group_by { |v| @block_of.fetch(v) }
-          blocks = @f.blocks.to_h { |b| [b.name, b] }
           (@added.keys | stores.keys).each do |name|
-            b = blocks.fetch(name)
+            b = @f.block_named(name)
             before = {} #: Hash[IR::Inst, Array[IR::Inst]]
                      .compare_by_identity
             last = b.insts.last #: IR::Inst

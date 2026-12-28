@@ -13,8 +13,8 @@ module Zr
       # out) or a store through a non-slot address clears all known stores.
       # A store to a slot clears the stores that it overlaps.
       class Forward
-        # A slot place is `[root address, offset]`. `known` maps a place to
-        # `[value, width]`.
+        # `known` maps a slot's root address and an offset in the slot to
+        # the `[value, width]` that a store left there.
         # @rbs @types: Hash[String, String?]
         # @rbs @const: Hash[String, Integer]
         # @rbs @roots: Hash[String, [String, Integer]]
@@ -44,7 +44,7 @@ module Zr
 
         #: (Block b) -> void
         def forward(b)
-          known = {} #: Hash[[String, Integer], [String, Integer]]
+          known = {} #: Hash[String, Hash[Integer, [String, Integer]]]
           b.insts.reject! do |i|
             rename(i)
             case i.op
@@ -71,38 +71,35 @@ module Zr
           @roots[i.results[0]] = [root, k + @const.fetch(b)]
         end
 
-        # `[root, offset]` of the slot byte at `addr` plus `off`, or nil.
-        #: (untyped addr, Integer off) -> [String, Integer]?
-        def slot(addr, off)
-          root, k = @roots[addr]
-          root && [root, k + off]
-        end
-
         # A store clears the known stores that it overlaps. A known store is at
         # most 8 bytes wide, so an overlapping store starts at most 7 bytes
-        # below this one, or inside it. The pass checks only those keys. A scan
-        # of the full table at each store is slow in a block with many stores.
-        #: (Hash[[String, Integer], [String, Integer]] known, Inst i) -> void
+        # below this one, or inside it. The pass checks only those offsets. A
+        # scan of the full table at each store is slow in a block with many
+        # stores.
+        #: (Hash[String, Hash[Integer, [String, Integer]]] known, Inst i) -> void
         def remember(known, i)
           v, addr = i.args
-          at = slot(addr, i.offset)
-          return known.clear unless at
+          root, base = @roots[addr]
+          return known.clear unless root && base
 
-          root, off = at
+          at = base + i.offset
           width = Types::WIDTH.fetch(@types.fetch(v))
-          ((off - 7)...(off + width)).each do |o|
-            held = known[[root, o]]
-            known.delete([root, o]) if held && o + held[1] > off
+          stores = known[root] ||= {}
+          o = at - 7
+          while o < at + width
+            held = stores[o]
+            stores.delete(o) if held && o + held[1] > at
+            o += 1
           end
-          known[at] = [v, width]
+          stores[at] = [v, width]
         end
 
         # Whether the load reads all of a known store's value, with the same
         # type.
-        #: (Hash[[String, Integer], [String, Integer]] known, Inst i) -> bool
+        #: (Hash[String, Hash[Integer, [String, Integer]]] known, Inst i) -> bool
         def forwarded?(known, i)
-          at = slot(i.args[0], i.offset)
-          return false unless at && (held = known[at])
+          root, base = @roots[i.args[0]]
+          return false unless root && base && (held = known[root]&.[](base + i.offset))
 
           v, width = held
           return false unless Types::WIDTH.fetch(i.type) == width && @types.fetch(v) == i.type

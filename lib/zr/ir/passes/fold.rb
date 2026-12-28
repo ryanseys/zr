@@ -27,7 +27,9 @@ module Zr
       # its lowest bit set, so the test for a small integer that follows a
       # tagging becomes a constant.
       class Fold
-        # @rbs @const: Hash[String, [Integer, String?]]
+        # The number in each constant, masked to its type, and the type.
+        # @rbs @const: Hash[String, Integer]
+        # @rbs @const_type: Hash[String, String?]
         # @rbs @parts: Hash[String, [op, String, Integer]]
         # @rbs @known: Hash[String, [Integer, Integer]]
         # @rbs @jumped: bool
@@ -49,6 +51,7 @@ module Zr
         def initialize(f)
           @f = f
           @const = {}
+          @const_type = {}
           @parts = {}
           @known = {}
           @rename = {}
@@ -103,8 +106,16 @@ module Zr
         def constant_before(n, type)
           v = @f.value
           @added << [@at, Inst.new(:iconst, type: type, args: [n], results: [v])]
-          @const[v] = [n, type]
+          constant_is(v, n, type)
           v
+        end
+
+        # The pass does not follow an f64.
+        #: (String v, Integer n, String? type) -> void
+        def constant_is(v, n, type)
+          mask = MASK[type] or return
+          @const[v] = n & mask
+          @const_type[v] = type
         end
 
         # Sets each parameter of `b` to a constant when every edge in `edges`
@@ -115,7 +126,7 @@ module Zr
           b.params.each_with_index do |(v, type), k|
             first = constant(edges[0][k])
             if first && edges.all? { |args| constant(args[k]) == first }
-              @const[v] = [first, type]
+              constant_is(v, first, type)
             elsif type == "i64"
               set = clear = MASK.fetch("i64")
               edges.each do |args|
@@ -148,19 +159,16 @@ module Zr
 
         # The number in `v`, masked to its type, or nil.
         #: (untyped v) -> Integer?
-        def constant(v)
-          k, type = @const[v]
-          k && k & MASK.fetch(type)
-        end
+        def constant(v) = @const[v]
 
         # The type of the constant `v`.
         #: (untyped v) -> String?
-        def constant_type(v) = @const.fetch(v).last
+        def constant_type(v) = @const_type.fetch(v)
 
         #: (Inst i) -> void
         def fold(i)
           case i.op
-          when :iconst then @const[i.results[0]] = [i.args[0], i.type]
+          when :iconst then constant_is(i.results[0], i.args[0], i.type)
           # IR::Inst::BINOPS, written out: a splat arm builds an Array for
           # each instruction (test/unit/case_lists_test.rb checks it).
           when :iadd, :isub, :imul, :udiv, :sdiv, :urem, :srem, :band, :bor, :bxor, :ishl, :ushr, :sshr then fold_binop(i)
@@ -196,7 +204,7 @@ module Zr
           i.op = :iconst
           i.type = type
           i.args = [n & MASK.fetch(type)]
-          @const[i.results[0]] = [i.args[0], type]
+          constant_is(i.results[0], n, type)
         end
 
         #: (Inst i, untyped v) -> void

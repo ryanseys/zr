@@ -33,7 +33,6 @@ module Zr
     # move out of more than one loop.
     class LICM
       # @rbs @analysis: Analysis
-      # @rbs @block: Hash[String, Block]
       # @rbs @header_of: Hash[String, String]
       # @rbs @moved: bool
       # @rbs @tested: Hash[String, bool]
@@ -64,7 +63,6 @@ module Zr
         @f = f
         @analysis = f.analysis
         @effects = f.callees.to_h { |c| [c.fn, c.effects || Effects::ALL] }
-        @block = f.blocks.to_h { |b| [b.name, b] }
         @header_of = {}
         @moved = false
       end
@@ -101,7 +99,7 @@ module Zr
         left = LIMIT
         # The loop's own reachable blocks, in reverse postorder.
         @in.each_key.select { |name| @rank.key?(name) }.sort_by! { |name| @rank.fetch(name) }.each do |name|
-          insts = @block.fetch(name).insts
+          insts = @f.block_named(name).insts
           # `while`: a moved instruction leaves `insts`.
           n = 0
           while n < insts.size
@@ -135,7 +133,7 @@ module Zr
         @written = 0
         @exits = []
         @in.each_key do |name|
-          b = @block.fetch(name)
+          b = @f.block_named(name)
           @written |= writes_of(b)
           b.params.each { |(v, _)| @variant[v] = true }
           b.insts.each { |i| i.results.each { |v| @variant[v] = true } }
@@ -146,7 +144,7 @@ module Zr
         idom = @analysis.idom
         name = @loop.header #: String?
         while (name = idom[name])
-          reads(@block.fetch(name))
+          reads(@f.block_named(name))
           pre = @pre_of[name]
           reads(pre) if pre
         end
@@ -251,7 +249,7 @@ module Zr
       #: (Analysis::Loop loop, Array[Analysis::Loop] loops) -> Block
       def preheader(loop, loops)
         @moved = true
-        header = @block.fetch(loop.header)
+        header = @f.block_named(loop.header)
         # `run` places it before the header with the other preheaders.
         pre = @f.unplaced_block
         params = header.params.map { |(_, type)| [@f.value, type] } #: Array[[String, String]]
@@ -262,9 +260,8 @@ module Zr
 
           # Make a new pair; do not change the old pair, because two
           # jumps can share it.
-          @block.fetch(p).insts.last.targets.map! { |t| t[0] == header.name ? [pre.name, t[1]] : t }
+          @f.block_named(p).insts.last.targets.map! { |t| t[0] == header.name ? [pre.name, t[1]] : t }
         end
-        @block[pre.name] = pre
         @header_of[pre.name] = header.name
         @pre_of[header.name] = pre
         @rank[pre.name] = @rank.fetch(header.name) - 1

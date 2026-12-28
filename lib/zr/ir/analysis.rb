@@ -13,9 +13,11 @@ module Zr
     # A pass that adds, removes or retargets a block or an edge calls
     # `f.changed!(:cfg)`, and the next `analysis` is calculated again. A
     # pass that changes only instructions calls `f.changed!(:insts)`: the
-    # graph facts stay and the use counts are cleared. `Verify::Strict`
-    # calculates the facts again and rejects a kept analysis that is
-    # different, so a missing `changed!` fails the tests.
+    # graph facts stay and the use counts are cleared. A pass that changes
+    # the graph and changes the use counts to agree calls
+    # `f.changed!(:edges)`. `Verify::Strict` calculates the facts again and
+    # rejects a kept analysis that is different, so a missing `changed!`
+    # fails the tests.
     #
     # Each fact is calculated at its first use, so a pass that needs only
     # the predecessors does not calculate the dominators. Facts refer to
@@ -23,12 +25,13 @@ module Zr
     # themselves, because a walk needs their instructions.
     class Analysis
       # @rbs @f: Function
-      # @rbs @blocks: Hash[String, Block]
       # @rbs @preds: Hash[String, Array[String]]?
       # @rbs @rpo: Array[Block]
       # @rbs @idom: Hash[String, String?]?
-      # @rbs @pre: Hash[String, Integer]
-      # @rbs @post: Hash[String, Integer]
+      # @rbs @at: Hash[String, Integer]
+      # @rbs @doms: Array[Integer]
+      # @rbs @first: Hash[String, Integer]
+      # @rbs @last: Hash[String, Integer]
       # @rbs @uses: Hash[String, Integer]?
       # @rbs @loops: Array[Loop]
 
@@ -64,20 +67,13 @@ module Zr
         end
       end
 
-      # `@rpo`, `@pre`, `@post` and `@loops` are nil until their
-      # first use sets them, so their types do not include nil.
+      # `@rpo`, `@first` and `@loops` are nil until their first use sets
+      # them, so their types do not include nil.
       #: (Function f) -> void
       def initialize(f)
         @f = f
-        @blocks = {} #: Hash[String, Block]
-        f.blocks.each { |b| @blocks[b.name] = b }
-        @preds = nil
-        @rpo = nil #: untyped
-        @idom = nil
-        @pre = nil #: untyped
-        @post = nil #: untyped
         @uses = nil
-        @loops = nil #: untyped
+        edges_changed!
       end
 
       # `{ block name => [predecessor name, ...] }`, one entry for each edge.
@@ -110,16 +106,16 @@ module Zr
       end
 
       # Whether `a` dominates `b` (a block dominates itself): two compares of
-      # the pre- and post-numbers of the dominator tree. An unreachable block
-      # dominates nothing, and nothing dominates it.
+      # numbers of the dominator tree. An unreachable block dominates
+      # nothing, and nothing dominates it.
       #: (String a, String b) -> bool
       def dominates?(a, b)
-        number unless @pre
-        pa = @pre[a]
-        pb = @pre[b]
-        return false unless pa && pb
+        number unless @first
+        from = @first[a]
+        at = @first[b]
+        return false unless from && at
 
-        pa <= pb && @post[b] <= @post[a]
+        from <= at && at <= @last[a]
       end
 
       # `{ value => number of operands that read it }`, jump arguments
@@ -158,6 +154,17 @@ module Zr
         self
       end
 
+      # What `changed!(:edges)` keeps: the use counts.
+      #: () -> self
+      def edges_changed!
+        @preds = nil
+        @rpo = nil #: untyped
+        @idom = nil
+        @first = nil #: untyped
+        @loops = nil #: untyped
+        self
+      end
+
       # Whether `other`, calculated again from the function, gives the same
       # values for the facts that this one calculated. The strict check uses
       # this on a kept analysis.
@@ -172,28 +179,29 @@ module Zr
 
       private
 
-      #: (Block b) -> Array[String]
-      def successors(b) = (b.insts.last&.targets || []).map(&:first)
-
+      # `path` is the way from the entry to a block, and `next_edge` has the
+      # number of the next edge to follow out of each block of it.
       #: () -> Array[Block]
       def postorder
         entry = @f.entry_block
         seen = { entry.name => true }
         out = [] #: Array[Block]
-        stack = [[entry, 0]] #: Array[[Block, Integer]]
-        until stack.empty?
-          frame = stack.last #: [Block, Integer]
-          b, k = frame
-          names = successors(b)
-          if k < names.size
-            frame[1] += 1
-            s = @blocks.fetch(names[k])
-            next if seen[s.name]
+        path = [entry]
+        next_edge = [0]
+        while (b = path.last)
+          k = next_edge.last #: Integer
+          edge = b.insts.last&.targets&.[](k)
+          if edge
+            next_edge[-1] = k + 1
+            name = edge[0]
+            next if seen.key?(name)
 
-            seen[s.name] = true
-            stack << [s, 0]
+            seen[name] = true
+            path << @f.block_named(name)
+            next_edge << 0
           else
-            stack.pop
+            path.pop
+            next_edge.pop
             out << b
           end
         end
@@ -204,33 +212,53 @@ module Zr
       # `intersect` is then two array reads (0.17 s to 0.05 s for a function
       # of 23,000 blocks). A predecessor that the entry does not reach has
       # no position. The first round sets each block, in the reverse
-      # postorder, and the table keeps that order.
+      # postorder, and the table keeps that order. When each back edge goes
+      # to a block that dominates its source, another round changes nothing,
+      # so only an irreducible graph needs one.
       #: () -> Hash[String, String?]
       def dominators
         order = rpo
-        at = order.each_with_index.to_h { |b, n| [b.name, n] }
-        from = order.map { |b| preds.fetch(b.name).filter_map { |p| at[p] } }
+        @at = at = {} #: Hash[String, Integer]
+        order.each { |b| at[b.name] = at.size }
         doms = Array.new(order.size) #: Array[Integer]
         doms[0] = 0
-        loop do
-          changed = false
-          (1...order.size).each do |n|
-            new = nil #: Integer?
-            from[n].each do |p|
-              next unless doms[p]
-
+        back = [] #: Array[Integer]
+        n = 1
+        while n < order.size
+          new = nil #: Integer?
+          preds.fetch(order[n].name).each do |name|
+            p = at[name] or next
+            if p >= n
+              back.push(p, n)
+            else
               new = new ? intersect(new, p, doms) : p
             end
-            if new && doms[n] != new
-              doms[n] = new
-              changed = true
-            end
+          end
+          doms[n] = new
+          n += 1
+        end
+        settle_dominators(doms) unless back.each_slice(2).all? { |p, to| to == intersect(p, to, doms) }
+        @doms = doms
+        idom = { order[0].name => nil } #: Hash[String, String?]
+        (1...order.size).each { |k| idom[order[k].name] = order[doms[k]].name }
+        idom
+      end
+
+      # Repeats the rounds until nothing changes.
+      #: (Array[Integer] doms) -> void
+      def settle_dominators(doms)
+        from = rpo.map { |b| preds.fetch(b.name).filter_map { |p| @at[p] } }
+        loop do
+          changed = false
+          (1...doms.size).each do |n|
+            new = from[n].reduce { |a, p| intersect(a, p, doms) }
+            next if doms[n] == new
+
+            doms[n] = new
+            changed = true
           end
           break unless changed
         end
-        idom = { order[0].name => nil } #: Hash[String, String?]
-        (1...order.size).each { |n| idom[order[n].name] = order[doms[n]].name if doms[n] }
-        idom
       end
 
       #: (Integer a, Integer b, Array[Integer] doms) -> Integer
@@ -242,38 +270,37 @@ module Zr
         a
       end
 
-      # The pre- and post-numbers of the dominator tree, from one walk. A
-      # child of a block is a block whose immediate dominator is that block.
+      # Numbers the blocks in a preorder of the dominator tree: a block has
+      # the number `@first`, and the blocks that it dominates have the ones
+      # after it, to `@last`. A block has a higher position in the reverse
+      # postorder than its dominator, so one pass back over the positions
+      # gives the size of each subtree, and one pass forward the numbers.
       #: () -> void
       def number
-        children = Hash.new { |h, k| h[k] = [] } #: Hash[String, Array[String]]
-        idom.each { |b, d| children[d] << b if d }
-        @pre = {}
-        @post = {}
-        n = 0
-        stack = [[@f.entry_block.name, 0]] #: Array[[String, Integer]]
-        @pre[@f.entry_block.name] = n
-        until stack.empty?
-          frame = stack.last #: [String, Integer]
-          b, k = frame
-          kids = children[b]
-          if k < kids.size
-            frame[1] += 1
-            @pre[kids[k]] = (n += 1)
-            stack << [kids[k], 0]
-          else
-            @post[b] = (n += 1)
-            stack.pop
-          end
+        names = idom.keys
+        size = Array.new(names.size, 1)
+        (names.size - 1).downto(1) { |n| size[@doms[n]] += size[n] }
+        first = {} #: Hash[String, Integer]
+        @last = {}
+        free = [0] # the next number for a child of each block
+        names.each_with_index do |name, n|
+          at = free[n.zero? ? 0 : @doms[n]]
+          free[@doms[n]] += size[n] unless n.zero?
+          free[n] = at + 1
+          first[name] = at
+          @last[name] = at + size[n] - 1
         end
+        @first = first
       end
 
       #: () -> Array[Loop]
       def natural_loops
         by_header = {} #: Hash[String, Loop]
-        rpo.each do |b|
-          successors(b).each do |h|
-            next unless dominates?(h, b.name)
+        number unless @first
+        rpo.each_with_index do |b, n|
+          b.insts.last&.targets&.each do |h, _|
+            # A header comes before its latches in the reverse postorder.
+            next if @at.fetch(h) > n || !dominates?(h, b.name)
 
             loop = by_header[h] ||= Loop.new(h)
             loop.latches << b.name

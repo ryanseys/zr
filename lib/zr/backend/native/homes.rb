@@ -23,6 +23,7 @@ module Zr
       class Homes
         # @rbs @f: IR::Function
         # @rbs @words: IR::RecordWords
+        # @rbs @block_of: Hash[String, String]
         # @rbs @bits: Hash[String, Hash[Integer, Integer]]
         # @rbs @of_word: Hash[Integer, Integer]
         # @rbs @into: Hash[String, Array[[String, Array[String]]]]
@@ -31,19 +32,21 @@ module Zr
         # @rbs @all: Integer
 
         # The analysis for the values `names`, or nil when the function has
-        # no record that `RecordWords` can follow.
-        #: (IR::Function f, Array[String] names) -> Homes?
-        def self.of(f, names)
+        # no record that `RecordWords` can follow. `block_of` gives the block
+        # that defines each value.
+        #: (IR::Function f, Array[String] names, Hash[String, String] block_of) -> Homes?
+        def self.of(f, names, block_of)
           return if names.empty? || f.record.nil?
 
           words = IR::RecordWords.new(f)
-          new(f, words, names) if words.usable? && !words.events.empty?
+          new(f, words, names, block_of) if words.usable? && !words.events.empty?
         end
 
-        #: (IR::Function f, IR::RecordWords words, Array[String] names) -> void
-        def initialize(f, words, names)
+        #: (IR::Function f, IR::RecordWords words, Array[String] names, Hash[String, String] block_of) -> void
+        def initialize(f, words, names, block_of)
           @f = f
           @words = words
+          @block_of = block_of
           pair(followed(names))
           solve
         end
@@ -174,21 +177,24 @@ module Zr
         # pair that a loop keeps is found.
         #: () -> void
         def solve
-          order = @f.analysis.rpo
           preds = @f.analysis.preds
-          steps = order.to_h { |b| [b.name, transfer(b)] }
+          entry = @f.entry_block.name
+          kept, made = transfers
+          ended = Hash.new(-1) #: Hash[String, Integer]
+          # A value that a block defines is in no word at its start.
+          @bits.each { |v, words| ended[@block_of.fetch(v)] &= ~words.each_value.sum }
           @starts = {}
           @leaves = {}
-          entry = @f.entry_block.name
           loop do
             moved = false
-            order.each do |b|
+            @f.analysis.rpo.each do |b|
               name = b.name
-              ended, kept, made = steps.fetch(name)
-              start = name == entry ? 0 : preds.fetch(name).reduce(@all) { |mask, p| mask & @leaves.fetch(p, @all) }
-              start = (start & ~ended) | (name == entry ? 0 : arrivals(b))
-              leave = (start & kept) | made
-              next if @starts[name] == start && @leaves[name] == leave
+              start = name == entry ? 0 : @all
+              preds.fetch(name).each { |p| start &= @leaves.fetch(p, @all) }
+              start &= ended[name]
+              start |= arrivals(b) unless b.params.empty? || name == entry
+              leave = made.key?(name) ? (start & kept[name]) | made[name] : start
+              next if @leaves[name] == leave && @starts[name] == start
 
               @starts[name] = start
               @leaves[name] = leave
@@ -198,22 +204,24 @@ module Zr
           end
         end
 
-        # What the block does to the pairs: the ones of the values that it
-        # defines end at its start; then the pairs that it keeps, and the
-        # ones that it makes.
-        #: (IR::Block b) -> [Integer, Integer, Integer]
-        def transfer(b)
-          ended = 0
-          b.params.each { |v, _| @bits[v]&.each_value { |bit| ended |= bit } }
-          b.insts.each { |i| i.results.each { |v| @bits[v]&.each_value { |bit| ended |= bit } } }
-          kept = @all
-          made = 0
-          @words.events[b.name]&.each do |e|
-            kept = step(kept, e)
-            made = step(made, e)
+        # What the events of each block do to the pairs: the ones that they
+        # keep, and the ones that they make.
+        #: () -> [Hash[String, Integer], Hash[String, Integer]]
+        def transfers
+          keeps = {} #: Hash[String, Integer]
+          makes = {} #: Hash[String, Integer]
+          @words.events.each do |name, events|
+            kept = @all
+            made = 0
+            events.each do |e|
+              kept = step(kept, e)
+              made = step(made, e)
+            end
+            # `step` adds what a store makes to both. It is in `made`.
+            keeps[name] = kept
+            makes[name] = made
           end
-          # `step` adds what a store makes to both. It is in `made`.
-          [ended, kept, made]
+          [keeps, makes]
         end
 
         # The pairs of the parameters of `b` that hold on each edge into it.

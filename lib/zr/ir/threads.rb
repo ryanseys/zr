@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "counting"
+
 module Zr
   module IR
     # Jump threading. An edge that gives a block a constant can skip the
@@ -21,8 +23,9 @@ module Zr
     class Threads
       # @rbs @f: Function
       # @rbs @const: Hash[String, [Integer, String?]]
-      # @rbs @named: Hash[String, Block]
-      # @rbs @read_in: Hash[untyped, Set[String]]
+      # @rbs @read_in: Hash[untyped, Set[String]]?
+
+      include Counting
 
       MASK = { "i8" => 0xFF, "i32" => 0xFFFF_FFFF, "i64" => 0xFFFF_FFFF_FFFF_FFFF }.freeze
       SIGNED = %w[slt sle sgt sge].freeze
@@ -35,19 +38,10 @@ module Zr
       #: (Function f) -> void
       def initialize(f)
         @f = f
+        @uses = f.analysis.uses
         @const = {}
         @f.blocks.each { |b| b.insts.each { |i| @const[i.results[0]] = [i.args[0] & MASK.fetch(i.type), i.type] if i.op == :iconst } }
-        @named = {} #: Hash[String, Block]
-        @f.blocks.each { |b| @named[b.name] = b }
-        # The blocks that read each value. The pass only moves edges, so
-        # this stays a superset.
-        @read_in = Hash.new { |h, v| h[v] = Set.new }
-        @f.blocks.each do |b|
-          b.insts.each do |i|
-            i.args.each { |a| @read_in[a] << b.name }
-            i.targets&.each { |(_, args)| args.each { |a| @read_in[a] << b.name } }
-          end
-        end
+        @read_in = nil
       end
 
       #: () -> Function
@@ -61,25 +55,48 @@ module Zr
             next unless to && (t.op == :jump || to[1].empty?)
 
             t.targets[k] = to
-            to[1].each { |a| @read_in[a] << b.name }
+            args.each { |a| read_less(a) }
+            to[1].each do |a|
+              read_more(a)
+              read_in[a] << b.name
+            end
             changed = true
           end
         end
-        @f.changed!(:cfg) if changed
+        @f.changed!(:edges) if changed
         @f
       end
 
       private
 
+      # The blocks that read each value, for the edges that a constant
+      # decides: most functions have none. The pass only moves edges, so this
+      # stays a superset.
+      #: () -> Hash[untyped, Set[String]]
+      def read_in
+        @read_in ||= begin
+          blocks = Hash.new { |h, v| h[v] = Set.new } #: Hash[untyped, Set[String]]
+          @f.blocks.each do |b|
+            b.insts.each do |i|
+              i.args.each { |a| blocks[a] << b.name if IR.value?(a) }
+              i.targets&.each { |(_, args)| args.each { |a| blocks[a] << b.name } }
+            end
+          end
+          blocks
+        end
+      end
+
       # The target and arguments that an edge to `name` with `args` can
       # take in place of its own, or nil.
       #: (String name, Array[String] args) -> [String, Array[String]]?
       def thread(name, args)
+        return if @f.block_named(name).insts.size > 2
+
         env = {} #: Hash[String, String]
         skipped = [] #: Array[Block]
         args = args.dup
         while skipped.size < LIMIT
-          b = @named.fetch(name)
+          b = @f.block_named(name)
           break if b.equal?(@f.entry_block) || skipped.include?(b)
 
           bind(b, args, env)
@@ -163,7 +180,7 @@ module Zr
         return false if args.any? { |a| made.each_value.any? { |vs| vs.include?(a) } }
 
         skipped.all? do |b|
-          readers = made[b].each_with_object(Set.new) { |v, set| set.merge(@read_in[v]) }
+          readers = made[b].each_with_object(Set.new) { |v, set| set.merge(read_in[v]) }
           readers.delete(b.name)
           readers.empty? || !reaches?(name, b.name, readers)
         end
@@ -179,7 +196,7 @@ module Zr
           next unless seen.add?(name)
           return true if targets.include?(name)
 
-          @named.fetch(name).insts.last&.targets&.each { |(t, _)| work << t }
+          @f.block_named(name).insts.last&.targets&.each { |(t, _)| work << t }
         end
         false
       end
