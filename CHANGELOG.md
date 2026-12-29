@@ -126,6 +126,10 @@ can change the command line or the environment variables.
 - A program could crash in the collector some time after a call of
   `instance_exec`, `instance_eval` or `class_eval` whose block ran for
   more than two collections.
+- A program could crash in the collector some time after the first call of
+  a method that `define_method` made under `module_function`, or of a copy
+  of any `define_method` method: one in a `Method`, or one in a subclass
+  that changes its visibility.
 - `GC::Profiler.raw_data` could give wrong rows, or crash, when a
   collection ran while it made them.
 - `"#{a}#{b}"` turns `a` to text before it runs `b`, as ruby does, and a

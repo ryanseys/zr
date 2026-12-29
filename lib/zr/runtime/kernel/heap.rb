@@ -822,6 +822,21 @@ module Zr::Kern
     ArenaHead[a].remembered = 1
   end
 
+  # Makes the new cell `v` old now, and not after some collections. This is
+  # for a reference to it from a place whose owner the code cannot tell, so
+  # that no barrier can remember the owner: only a major collection frees an
+  # old cell, and it traces every owner. What `v` contains can be young, so
+  # `v` is remembered.
+  #: (value) -> void
+  def zr_make_old(v)
+    a = zr_arena_of(v)
+    i = zr_cell_index_in(a, v)
+    at = zr_ages_word(a, i)
+    MapWord[at].bits = MapWord[at].bits | zr_marks_bit(i)
+    RBasic[v].flags = RBasic[v].flags | FL_OLD
+    zr_remember(v)
+  end
+
   # The write barrier: the cell `owner` now contains a reference to `value`.
   #
   # A minor collection starts from the roots and the remembered cells, and

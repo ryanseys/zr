@@ -453,14 +453,12 @@ module Zr::Kern
     definee = outer == QNIL ? FrameMeta[MEntry[e].meta].owner : zr_cref_klass(outer)
     c = zr_cref_push_eval(definee, outer)
     RCref[c].entry = e
+    # `zr_mark_entry` marks the cref from the entry. But what has the entry
+    # can be any class with a copy of the method, or a Method, and the entry
+    # does not say which. So there is no owner for a write barrier, and the
+    # cref is an old cell from the start.
     zr_entry_word_set(e, Machine.word(c))
-    # The cref goes into the entry's `ivar` word. The kernel subset
-    # types it as a Word, so the compiler adds no write barrier as it does
-    # for a Value field. The entry is in the owner's method table
-    # (`zr_method_add_row` writes entries into `RClass.ext(klass)`), and
-    # `zr_mark_entry` marks the cref from there. Thus the owner now refers
-    # to this cref, and the barrier is on the owner.
-    zr_write_barrier(FrameMeta[MEntry[e].meta].owner, c)
+    zr_make_old(c)
     c
   end
 
