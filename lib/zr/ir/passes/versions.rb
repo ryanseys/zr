@@ -40,6 +40,7 @@ module Zr
       class Versions
         # @rbs @f: Function
         # @rbs @terms: Terms
+        # @rbs @frequency: Frequency
         # @rbs @guarded: Hash[String, Guards::Guarded]
         # @rbs @walk: Walk
         # @rbs @arrived: Hash[String, Array[[Symbol, Facts]]]
@@ -48,8 +49,10 @@ module Zr
 
         # The pass leaves a longer function as it is.
         BLOCKS = 4000
-        # The new instructions that one compare less is worth.
+        # The new instructions that one compare less is worth, in a loop or in
+        # a function that runs often (`Function#often`), and in all other code.
         PAYS = 24
+        PAYS_ONCE = 16
         # The numbers that a fact keeps: false, nil, true and undef.
         SPECIAL = [0, 4, 20, 36].freeze
 
@@ -70,11 +73,11 @@ module Zr
           return @f unless @f.analysis.preds.fetch(@f.entry_block.name).empty?
 
           @terms = Terms.new(@f)
-          frequency = Frequency.new(@f)
-          @guarded = Guards.new(@f, @terms, frequency).run
-          frequency = Frequency.new(@f) unless @guarded.empty?
+          @frequency = Frequency.new(@f)
+          @guarded = Guards.new(@f, @terms, @frequency).run
+          @frequency = Frequency.new(@f) unless @guarded.empty?
           @headers = @f.analysis.loops.to_h { |l| [l.header, l] }
-          @ways = Ways.new(@f, frequency)
+          @ways = Ways.new(@f, @frequency)
           @arrived = { @f.entry_block.name => [[:fast, Facts.new(@terms)]] }
           @walk = Walk.new(@f, @terms, slow = {}) #: Walk
           regions.each do |blocks|
@@ -173,6 +176,7 @@ module Zr
         # one saves from there on is not worth its size.
         #: (Array[Block] blocks) -> Hash[String, bool]
         def meeting(blocks)
+          pays = @f.often || @frequency.loop_of(blocks.fetch(0).name) ? PAYS : PAYS_ONCE
           single = {} #: Hash[String, bool]
           saved = {} #: Hash[String, Integer]
           added = {} #: Hash[String, Integer]
@@ -182,7 +186,7 @@ module Zr
             next_ones = b.insts.last.targets&.map(&:first) || []
             less = @walk.gains.fetch(b.name) + (next_ones.filter_map { |to| saved[to] }.max || 0)
             more = (@walk.twice?(b.name) ? b.insts.size : 0) + (next_ones.filter_map { |to| added[to] }.max || 0)
-            if less * PAYS < more
+            if less * pays < more
               single[b.name] = true
               less = more = 0
             end
