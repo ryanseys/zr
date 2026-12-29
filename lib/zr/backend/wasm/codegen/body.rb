@@ -1,5 +1,6 @@
 # encoding: ascii-8bit
 # frozen_string_literal: true
+# typed: false
 
 # The String literals here are wasm bytes. The binary source encoding makes
 # each one a frozen binary String, so a write of one allocates nothing.

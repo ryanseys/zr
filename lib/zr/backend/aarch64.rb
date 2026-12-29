@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: true
 
 require_relative "aarch64/codegen"
 require_relative "aarch64/stub"

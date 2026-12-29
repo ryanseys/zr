@@ -100,8 +100,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           wasmtime: "false"
-      # The files with a `# typed: true` line, in a few seconds. Steep checks
-      # every file, but only reports.
+      # All files but those with a `# typed: false` line, in a few seconds. Steep
+      # checks every file, but only reports.
       - name: Sorbet
         run: bin/sorbet
       - name: RuboCop (report only)

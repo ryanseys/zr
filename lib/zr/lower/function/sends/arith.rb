@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: false
 
 # `Sends` for the operators: what a site does itself with small Integers
 # and with doubles while the core's methods have their gates clear, and

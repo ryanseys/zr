@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: true
 
 # zr: a Ruby compiler, written in Ruby. `require "zr"` loads the
 # version, the paths, the targets and `Zr.build` (lib/zr/api.rb,

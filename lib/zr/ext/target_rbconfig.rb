@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: false
 
 # The RbConfig of another target, for mkmf's --target-rbconfig, as
 # `Ext::Builder` runs an extension's extconf.rb for that target. mkmf
