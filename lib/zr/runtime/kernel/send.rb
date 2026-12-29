@@ -456,12 +456,11 @@ module Zr::Kern
       return traced if traced == QUNDEF
       return zr_miss_error(recv, mid, reason, argc, argv)
     end
-    args = zr_xmalloc((argc + 1) * 8)
-    Machine.store64(args, 0, Machine.word(zr_sym(mid)))
-    zr_memcpy(args + 8, argv, argc * 8)
+    mark = zr_spread_mark()
+    args = zr_spread_take_with(zr_sym(mid), argc, argv)
     Task[zr_task()].missing = reason
-    r = zr_invoke(e, recv, argc + 1, args, blk, kw)
-    zr_xfree(args)
+    r = zr_invoke(e, recv, argc + 1, RArray[args].ptr, blk, kw)
+    zr_spread_give(mark)
     r
   end
 
@@ -1530,11 +1529,10 @@ module Zr::Kern
     if mid != 0
       name = zr_sym(mid)
     end
-    args = zr_xmalloc((argc + 1) * 8)
-    Machine.store64(args, 0, Machine.word(name))
-    zr_memcpy(args + 8, argv, argc * 8)
-    r = zr_core_send_blk(recv, Machine.id(:more_args), argc + 1, args, blk)
-    zr_xfree(args)
+    mark = zr_spread_mark()
+    args = zr_spread_take_with(name, argc, argv)
+    r = zr_core_send_blk(recv, Machine.id(:more_args), argc + 1, RArray[args].ptr, blk)
+    zr_spread_give(mark)
     r
   end
 

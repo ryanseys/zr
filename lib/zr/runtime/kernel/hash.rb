@@ -953,14 +953,13 @@ module Zr::Kern
       if HEntry[e].live != 0
         r = pairless ? zr_yield2(blk, HEntry[e].key, HEntry[e].value) : zr_yield1(blk, zr_hash_assoc(e))
         if r == QUNDEF
-          RHash[recv].iter = RHash[recv].iter - 1
+          zr_hash_iter_leave(recv)
           return r
         end
       end
       i += 1
     end
-    RHash[recv].iter = RHash[recv].iter - 1
-    recv
+    zr_hash_iter_leave(recv)
   end
 
   # rb_hash_foreach: yields each pair of `h`'s own table to `blk`, as
@@ -1003,11 +1002,11 @@ module Zr::Kern
       end
       i += 1
     end
-    RHash[h].iter = RHash[h].iter - 1
+    left = zr_hash_iter_leave(h)
     if RHash[h].live == 0 && RHash[h].iter == 0
       zr_hash_release(h)
     end
-    r == QUNDEF ? r : h
+    r == QUNDEF ? r : left
   end
 
   # Changes the entry `i` of `h` after the block gave `v` for it. The block
@@ -1759,8 +1758,13 @@ module Zr::Kern
     h
   end
 
+  # hash_iter_lev_dec: ends an iteration of `h`, and returns `h`. An
+  # iteration that a continuation went back into can have ended already.
   #: (value) -> value
   def zr_hash_iter_leave(h)
+    if RHash[h].iter == 0
+      return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("iteration level underflow"), 25)
+    end
     RHash[h].iter = RHash[h].iter - 1
     h
   end
@@ -1792,8 +1796,7 @@ module Zr::Kern
       ok = HEntry[e].live == 0 || zr_hash_put(fresh, HEntry[e].key, HEntry[e].value)
       i += 1
     end
-    RHash[h].iter = RHash[h].iter - 1
-    unless ok
+    if zr_hash_iter_leave(h) == QUNDEF || !ok
       return Machine.value(QUNDEF)
     end
     zr_hash_take_table(h, fresh)

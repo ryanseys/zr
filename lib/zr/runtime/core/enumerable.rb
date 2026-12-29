@@ -162,11 +162,18 @@ module Enumerable
     return to_enum(:sort_by) { enumerable_size } unless block_given?
 
     pairs = []
+    # A continuation that brings the block back after the end raises.
+    done = [false]
     Primitive.zr_enum_each(self, nil) do |x, many|
-      pairs << Primitive.zr_yield_packed(block, x, many) << x
+      key = Primitive.zr_yield_packed(block, x, many)
+      raise RuntimeError, +"sort_by reentered" if done[0]
+
+      pairs << key << x
       nil
     end
-    Primitive.zr_sort_by(pairs)
+    sorted = Primitive.zr_sort_by(pairs)
+    done[0] = true
+    sorted
   end
 
   def take_while(&blk)
@@ -380,8 +387,16 @@ module Enumerable
     return [] if n == 0
     raise ArgumentError, +"too big size" if (((1 << 63) - 1) / 4 / (by ? 2 : 1)) < n
 
-    # OPTIMIZED_CMP, or the block's return value, read as rb_cmpint reads it.
-    cmp = ->(a, b) { Primitive.zr_cmpint(by || block.nil? ? (a <=> b) : block.call(a, b), a, b) }
+    # OPTIMIZED_CMP, or the block's return value, read as rb_cmpint reads
+    # it. A continuation can bring the block or a program's `<=>` back
+    # after the end (cmpint_reenter_check).
+    done = [false]
+    cmp = lambda do |a, b|
+      order = Primitive.zr_cmpint(by || block.nil? ? (a <=> b) : block.call(a, b), a, b)
+      raise RuntimeError, "#{rev ? 'max' : 'min'}#{'_by' if by} reentered" if done[0] && !(by && Primitive.zr_fixnum_p_m(a))
+
+      order
+    end
     bufmax = n * 4
     buf = []
     curlen = 0
@@ -445,6 +460,8 @@ module Enumerable
         c = -c if rev
         next if c >= 0
       end
+      next if done[0]
+
       buf << (by ? [cmpv, x] : x)
       curlen += 1
       filter.call if curlen == bufmax
@@ -468,6 +485,7 @@ module Enumerable
              else
                Primitive.zr_ary_sort_copy(buf, ->(a, b) { cmp.(a, b) })
              end
+    done[0] = true
     rev ? result.reverse : result
   end
 

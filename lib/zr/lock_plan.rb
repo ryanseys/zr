@@ -62,6 +62,8 @@ module Zr
           meta_classes_busy unwarned_call_from class_new_refined const_reflective direct_pending]],
       [:gvl, :per_thread, "a continuation's capture and its side context",
        %w[cont_mode cont_op cont_side_ctx cont_side_ready]],
+      [:gvl, :per_thread, "the text buffers on the stacks that grew into malloc'd bytes",
+       %w[grown_bufs]],
       [:gvl, :per_thread, "the file that loads now, its hidden flag and a walked program's require",
        %w[loading hidden_loader walking]],
       [:gvl, :per_thread, "scratch rows that one search or one message uses at a time",

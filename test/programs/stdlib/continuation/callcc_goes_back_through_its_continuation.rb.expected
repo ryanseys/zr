@@ -7,3 +7,19 @@ Continuation
 5
 [1, 2, 3, 2, 3]
 [1, 2]
+0
+[2, String]
+[2, String]
+[2, String]
+[2, String]
+[2, true]
+[2, [:missing, 3]]
+[2, [400, 1, 400, 400, nil, 400]]
+[2, :thrown]
+[1, "iteration level underflow"]
+2
+2
+2
+3
+#<LocalJumpError: no block given>
+#<TypeError: allocator undefined for Continuation>

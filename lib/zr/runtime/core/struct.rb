@@ -332,8 +332,9 @@ class Struct
   def self.inspect_members(struct, names)
     Primitive.attr! :hidden
     pairs = []
-    names.each do |name|
-      value = Primitive.zr_struct_get_m(struct, pairs.size)
+    names.each_index do |i|
+      name = names[i]
+      value = Primitive.zr_struct_get_m(struct, i)
       pairs << "#{plain_member?(name) ? name.own_text : name.inspect}=#{value.inspect}"
     end
     pairs.empty? ? "" : " #{pairs.join(', ')}"

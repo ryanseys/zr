@@ -49,6 +49,11 @@ module Zr::Kern
     bytes <= CELL_MAX ? bytes : RArray.size
   end
 
+  # An Array of the spread stack that a continuation goes back to. The
+  # frames that it saved can have the address of the elements, so they
+  # stay as they are (zr_cont_spread_save). A bit of the Array type only.
+  FL_ARY_KEPT = 1 << 17
+
   # Makes space for `capa` elements in `a`, which has no old elements:
   # the tail of its own cell when they fit, else a malloc'd block.
   #: (value, word) -> void
@@ -166,10 +171,12 @@ module Zr::Kern
     if capa < n || capa > ARY_MAX_SIZE
       capa = n
     end
-    if gap != 0 || zr_ary_embedded_p(a)
+    if gap != 0 || (RBasic[a].flags & (FL_EMBED | FL_ARY_KEPT)) != 0
       p = zr_xmalloc(capa * 8)
       zr_memcpy(p, RArray[a].ptr, len * 8)
-      zr_ary_buf_free(a)
+      if (RBasic[a].flags & FL_ARY_KEPT) == 0
+        zr_ary_buf_free(a)
+      end
     else
       p = zr_sized_xrealloc(RArray[a].base, zr_ary_buf_bytes(a), capa * 8)
     end
@@ -409,13 +416,17 @@ module Zr::Kern
     list = Task[t].spread
     if list == QNIL
       list = zr_ary_new(4)
+      RBasic[list].flags = RBasic[list].flags | FL_CONCEALED
       Task[t].spread = list
     end
     i = Task[t].spread_top
-    if i >= RArray[list].len
-      zr_ary_push(list, zr_ary_new(8))
-    end
     a = zr_ary_at(list, i)
+    if a == QNIL
+      a = zr_ary_new(8)
+      # The program does not see it: a call reads its arguments there.
+      RBasic[a].flags = RBasic[a].flags | FL_CONCEALED
+      zr_ary_store(list, i, a)
+    end
     RArray[a].len = 0
     Task[t].spread_top = i + 1
     a
@@ -432,16 +443,33 @@ module Zr::Kern
     while i < Task[t].spread_top
       list = Task[t].spread
       a = zr_ary_at(list, i)
-      RArray[a].len = 0
-      if RArray[a].capa > 64
-        zr_ary_buf_free(a)
-        zr_ary_buf_new(a, 8)
+      if (RBasic[a].flags & FL_ARY_KEPT) != 0
+        Machine.store64(RArray[list].ptr + (i * 8), 0, QNIL)
+      else
+        RArray[a].len = 0
+        if RArray[a].capa > 64
+          zr_ary_buf_free(a)
+          zr_ary_buf_new(a, 8)
+        end
       end
       i += 1
     end
     if zr_fix2long(mark) < Task[t].spread_top
       Task[t].spread_top = zr_fix2long(mark)
     end
+  end
+
+  # An Array of the spread stack with the word `first` and the `argc`
+  # Values at `argv`, for a call that has one argument more.
+  #: (value, word, ptr) -> value
+  def zr_spread_take_with(first, argc, argv)
+    a = zr_spread_take()
+    zr_ary_push(a, first)
+    zr_ary_reserve(a, argc + 1)
+    zr_copy_words(RArray[a].ptr + 8, argv, argc)
+    RArray[a].len = argc + 1
+    zr_write_barrier_all(a)
+    a
   end
 
   # `Array#initialize`: nothing, `(size, fill = nil)`, `(size) { |i| }`

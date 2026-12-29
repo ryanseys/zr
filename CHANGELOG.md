@@ -304,6 +304,13 @@ can change the command line or the environment variables.
   one. A Binding shows the `$~` of its own call too, also after that
   returned, and so do the blocks that a string of code makes. A `gsub` or a
   `scan` deep in nested calls no longer searches the whole stack.
+- A continuation (`callcc`) that goes back into a core method that ended,
+  such as `inspect`, `join`, `==`, `hash` or `catch`, or into the arguments
+  of a call, finds what the method had then. The program crashed or never
+  ended. A method's locals keep their newest values in every method, also
+  in one without a block. `Enumerable#sort_by`, `min(2)`, `Marshal.dump`,
+  `Marshal.load` and the methods that walk a Hash raise ruby's error for
+  such a call, for example "sort_by reentered".
 - A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
   that ruby makes of it. So ARGF sends such a `$stdin` the method that the
   program called, for example `readline`, `tell` or `binmode`.

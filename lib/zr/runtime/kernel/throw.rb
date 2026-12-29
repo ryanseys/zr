@@ -49,6 +49,8 @@ module Zr::Kern
     mark = zr_spread_mark()
     r = zr_yield(blk, 1, slot)
     zr_spread_give(mark)
+    # A continuation that went back into the block made a new list.
+    list = zr_catches()
     RArray[list].len = RArray[list].len - 1
     zr_caught(r, tag)
   end

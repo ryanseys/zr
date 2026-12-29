@@ -227,9 +227,13 @@ module Zr
         # the frame of each core method, which an inline iterator has not.
         # An instruction sequence's list of events (`trace_points`) needs the
         # lines that each scope's events are on.
-        TRACE_NAMES = /\b(?:TracePoint|set_trace_func|add_trace_func|Coverage|trace_object_allocations\w*|trace_points)\b/
+        # `callcc` fires no events. But a method keeps the newest values of
+        # its locals when a continuation goes back into it, and only the
+        # scopes of a traced build all have their locals in an Env, which
+        # does not go back.
+        TRACE_NAMES = /\b(?:TracePoint|set_trace_func|add_trace_func|Coverage|trace_object_allocations\w*|trace_points|callcc)\b/
         TRACE_CONSTANTS = %i[TracePoint Coverage].freeze
-        TRACE_CALLS = %i[set_trace_func add_trace_func trace_object_allocations trace_object_allocations_start trace_points].freeze
+        TRACE_CALLS = %i[set_trace_func add_trace_func trace_object_allocations trace_object_allocations_start trace_points callcc].freeze
         COVERAGE_CONSTANTS = %i[Coverage].freeze
 
         # The debug gem: a debugger steps through the program, so the

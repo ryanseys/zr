@@ -163,15 +163,25 @@ module Marshal
       @count = 0
       # The objects whose `_dump` is still being written.
       @dumping = {}.compare_by_identity
+      @ended = false
     end
 
     def run(obj)
       @out << MAJOR_VERSION.chr << MINOR_VERSION.chr
       write(obj, @limit)
+      @ended = true
       @out
     end
 
     private
+
+    # What the program's method `name` returned. A continuation that
+    # brings it back after the dump ended raises (check_dump_arg).
+    def dumped(value, name)
+      raise RuntimeError, "Marshal.dump reentered at #{name}" if @ended
+
+      value
+    end
 
     def write(obj, limit)
       raise ArgumentError, "exceed depth limit" if limit == 0
@@ -213,7 +223,7 @@ module Marshal
     # w_object's T_DATA: the extended modules, `d`, the class, then what
     # `_dump_data` returns.
     def data_dump(obj, limit)
-      payload = obj.__send__(:_dump_data)
+      payload = dumped(obj.__send__(:_dump_data), "_dump_data")
       extended(obj)
       @out << "d" << symbol_bytes(class_path(Primitive.zr_real_class(obj)).to_sym)
       write(payload, limit)
@@ -375,7 +385,7 @@ module Marshal
 
     def user_marshal(obj, limit)
       remember(obj)
-      value = obj.send(:marshal_dump)
+      value = dumped(obj.send(:marshal_dump), "marshal_dump")
       # A value of the same class would dump itself again without end.
       klass = Primitive.zr_real_class(obj)
       raise RuntimeError, "#{klass}#marshal_dump returned same class instance" if Primitive.zr_real_class(value).equal?(klass)
@@ -390,7 +400,7 @@ module Marshal
       raise RuntimeError, +"can't dump recursive object using _dump()" if @dumping.key?(obj)
 
       @dumping[obj] = true
-      text = obj.send(:_dump, limit)
+      text = dumped(obj.send(:_dump, limit), "_dump")
       raise TypeError, +"_dump() must return string" unless text.is_a?(String)
       ivars = ivars_of(text) + Marshal.send(:extras_of, text)
       @out << "I" unless ivars.empty?
@@ -623,6 +633,7 @@ module Marshal
       # The class or module that each name resolved to: a tree of a
       # thousand nodes refers to its few classes a thousand times.
       @constants = {}
+      @ended = false
     end
 
     def run
@@ -632,10 +643,20 @@ module Marshal
         raise TypeError, "incompatible marshal file format (can't be read)\n\tformat version #{MAJOR_VERSION}.#{MINOR_VERSION} required; #{major}.#{minor} given"
       end
 
-      read
+      value = read
+      @ended = true
+      value
     end
 
     private
+
+    # What the program's method `name` returned. A continuation that
+    # brings it back after the load ended raises (check_load_arg).
+    def given(value, name)
+      raise RuntimeError, "Marshal.load reentered at #{name}" if @ended
+
+      value
+    end
 
     # Every value the reader leaves runs the handler and takes the freeze;
     # a tag that only wraps another one does neither, so a wrapped value
@@ -653,7 +674,7 @@ module Marshal
       if @bytes.getbyte(@pos) == LINK
         @pos += 1
         value = link
-        return @handler && @whole.key?(value) ? @handler.call(value) : value
+        return @handler && @whole.key?(value) ? given(@handler.call(value), "call") : value
       end
       leave(read_value)
     end
@@ -677,7 +698,7 @@ module Marshal
       end
       @whole[value] = true if @handler && !@partial.key?(value)
       # r_post_proc: what the proc returns takes the place of the value.
-      @handler ? @handler.call(value) : value
+      @handler ? given(@handler.call(value), "call") : value
     end
 
     # The kinds a tree dump is mostly made of come first: an object, a
@@ -792,7 +813,7 @@ module Marshal
     # `_load`, then the loader that ruby registers next to it: an
     # Encoding's `_load` returns its name, which the load turns into the encoding.
     def loaded(klass, payload)
-      built = klass.send(:_load, payload)
+      built = given(klass.send(:_load, payload), "_load")
       klass == Encoding ? Encoding.find(built) : built
     end
 
@@ -1147,7 +1168,7 @@ module Marshal
       end
 
       data = read
-      built.send(:marshal_load, data)
+      given(built.send(:marshal_load, data), "marshal_load")
       data.instance_variables.each do |name|
         built.instance_variable_set(name, data.instance_variable_get(name)) unless built.instance_variable_defined?(name)
       end
@@ -1168,7 +1189,7 @@ module Marshal
       keep(built)
       raise TypeError, "class #{name} needs to have instance method '_load_data'" unless built.respond_to?(:_load_data, true)
 
-      built.__send__(:_load_data, read)
+      given(built.__send__(:_load_data, read), "_load_data")
       built
     end
 

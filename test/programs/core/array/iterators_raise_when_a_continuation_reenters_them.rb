@@ -23,6 +23,19 @@ reenter(:combination) { |mark| [1, 2, 3].combination(2) { mark.call } }
 reenter(:repeated_permutation) { |mark| [1, 2, 3].repeated_permutation(2) { mark.call } }
 reenter(:repeated_combination) { |mark| [1, 2, 3].repeated_combination(2) { mark.call } }
 reenter(:product) { |mark| [1, 2].product([3, 4]) { mark.call } }
+reenter(:sort_by) { |mark| (1..3).each_entry.sort_by { |n| (mark.call; n) } }
+reenter(:min) { |mark| [3, 1, 2].min(2) { |a, b| (mark.call; a <=> b) } }
+reenter(:max_by) { |mark| [3, 1, 2].max_by(2) { |n| (mark.call; n) } }
+reenter(:hash) { |mark| { 1 => 2 }.each { mark.call } }
+class Hooked
+  def marshal_dump = ($mark.call; 1)
+  def marshal_load(_) = $mark.call
+end
+$mark = -> {}
+bytes = Marshal.dump([Hooked.new])
+reenter(:dump) { |mark| ($mark = mark; Marshal.dump([Hooked.new])) }
+reenter(:load) { |mark| ($mark = mark; Marshal.load(bytes)) }
+reenter(:proc) { |mark| ($mark = -> {}; Marshal.load(bytes, ->(v) { (mark.call; v) })) }
 
 o = Object.new
 def o.to_ary = callcc { |k| @cont = k; [1, 2, 3] }

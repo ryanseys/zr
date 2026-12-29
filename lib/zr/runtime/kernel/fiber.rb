@@ -823,6 +823,7 @@ module Zr::Kern
     end
     zr_xfree(RFiber[f].ctx)
     if RFiber[f].stack != 0
+      zr_grown_bufs_drop(Machine.word(RFiber[f].stack), Machine.word(RFiber[f].stack) + FIBER_STACK_BYTES)
       Libc.munmap(RFiber[f].stack, FIBER_STACK_BYTES)
       zr_xfree(RFiber[f].task)
     end
