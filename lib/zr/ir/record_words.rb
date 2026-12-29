@@ -24,9 +24,10 @@ module Zr
     # in `Record#shared` is not a word here: code with an Env reads and
     # writes it at any time.
     #
-    # `usable?` is false when the address of the record goes somewhere that
-    # this analysis does not follow (a computed offset, a block argument).
-    # Then nothing is known about any word.
+    # `usable?` is false when the address of the record, or of a slot, goes
+    # somewhere that this analysis does not follow (a computed offset, a block
+    # argument, or for a slot, other memory). Then nothing is known about any
+    # word.
     class RecordWords
       # @rbs @f: Function
       # @rbs @record: Record
@@ -144,6 +145,7 @@ module Zr
               note(at + i.offset, i.type, words, refused)
               into << [:load, i, at + i.offset, 0, k]
             when :store
+              keeps(i.args[0])
               at = @at[i.args[1]]
               if at.nil?
                 (@links[b.name] ||= []) << [i, k] if i.flags == Inst::LINK || i.flags == Inst::UNLINK
@@ -176,6 +178,17 @@ module Zr
       #: (Array[untyped] args) -> void
       def strays(args)
         @usable = false if args.any? { |a| @at.key?(a) }
+      end
+
+      # The value `v` goes to memory. As the address of a slot, it lets any
+      # code get at that slot, as an Env does at the shared ones. The address
+      # of the record itself says only which frame it is.
+      #: (String v) -> void
+      def keeps(v)
+        at = @at[v] or return
+        return if at < @record.values || @record.shared.any? { |r| r.begin <= at && at <= r.end }
+
+        @usable = false
       end
 
       # One access of `type` at `offset`. Each word that it touches in part
