@@ -21,6 +21,7 @@ module Zr
         # immediate.
         def add: (Registers::Register d, Registers::Register | Integer s) -> self
         def or: (Registers::Register d, Registers::Register | Integer s) -> self
+        def adc: (Registers::Register d, Registers::Register | Integer s) -> self
         def and: (Registers::Register d, Registers::Register | Integer s) -> self
         def sub: (Registers::Register d, Registers::Register | Integer s) -> self
         def xor: (Registers::Register d, Registers::Register | Integer s) -> self

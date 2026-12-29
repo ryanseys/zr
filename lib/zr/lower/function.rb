@@ -458,9 +458,6 @@ module Zr
         attributes.include?(:frameless) || walker_frame? ? 1 : 0
       end
 
-      # Whether this core def keeps its matches in its own `$~`
-      # (`Hir::CoreDef.owns_backref?`).
-      #: () -> bool
       # Whether this is a program's block in a scope that reads `$~`, `$_`
       # or a part of `$~` (FrameMeta `reads_backref`). The scope is the
       # def, class body or file around the block: its blocks share one
@@ -482,6 +479,9 @@ module Zr
       end
       protected :scope_reads_backref?
 
+      # Whether this core def keeps its matches in its own `$~`
+      # (`Hir::CoreDef.owns_backref?`).
+      #: () -> bool
       def owns_backref?
         return false unless @l.internal? && @kind == :def
 
@@ -561,7 +561,10 @@ module Zr
       #: () -> void
       def link_record
         if @kind == :def
-          @entry, @found = %w[entry found].map { |field| cell_word(@f.args[1], field) } if @direct
+          if @direct
+            @entry = cell_word(@f.args[1], "entry")
+            @found = cell_word(@f.args[1], "found")
+          end
           @f.store(arg_entry, @rec, off(@frame, "entry"))
           @f.store(arg_found, @rec, off(@frame, "defined"))
           @cref = entry_field("cref")

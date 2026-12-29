@@ -591,7 +591,13 @@ module Zr
       def joined(node, parts)
         rows = [] #: Array[Array[node]]
         parts.each { |part| text_literal?(part) && text_literal?(rows.last&.first) ? rows.last << part : rows << [part] }
-        joined = rows.map { |row| row.size == 1 ? row[0] : Literal.new(joined_text(node, row.map(&:value)), row[0].line) }
+        joined = rows.map do |row|
+          texts = row.filter_map do |part|
+            text = part.value if part.is_a?(Literal)
+            text if text.is_a?(String)
+          end
+          texts.size > 1 ? Literal.new(joined_text(node, texts), row[0].line) : row[0]
+        end
         # The peephole step of compile.c drops an empty literal that is the
         # last part, whose encoding then does not count.
         last = joined.last
@@ -648,7 +654,8 @@ module Zr
       def embedded(part, value)
         return noted(Embedded.new(value, part.location.start_line), part) unless text?(value)
 
-        text = shared_text(value)
+        # @type var text: node
+        text = shared_text(value) #: node
         if part.is_a?(Prism::EmbeddedStatementsNode) && part.literal_content?
           text = text.stmts.last while text.is_a?(Seq)
         end
@@ -671,11 +678,13 @@ module Zr
       # `node`, a `text?`, with its literals as shared frozen Strings: no
       # program gets a part of an interpolation, so each run needs no new
       # one.
-      #: (node node) -> node
+      #: (node? node) -> node?
       def shared_text(node)
         case node
         when Literal then return FrozenString.new(node.value, node.line, true)
-        when Seq then node.stmts[-1] = shared_text(node.stmts.last)
+        when Seq
+          last = shared_text(node.stmts.last) #: node
+          node.stmts[-1] = last
         when If
           node.yes = shared_text(node.yes)
           node.no = shared_text(node.no)

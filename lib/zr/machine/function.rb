@@ -284,8 +284,10 @@ module Zr
           [nil, "Void"]
         when Prism::ReturnNode
           arguments = node.arguments
-          if (test = @exit)&.yes && arguments
-            jump_if(arguments.arguments.first, test.yes, test.no)
+          yes = @exit&.yes
+          no = @exit&.no
+          if yes && no && arguments
+            jump_if(arguments.arguments.first, yes, no)
             return [nil, "Void"]
           end
 
@@ -304,9 +306,10 @@ module Zr
       #: (Prism::MultiWriteNode node) -> [nil, String]
       def halves(node)
         call = node.value
-        args = call.is_a?(Prism::CallNode) && call.name == :umul_add && @unit.machine?(call.receiver) ? call.arguments&.arguments : nil
-        targets = node.lefts.grep(Prism::LocalVariableTargetNode)
-        unless args&.size == 4 && targets.size == 2 && node.lefts.size == 2 && node.rest.nil? && node.rights.empty?
+        args = call.arguments&.arguments if call.is_a?(Prism::CallNode) && call.name == :umul_add && @unit.machine?(call.receiver)
+        args ||= [] #: Array[Prism::node]
+        names = node.lefts.filter_map { |target| target.name.to_s if target.is_a?(Prism::LocalVariableTargetNode) }
+        unless args.size == 4 && names.size == 2 && node.lefts.size == 2 && node.rest.nil? && node.rights.empty?
           refuse(node, "a multiple assignment is `low, high = Machine.umul_add(x, y, a, b)` in the kernel subset")
         end
         words = args.map do |a|
@@ -314,9 +317,10 @@ module Zr
           refuse(a, "Machine.umul_add of a #{type}") unless %w[Ptr Word].include?(type)
           value
         end #: [String, String, String, String]
-        targets.zip(@f.umul_add(*words)) do |target, value|
-          @f.store(value, declare_local(node, target.name.to_s, "Ptr")[:addr])
-        end
+        x, y, a, b = words
+        low, high = @f.umul_add(x, y, a, b)
+        @f.store(low, declare_local(node, names[0], "Ptr")[:addr])
+        @f.store(high, declare_local(node, names[1], "Ptr")[:addr])
         [nil, "Void"]
       end
 
@@ -853,18 +857,18 @@ module Zr
       # block is the result of the call.
       #: (Def d, Array[untyped] values) -> typed
       def inline(d, values)
-        within(d, values, Exit.new(type: d.ret)) do |body|
-          # @type ivar @exit: Exit
+        leave = Exit.new(type: d.ret)
+        within(d, values, leave) do |body|
           value, type = body ? statements(body, d.ret) : [nil, "Void"]
           # Only a `return` in the body makes the exit block.
-          exit_block = @exit.block
+          exit_block = leave.block
           unless @f.terminated?
             refuse(d.node, "the body ends in #{type}, and the def's type says #{d.ret}") unless d.ret == "Void" || fits?(d.ret, type)
             ret(d.ret == "Void" ? nil : value) if exit_block
           end
           if exit_block
             @f.switch(exit_block, open: true)
-            value = @exit.value
+            value = leave.value
           end
           d.ret == "Void" ? [nil, "Void"] : [value, d.ret] #: typed
         end

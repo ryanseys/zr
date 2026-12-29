@@ -282,13 +282,14 @@ module Zr
           when false then @l.const("QFALSE")
           when Symbol then v
           else
-            word = @l.const("LITERAL_TEXT") | (ENCODING_INDEX.fetch(v.encoding) << @l.const("LITERAL_ENCODING_SHIFT")) |
-                   (v.bytesize << @l.const("LITERAL_BYTES_SHIFT"))
+            text = v #: String
+            word = @l.const("LITERAL_TEXT") | (ENCODING_INDEX.fetch(text.encoding) << @l.const("LITERAL_ENCODING_SHIFT")) |
+                   (text.bytesize << @l.const("LITERAL_BYTES_SHIFT"))
             if literal.is_a?(Hir::Literal)
-              word |= @l.const("LITERAL_NEW") | ((@l.const(coderange(v)) / @l.const("FL_CR_7BIT")) << @l.const("LITERAL_CODERANGE_SHIFT"))
+              word |= @l.const("LITERAL_NEW") | ((@l.const(coderange(text)) / @l.const("FL_CR_7BIT")) << @l.const("LITERAL_CODERANGE_SHIFT"))
               word |= @l.const("LITERAL_CHILLED") if literal.chilled && !@l.internal?
             end
-            [v.b, word]
+            [text.b, word]
           end #: Integer | Symbol | [String, Integer]
         end
 
@@ -381,7 +382,8 @@ module Zr
           last = values.last
           last = nil unless last.is_a?(Hir::Embedded) && last.using.nil? && last.line == node.line
           text_of = lambda do |part|
-            next shared_literal(part.value) if part.is_a?(Hir::Literal)
+            literal = part.value if part.is_a?(Hir::Literal)
+            next shared_literal(literal) if literal.is_a?(String)
 
             expr(part.equal?(last) ? part.value : part)
           end

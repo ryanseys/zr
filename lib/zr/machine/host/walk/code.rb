@@ -29,6 +29,7 @@ module Zr
           # @rbs @cells: Hash[untyped, Hash[Symbol, Integer]]
           # @rbs @path_cells: Hash[untyped, Hash[Array[Symbol], Integer]]
           # @rbs @once: Hash[untyped, untyped]
+          # @rbs @funcalls: Hash[Hir::Send, bool]
           # @rbs @tables: Hash[Array[Integer], Integer]
           # @rbs @boot_classes: Hash[Symbol, Integer]
           # @rbs @record: Integer

@@ -37,7 +37,7 @@ module Zr
       # Whether the part `node` of an interpolation is a literal, with its text
       # in a table.
       #: (Hir::node node) -> bool
-      def text?(node) = node.is_a?(Hir::Literal) && node.value.bytesize <= TEXT
+      def text?(node) = node.is_a?(Hir::Literal) && (text = node.value).is_a?(String) && text.bytesize <= TEXT
 
       # Whether each run gives the one same object for `node`, and that has a
       # word in a table: an immediate, or a shared frozen String.
@@ -80,7 +80,10 @@ module Zr
         fixed = Array.new(size) { |i| fixed?(values[i * step]) && fixed?(values[(i * step) + step - 1]) }
         head = step == 2 && values.size > PART
         parts = [] #: Array[Array[Hir::node?]]
-        add = ->(from, to) { parts << values.slice(from * step, (to - from) * step) if to > from }
+        add = lambda do |from, to|
+          part = values.slice(from * step, (to - from) * step)
+          parts << part if part && to > from
+        end
         from = at = 0
         while at < size
           if fixed[at] && (at.zero? || !fixed[at - 1])

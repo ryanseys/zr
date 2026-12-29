@@ -554,29 +554,30 @@ module Zr
           #: (IR::Inst i) -> void
           def emit_umul_add(i)
             x, y, *terms = i.args
-            low, high = i.results
+            low = i.results[0]
+            high = i.results[1]
             part = lambda do |v, half|
               get(v)
               @code << (half == :low ? LOW_HALF : HIGH_HALF)
             end
-            product = lambda do |v, w|
-              part.call(*v)
-              part.call(*w)
+            product = lambda do |v, v_half, w, w_half|
+              part.call(v, v_half)
+              part.call(w, w_half)
               @code << "\x7E"
             end
             # low = x0 * y0; high = x1 * y0 + (low >> 32)
-            product.call([x, :low], [y, :low])
+            product.call(x, :low, y, :low)
             set(low)
-            product.call([x, :high], [y, :low])
+            product.call(x, :high, y, :low)
             part.call(low, :high)
             @code << "\x7C"
             set(high)
             # low = x0 * y1 + (high & M); high = x1 * y1 + (high >> 32) + (low >> 32)
-            product.call([x, :low], [y, :high])
+            product.call(x, :low, y, :high)
             part.call(high, :low)
             @code << "\x7C"
             set(low)
-            product.call([x, :high], [y, :high])
+            product.call(x, :high, y, :high)
             part.call(high, :high)
             @code << "\x7C"
             part.call(low, :high)

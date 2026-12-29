@@ -540,7 +540,11 @@ module Zr
         # US-ASCII takes any other encoding of a part.
         #: (Hir::Interp node, Ctx ctx) -> String
         def interp(node, ctx)
-          texts = node.parts.map { |part| part.is_a?(Hir::Literal) ? part.value : walk(part, ctx) }
+          texts = node.parts.map do |part|
+            next walk(part, ctx) unless part.is_a?(Hir::Literal)
+
+            part.value #: String
+          end
           texts.drop(1).each_with_object(::String.new(texts.first)) do |text, out|
             out << text
             out.force_encoding(text.encoding) if out.encoding == ::Encoding::US_ASCII
