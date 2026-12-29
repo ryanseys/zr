@@ -190,8 +190,8 @@ class CExtRegexTest < Minitest::Test
     assert_equal [ruby.stdout, ruby.status], [stressed.stdout, stressed.status], "zr stderr under stress:\n#{stressed.stderr}"
   end
 
-  # A MatchData of zr keeps its registers in Ruby, not in the cell where
-  # RMATCH_REGS reads them: zr says so, where ruby gives the registers.
+  # A MatchData of zr keeps its registers in another layout than the one
+  # that RMATCH_REGS reads: zr says so, where ruby gives the registers.
   def test_rmatch_regs_raises_where_ruby_reads_the_cell
     program = <<~'RUBY'
       require "rx"
@@ -203,6 +203,6 @@ class CExtRegexTest < Minitest::Test
     RUBY
     ruby, zr = Zr::Test::CExt.outputs(@ext, program)
     assert_equal "[1, 1, 3]\n", ruby.stdout
-    assert_equal "[NotImplementedError, \"zr has no RMATCH_REGS: a MatchData keeps its registers outside its cell\"]\n", zr.stdout, zr.stderr
+    assert_equal "[NotImplementedError, \"zr has no RMATCH_REGS: a MatchData keeps its registers in a layout of its own\"]\n", zr.stdout, zr.stderr
   end
 end

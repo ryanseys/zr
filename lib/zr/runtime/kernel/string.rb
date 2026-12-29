@@ -52,13 +52,139 @@ module Zr::Kern
     if n <= zr_str_embed_capa(s)
       RString[s].ptr = Machine.ptr(s) + RString.size
       RString[s].capa = zr_str_embed_capa(s)
-      RBasic[s].flags = (RBasic[s].flags | FL_EMBED) & FL_GAP_CLEAR
+      RBasic[s].flags = (RBasic[s].flags | FL_EMBED) & FL_BUFFER_CLEAR
     else
       RString[s].ptr = zr_xmalloc(n + 1)
       RString[s].capa = n
-      RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_GAP_CLEAR
+      RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_BUFFER_CLEAR
       zr_own(s)
     end
+  end
+
+  # A String whose bytes are in the buffer of another String, its `root`,
+  # which is frozen. So a frozen copy of a long text, or the rest of one,
+  # costs a cell and no copy of the bytes (rb_str_new_frozen, str_subseq).
+  # The bytes always go to the end of the root, where the NUL is.
+  #
+  # `capa` is 0 here. A writer that asks for room then gets a buffer of its
+  # own. Each other writer asks `zr_modify_frozen_p` first, which gives the
+  # String one too, or `zr_str_own`.
+  class SharedString < Layout
+    attr_reader :string #: RString
+    attr_accessor :root #: value
+  end
+
+  FL_SHARED = 1 << 32
+
+  # The longest text that a cell of its own can have. Longer texts are
+  # shared.
+  STR_EMBED_MOST = CELL_MAX - RString.size - 1
+
+  #: (value) -> bool
+  def zr_str_shared_p(s)
+    (RBasic[s].flags & FL_SHARED) != 0
+  end
+
+  # rb_str_new_frozen: a frozen String with the bytes, the class and the
+  # encoding of `s`, and what is known of its bytes. A frozen `s` is that
+  # String itself.
+  #: (value) -> value
+  def zr_str_frozen_copy(s)
+    if (RBasic[s].flags & FL_FREEZE) != 0
+      return s
+    end
+    if RString[s].len > STR_EMBED_MOST
+      return zr_str_root(s, zr_str_class(s))
+    end
+    copy = zr_str_exact_copy(zr_str_new(RString[s].ptr, RString[s].len), s)
+    RBasic[copy].klass = zr_str_class(s)
+    RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
+    copy
+  end
+
+  # The class that `s.class` returns, which is String for most.
+  #: (value) -> value
+  def zr_str_class(s)
+    RBasic[s].klass == zr_global(G_STRING) ? zr_global(G_STRING) : zr_real_class(s)
+  end
+
+  # A frozen String of the class `klass` with the text of `s`, which is too
+  # long for a cell, and no copy of its bytes. A new String takes the buffer
+  # of `s`, and `s` shares it from now on. While the text does not change,
+  # each call returns the same String.
+  #: (value, value) -> value
+  def zr_str_root(s, klass)
+    if (RBasic[s].flags & (FL_SHARED | FL_FREEZE)) == 0
+      copy = zr_str_husk(klass)
+      RBasic[copy].flags = RBasic[copy].flags | (zr_str_gap(s) << FL_GAP_SHIFT)
+      RString[copy].ptr = RString[s].ptr
+      RString[copy].len = RString[s].len
+      RString[copy].capa = RString[s].capa
+      zr_own(copy)
+      zr_str_link(s, copy, RString[s].ptr, RString[s].len)
+      return zr_str_exact_copy(copy, s)
+    end
+    root = zr_str_source(s)
+    if RString[root].ptr == RString[s].ptr && zr_str_class(root) == klass && zr_str_encoding_index(root) == zr_str_encoding_index(s)
+      return root
+    end
+    copy = zr_str_husk(klass)
+    zr_str_link(copy, root, RString[s].ptr, RString[s].len)
+    zr_str_exact_copy(copy, s)
+  end
+
+  # The cell of a frozen String whose bytes are elsewhere. The caller writes
+  # each field before the next collection.
+  #: (value) -> value
+  def zr_str_husk(klass)
+    zr_alloc(T_STRING | FL_STR_NOEMBED | FL_FREEZE, klass, RString.size)
+  end
+
+  # `s` gets the `len` bytes at `bytes`, the last ones of the frozen String
+  # `root`, which is long and shares with nothing.
+  #: (value, value, ptr, word) -> void
+  def zr_str_link(s, root, bytes, len)
+    RString[s].ptr = bytes
+    RString[s].len = len
+    RString[s].capa = 0
+    SharedString[s].root = root
+    RBasic[s].flags = (RBasic[s].flags & FL_EMBED_CLEAR & FL_BUFFER_CLEAR) | FL_SHARED
+    zr_write_barrier(s, root)
+  end
+
+  # Gives the String `s`, which shares a buffer, one of its own with room
+  # for `n` bytes (str_make_independent).
+  #: (value, word) -> void
+  def zr_str_unshare(s, n)
+    from = RString[s].ptr
+    zr_str_buf_new(s, n)
+    zr_memcpy(RString[s].ptr, from, RString[s].len + 1)
+  end
+
+  # The same for a caller that can raise. When memory has no room, it changes
+  # nothing and returns false.
+  #: (value, word) -> bool
+  def zr_str_unshare_p(s, n)
+    if !zr_memory_p(n + 1)
+      return false
+    end
+    zr_str_unshare(s, n)
+    true
+  end
+
+  # Something writes to the bytes of `s` next, and did not ask whether it
+  # may.
+  #: (value) -> void
+  def zr_str_own(s)
+    if zr_str_shared_p(s)
+      zr_str_unshare(s, RString[s].len)
+    end
+  end
+
+  # The same for a caller that can raise: false when memory has no room.
+  #: (value) -> bool
+  def zr_str_own_p(s)
+    !zr_str_shared_p(s) || zr_str_unshare_p(s, RString[s].len)
   end
 
   # A malloc'd buffer can start after the start of its block: a shift off
@@ -68,17 +194,19 @@ module Zr::Kern
   FL_GAP_SHIFT = 40
   FL_GAP_MAX = (1 << 22) - 1
   FL_GAP_CLEAR = 0 - (FL_GAP_MAX << FL_GAP_SHIFT) - 1
+  # Clears what the flags tell of a buffer.
+  FL_BUFFER_CLEAR = FL_GAP_CLEAR & (0 - FL_SHARED - 1)
 
   #: (value) -> word
   def zr_str_gap(s)
     (RBasic[s].flags >> FL_GAP_SHIFT) & FL_GAP_MAX
   end
 
-  # Frees the buffer when it is malloc'd. The tail of the cell is freed
-  # with the cell.
+  # Frees the buffer when it is malloc'd and no other String's. The tail of
+  # the cell is freed with the cell.
   #: (value) -> void
   def zr_str_buf_free(s)
-    if !zr_str_embedded_p(s)
+    if (RBasic[s].flags & (FL_EMBED | FL_SHARED)) == 0
       gap = zr_str_gap(s)
       zr_sized_xfree(RString[s].ptr - gap, RString[s].capa + gap + 1)
     end
@@ -95,9 +223,11 @@ module Zr::Kern
   # Most appends fit, so the test is in the writer's code.
   inline :zr_str_reserve
 
+  # The room that `s` gets when `n` bytes are too many for it.
   #: (value, word) -> word
   def zr_str_grown_capa(s, n)
-    capa = RString[s].capa * 2
+    # A String that shares its bytes has no room of its own.
+    capa = (zr_str_shared_p(s) ? RString[s].len : RString[s].capa) * 2
     capa < n ? n : capa
   end
 
@@ -123,6 +253,10 @@ module Zr::Kern
   #: (value, word) -> void
   def zr_str_grow(s, n)
     capa = zr_str_grown_capa(s, n)
+    if zr_str_shared_p(s)
+      zr_str_unshare(s, capa)
+      return
+    end
     if zr_str_embedded_p(s) || zr_str_gap(s) != 0
       p = zr_xmalloc(capa + 1)
       zr_memcpy(p, RString[s].ptr, RString[s].len)
@@ -132,7 +266,7 @@ module Zr::Kern
     end
     RString[s].ptr = p
     RString[s].capa = capa
-    RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_GAP_CLEAR
+    RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_BUFFER_CLEAR
     zr_own(s)
   end
   slow :zr_str_grow
@@ -154,7 +288,7 @@ module Zr::Kern
   # length (at most 1 KB) is cut to the length.
   #: (value) -> void
   def zr_str_freeze_trim(s)
-    if zr_str_embedded_p(s)
+    if (RBasic[s].flags & (FL_EMBED | FL_SHARED)) != 0
       return
     end
     len = RString[s].len
@@ -167,7 +301,7 @@ module Zr::Kern
       Machine.store8(at + len, 0, Machine.i8(0))
       RString[s].ptr = at
       RString[s].capa = zr_str_embed_capa(s)
-      RBasic[s].flags = (RBasic[s].flags | FL_EMBED) & FL_GAP_CLEAR
+      RBasic[s].flags = (RBasic[s].flags | FL_EMBED) & FL_BUFFER_CLEAR
       zr_sized_xfree(old - gap, capa + gap + 1)
       return
     end
@@ -196,24 +330,19 @@ module Zr::Kern
   FL_CR_BROKEN = FL_CR_7BIT | FL_CR_VALID
   FL_CR_MASK = FL_CR_BROKEN
   FL_CR_CLEAR = 0 - FL_CR_MASK - 1
-  # A String whose frozen copy MatchData keeps (MatchData.snapshot) and that
-  # is still equal to the copy: nothing changed it since. Each change clears
-  # it. Each change also calls the frozen check first (zr_modify_frozen_p),
-  # which clears it too, before a byte changes.
-  FL_SNAPSHOT = 1 << 32
-  FL_SNAPSHOT_CLEAR = 0 - FL_SNAPSHOT - 1
-  FL_SCANS_CLEAR = 0 - FL_CR_MASK - FL_SNAPSHOT - 1
+  # The encoding and the coderange.
+  FL_TEXT_MASK = (FL_ENC_MASK << FL_ENC_SHIFT) | FL_CR_MASK
 
   # The bytes of `s` changed, so the scan results for them are not valid.
   #: (value) -> void
   def zr_str_modified(s)
-    RBasic[s].flags = RBasic[s].flags & FL_SCANS_CLEAR
+    RBasic[s].flags = RBasic[s].flags & FL_CR_CLEAR
   end
 
   # ENC_CODERANGE_CLEAR: nothing is known of the bytes of `s`.
   #: (value) -> value
   def zr_str_forget_m(s)
-    zr_str_modified(s)
+    zr_str_set_coderange(s, 0)
     s
   end
 
@@ -300,18 +429,6 @@ module Zr::Kern
   end
   inline :zr_str_set_coderange
 
-  # Whether `s` did not change since MatchData.snapshot last copied it.
-  #: (value) -> value
-  def zr_str_snapshot_p(s)
-    zr_bool((RBasic[s].flags & FL_SNAPSHOT) != 0)
-  end
-
-  #: (value) -> value
-  def zr_str_snapshot_set(s)
-    RBasic[s].flags = RBasic[s].flags | FL_SNAPSHOT
-    s
-  end
-
   #: (ptr, word) -> value
   def zr_str_new(bytes, len)
     s = zr_str_room(len)
@@ -323,8 +440,21 @@ module Zr::Kern
   # is there.
   #: (word) -> value
   def zr_str_room(len)
-    s = zr_alloc(T_STRING, zr_global(G_STRING), zr_str_cell_bytes(len))
-    RBasic[s].flags = RBasic[s].flags | FL_STR_NEW
+    if len > STR_EMBED_MOST
+      return zr_str_room_long(len)
+    end
+    s = zr_alloc(T_STRING | FL_STR_NEW | FL_EMBED, zr_global(G_STRING), RString.size + len + 1)
+    RString[s].ptr = Machine.ptr(s) + RString.size
+    RString[s].capa = zr_str_embed_capa(s)
+    RString[s].len = len
+    Machine.store8(Machine.ptr(s) + (RString.size + len), 0, Machine.i8(0))
+    s
+  end
+
+  # The same for more bytes than a cell has room for.
+  #: (word) -> value
+  def zr_str_room_long(len)
+    s = zr_alloc(T_STRING | FL_STR_NEW, zr_global(G_STRING), RString.size)
     zr_str_buf_new(s, len)
     Machine.store8(RString[s].ptr + len, 0, Machine.i8(0))
     RString[s].len = len
@@ -366,34 +496,31 @@ module Zr::Kern
       return recv
     end
     if !zr_cell_p(src, T_STRING)
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-      zr_buf_class_of(b, src)
-      zr_buf_push(b, Machine.bytes(" into String"), 12)
-      return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+      return zr_raise_no_conversion(src, Machine.bytes("String"), 6)
     end
     zr_str_take_bytes(recv, src)
   end
 
-  # Puts the bytes of `src` in place of the bytes of `recv`, in a buffer of
-  # their size, with their encoding. If `src` is `recv`, nothing changes.
+  # Puts the text of `src` in place of the text of `recv`, with its
+  # encoding: a long one in the buffer of `src`, any other in a buffer of
+  # its size. If `src` is `recv`, nothing changes.
   #: (value, value) -> value
   def zr_str_take_bytes(recv, src)
-    n = RString[src].len
     if Machine.word(recv) == Machine.word(src)
-      zr_str_modified(recv)
       return recv
     end
-    if !zr_memory_p(n)
-      return zr_no_memory()
+    n = RString[src].len
+    if n > STR_EMBED_MOST
+      root = zr_str_source(src)
+      zr_str_buf_free(recv)
+      zr_str_link(recv, root, RString[src].ptr, n)
+      return zr_str_exact_copy(recv, src)
     end
     zr_str_buf_free(recv)
     zr_str_buf_new(recv, n)
     zr_memcpy(RString[recv].ptr, RString[src].ptr, n)
     Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
     RString[recv].len = n
-    zr_str_modified(recv)
     zr_str_exact_copy(recv, src)
   end
 
@@ -405,12 +532,10 @@ module Zr::Kern
     zr_str_initialize_m(recv, argc == 1 ? Machine.value(Machine.load64(argv, 0)) : Machine.value(QNIL))
   end
 
+  # rb_str_to_s: a String of a subclass gives one of class String.
   #: (value, word, ptr, value, value) -> value
   def zr_str_to_s(recv, argc, argv, cref, blk)
-    if zr_real_class(recv) != zr_global(G_STRING)
-      return zr_str_copied(RString[recv].ptr, RString[recv].len)
-    end
-    recv
+    zr_real_class(recv) == zr_global(G_STRING) ? recv : zr_str_copy_m(recv)
   end
 
   G_FROZEN_ERROR = 27
@@ -473,9 +598,15 @@ module Zr::Kern
   # Raises `can't modify frozen String: "abc"`.
   #: (value) -> value
   def zr_frozen_error(v)
-    # str_modifiable: a locked String that is not frozen says so.
-    if !zr_special_p(v) && (RBasic[v].flags & (FL_LOCKED | FL_FREEZE)) == FL_LOCKED && (RBasic[v].flags & T_MASK) == T_STRING
-      return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("can't modify string; temporarily locked"), 39)
+    if !zr_special_p(v) && (RBasic[v].flags & T_MASK) == T_STRING && (RBasic[v].flags & FL_FREEZE) == 0
+      # str_modifiable: a locked String that is not frozen says so.
+      if (RBasic[v].flags & FL_LOCKED) != 0
+        return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("can't modify string; temporarily locked"), 39)
+      end
+      # zr_str_modify_marked_p had no memory for a copy of the shared bytes.
+      if zr_str_shared_p(v)
+        return zr_no_memory()
+      end
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -535,18 +666,7 @@ module Zr::Kern
       end
       return zr_raise_gives(v, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, s)
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-    if v == QNIL || v == QTRUE || v == QFALSE
-      s = zr_inspect(v)
-      return s if s == QUNDEF
-      zr_buf_str(b, s)
-    else
-      zr_buf_class_of(b, v)
-    end
-    zr_buf_push(b, Machine.bytes(" into String"), 12)
-    zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+    zr_raise_no_conversion(v, Machine.bytes("String"), 6)
   end
 
   # Returns the encoding of `s`: ruby's own index into `Encoding.list`.
@@ -622,6 +742,17 @@ module Zr::Kern
   # piece of other text is unknown.
   #: (value, value) -> value
   def zr_str_copy_coderange(s, src)
+    known = RBasic[src].flags & FL_TEXT_MASK
+    if (known & FL_CR_MASK) == FL_CR_7BIT
+      RBasic[s].flags = (RBasic[s].flags & (0 - 1 - FL_TEXT_MASK)) | known
+      return s
+    end
+    zr_str_copy_coderange_of(s, src)
+  end
+
+  # The same when `src` is not known to be all ASCII.
+  #: (value, value) -> value
+  def zr_str_copy_coderange_of(s, src)
     zr_str_copy_encoding(s, src)
     compat = zr_enc_ascii_compat_p(zr_str_encoding_index(src))
     cr = RBasic[src].flags & FL_CR_MASK
@@ -689,6 +820,16 @@ module Zr::Kern
     Machine.store64(slot, 0, Machine.word(s))
     zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:invalid_bytes), 1, slot)
   end
+
+  # rb_must_asciicompat's error for the String or the Symbol `text`, whose
+  # encoding is not ASCII-compatible.
+  #: (value) -> value
+  def zr_ascii_incompatible(text)
+    slot = Machine.slot(8)
+    Machine.store64(slot, 0, Machine.word(text))
+    zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:ascii_incompatible), 1, slot)
+  end
+  slow :zr_ascii_incompatible
 
   # Whether an ASCII byte is an ASCII character in the encoding `index`.
   # This is true in all encodings but UTF-16 and UTF-32, dummy encodings
@@ -821,8 +962,11 @@ module Zr::Kern
   # all bytes and keeps the encoding of the String.
   #: (value) -> value
   def zr_str_discard(s)
-    if zr_modify_frozen_p(s)
+    if zr_str_sealed_p(s)
       return zr_frozen_error(s)
+    end
+    if zr_str_shared_p(s)
+      zr_str_buf_new(s, 0)
     end
     RString[s].len = 0
     Machine.store8(RString[s].ptr, 0, Machine.i8(0))
@@ -1497,18 +1641,6 @@ module Zr::Kern
     zr_fix(zr_str_char_count(recv))
   end
 
-  # Returns a frozen copy that keeps a subclass, as rb_str_new_frozen makes
-  # one. A MatchData keeps this copy of the text it matched.
-  #: (value) -> value
-  def zr_str_new_frozen_m(s)
-    copy = zr_str_copied(RString[s].ptr, RString[s].len)
-    return copy if copy == QUNDEF
-    zr_str_copy_encoding(copy, s)
-    RBasic[copy].klass = zr_real_class(s)
-    RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
-    copy
-  end
-
   # Returns the character count, for core code that must not dispatch.
   #: (value) -> value
   def zr_str_length_m(s)
@@ -1564,32 +1696,33 @@ module Zr::Kern
     len == 0 ? 1 : len
   end
 
-  # Whether byte `at` starts a character, as rb_enc_left_char_head finds
-  # it, for a String that is not UTF-8: always in a single-byte encoding,
-  # else by a walk over the characters before it. nil for UTF-8 and CESU-8,
-  # which the core checks by their continuation bytes.
+  # str_check_byte_pos: whether a character starts at byte `at`, or the text
+  # ends there.
   #: (value, value) -> value
   def zr_str_char_head_m(s, at)
-    if zr_str_wide_p(s) || zr_str_encoding_index(s) == ENC_CESU8
-      return Machine.value(QNIL)
-    end
-    off = zr_fix2long(at)
-    if off >= RString[s].len || zr_str_known_ascii_p(s) || (zr_str_unit(s) == 0 && !zr_str_mb_p(s))
-      return Machine.value(QTRUE)
-    end
-    i = 0
-    while i < off
-      i += zr_str_char_len_at(s, i)
-    end
-    zr_bool(i == off)
+    p = RString[s].ptr
+    head = p + zr_fix2long(at)
+    zr_bool(zr_onig_left_adjust(zr_enc_descriptor(zr_str_encoding_index(s)), p, head, p + RString[s].len) == head)
+  end
+
+  # Whether each byte of `s` is a character (single_byte_optimizable): it is
+  # ASCII, or its encoding has no longer character. A scan that found the
+  # bytes ASCII gives the result first, with one flag check.
+  #: (value) -> bool
+  def zr_str_single_byte_p(s)
+    zr_str_known_ascii_p(s) || zr_str_bytes_are_chars_p(s)
+  end
+  inline :zr_str_single_byte_p
+
+  #: (value) -> bool
+  def zr_str_bytes_are_chars_p(s)
+    (!zr_str_wide_p(s) && zr_str_unit(s) == 0 && !zr_str_mb_p(s)) || zr_str_ascii_bytes_p(s)
   end
 
   #: (value) -> word
   def zr_str_char_count(s)
     n = RString[s].len
-    # A scan that found the bytes ASCII gives the result first, with one
-    # flag check.
-    if zr_str_known_ascii_p(s) || (!zr_str_wide_p(s) && zr_str_unit(s) == 0 && !zr_str_mb_p(s)) || zr_str_ascii_bytes_p(s)
+    if zr_str_single_byte_p(s)
       return n
     end
     # Valid UTF-8 is counted eight bytes at a time. One scan decides that it
@@ -1663,7 +1796,7 @@ module Zr::Kern
   def zr_str_char_offset(s, index)
     n = RString[s].len
     # One byte for each character: the index is the offset.
-    if zr_str_known_ascii_p(s) || (!zr_str_wide_p(s) && zr_str_unit(s) == 0 && !zr_str_mb_p(s)) || zr_str_ascii_bytes_p(s)
+    if zr_str_single_byte_p(s)
       if index < 0
         index += n
       end
@@ -1703,7 +1836,7 @@ module Zr::Kern
   def zr_str_byte_to_char(s, off)
     stop = zr_fix2long(off)
     # One byte for each character: the offset is the index.
-    if zr_str_known_ascii_p(s) || (!zr_str_wide_p(s) && zr_str_unit(s) == 0 && !zr_str_mb_p(s)) || zr_str_ascii_bytes_p(s)
+    if zr_str_single_byte_p(s)
       return off
     end
     if zr_str_encoding_index(s) == ENC_UTF8 && zr_str_valid_p(s) == QTRUE && stop <= RString[s].len
@@ -1718,25 +1851,28 @@ module Zr::Kern
     zr_fix(count)
   end
 
-  # Returns `len` characters from character `start`, or nil past the end.
-  #: (value, value, value) -> value
-  def zr_str_char_slice(s, start, len)
-    count = zr_fix2long(len)
-    if count < 0
-      return Machine.value(QNIL)
+  # The byte after the `count` characters of `s` that begin at byte `from`,
+  # or the end of the text if it has fewer.
+  #: (value, word, word) -> word
+  def zr_str_after_chars(s, from, count)
+    n = RString[s].len
+    if zr_str_single_byte_p(s)
+      return count < n - from ? from + count : n
     end
-    from = zr_str_char_offset(s, zr_fix2long(start))
-    if from < 0
-      return Machine.value(QNIL)
+    # Each character has at least one byte.
+    if count >= n - from
+      return n
+    end
+    if zr_str_encoding_index(s) == ENC_UTF8 && zr_str_valid_p(s) == QTRUE
+      at = zr_utf8_char_offset(RString[s].ptr + from, n - from, count)
+      return at < 0 ? n : from + at
     end
     to = from
-    n = RString[s].len
     while count > 0 && to < n
       to += zr_str_char_len_at(s, to)
       count -= 1
     end
-    out = zr_str_copied(RString[s].ptr + from, to - from)
-    out == QUNDEF ? out : zr_str_copy_encoding(out, s)
+    to
   end
 
   #: (value, value) -> value
@@ -1793,6 +1929,9 @@ module Zr::Kern
     end
     p = RString[s].ptr + off
     c = Machine.u8(Machine.load8(p, 0))
+    if c >= 128 && zr_str_encoding_index(s) == ENC_USASCII
+      return zr_str_bad_bytes(s)
+    end
     # In a multibyte encoding, the number of a character is the number that
     # its bytes give, as rb_enc_codepoint does: EUC-JP's A4 A2 is 42146.
     if c >= 128 && zr_str_mb_p(s)
@@ -2003,98 +2142,6 @@ module Zr::Kern
     p - hay
   end
 
-  # `s.split(sep)` by the bytes of a String: the piece before each match
-  # and, after the last, the rest (kept under a limit, or when it is not
-  # empty). A `limit` above 0 sets the maximum number of pieces. The core
-  # checks the encodings and the bytes first, and drops trailing empty
-  # pieces for a limit of 0.
-  #: (value, value, value) -> value
-  def zr_str_split_by(s, sep, limit_v)
-    limit = zr_fix2long(limit_v)
-    n = RString[s].len
-    m = RString[sep].len
-    out = zr_ary_new(8)
-    beg = 0
-    pieces = 1
-    while limit <= 0 || pieces < limit
-      i = zr_bytes_find(RString[s].ptr, n, RString[sep].ptr, m, beg)
-      if i < 0
-        break
-      end
-      zr_ary_push(out, zr_str_copy_encoding(zr_str_new(RString[s].ptr + beg, i - beg), s))
-      beg = i + m
-      pieces += 1
-    end
-    if n > 0 && (limit != 0 || n > beg)
-      zr_ary_push(out, zr_str_copy_encoding(zr_str_new(RString[s].ptr + beg, n - beg), s))
-    end
-    # With no limit, the empty pieces at the end are dropped.
-    if limit == 0
-      while RArray[out].len > 0 && RString[zr_ary_at(out, RArray[out].len - 1)].len == 0
-        RArray[out].len = RArray[out].len - 1
-      end
-    end
-    out
-  end
-
-  # `split` with no pattern or " ": the pieces between runs of blanks. It
-  # skips the leading blanks and, under a limit, keeps the text after the
-  # last piece, as split_words does.
-  #: (value, value) -> value
-  def zr_str_split_words(s, limit_v)
-    limit = zr_fix2long(limit_v)
-    n = RString[s].len
-    out = zr_ary_new(8)
-    beg = 0
-    while beg < n && zr_blank_byte_p(Machine.u8(Machine.load8(RString[s].ptr + beg, 0)))
-      beg += 1
-    end
-    while beg < n
-      if limit > 0 && limit <= RArray[out].len + 1
-        break
-      end
-      stop = beg
-      while stop + 8 <= n && !zr_blank_word_p(Machine.load64(RString[s].ptr + stop, 0))
-        stop += 8
-      end
-      while stop < n && !zr_blank_byte_p(Machine.u8(Machine.load8(RString[s].ptr + stop, 0)))
-        stop += 1
-      end
-      if stop == n
-        break
-      end
-      zr_ary_push(out, zr_str_piece(s, RString[s].ptr + beg, stop - beg))
-      beg = stop
-      while beg < n && zr_blank_byte_p(Machine.u8(Machine.load8(RString[s].ptr + beg, 0)))
-        beg += 1
-      end
-    end
-    if n > 0 && (limit != 0 || n > beg)
-      zr_ary_push(out, zr_str_piece(s, RString[s].ptr + beg, n - beg))
-    end
-    out
-  end
-
-  # Whether `sep` is the one String that splits on blanks: " ".
-  #: (value) -> value
-  def zr_str_blank_sep_p(sep)
-    if !zr_cell_p(sep, T_STRING)
-      return Machine.value(QFALSE)
-    end
-    zr_bool(RString[sep].len == 1 && Machine.u8(Machine.load8(RString[sep].ptr, 0)) == 32)
-  end
-
-  # Whether `sep` is a String that splits by its bytes: not empty (which
-  # splits into characters), and not " " (which splits on blanks).
-  #: (value) -> value
-  def zr_str_plain_sep_p(sep)
-    if !zr_cell_p(sep, T_STRING)
-      return Machine.value(QFALSE)
-    end
-    n = RString[sep].len
-    zr_bool(n > 1 || (n == 1 && Machine.u8(Machine.load8(RString[sep].ptr, 0)) != 32))
-  end
-
   #: (word) -> bool
   def zr_blank_byte_p(b)
     b == 32 || (b >= 9 && b <= 13)
@@ -2250,6 +2297,11 @@ module Zr::Kern
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
+    # A carry can add one byte.
+    if !zr_buf_room_p(b, n + 1)
+      return zr_no_memory()
+    end
+    zr_buf_reserve(b, n + 1)
     zr_buf_push(b, RString[recv].ptr, n)
     p = Buf[b].ptr
     i = n - 1
@@ -2296,11 +2348,7 @@ module Zr::Kern
         end
         i = j
       else
-        if alnum
-          i -= 1
-        else
-          i -= 1
-        end
+        i -= 1
       end
     end
     unless alnum
@@ -2362,27 +2410,39 @@ module Zr::Kern
   def zr_modify_frozen_p(v)
     if zr_special_p(v)
       true
-    elsif (RBasic[v].flags & T_MASK) == T_STRING && (RBasic[v].flags & (FL_CHILLED | FL_SNAPSHOT | FL_LOCKED)) != 0
+    elsif (RBasic[v].flags & T_MASK) == T_STRING && (RBasic[v].flags & (FL_CHILLED | FL_SHARED | FL_LOCKED)) != 0
       zr_str_modify_marked_p(v)
     else
       (RBasic[v].flags & FL_FREEZE) != 0
     end
   end
   # Each write to a String checks this first, so the test of the flags is
-  # in the writer's code; a chilled or snapshot String is a call.
+  # in the writer's code. A String with one of these marks is a call.
   inline :zr_modify_frozen_p
 
+  # The same for a String that is chilled, locked or shared. One that shares
+  # its bytes gets a buffer of its own, with the room that it had. When memory
+  # has none, the change is refused too, and zr_frozen_error says why.
   #: (value) -> bool
   def zr_str_modify_marked_p(v)
-    flags = RBasic[v].flags
-    if (flags & FL_CHILLED) != 0
-      zr_str_unchill(v)
-      flags = RBasic[v].flags
+    if zr_str_sealed_p(v)
+      return true
     end
-    if (flags & FL_SNAPSHOT) != 0
-      RBasic[v].flags = flags & FL_SNAPSHOT_CLEAR
+    if zr_str_shared_p(v)
+      root = SharedString[v].root
+      return !zr_str_unshare_p(v, RString[root].ptr == RString[v].ptr ? RString[root].capa : RString[v].len)
     end
-    (flags & (FL_FREEZE | FL_LOCKED)) != 0
+    false
+  end
+
+  # Whether a change of the whole text of `s` is refused. The String can
+  # still share its old bytes, which the change drops.
+  #: (value) -> bool
+  def zr_str_sealed_p(s)
+    if (RBasic[s].flags & FL_CHILLED) != 0
+      zr_str_unchill(s)
+    end
+    (RBasic[s].flags & (FL_FREEZE | FL_LOCKED)) != 0
   end
 
   # STR_TMPLOCK: a String that IO::Buffer.for lends to its block (as
@@ -2536,7 +2596,7 @@ module Zr::Kern
       b = Machine.value(Machine.load64(argv, 8))
       # Only a write that cannot raise or warn: the method raises in its
       # own frame, as String#setbyte's backtrace shows it.
-      if zr_fixnum_p(i) && zr_fixnum_p(b) && (RBasic[recv].flags & (FL_FREEZE | FL_CHILLED)) == 0
+      if zr_fixnum_p(i) && zr_fixnum_p(b) && (RBasic[recv].flags & (FL_FREEZE | FL_CHILLED | FL_LOCKED)) == 0
         n = zr_fix2long(i)
         if n < 0
           n += RString[recv].len
@@ -2580,32 +2640,11 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
-  # Whether the bytes of `other` are the bytes of the receiver from byte
-  # `at`. This is the comparison that rb_str_start_with and rb_str_end_with
-  # make after the two encodings join and the offset is on a character
-  # boundary. The code reads the bytes where they are, and does not copy
-  # the front or tail of the receiver into a new String only to compare
-  # and discard it. That copy costs a cell, a malloc and a copy for each
-  # call, and `start_with?` is the most frequently called method of the
-  # compiler.
-  #: (value, value, value) -> value
-  def zr_str_bytes_at_m(s, at, other)
-    off = zr_fix2long(at)
-    n = RString[other].len
-    if off < 0 || off + n > RString[s].len
-      return Machine.value(QFALSE)
-    end
-    zr_bool(zr_bytes_eq(RString[s].ptr + off, n, RString[other].ptr, n))
-  end
-
   # Returns a new String of `len` bytes from `off`. Both are already in
   # range. The core's walks over the characters or lines of a String come
   # here for each, and have no safe point.
   #: (value, value, value) -> value
   def zr_str_byteslice(s, off, len)
-    if !zr_memory_p(zr_fix2long(len))
-      return zr_no_memory()
-    end
     return Machine.value(QUNDEF) if zr_memory_due() == QUNDEF
     zr_str_piece(s, RString[s].ptr + zr_fix2long(off), zr_fix2long(len))
   end
@@ -2613,10 +2652,15 @@ module Zr::Kern
   # A new String of the `len` bytes at `bytes`, which are in `src`, with
   # the encoding of `src` and the coderange that str_byte_substr gives a
   # piece: 7bit from 7-bit text, valid or 7bit when empty, else unknown,
-  # because a piece may cut a character.
+  # because a piece may cut a character. undef when memory has no room.
   #: (value, ptr, word) -> value
   def zr_str_piece(src, bytes, len)
-    out = zr_str_copy_encoding(zr_str_new(bytes, len), src)
+    if len > STR_EMBED_MOST && bytes + len == RString[src].ptr + RString[src].len
+      return zr_str_tail(src, len)
+    end
+    out = zr_str_copied(bytes, len)
+    return out if out == QUNDEF
+    zr_str_copy_encoding(out, src)
     if len == 0
       zr_str_set_coderange(out, zr_enc_ascii_compat_p(zr_str_encoding_index(src)) ? FL_CR_7BIT : FL_CR_VALID)
     elsif zr_str_known_ascii_p(src)
@@ -2625,10 +2669,71 @@ module Zr::Kern
     out
   end
 
+  # The `len` bytes at `bytes` of `src`, which begin and end between
+  # characters, as a match gives them (rb_str_subseq). What is known of the
+  # bytes of `src` is known of the piece. undef when memory has no room, but
+  # never for a piece that fits in a cell.
+  #: (value, ptr, word) -> value
+  def zr_str_subseq(src, bytes, len)
+    if len > STR_EMBED_MOST
+      return zr_str_subseq_long(src, bytes, len)
+    end
+    zr_str_copy_coderange(zr_str_new(bytes, len), src)
+  end
+
+  #: (value, ptr, word) -> value
+  def zr_str_subseq_long(src, bytes, len)
+    if bytes + len == RString[src].ptr + RString[src].len
+      return zr_str_copy_coderange(zr_str_tail(src, len), src)
+    end
+    out = zr_str_copied(bytes, len)
+    out == QUNDEF ? out : zr_str_copy_coderange(out, src)
+  end
+
+  # str_duplicate(rb_cString, src): the text of `src` as a String of class
+  # String.
+  #: (value) -> value
+  def zr_str_copy_m(src)
+    zr_str_exact_copy(zr_str_piece(src, RString[src].ptr, RString[src].len), src)
+  end
+
+  # str_new_empty_String: an empty String in the encoding of `src`. ruby
+  # keeps no coderange for one in an encoding like UTF-16.
+  #: (value) -> value
+  def zr_str_empty_m(src)
+    out = zr_str_room(0)
+    zr_str_set_coderange(out, FL_CR_7BIT)
+    zr_str_copy_encoding(out, src)
+  end
+
+  # The last `len` bytes of the long String `src`, in the buffer of `src`.
+  #: (value, word) -> value
+  def zr_str_tail(src, len)
+    root = zr_str_source(src)
+    out = zr_alloc(T_STRING, zr_global(G_STRING), RString.size)
+    RBasic[out].flags = RBasic[out].flags | FL_STR_NEW
+    zr_str_link(out, root, RString[src].ptr + RString[src].len - len, len)
+    zr_str_copy_encoding(out, src)
+    if zr_str_known_ascii_p(src)
+      zr_str_set_coderange(out, FL_CR_7BIT)
+    end
+    out
+  end
+
+  # The String that owns the bytes of the long String `s`, for others to
+  # share: `s` itself when it is frozen, or a new one that takes its buffer.
+  #: (value) -> value
+  def zr_str_source(s)
+    if zr_str_shared_p(s)
+      return SharedString[s].root
+    end
+    zr_str_frozen_copy(s)
+  end
+
   # Replaces the bytes of the receiver with the bytes of `other`.
   #: (value, value) -> value
   def zr_str_replace(s, other)
-    if zr_modify_frozen_p(s)
+    if zr_str_sealed_p(s)
       return zr_frozen_error(s)
     end
     zr_str_take_bytes(s, other)
@@ -2657,6 +2762,16 @@ module Zr::Kern
     Machine.store8(RString[s].ptr + n, 0, Machine.i8(zr_fix2long(byte) & 255))
     zr_str_modified(s)
     byte
+  end
+
+  # Writes `bytes` over the bytes of `s` from byte `at` on, which are in
+  # range. An IO::Buffer writes to the String that it locked.
+  #: (value, value, value) -> value
+  def zr_str_put_bytes(s, at, bytes)
+    return zr_no_memory() if !zr_str_own_p(s)
+    zr_memmove(RString[s].ptr + zr_fix2long(at), RString[bytes].ptr, RString[bytes].len)
+    zr_str_modified(s)
+    s
   end
 
   # Returns a String of one byte.
@@ -2707,58 +2822,49 @@ module Zr::Kern
       k = 0
     end
     out = zr_str_piece(s, RString[s].ptr, k)
-    flags = RBasic[s].flags & FL_SNAPSHOT_CLEAR
-    gap = zr_str_gap(s) + k
-    # A malloc'd buffer moves its start past the bytes, so each line of a
-    # read buffer costs no copy of the bytes after it.
-    if (flags & FL_EMBED) == 0 && gap <= FL_GAP_MAX
-      RString[s].ptr = RString[s].ptr + k
-      RString[s].capa = RString[s].capa - k
-      RString[s].len = len - k
-      RBasic[s].flags = (flags & FL_GAP_CLEAR) | (gap << FL_GAP_SHIFT)
-      return out
+    if out != QUNDEF
+      zr_str_drop_front(s, k)
     end
-    RBasic[s].flags = flags
-    zr_memmove(RString[s].ptr, RString[s].ptr + k, len - k)
-    RString[s].len = len - k
-    Machine.store8(RString[s].ptr + len - k, 0, Machine.i8(0))
     out
   end
 
-  # Whitespace for strip and split: space and \t through \r, and NUL too
-  # when `nul` is true (strip removes NUL, split does not).
-  #: (word, value) -> bool
-  def zr_space_byte_p(c, nul)
-    c == 32 || (c >= 9 && c <= 13) || (c == 0 && nul == QTRUE)
+  # Takes the first `n` bytes off `s`, and leaves its coderange as it is.
+  #: (value, word) -> void
+  def zr_str_drop_front(s, n)
+    len = RString[s].len
+    flags = RBasic[s].flags
+    gap = zr_str_gap(s) + n
+    if (flags & FL_SHARED) != 0
+      RString[s].ptr = RString[s].ptr + n
+      RString[s].len = len - n
+    elsif (flags & FL_EMBED) == 0 && gap <= FL_GAP_MAX
+      # A malloc'd buffer moves its start past the bytes, so each line of a
+      # read buffer costs no copy of the bytes after it.
+      RString[s].ptr = RString[s].ptr + n
+      RString[s].capa = RString[s].capa - n
+      RString[s].len = len - n
+      RBasic[s].flags = (flags & FL_GAP_CLEAR) | (gap << FL_GAP_SHIFT)
+    else
+      zr_memmove(RString[s].ptr, RString[s].ptr + n, len - n)
+      RString[s].len = len - n
+      Machine.store8(RString[s].ptr + len - n, 0, Machine.i8(0))
+    end
   end
 
-  # Returns the first offset at or after `from` whose byte is not
-  # whitespace, or the length.
-  #: (value, value, value) -> value
-  def zr_str_space_end(s, from, nul)
-    n = RString[s].len
-    i = zr_fix2long(from)
-    while i < n && zr_space_byte_p(Machine.u8(Machine.load8(RString[s].ptr + i, 0)), nul)
-      i += 1
+  # Takes the `n` bytes at byte `at` out of `s`, which may change. Nothing is
+  # known of the bytes that are left (rb_str_drop_bytes).
+  #: (value, word, word) -> void
+  def zr_str_remove(s, at, n)
+    if at == 0
+      zr_str_drop_front(s, n)
+    else
+      zr_str_own(s)
+      len = RString[s].len - n
+      zr_memmove(RString[s].ptr + at, RString[s].ptr + at + n, len - at)
+      RString[s].len = len
+      Machine.store8(RString[s].ptr + len, 0, Machine.i8(0))
     end
-    zr_fix(i)
-  end
-
-  # Returns the first offset at or after `from` whose byte splits words,
-  # or the length. Eight bytes with none below 0x21 contain no blank
-  # (`zr_blank_word_p`); the code checks the rest one byte at a time.
-  #: (value, value) -> value
-  def zr_str_word_end(s, from)
-    n = RString[s].len
-    i = zr_fix2long(from)
-    p = RString[s].ptr
-    while i + 8 <= n && !zr_blank_word_p(Machine.load64(p + i, 0))
-      i += 8
-    end
-    while i < n && !zr_space_byte_p(Machine.u8(Machine.load8(p + i, 0)), Machine.value(QFALSE))
-      i += 1
-    end
-    zr_fix(i)
+    zr_str_set_coderange(s, 0)
   end
 
   # Whether a byte of the word `w` can be a blank: any byte below 0x21, by
@@ -2767,16 +2873,6 @@ module Zr::Kern
   #: (word) -> bool
   def zr_blank_word_p(w)
     (Machine.sub_wrap(w, 0x2121212121212121) & (w ^ (0 - 1)) & Machine.word(0x8080808080808080)) != 0
-  end
-
-  # Returns the start of the whitespace that ends at offset `to`.
-  #: (value, value, value) -> value
-  def zr_str_space_start(s, to, nul)
-    i = zr_fix2long(to)
-    while i > 0 && zr_space_byte_p(Machine.u8(Machine.load8(RString[s].ptr + i - 1, 0)), nul)
-      i -= 1
-    end
-    zr_fix(i)
   end
 
   # `[]=` and `insert` in place: replaces the `len` bytes at `from` with
@@ -2792,12 +2888,18 @@ module Zr::Kern
       return zr_str_join_incompatible(s, other)
     end
     index = zr_str_join_index(s, other)
-    # ASCII spliced into ASCII stays ASCII, as rb_str_update_1 keeps the
-    # 7-bit coderange. Without the flag, the next index scans the whole string.
-    ascii = zr_str_known_ascii_p(s) && zr_str_ascii_bytes_p(other)
     at = zr_fix2long(from)
     cut = zr_fix2long(len)
     m = RString[other].len
+    # What goes into ASCII text tells what the whole is. ruby forgets that
+    # when it takes bytes off the front.
+    cr = 0
+    if zr_str_known_ascii_p(s) && at + m > 0
+      cr = m == 0 ? FL_CR_7BIT : zr_str_coderange(other)
+      if cr == FL_CR_BROKEN
+        cr = 0
+      end
+    end
     old = RString[s].len
     n = old - cut + m
     # Room for the copy that a splice into itself takes too.
@@ -2820,11 +2922,8 @@ module Zr::Kern
     end
     RString[s].len = n
     Machine.store8(RString[s].ptr + n, 0, Machine.i8(0))
-    if !ascii
-      zr_str_modified(s)
-    end
-    zr_str_set_index(s, index)
-    s
+    zr_str_set_coderange(s, cr)
+    index == zr_str_encoding_index(s) ? s : zr_str_set_index(s, index)
   end
 
   # Writes the bytes of `other` over those of `s` at `at`, whatever their
@@ -2897,6 +2996,7 @@ module Zr::Kern
   # flips them. `lsb` is the lsb_first: keyword.
   #: (value, value, value, value, value) -> value
   def zr_str_bit_mutate_m(s, beg, len, lsb, op)
+    return zr_no_memory() if !zr_str_own_p(s)
     first = zr_fix2long(beg)
     last = first + zr_fix2long(len) - 1
     kind = zr_fix2long(op)
@@ -2950,6 +3050,7 @@ module Zr::Kern
   # caller checked that the two have one length.
   #: (value, value, value) -> value
   def zr_str_bitwise_m(dst, other, op)
+    return zr_no_memory() if !zr_str_own_p(dst)
     kind = zr_fix2long(op)
     n = RString[dst].len
     i = 0

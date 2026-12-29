@@ -2,8 +2,8 @@
 #
 # Regexp on the Onigmo matcher of the kernel (lib/zr/runtime/kernel/onig_*.rb).
 # A T_REGEXP cell contains the program that the core compiled. A search
-# returns the byte offsets of all groups. The last match (`$~`) is in
-# the frame record of the calling method, as in CRuby.
+# leaves its match in `$~` of the calling method
+# (lib/zr/runtime/kernel/backref.rb).
 #
 # The matcher, its encoders, tables and stack (lib/zr/runtime/kernel/onig_*.rb)
 # and the parser, tree setup, optimizer and compiler of the core
@@ -43,6 +43,11 @@ module Zr::Kern
   # [[name, [group numbers]], ...]. `limit` is the timeout of the pattern
   # in nanoseconds, or 0 for none.
   #
+  # `ascii_program` is what the last match of an ASCII text ran, and
+  # `ascii_index` the encoding of that text, or -1 before the first one.
+  # `wide_program` and `wide_index` are the same for a text with other
+  # characters. So only the first match of a kind of text chooses.
+  #
   # The first fields are CRuby's struct RRegexp, which C reads inline:
   # `source` is RREGEXP_SRC; `variants` is ruby's list of compiles for
   # other encodings, always empty here (`alt` has them). C's regex_t
@@ -57,6 +62,10 @@ module Zr::Kern
     attr_accessor :names #: value
     attr_accessor :alt #: value
     attr_accessor :limit #: word
+    attr_accessor :ascii_index #: word
+    attr_accessor :ascii_program #: value
+    attr_accessor :wide_index #: word
+    attr_accessor :wide_program #: value
   end
 
   T_REGEXP = 6
@@ -71,14 +80,30 @@ module Zr::Kern
   #: (value) -> value
   def zr_regexp_alloc(klass)
     re = zr_alloc_owner(T_REGEXP, klass, RRegexp.size)
+    zr_regexp_empty(re)
+    re
+  end
+
+  # A new cell has no pattern.
+  #: (value) -> void
+  def zr_regexp_empty(re)
     RRegexp[re].variants = 0
     RRegexp[re].source = Machine.value(QNIL)
     RRegexp[re].options = 0
     RRegexp[re].names = Machine.value(QNIL)
     RRegexp[re].program = Machine.value(QNIL)
-    RRegexp[re].alt = Machine.value(QNIL)
     RRegexp[re].limit = 0
-    re
+    zr_regexp_forget(re)
+  end
+
+  # Nothing is compiled for other encodings, and no text was matched.
+  #: (value) -> void
+  def zr_regexp_forget(re)
+    RRegexp[re].alt = Machine.value(QNIL)
+    RRegexp[re].ascii_index = -1
+    RRegexp[re].ascii_program = Machine.value(QNIL)
+    RRegexp[re].wide_index = -1
+    RRegexp[re].wide_program = Machine.value(QNIL)
   end
 
   # Copies the pattern of `other` into the empty cell `re`: its source,
@@ -90,8 +115,8 @@ module Zr::Kern
     RRegexp[re].options = RRegexp[other].options
     RRegexp[re].names = RRegexp[other].names
     RRegexp[re].program = RRegexp[other].program
-    RRegexp[re].alt = Machine.value(QNIL)
     RRegexp[re].limit = RRegexp[other].limit
+    zr_regexp_forget(re)
     re
   end
 
@@ -109,7 +134,7 @@ module Zr::Kern
   #: (value, value, value, value, value) -> value
   def zr_regexp_seat(re, program, shown, options, names)
     RRegexp[re].program = program
-    RRegexp[re].alt = Machine.value(QNIL)
+    zr_regexp_forget(re)
     RRegexp[re].source = shown
     RRegexp[re].options = zr_fix2long(options)
     RRegexp[re].names = names
@@ -140,128 +165,229 @@ module Zr::Kern
     RRegexp[re].names
   end
 
-  # The region that a search of `program` fills: 2 * (num_mem + 1) words,
-  # in the scratch buffer that all searches share. `zr_regexp_region_free`
-  # releases it.
-  #: (ptr) -> ptr
-  def zr_regexp_region_new(prog)
-    zr_onig_scratch(0, (OnigProg[prog].num_mem + 1) * 16)
+  # The pattern's own program.
+  #: (value) -> value
+  def zr_regexp_program(re)
+    RRegexp[re].program
   end
 
-  #: (ptr) -> void
-  def zr_regexp_region_free(region)
-    zr_onig_scratch_free(0, region)
+  # The program for matches of `text`, or undef after an error
+  # (rb_reg_prepare_re).
+  #: (value, value) -> value
+  def zr_regexp_program_for(re, text)
+    program = zr_regexp_ready(re, text)
+    program == QNIL ? zr_regexp_prepare(re, text) : program
   end
 
-  # Searches `str` from byte `start` (backward to it when `backward`).
-  # Returns nil, or [position, begin0, end0, begin1, end1, ...]: the byte
-  # where the match started (before a `\K`), then the offsets of each
-  # group, with -1 for a group that did not match. `program` is the one
-  # that Regexp#program_for chose, or nil for the pattern's own.
-  #: (value, value, value, value, value) -> value
-  def zr_regexp_search(re, program, str, start, backward)
-    if program == QNIL
-      program = RRegexp[re].program
+  # The program that the last match of a text like `text` ran, or nil.
+  #: (value, value) -> value
+  def zr_regexp_ready(re, text)
+    cr = zr_str_coderange(text)
+    index = zr_str_encoding_index(text)
+    if cr == FL_CR_7BIT
+      return RRegexp[re].ascii_index == index ? RRegexp[re].ascii_program : Machine.value(QNIL)
     end
+    cr == FL_CR_VALID && RRegexp[re].wide_index == index ? RRegexp[re].wide_program : Machine.value(QNIL)
+  end
+
+  # The core finds the program, or compiles it: Regexp#program_for.
+  #: (value, value) -> value
+  def zr_regexp_prepare(re, text)
+    argv = Machine.slot(8)
+    Machine.store64(argv, 0, Machine.word(text))
+    zr_dispatch(0, re, Machine.id(:program_for), 1, argv, SEND_CORE, Machine.value(QNIL))
+  end
+  slow :zr_regexp_prepare
+
+  # Matches of texts like `text` run `program` from now on.
+  #: (value, value, value) -> value
+  def zr_regexp_keep_m(re, text, program)
+    if zr_str_coderange(text) == FL_CR_7BIT
+      RRegexp[re].ascii_index = zr_str_encoding_index(text)
+      RRegexp[re].ascii_program = program
+    else
+      RRegexp[re].wide_index = zr_str_encoding_index(text)
+      RRegexp[re].wide_program = program
+    end
+    program
+  end
+
+  # A region of this many groups is on the stack: 2 words a group. A
+  # pattern with more groups takes the buffer that all searches share.
+  REGION_GROUPS = 16
+
+  # rb_reg_search: searches `text` from byte `from` to its end, or if `back`
+  # from there to its start. The match is `$~` of the frame `home` from now
+  # on, and the result, which can be spare. nil is no match, and undef an
+  # error.
+  #
+  # `how` is one of the TEXT_ values. `position` is 0, or takes the byte that
+  # the search matched at, which is before a `\K`.
+  #: (ptr, value, value, word, word, bool, ptr) -> value
+  def zr_regexp_find(home, re, text, how, from, back, position)
+    if from < 0 || from > RString[text].len
+      zr_backref_clear(home)
+      return Machine.value(QNIL)
+    end
+    program = zr_regexp_program_for(re, text)
+    return program if program == QUNDEF
     prog = RString[program].ptr
-    region = zr_regexp_region_new(prog)
-    base = RString[str].ptr
-    stop = base + RString[str].len
-    from = base + zr_fix2long(start)
-    range = backward == QTRUE ? base : stop
-    r = zr_onig_search(prog, base, stop, from, range, region, zr_regexp_limit_for(re))
-    if r < 0
-      zr_regexp_region_free(region)
-      return zr_regexp_failed(r)
+    groups = OnigProg[prog].num_mem + 1
+    region = Machine.slot(REGION_GROUPS * 16)
+    if groups > REGION_GROUPS
+      region = zr_onig_scratch(0, groups * 16)
+      return zr_no_memory() if region == 0
     end
-    out = zr_region_offsets(region, OnigProg[prog].num_mem, r)
-    zr_regexp_region_free(region)
-    out
+    base = RString[text].ptr
+    stop = base + RString[text].len
+    r = zr_onig_search(prog, base, stop, base + from, back ? base : stop, region, zr_regexp_limit_for(re))
+    found = Machine.value(QNIL)
+    if r >= 0
+      found = zr_backref_put(home, re, text, region, groups, how)
+      if position != 0
+        Machine.store64(position, 0, r)
+      end
+    elsif r != ONIG_MISMATCH
+      found = zr_regexp_failed(r)
+    else
+      zr_backref_clear(home)
+    end
+    if groups > REGION_GROUPS
+      zr_onig_scratch_free(0, region)
+    end
+    found
   end
 
-  # The result of a search that found nothing (nil), or that the time
-  # limit stopped.
+  # Raises the error of a search or a match that ended with the code `r`,
+  # one below ONIG_MISMATCH: it took too long, or memory had no room for
+  # its stack.
   #: (word) -> value
   def zr_regexp_failed(r)
-    if r != ONIGERR_TIMEOUT
-      return Machine.value(QNIL)
+    if r == ONIGERR_MEMORY
+      return zr_no_memory()
     end
     error = zr_core_const(zr_core_class(Machine.id(:Regexp)), Machine.id(:TimeoutError))
     zr_raise_msg(error, Machine.bytes("regexp match timeout"), 20)
   end
+  slow :zr_regexp_failed
 
-  # Matches `str` at exactly byte `start`, as a `\A` anchor would.
+  # What the core calls (lib/zr/runtime/core/regexp.rb, string.rb).
+
+  # The MatchData of a search, or nil.
   #: (value, value, value, value) -> value
-  def zr_regexp_match_at(re, program, str, start)
-    if program == QNIL
-      program = RRegexp[re].program
+  def zr_regexp_search_m(re, text, from, back)
+    m = zr_regexp_find(zr_backref_home(), re, text, TEXT_KEPT, zr_fix2long(from), back == QTRUE, Machine.ptr(0))
+    zr_special_p(m) ? m : zr_match_keep(m)
+  end
+
+  # `re =~ text`: the character that the search matched at, or nil. false
+  # for a `text` that is no String.
+  #: (value, value) -> value
+  def zr_regexp_match_op_m(re, text)
+    if !zr_cell_p(text, T_STRING)
+      return Machine.value(QFALSE)
     end
-    prog = RString[program].ptr
-    region = zr_regexp_region_new(prog)
-    base = RString[str].ptr
-    stop = base + RString[str].len
-    r = zr_onig_match(prog, base, stop, base + zr_fix2long(start), region, zr_regexp_limit_for(re))
-    if r < 0
-      zr_regexp_region_free(region)
+    at = Machine.slot(8)
+    m = zr_regexp_find(zr_backref_home(), re, text, TEXT_KEPT, 0, false, at)
+    if zr_special_p(m)
+      return m
+    end
+    position = zr_fix(Machine.load64(at, 0))
+    zr_str_known_ascii_p(text) ? position : zr_str_byte_to_char(text, position)
+  end
+
+  # `re === text`: true or false, or nil for a `text` that is no String.
+  #: (value, value) -> value
+  def zr_regexp_eqq_m(re, text)
+    if !zr_cell_p(text, T_STRING)
+      return Machine.value(QNIL)
+    end
+    m = zr_regexp_find(zr_backref_home(), re, text, TEXT_KEPT, 0, false, Machine.ptr(0))
+    return m if m == QUNDEF
+    zr_bool(m != QNIL)
+  end
+
+  # Whether a search from byte `from` finds anything. `$~` stays as it is.
+  #: (value, value, value) -> value
+  def zr_regexp_match_p_m(re, text, from)
+    program = zr_regexp_program_for(re, text)
+    return program if program == QUNDEF
+    base = RString[text].ptr
+    stop = base + RString[text].len
+    r = zr_onig_search(RString[program].ptr, base, stop, base + zr_fix2long(from), stop, Machine.ptr(0), zr_regexp_limit_for(re))
+    if r < ONIG_MISMATCH
       return zr_regexp_failed(r)
     end
-    out = zr_region_offsets(region, OnigProg[prog].num_mem, zr_fix2long(start))
-    zr_regexp_region_free(region)
-    out
+    zr_bool(r >= 0)
   end
 
-  # Makes [position, beg0, end0, ...] from a region of num_mem + 1 groups.
-  #: (ptr, word, word) -> value
-  def zr_region_offsets(region, num_mem, position)
-    zr_region_offsets_after(region, num_mem, position, 0)
+  # Where the match of a search begins, as a byte offset or as the number of
+  # a character, or nil.
+  #: (value, value, value, value, value) -> value
+  def zr_regexp_index_m(re, text, from, back, bytes)
+    m = zr_regexp_find(zr_backref_home(), re, text, TEXT_KEPT, zr_fix2long(from), back == QTRUE, Machine.ptr(0))
+    if zr_special_p(m)
+      return m
+    end
+    at = zr_fix(zr_match_begin(m, 0))
+    bytes == QTRUE || zr_str_known_ascii_p(text) ? at : zr_str_byte_to_char(text, at)
   end
 
-  # The same offsets, for a match whose text starts `base` bytes into the
-  # String, counted from the start of the String. -1 stays -1.
-  #: (ptr, word, word, word) -> value
-  def zr_region_offsets_after(region, num_mem, position, base)
-    n = num_mem + 1
-    out = zr_ary_new(n * 2 + 1)
-    zr_ary_push(out, zr_fix(position + base))
+  # rb_str_subpat: `text[re, n]`, the text of the group with the number or
+  # the name `n`, or nil.
+  #: (value, value, value) -> value
+  def zr_regexp_group_m(re, text, n)
+    m = zr_regexp_find(zr_backref_home(), re, text, TEXT_KEPT, 0, false, Machine.ptr(0))
+    if zr_special_p(m)
+      return m
+    end
+    i = zr_match_index(m, n, false)
+    i == MATCH_NO_INDEX ? Machine.value(QUNDEF) : zr_match_nth(m, i)
+  end
+
+  # Whether `text` begins with a match (rb_reg_start_with_p).
+  #: (value, value) -> value
+  def zr_regexp_start_m(re, text)
+    home = zr_backref_home()
+    program = zr_regexp_program_for(re, text)
+    return program if program == QUNDEF
+    prog = RString[program].ptr
+    groups = OnigProg[prog].num_mem + 1
+    region = zr_onig_scratch(0, groups * 16)
+    return zr_no_memory() if region == 0
+    base = RString[text].ptr
+    r = zr_onig_match(prog, base, base + RString[text].len, base, region, zr_regexp_limit_for(re))
+    if r >= 0
+      zr_backref_put(home, re, text, region, groups, TEXT_KEPT)
+    elsif r == ONIG_MISMATCH
+      zr_backref_clear(home)
+    end
+    zr_onig_scratch_free(0, region)
+    r < ONIG_MISMATCH ? zr_regexp_failed(r) : zr_bool(r >= 0)
+  end
+
+  # The length of the match of `program` at exactly byte `at`, or nil.
+  #: (value, value, value, value) -> value
+  def zr_regexp_length_m(re, program, text, at)
+    base = RString[text].ptr
+    r = zr_onig_match(RString[program].ptr, base, base + RString[text].len, base + zr_fix2long(at), Machine.ptr(0), zr_regexp_limit_for(re))
+    if r < ONIG_MISMATCH
+      return zr_regexp_failed(r)
+    end
+    r < 0 ? Machine.value(QNIL) : zr_fix(r)
+  end
+
+  # Adds `n` to the offsets of each group that took part.
+  #: (ptr, word, word) -> void
+  def zr_region_shift(region, groups, n)
     i = 0
-    while i < n
-      beg = Machine.word(Machine.load64(region + (i * 16), 0))
-      stop = Machine.word(Machine.load64(region + (i * 16), 8))
-      zr_ary_push(out, zr_fix(beg < 0 ? beg : beg + base))
-      zr_ary_push(out, zr_fix(stop < 0 ? stop : stop + base))
+    while i < groups * 2
+      at = Machine.load64(region + (i * 8), 0)
+      if at >= 0
+        Machine.store64(region + (i * 8), 0, at + n)
+      end
       i += 1
     end
-    out
-  end
-
-  # StringScanner's onig_match and onig_search. The text starts `base`
-  # bytes into `str` (the scan pointer, or 0 for a fixed anchor). The
-  # match is tried at byte `start`, or searched for from there to the end.
-  # Offsets count from the start of the String.
-  #: (value, value, value, value, value, value) -> value
-  def zr_regexp_scan_in(re, program, str, base, start, search)
-    if program == QNIL
-      program = RRegexp[re].program
-    end
-    prog = RString[program].ptr
-    region = zr_regexp_region_new(prog)
-    origin = RString[str].ptr + zr_fix2long(base)
-    stop = RString[str].ptr + RString[str].len
-    at = RString[str].ptr + zr_fix2long(start)
-    r = 0
-    if search == QTRUE
-      r = zr_onig_search(prog, origin, stop, at, stop, region, zr_regexp_limit_for(re))
-    else
-      r = zr_onig_match(prog, origin, stop, at, region, zr_regexp_limit_for(re))
-    end
-    if r < 0
-      zr_regexp_region_free(region)
-      return zr_regexp_failed(r)
-    end
-    position = search == QTRUE ? r : zr_fix2long(start) - zr_fix2long(base)
-    out = zr_region_offsets_after(region, OnigProg[prog].num_mem, position, zr_fix2long(base))
-    zr_regexp_region_free(region)
-    out
   end
 
   # The maximum time in nanoseconds for a match of `re`: its own timeout,
@@ -277,6 +403,8 @@ module Zr::Kern
     zr_mark(RRegexp[re].names)
     zr_mark(RRegexp[re].program)
     zr_mark(RRegexp[re].alt)
+    zr_mark(RRegexp[re].ascii_program)
+    zr_mark(RRegexp[re].wide_program)
   end
 
   # A regexp has no memory outside the heap.
@@ -369,15 +497,9 @@ module Zr::Kern
     re
   end
 
-  # A regexp literal. The core compiles it the first time its site runs.
-  # After that, the site gets the same frozen object from the literal
-  # table, at the index of the site.
-  #: (word, ptr, word, word, word) -> value
-  def zr_regexp_literal(index, bytes, len, options, pinned)
-    re = zr_site_literal(G_REGEXP_LITERALS, index)
-    if re != QNIL
-      return re
-    end
+  # A regexp literal, which the core compiles.
+  #: (ptr, ptr, word, word, word) -> value
+  def zr_regexp_literal(cell, bytes, len, options, pinned)
     slot = Machine.roots(3)
     Machine.store64(slot, 0, Machine.word(zr_str_fstring(bytes, len, ENC_UTF8)))
     Machine.store64(slot, 8, Machine.word(zr_fix(options)))
@@ -387,8 +509,7 @@ module Zr::Kern
     re = zr_dispatch(0, zr_global(G_REGEXP), Machine.id(:literal), 3, slot, SEND_CORE, Machine.value(QNIL))
     return re if re == QUNDEF
     RBasic[re].flags = RBasic[re].flags | FL_FREEZE
-    zr_site_literal_set(G_REGEXP_LITERALS, index, re)
-    re
+    zr_literal_keep(cell, re)
   end
 
   # Sets a timeout in nanoseconds (0 for none): the timeout of `re`, or
@@ -406,362 +527,5 @@ module Zr::Kern
   #: (value) -> value
   def zr_regexp_limit(re)
     zr_fix(re == QNIL ? Machine.load64(Machine.static(:regexp_limit, 8), 0) : RRegexp[re].limit)
-  end
-
-  # Returns the frame record whose `$~` the running code sees. A block
-  # uses the one of the scope that it is written in (a block of the core
-  # library too), an eval the one of its Binding or of the code that called
-  # it, and a core method the one of its caller, unless it matches for its
-  # own work (`owns_backref`): then the match stays in its own record and
-  # the program's `$~` is left alone, as a C function's matches leave it.
-  #: () -> ptr
-  def zr_backref_home
-    zr_backref_home_from(Task[zr_task()].top)
-  end
-
-  # The same, for code that runs in the frame `rec`. A block's frame keeps
-  # the cell of its scope once it has found it, so the next access has it
-  # at hand, and so has the next call of a block that calls itself
-  # (zr_backref_around).
-  #: (ptr) -> ptr
-  def zr_backref_home_from(rec)
-    block = Machine.ptr(0)
-    while rec != 0 && Frame[rec].svars == QNIL
-      meta = Frame[rec].meta
-      if meta == 0
-        break
-      end
-      kind = FrameMeta[meta].kind
-      if (kind == KIND_BLOCK || kind == KIND_HIDDEN || kind == KIND_EVAL) && FrameMeta[meta].parent != 0
-        up = zr_backref_around(rec)
-        if up == rec
-          break
-        end
-        if block == 0
-          block = rec
-        end
-        rec = up
-      elsif FrameMeta[meta].file_len != 0 || FrameMeta[meta].owns_backref != 0
-        break
-      else
-        rec = Frame[rec].prev
-      end
-    end
-    if block != 0 && rec != 0
-      Frame[block].svars = Frame[rec].svars
-    end
-    rec
-  end
-
-  # One step from the frame `rec` of a block or an eval to the scope whose
-  # `$~` it uses: the frame of the code that it is written in. It is `rec`
-  # itself when that has the cell now, or when there is no frame and no
-  # cell of the scope to share: then the `$~` is the call's own.
-  #: (ptr) -> ptr
-  def zr_backref_around(rec)
-    meta = Frame[rec].meta
-    up = Frame[rec].prev
-    if FrameMeta[meta].kind == KIND_EVAL
-      # The frame that runs the code has the cell of its Binding
-      # (zr_binding_run), if it runs in one.
-      if up != 0 && Frame[up].svars != QNIL && Frame[up].meta != 0 && FrameMeta[Frame[up].meta].file_len == 0
-        Frame[rec].svars = Frame[up].svars
-        return rec
-      end
-      return zr_backref_nearest(rec)
-    end
-    if Frame[rec].entry == 0
-      # A block that a site runs inline has no Proc: its frame is above
-      # the iterator's, which is above the site's (zr_iter_enter). The
-      # body of a define_method method has none either.
-      return FrameMeta[meta].twin == 0 ? Frame[up].prev : zr_backref_nearest(rec)
-    end
-    p = Machine.value(Frame[rec].entry)
-    if (RBasic[p].flags & FL_PROC_SVARS) != 0
-      Frame[rec].svars = zr_stack_svars(RProc[p].svars)
-      return rec
-    end
-    if (RBasic[p].flags & FL_ISOLATED) != 0
-      return rec
-    end
-    while up != 0
-      if up == RProc[p].home && Frame[up].serial == RProc[p].serial
-        return up
-      end
-      if up == RProc[p].ret_home && Frame[up].serial == RProc[p].ret_serial
-        return up
-      end
-      if Frame[up].svars != QNIL && zr_backref_shared_p(up, p)
-        Frame[rec].svars = Frame[up].svars
-        return rec
-      end
-      up = Frame[up].prev
-    end
-    rec
-  end
-
-  # Whether the frame `rec`, which has a cell, is one of a block that is in
-  # the same scope as the block `p`: a `return` in both leaves the same
-  # frame.
-  #: (ptr, value) -> bool
-  def zr_backref_shared_p(rec, p)
-    if !zr_block_frame_p(rec) || Frame[rec].entry == 0 || RProc[p].ret_serial == 0
-      return false
-    end
-    q = Machine.value(Frame[rec].entry)
-    (RBasic[q].flags & FL_ISOLATED) == 0 && RProc[q].ret_home == RProc[p].ret_home && RProc[q].ret_serial == RProc[p].ret_serial
-  end
-
-  # The nearest frame of the scope around the block or the eval that runs in
-  # `rec`, or of a scope further out when that one has returned, or `rec`.
-  #: (ptr) -> ptr
-  def zr_backref_nearest(rec)
-    meta = Frame[rec].meta
-    while FrameMeta[meta].kind == KIND_BLOCK || FrameMeta[meta].kind == KIND_HIDDEN || FrameMeta[meta].kind == KIND_EVAL
-      meta = FrameMeta[meta].parent
-      if meta == 0
-        return rec
-      end
-      up = Frame[rec].prev
-      while up != 0 && Frame[up].meta != meta
-        up = Frame[up].prev
-      end
-      if up != 0
-        return up
-      end
-    end
-    rec
-  end
-
-  # The def, class body or file that the block or eval scope `meta` is in.
-  #: (ptr) -> ptr
-  def zr_backref_scope_meta(meta)
-    while meta != 0 && (FrameMeta[meta].kind == KIND_BLOCK || FrameMeta[meta].kind == KIND_HIDDEN || FrameMeta[meta].kind == KIND_EVAL)
-      meta = FrameMeta[meta].parent
-    end
-    meta
-  end
-
-  # The `$~` and `$_` of the scope that called the core method that runs
-  # now, as CRuby's ifunc keeps them in `svar_lep` when the method makes
-  # its block. A block of the core library can run after its method
-  # returned (an `each` that keeps the block calls it later). Then its
-  # matches still set `$~` of that scope, through the cell this returns.
-  #: () -> value
-  def zr_backref_scope_m
-    zr_scope_svars(Task[zr_task()].top)
-  end
-
-  # A match that a core block made sets the `$~` of the scope that
-  # zr_backref_scope_m gave, as well as its own.
-  #: (value) -> value
-  def zr_backref_forward_m(svars)
-    if svars != QNIL
-      zr_ary_store(zr_stack_svars(svars), 0, zr_backref_get())
-    end
-    Machine.value(QNIL)
-  end
-
-  # The cell of the `$~` and `$_` of the scope that the code in the frame
-  # `rec` is written in, for a Proc, a Binding or a core block that uses
-  # them later, maybe on another stack (zr_stack_svars).
-  #: (ptr) -> value
-  def zr_scope_svars(rec)
-    home = zr_backref_home_from(rec)
-    cell = home == 0 ? zr_svars_new() : zr_svars(home)
-    t = zr_task()
-    cell == Task[t].root_svars ? Task[t].root_from : cell
-  end
-
-  # The cell that the stack which runs now uses for a scope whose own is
-  # `cell`. The stack of a Thread or a Fiber has another one for the scope
-  # of the block that it started with (rb_fiber_start sets ec->root_lep to
-  # its lep, so its svars are in ec->root_svar).
-  #: (value) -> value
-  def zr_stack_svars(cell)
-    t = zr_task()
-    if cell != Task[t].root_from
-      return cell
-    end
-    if Task[t].root_svars == QNIL
-      Task[t].root_svars = zr_svars_new()
-    end
-    Task[t].root_svars
-  end
-
-  # Whether the frame `rec` with `serial` is on a stack that waits for
-  # this one: this task's, the stack of each fiber that resumed this
-  # fiber, or the main task's. Their records stay mapped while they wait.
-  #: (ptr, word) -> bool
-  def zr_frame_live_near(rec, serial)
-    if zr_frame_live(rec, serial)
-      return true
-    end
-    fiber = RFiber[zr_fiber_current()].prev
-    while !zr_special_p(fiber)
-      if zr_frame_on_stack(Task[RFiber[fiber].task].top, rec, serial)
-        return true
-      end
-      fiber = RFiber[fiber].prev
-    end
-    zr_frame_on_stack(Task[Machine.static(:task, Task.size)].top, rec, serial)
-  end
-
-  #: (ptr, ptr, word) -> bool
-  def zr_frame_on_stack(top, rec, serial)
-    while top != 0
-      if top == rec
-        return Frame[top].serial == serial
-      end
-      top = Frame[top].prev
-    end
-    false
-  end
-
-  # The cell with the `$~` and `$_` of the frame, an Array that is made at
-  # the first write of one of them.
-  #: (ptr) -> value
-  def zr_svars(home)
-    if Frame[home].svars == QNIL
-      Frame[home].svars = zr_svars_new()
-    end
-    Frame[home].svars
-  end
-
-  #: () -> value
-  def zr_svars_new
-    cell = zr_ary_new(2)
-    zr_ary_push(cell, Machine.value(QNIL))
-    zr_ary_push(cell, Machine.value(QNIL))
-    cell
-  end
-
-  #: (ptr, word) -> value
-  def zr_svar_get(home, i)
-    cell = Frame[home].svars
-    cell == QNIL ? Machine.value(QNIL) : zr_ary_at(cell, i)
-  end
-
-  #: (value) -> value
-  def zr_backref_set(v)
-    home = zr_backref_home()
-    if home != 0
-      zr_ary_store(zr_svars(home), 0, v)
-    end
-    v
-  end
-
-  # `$~ = v` from a program: `v` must be a MatchData or nil, as the hook
-  # of Kernel checks.
-  #: (value) -> value
-  def zr_backref_assign(v)
-    argv = Machine.slot(24)
-    Machine.store64(argv, 0, Machine.word(zr_sym(Machine.id(:$~))))
-    Machine.store64(argv, 8, Machine.word(zr_sym(Machine.id(:$~))))
-    Machine.store64(argv, 16, Machine.word(v))
-    if zr_core_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv) == QUNDEF
-      return Machine.value(QUNDEF)
-    end
-    zr_backref_set(v)
-  end
-
-  #: () -> value
-  def zr_backref_get
-    home = zr_backref_home()
-    home == 0 ? Machine.value(QNIL) : zr_svar_get(home, 0)
-  end
-
-  # The String and the offsets of a MatchData, hidden instance variables
-  # that `MatchData#matched` sets.
-  #: (value) -> value
-  def zr_match_string(m)
-    zr_field_get(m, Machine.id(:string), Machine.static(:match_string, IvarCache.size))
-  end
-
-  inline :zr_match_string
-
-  #: (value) -> value
-  def zr_match_offsets(m)
-    zr_field_get(m, Machine.id(:offsets), Machine.static(:match_offsets, IvarCache.size))
-  end
-
-  inline :zr_match_offsets
-
-  # The registers of a match, read as CRuby's rb_reg_nth_match and
-  # related functions read them. `$1`, `$&`, `` $` ``, `$'`, `$+` and the
-  # `` of a replacement never call MatchData methods that a user defines.
-  # `m` is a MatchData or nil. Its offsets are
-  # `[position, begin0, end0, begin1, end1, ...]`, as the search made them
-  # (lib/zr/runtime/core/regexp.rb, MatchData#matched).
-  #: (value, value) -> value
-  def zr_match_nth(m, n)
-    if m == QNIL
-      return Machine.value(QNIL)
-    end
-    offsets = zr_match_offsets(m)
-    i = zr_fix2long(n) * 2 + 1
-    if i < 1 || i >= RArray[offsets].len
-      return Machine.value(QNIL)
-    end
-    b = zr_fix2long(zr_ary_at(offsets, i))
-    if b < 0
-      return Machine.value(QNIL)
-    end
-    s = zr_match_string(m)
-    zr_str_piece(s, RString[s].ptr + b, zr_fix2long(zr_ary_at(offsets, i + 1)) - b)
-  end
-
-  # `$+`: the last group that matched, or nil when no group matched.
-  #: (value) -> value
-  def zr_match_last(m)
-    if m == QNIL
-      return Machine.value(QNIL)
-    end
-    offsets = zr_match_offsets(m)
-    i = (RArray[offsets].len - 1) / 2 - 1
-    while i > 0 && zr_fix2long(zr_ary_at(offsets, i * 2 + 1)) < 0
-      i -= 1
-    end
-    if i == 0
-      return Machine.value(QNIL)
-    end
-    zr_match_nth(m, zr_fix(i))
-  end
-
-  # `` $` ``: the text before the match.
-  #: (value) -> value
-  def zr_match_pre(m)
-    if m == QNIL
-      return Machine.value(QNIL)
-    end
-    s = zr_match_string(m)
-    zr_str_piece(s, RString[s].ptr, zr_fix2long(zr_ary_at(zr_match_offsets(m), 1)))
-  end
-
-  # `$'`: the text after the match.
-  #: (value) -> value
-  def zr_match_post(m)
-    if m == QNIL
-      return Machine.value(QNIL)
-    end
-    s = zr_match_string(m)
-    e = zr_fix2long(zr_ary_at(zr_match_offsets(m), 2))
-    zr_str_piece(s, RString[s].ptr + e, RString[s].len - e)
-  end
-
-  # `$_`, the last line read, is next to `$~`.
-  #: (value) -> value
-  def zr_lastline_set(v)
-    home = zr_backref_home()
-    if home != 0
-      zr_ary_store(zr_svars(home), 1, v)
-    end
-    v
-  end
-
-  #: () -> value
-  def zr_lastline_get
-    home = zr_backref_home()
-    home == 0 ? Machine.value(QNIL) : zr_svar_get(home, 1)
   end
 end

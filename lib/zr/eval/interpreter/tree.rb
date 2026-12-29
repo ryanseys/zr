@@ -335,7 +335,7 @@ module Zr
           when Hir::ExtInit then raise ::NotImplementedError, "#{node.path}: a C extension runs only in a binary"
           when Hir::Require then require_node(node, ctx)
           when Hir::Autoload then autoload_node(node, ctx)
-          when Hir::BackRef then ctx.svars[0] && World.backref(ctx.svars[0], node.kind, node.number)
+          when Hir::BackRef then World.backref(ctx, node.line, node.kind, node.number)
           when Hir::RegexpOnce then site(node) { regexp_once(node.value, ctx) }
           when Hir::Using, Hir::UsingDefaults then refuse(node, "using")
           else refuse(node, node.class.name.split("::").last)
@@ -518,20 +518,19 @@ module Zr
         # frame that called eval, or a method that the string defines. They
         # are in its cell (Ctx#svars), which a core method that matches or
         # reads a line fills.
-        FRAME_GLOBALS = { :$~ => 0, :$_ => 1 }.freeze
-
         def gvar_read(node, ctx)
-          slot = FRAME_GLOBALS[node.name]
-          return ctx.svars[slot] if slot
+          case node.name
+          when :$~ then World.last_match(ctx.svars)
+          when :$_ then ctx.svars[1]
           # The task's raise, which the walker's rescue set, as compiled
           # code reads it.
-          return World.errinfo if node.name == :$!
-
-          World.gvar_get(ctx, node.line, node.name)
+          when :$! then World.errinfo
+          else World.gvar_get(ctx, node.line, node.name)
+          end
         end
 
         def gvar_write(node, value, ctx)
-          if node.name == :$_ then ctx.svars[FRAME_GLOBALS.fetch(:$_)] = value
+          if node.name == :$_ then ctx.svars[1] = value
           else World.gvar_set(ctx, node.line, node.shown || node.name, node.name, value)
           end
           value

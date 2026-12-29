@@ -395,7 +395,11 @@ module Zr
         def gvar_get(_ctx, _line, name) = ::TOPLEVEL_BINDING.eval(name.to_s)
         def gvar_defined?(_ctx, _line, name) = ::TOPLEVEL_BINDING.eval("defined?(#{name})")
 
-        def backref(match, kind, number)
+        def last_match(svars) = svars[0]
+
+        def backref(ctx, _line, kind, number)
+          match = ctx.svars[0] or return nil
+
           case kind
           when :nth then match[number]
           when :pre then match.pre_match

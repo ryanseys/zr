@@ -467,21 +467,22 @@ module Zr::Kern
   end
 
   # STACK_PUSH_MATCH_CACHE_POINT.
-  #: (ptr, word, word) -> void
+  #: (ptr, word, word) -> word
   def zr_onig_push_cache_point(m, index, mask)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_MATCH_CACHE_POINT
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
     OnigStk[stk].a = index
     OnigStk[stk].b = mask
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # CHECK_MATCH_CACHE at the opcode `pbegin`, with the match at
   # OnigMatch.s. Returns 0 to continue (after it pushes a cache point, if
-  # there is one), 1 to fail, or 2 to continue at the look-around's match
-  # address, which is in OnigMatch.pc.
+  # there is one), 1 to fail, 2 to continue at the look-around's match
+  # address, which is in OnigMatch.pc, or an error.
   # Each push of the match loop runs it, and the cache is almost always
   # off, so that test is inline.
   #: (ptr, ptr) -> word
@@ -519,7 +520,6 @@ module Zr::Kern
       return 1
     end
     zr_onig_push_cache_point(m, index, mask)
-    0
   end
 
   # The fail path accounting (OP_FAIL, regexec.c:4103-4160). It adds

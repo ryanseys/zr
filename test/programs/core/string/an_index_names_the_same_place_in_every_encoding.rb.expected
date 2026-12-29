@@ -1,0 +1,533 @@
+ASCII
+-5
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "abcd"], [nil, "abcd"], [nil, "abcd"], ["", "abcd"]]
+[nil, nil, nil, nil]
+["IndexError: index -5 out of string (ASCII-8BIT)", "IndexError: index -5 out of string (ASCII-8BIT)", "RangeError: -5.. out of range (ASCII-8BIT)", "RangeError: -5...-1 out of range (ASCII-8BIT)"]
+-4
+["a", "", "a", "ab", "abcd", "abc", "abc", "a", ""]
+[["a", "bcd"], ["ab", "cd"], ["abcd", ""], ["a", "bcd"]]
+["a", "ab", "abcd", "abc"]
+["xybcd", "xycd", "xy", "xyd"]
+-3
+["b", "", "b", "bc", "bcd", "bc", "bc", "ab", "a"]
+[["b", "acd"], ["bc", "ad"], ["bcd", "a"], ["ab", "cd"]]
+["b", "bc", "bcd", "bc"]
+["axycd", "axyd", "axy", "axyd"]
+-2
+["c", "", "c", "cd", "cd", "c", "c", "abc", "ab"]
+[["c", "abd"], ["cd", "ab"], ["cd", "ab"], ["abc", "d"]]
+["c", "cd", "cd", "c"]
+["abxyd", "abxy", "abxy", "abxyd"]
+-1
+["d", "", "d", "d", "d", "", "", "abcd", "abc"]
+[["d", "abc"], ["d", "abc"], ["d", "abc"], ["abcd", ""]]
+["d", "d", "d", ""]
+["abcxy", "abcxy", "abcxy", "abcxyd"]
+0
+["a", "", "a", "ab", "abcd", "abc", "abc", "a", ""]
+[["a", "bcd"], ["ab", "cd"], ["abcd", ""], ["a", "bcd"]]
+["a", "ab", "abcd", "abc"]
+["xybcd", "xycd", "xy", "xyd"]
+1
+["b", "", "b", "bc", "bcd", "bc", "bc", "ab", "a"]
+[["b", "acd"], ["bc", "ad"], ["bcd", "a"], ["ab", "cd"]]
+["b", "bc", "bcd", "bc"]
+["axycd", "axyd", "axy", "axyd"]
+2
+["c", "", "c", "cd", "cd", "c", "c", "abc", "ab"]
+[["c", "abd"], ["cd", "ab"], ["cd", "ab"], ["abc", "d"]]
+["c", "cd", "cd", "c"]
+["abxyd", "abxy", "abxy", "abxyd"]
+3
+["d", "", "d", "d", "d", "", "", "abcd", "abc"]
+[["d", "abc"], ["d", "abc"], ["d", "abc"], ["abcd", ""]]
+["d", "d", "d", ""]
+["abcxy", "abcxy", "abcxy", "abcxyd"]
+4
+[nil, "", "", "", "", "", "", "abcd", "abcd"]
+[[nil, "abcd"], ["", "abcd"], ["", "abcd"], ["abcd", ""]]
+[nil, "", "", ""]
+["abcdxy", "abcdxy", "abcdxy", "abcdxy"]
+5
+[nil, nil, nil, nil, nil, nil, nil, "abcd", "abcd"]
+[[nil, "abcd"], [nil, "abcd"], [nil, "abcd"], ["abcd", ""]]
+[nil, nil, nil, nil]
+["IndexError: index 5 out of string (ASCII-8BIT)", "IndexError: index 5 out of string (ASCII-8BIT)", "RangeError: 5.. out of range (ASCII-8BIT)", "RangeError: 5...-1 out of range (ASCII-8BIT)"]
+UTF-8
+-5
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "aéあb"], [nil, "aéあb"], [nil, "aéあb"], ["", "aéあb"]]
+["\xA9", "\xA9\xE3", "\xA9あb", "\xA9あ"]
+["IndexError: index -5 out of string (ASCII-8BIT)", "IndexError: index -5 out of string (ASCII-8BIT)", "RangeError: -5.. out of range (ASCII-8BIT)", "RangeError: -5...-1 out of range (ASCII-8BIT)"]
+-4
+["a", "", "a", "aé", "aéあb", "aéあ", "aéあ", "a", ""]
+[["a", "éあb"], ["aé", "あb"], ["aéあb", ""], ["a", "éあb"]]
+["\xE3", "\xE3\x81", "あb", "あ"]
+["xyéあb", "xyあb", "xy", "xyb"]
+-3
+["é", "", "é", "éあ", "éあb", "éあ", "éあ", "aé", "a"]
+[["é", "aあb"], ["éあ", "ab"], ["éあb", "a"], ["aé", "あb"]]
+["\x81", "\x81\x82", "\x81\x82b", "\x81\x82"]
+["axyあb", "axyb", "axy", "axyb"]
+-2
+["あ", "", "あ", "あb", "あb", "あ", "あ", "aéあ", "aé"]
+[["あ", "aéb"], ["あb", "aé"], ["あb", "aé"], ["aéあ", "b"]]
+["\x82", "\x82b", "\x82b", "\x82"]
+["aéxyb", "aéxy", "aéxy", "aéxyb"]
+-1
+["b", "", "b", "b", "b", "", "", "aéあb", "aéあ"]
+[["b", "aéあ"], ["b", "aéあ"], ["b", "aéあ"], ["aéあb", ""]]
+["b", "b", "b", ""]
+["aéあxy", "aéあxy", "aéあxy", "aéあxyb"]
+0
+["a", "", "a", "aé", "aéあb", "aéあ", "aéあ", "a", ""]
+[["a", "éあb"], ["aé", "あb"], ["aéあb", ""], ["a", "éあb"]]
+["a", "a\xC3", "aéあb", "aéあ"]
+["xyéあb", "xyあb", "xy", "xyb"]
+1
+["é", "", "é", "éあ", "éあb", "éあ", "éあ", "aé", "a"]
+[["é", "aあb"], ["éあ", "ab"], ["éあb", "a"], ["aé", "あb"]]
+["\xC3", "é", "éあb", "éあ"]
+["axyあb", "axyb", "axy", "axyb"]
+2
+["あ", "", "あ", "あb", "あb", "あ", "あ", "aéあ", "aé"]
+[["あ", "aéb"], ["あb", "aé"], ["あb", "aé"], ["aéあ", "b"]]
+["\xA9", "\xA9\xE3", "\xA9あb", "\xA9あ"]
+["aéxyb", "aéxy", "aéxy", "aéxyb"]
+3
+["b", "", "b", "b", "b", "", "", "aéあb", "aéあ"]
+[["b", "aéあ"], ["b", "aéあ"], ["b", "aéあ"], ["aéあb", ""]]
+["\xE3", "\xE3\x81", "あb", "あ"]
+["aéあxy", "aéあxy", "aéあxy", "aéあxyb"]
+4
+[nil, "", "", "", "", "", "", "aéあb", "aéあb"]
+[[nil, "aéあb"], ["", "aéあb"], ["", "aéあb"], ["aéあb", ""]]
+["\x81", "\x81\x82", "\x81\x82b", "\x81\x82"]
+["aéあbxy", "aéあbxy", "aéあbxy", "aéあbxy"]
+5
+[nil, nil, nil, nil, nil, nil, nil, "aéあb", "aéあb"]
+[[nil, "aéあb"], [nil, "aéあb"], [nil, "aéあb"], ["aéあb", ""]]
+["\x82", "\x82b", "\x82b", "\x82"]
+["IndexError: index 5 out of string (ASCII-8BIT)", "IndexError: index 5 out of string (ASCII-8BIT)", "RangeError: 5.. out of range (ASCII-8BIT)", "RangeError: 5...-1 out of range (ASCII-8BIT)"]
+broken UTF-8
+-5
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "a\xFFé\xE3"], [nil, "a\xFFé\xE3"], [nil, "a\xFFé\xE3"], ["", "a\xFFé\xE3"]]
+["a", "a\xFF", "a\xFFé\xE3", "a\xFFé"]
+["IndexError: index -5 out of string (ASCII-8BIT)", "IndexError: index -5 out of string (ASCII-8BIT)", "RangeError: -5.. out of range (ASCII-8BIT)", "RangeError: -5...-1 out of range (ASCII-8BIT)"]
+-4
+["a", "", "a", "a\xFF", "a\xFFé\xE3", "a\xFFé", "a\xFFé", "a", ""]
+[["a", "\xFFé\xE3"], ["a\xFF", "é\xE3"], ["a\xFFé\xE3", ""], ["a", "\xFFé\xE3"]]
+["\xFF", "\xFF\xC3", "\xFFé\xE3", "\xFFé"]
+["xy\xFFé\xE3", "xyé\xE3", "xy", "xy\xE3"]
+-3
+["\xFF", "", "\xFF", "\xFFé", "\xFFé\xE3", "\xFFé", "\xFFé", "a\xFF", "a"]
+[["\xFF", "aé\xE3"], ["\xFFé", "a\xE3"], ["\xFFé\xE3", "a"], ["a\xFF", "é\xE3"]]
+["\xC3", "é", "é\xE3", "é"]
+["axyé\xE3", "axy\xE3", "axy", "axy\xE3"]
+-2
+["é", "", "é", "é\xE3", "é\xE3", "é", "é", "a\xFFé", "a\xFF"]
+[["é", "a\xFF\xE3"], ["é\xE3", "a\xFF"], ["é\xE3", "a\xFF"], ["a\xFFé", "\xE3"]]
+["\xA9", "\xA9\xE3", "\xA9\xE3", "\xA9"]
+["a\xFFxy\xE3", "a\xFFxy", "a\xFFxy", "a\xFFxy\xE3"]
+-1
+["\xE3", "", "\xE3", "\xE3", "\xE3", "", "", "a\xFFé\xE3", "a\xFFé"]
+[["\xE3", "a\xFFé"], ["\xE3", "a\xFFé"], ["\xE3", "a\xFFé"], ["a\xFFé\xE3", ""]]
+["\xE3", "\xE3", "\xE3", ""]
+["a\xFFéxy", "a\xFFéxy", "a\xFFéxy", "a\xFFéxy\xE3"]
+0
+["a", "", "a", "a\xFF", "a\xFFé\xE3", "a\xFFé", "a\xFFé", "a", ""]
+[["a", "\xFFé\xE3"], ["a\xFF", "é\xE3"], ["a\xFFé\xE3", ""], ["a", "\xFFé\xE3"]]
+["a", "a\xFF", "a\xFFé\xE3", "a\xFFé"]
+["xy\xFFé\xE3", "xyé\xE3", "xy", "xy\xE3"]
+1
+["\xFF", "", "\xFF", "\xFFé", "\xFFé\xE3", "\xFFé", "\xFFé", "a\xFF", "a"]
+[["\xFF", "aé\xE3"], ["\xFFé", "a\xE3"], ["\xFFé\xE3", "a"], ["a\xFF", "é\xE3"]]
+["\xFF", "\xFF\xC3", "\xFFé\xE3", "\xFFé"]
+["axyé\xE3", "axy\xE3", "axy", "axy\xE3"]
+2
+["é", "", "é", "é\xE3", "é\xE3", "é", "é", "a\xFFé", "a\xFF"]
+[["é", "a\xFF\xE3"], ["é\xE3", "a\xFF"], ["é\xE3", "a\xFF"], ["a\xFFé", "\xE3"]]
+["\xC3", "é", "é\xE3", "é"]
+["a\xFFxy\xE3", "a\xFFxy", "a\xFFxy", "a\xFFxy\xE3"]
+3
+["\xE3", "", "\xE3", "\xE3", "\xE3", "", "", "a\xFFé\xE3", "a\xFFé"]
+[["\xE3", "a\xFFé"], ["\xE3", "a\xFFé"], ["\xE3", "a\xFFé"], ["a\xFFé\xE3", ""]]
+["\xA9", "\xA9\xE3", "\xA9\xE3", "\xA9"]
+["a\xFFéxy", "a\xFFéxy", "a\xFFéxy", "a\xFFéxy\xE3"]
+4
+[nil, "", "", "", "", "", "", "a\xFFé\xE3", "a\xFFé\xE3"]
+[[nil, "a\xFFé\xE3"], ["", "a\xFFé\xE3"], ["", "a\xFFé\xE3"], ["a\xFFé\xE3", ""]]
+["\xE3", "\xE3", "\xE3", ""]
+["a\xFFé\xE3xy", "a\xFFé\xE3xy", "a\xFFé\xE3xy", "a\xFFé\xE3xy"]
+5
+[nil, nil, nil, nil, nil, nil, nil, "a\xFFé\xE3", "a\xFFé\xE3"]
+[[nil, "a\xFFé\xE3"], [nil, "a\xFFé\xE3"], [nil, "a\xFFé\xE3"], ["a\xFFé\xE3", ""]]
+[nil, "", "", ""]
+["IndexError: index 5 out of string (ASCII-8BIT)", "IndexError: index 5 out of string (ASCII-8BIT)", "RangeError: 5.. out of range (ASCII-8BIT)", "RangeError: 5...-1 out of range (ASCII-8BIT)"]
+binary
+-5
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "ab\xFF\x00"], [nil, "ab\xFF\x00"], [nil, "ab\xFF\x00"], ["", "ab\xFF\x00"]]
+[nil, nil, nil, nil]
+["IndexError: index -5 out of string (ASCII-8BIT)", "IndexError: index -5 out of string (ASCII-8BIT)", "RangeError: -5.. out of range (ASCII-8BIT)", "RangeError: -5...-1 out of range (ASCII-8BIT)"]
+-4
+["a", "", "a", "ab", "ab\xFF\x00", "ab\xFF", "ab\xFF", "a", ""]
+[["a", "b\xFF\x00"], ["ab", "\xFF\x00"], ["ab\xFF\x00", ""], ["a", "b\xFF\x00"]]
+["a", "ab", "ab\xFF\x00", "ab\xFF"]
+["xyb\xFF\x00", "xy\xFF\x00", "xy", "xy\x00"]
+-3
+["b", "", "b", "b\xFF", "b\xFF\x00", "b\xFF", "b\xFF", "ab", "a"]
+[["b", "a\xFF\x00"], ["b\xFF", "a\x00"], ["b\xFF\x00", "a"], ["ab", "\xFF\x00"]]
+["b", "b\xFF", "b\xFF\x00", "b\xFF"]
+["axy\xFF\x00", "axy\x00", "axy", "axy\x00"]
+-2
+["\xFF", "", "\xFF", "\xFF\x00", "\xFF\x00", "\xFF", "\xFF", "ab\xFF", "ab"]
+[["\xFF", "ab\x00"], ["\xFF\x00", "ab"], ["\xFF\x00", "ab"], ["ab\xFF", "\x00"]]
+["\xFF", "\xFF\x00", "\xFF\x00", "\xFF"]
+["abxy\x00", "abxy", "abxy", "abxy\x00"]
+-1
+["\x00", "", "\x00", "\x00", "\x00", "", "", "ab\xFF\x00", "ab\xFF"]
+[["\x00", "ab\xFF"], ["\x00", "ab\xFF"], ["\x00", "ab\xFF"], ["ab\xFF\x00", ""]]
+["\x00", "\x00", "\x00", ""]
+["ab\xFFxy", "ab\xFFxy", "ab\xFFxy", "ab\xFFxy\x00"]
+0
+["a", "", "a", "ab", "ab\xFF\x00", "ab\xFF", "ab\xFF", "a", ""]
+[["a", "b\xFF\x00"], ["ab", "\xFF\x00"], ["ab\xFF\x00", ""], ["a", "b\xFF\x00"]]
+["a", "ab", "ab\xFF\x00", "ab\xFF"]
+["xyb\xFF\x00", "xy\xFF\x00", "xy", "xy\x00"]
+1
+["b", "", "b", "b\xFF", "b\xFF\x00", "b\xFF", "b\xFF", "ab", "a"]
+[["b", "a\xFF\x00"], ["b\xFF", "a\x00"], ["b\xFF\x00", "a"], ["ab", "\xFF\x00"]]
+["b", "b\xFF", "b\xFF\x00", "b\xFF"]
+["axy\xFF\x00", "axy\x00", "axy", "axy\x00"]
+2
+["\xFF", "", "\xFF", "\xFF\x00", "\xFF\x00", "\xFF", "\xFF", "ab\xFF", "ab"]
+[["\xFF", "ab\x00"], ["\xFF\x00", "ab"], ["\xFF\x00", "ab"], ["ab\xFF", "\x00"]]
+["\xFF", "\xFF\x00", "\xFF\x00", "\xFF"]
+["abxy\x00", "abxy", "abxy", "abxy\x00"]
+3
+["\x00", "", "\x00", "\x00", "\x00", "", "", "ab\xFF\x00", "ab\xFF"]
+[["\x00", "ab\xFF"], ["\x00", "ab\xFF"], ["\x00", "ab\xFF"], ["ab\xFF\x00", ""]]
+["\x00", "\x00", "\x00", ""]
+["ab\xFFxy", "ab\xFFxy", "ab\xFFxy", "ab\xFFxy\x00"]
+4
+[nil, "", "", "", "", "", "", "ab\xFF\x00", "ab\xFF\x00"]
+[[nil, "ab\xFF\x00"], ["", "ab\xFF\x00"], ["", "ab\xFF\x00"], ["ab\xFF\x00", ""]]
+[nil, "", "", ""]
+["ab\xFF\x00xy", "ab\xFF\x00xy", "ab\xFF\x00xy", "ab\xFF\x00xy"]
+5
+[nil, nil, nil, nil, nil, nil, nil, "ab\xFF\x00", "ab\xFF\x00"]
+[[nil, "ab\xFF\x00"], [nil, "ab\xFF\x00"], [nil, "ab\xFF\x00"], ["ab\xFF\x00", ""]]
+[nil, nil, nil, nil]
+["IndexError: index 5 out of string (ASCII-8BIT)", "IndexError: index 5 out of string (ASCII-8BIT)", "RangeError: 5.. out of range (ASCII-8BIT)", "RangeError: 5...-1 out of range (ASCII-8BIT)"]
+UTF-16LE
+-4
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "ab\u00E9"], [nil, "ab\u00E9"], [nil, "ab\u00E9"], ["", "ab\u00E9"]]
+["\x62", "b", "b\u00E9", "b\xE9"]
+["IndexError: index -4 out of string (ASCII-8BIT)", "IndexError: index -4 out of string (ASCII-8BIT)", "RangeError: -4.. out of range (ASCII-8BIT)", "RangeError: -4...-1 out of range (ASCII-8BIT)"]
+-3
+["a", "", "a", "ab", "ab\u00E9", "ab\u00E9", "ab", "a", ""]
+[["a", "b\u00E9"], ["ab", "\u00E9"], ["ab\u00E9", ""], ["a", "b\u00E9"]]
+["\x00", "\uE900", "\uE900\x00", "\uE900"]
+["xyb\u00E9", "xy\u00E9", "xy", "xy\u00E9"]
+-2
+["b", "", "b", "b\u00E9", "b\u00E9", "b\u00E9", "b", "ab", "a"]
+[["b", "a\u00E9"], ["b\u00E9", "a"], ["b\u00E9", "a"], ["ab", "\u00E9"]]
+["\xE9", "\u00E9", "\u00E9", "\xE9"]
+["axy\u00E9", "axy", "axy", "axy\u00E9"]
+-1
+["\u00E9", "", "\u00E9", "\u00E9", "\u00E9", "\u00E9", "", "ab\u00E9", "ab"]
+[["\u00E9", "ab"], ["\u00E9", "ab"], ["\u00E9", "ab"], ["ab\u00E9", ""]]
+["\x00", "\x00", "\x00", ""]
+["abxy", "abxy", "abxy", "abxy\u00E9"]
+0
+["a", "", "a", "ab", "ab\u00E9", "ab\u00E9", "ab", "a", ""]
+[["a", "b\u00E9"], ["ab", "\u00E9"], ["ab\u00E9", ""], ["a", "b\u00E9"]]
+["\x61", "a", "ab\u00E9", "ab\xE9"]
+["xyb\u00E9", "xy\u00E9", "xy", "xy\u00E9"]
+1
+["b", "", "b", "b\u00E9", "b\u00E9", "b\u00E9", "b", "ab", "a"]
+[["b", "a\u00E9"], ["b\u00E9", "a"], ["b\u00E9", "a"], ["ab", "\u00E9"]]
+["\x00", "\u6200", "\u6200\uE900\x00", "\u6200\uE900"]
+["axy\u00E9", "axy", "axy", "axy\u00E9"]
+2
+["\u00E9", "", "\u00E9", "\u00E9", "\u00E9", "\u00E9", "", "ab\u00E9", "ab"]
+[["\u00E9", "ab"], ["\u00E9", "ab"], ["\u00E9", "ab"], ["ab\u00E9", ""]]
+["\x62", "b", "b\u00E9", "b\xE9"]
+["abxy", "abxy", "abxy", "abxy\u00E9"]
+3
+[nil, "", "", "", "", "", "", "ab\u00E9", "ab\u00E9"]
+[[nil, "ab\u00E9"], ["", "ab\u00E9"], ["", "ab\u00E9"], ["ab\u00E9", ""]]
+["\x00", "\uE900", "\uE900\x00", "\uE900"]
+["ab\u00E9xy", "ab\u00E9xy", "ab\u00E9xy", "ab\u00E9xy"]
+4
+[nil, nil, nil, nil, nil, nil, nil, "ab\u00E9", "ab\u00E9"]
+[[nil, "ab\u00E9"], [nil, "ab\u00E9"], [nil, "ab\u00E9"], ["ab\u00E9", ""]]
+["\xE9", "\u00E9", "\u00E9", "\xE9"]
+["IndexError: index 4 out of string (ASCII-8BIT)", "IndexError: index 4 out of string (ASCII-8BIT)", "RangeError: 4.. out of range (ASCII-8BIT)", "RangeError: 4...-1 out of range (ASCII-8BIT)"]
+cut UTF-16LE
+-4
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "\u6261\u6463\x65"], [nil, "\u6261\u6463\x65"], [nil, "\u6261\u6463\x65"], ["", "\u6261\u6463\x65"]]
+["\x62", "\u6362", "\u6362\u6564", "\u6362\x64"]
+["IndexError: index -4 out of string (ASCII-8BIT)", "IndexError: index -4 out of string (ASCII-8BIT)", "RangeError: -4.. out of range (ASCII-8BIT)", "RangeError: -4...-1 out of range (ASCII-8BIT)"]
+-3
+["\u6261", "", "\u6261", "\u6261\u6463", "\u6261\u6463\x65", "\u6261\u6463\x65", "\u6261\u6463", "\u6261", ""]
+[["\u6261", "\u6463\x65"], ["\u6261\u6463", "\x65"], ["\u6261\u6463\x65", ""], ["\u6261", "\u6463\x65"]]
+["\x63", "\u6463", "\u6463\x65", "\u6463"]
+["xy\u6463\x65", "xy\x65", "xy", "xy\x65"]
+-2
+["\u6463", "", "\u6463", "\u6463\x65", "\u6463\x65", "\u6463\x65", "\u6463", "\u6261\u6463", "\u6261"]
+[["\u6463", "\u6261\x65"], ["\u6463\x65", "\u6261"], ["\u6463\x65", "\u6261"], ["\u6261\u6463", "\x65"]]
+["\x64", "\u6564", "\u6564", "\x64"]
+["\u6261xy\x65", "\u6261xy", "\u6261xy", "\u6261xy\x65"]
+-1
+["\x65", "", "\x65", "\x65", "\x65", "\x65", "", "\u6261\u6463\x65", "\u6261\u6463"]
+[["\x65", "\u6261\u6463"], ["\x65", "\u6261\u6463"], ["\x65", "\u6261\u6463"], ["\u6261\u6463\x65", ""]]
+["\x65", "\x65", "\x65", ""]
+["\u6261\u6463xy", "\u6261\u6463xy", "\u6261\u6463xy", "\u6261\u6463xy\x65"]
+0
+["\u6261", "", "\u6261", "\u6261\u6463", "\u6261\u6463\x65", "\u6261\u6463\x65", "\u6261\u6463", "\u6261", ""]
+[["\u6261", "\u6463\x65"], ["\u6261\u6463", "\x65"], ["\u6261\u6463\x65", ""], ["\u6261", "\u6463\x65"]]
+["\x61", "\u6261", "\u6261\u6463\x65", "\u6261\u6463"]
+["xy\u6463\x65", "xy\x65", "xy", "xy\x65"]
+1
+["\u6463", "", "\u6463", "\u6463\x65", "\u6463\x65", "\u6463\x65", "\u6463", "\u6261\u6463", "\u6261"]
+[["\u6463", "\u6261\x65"], ["\u6463\x65", "\u6261"], ["\u6463\x65", "\u6261"], ["\u6261\u6463", "\x65"]]
+["\x62", "\u6362", "\u6362\u6564", "\u6362\x64"]
+["\u6261xy\x65", "\u6261xy", "\u6261xy", "\u6261xy\x65"]
+2
+["\x65", "", "\x65", "\x65", "\x65", "\x65", "", "\u6261\u6463\x65", "\u6261\u6463"]
+[["\x65", "\u6261\u6463"], ["\x65", "\u6261\u6463"], ["\x65", "\u6261\u6463"], ["\u6261\u6463\x65", ""]]
+["\x63", "\u6463", "\u6463\x65", "\u6463"]
+["\u6261\u6463xy", "\u6261\u6463xy", "\u6261\u6463xy", "\u6261\u6463xy\x65"]
+3
+[nil, "", "", "", "", "", "", "\u6261\u6463\x65", "\u6261\u6463\x65"]
+[[nil, "\u6261\u6463\x65"], ["", "\u6261\u6463\x65"], ["", "\u6261\u6463\x65"], ["\u6261\u6463\x65", ""]]
+["\x64", "\u6564", "\u6564", "\x64"]
+["\u6261\u6463\u7865\u7900\x00", "\u6261\u6463\u7865\u7900\x00", "\u6261\u6463\u7865\u7900\x00", "\u6261\u6463\u7865\u7900\x00"]
+4
+[nil, nil, nil, nil, nil, nil, nil, "\u6261\u6463\x65", "\u6261\u6463\x65"]
+[[nil, "\u6261\u6463\x65"], [nil, "\u6261\u6463\x65"], [nil, "\u6261\u6463\x65"], ["\u6261\u6463\x65", ""]]
+["\x65", "\x65", "\x65", ""]
+["IndexError: index 4 out of string (ASCII-8BIT)", "IndexError: index 4 out of string (ASCII-8BIT)", "RangeError: 4.. out of range (ASCII-8BIT)", "RangeError: 4...-1 out of range (ASCII-8BIT)"]
+UTF-32BE
+-3
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "a\u00E9"], [nil, "a\u00E9"], [nil, "a\u00E9"], ["", "a\u00E9"]]
+["\x00", "\x00\x00", "\x00\x00\xE9", "\x00\x00"]
+["IndexError: index -3 out of string (ASCII-8BIT)", "IndexError: index -3 out of string (ASCII-8BIT)", "RangeError: -3.. out of range (ASCII-8BIT)", "RangeError: -3...-1 out of range (ASCII-8BIT)"]
+-2
+["a", "", "a", "a\u00E9", "a\u00E9", "a\u00E9", "a", "a", ""]
+[["a", "\u00E9"], ["a\u00E9", ""], ["a\u00E9", ""], ["a", "\u00E9"]]
+["\x00", "\x00\xE9", "\x00\xE9", "\x00"]
+["xy\u00E9", "xy", "xy", "xy\u00E9"]
+-1
+["\u00E9", "", "\u00E9", "\u00E9", "\u00E9", "\u00E9", "", "a\u00E9", "a"]
+[["\u00E9", "a"], ["\u00E9", "a"], ["\u00E9", "a"], ["a\u00E9", ""]]
+["\xE9", "\xE9", "\xE9", ""]
+["axy", "axy", "axy", "axy\u00E9"]
+0
+["a", "", "a", "a\u00E9", "a\u00E9", "a\u00E9", "a", "a", ""]
+[["a", "\u00E9"], ["a\u00E9", ""], ["a\u00E9", ""], ["a", "\u00E9"]]
+["\x00", "\x00\x00", "a\u00E9", "a\x00\x00\x00"]
+["xy\u00E9", "xy", "xy", "xy\u00E9"]
+1
+["\u00E9", "", "\u00E9", "\u00E9", "\u00E9", "\u00E9", "", "a\u00E9", "a"]
+[["\u00E9", "a"], ["\u00E9", "a"], ["\u00E9", "a"], ["a\u00E9", ""]]
+["\x00", "\x00\x00", "\u6100\x00\x00\xE9", "\u6100\x00\x00"]
+["axy", "axy", "axy", "axy\u00E9"]
+2
+[nil, "", "", "", "", "", "", "a\u00E9", "a\u00E9"]
+[[nil, "a\u00E9"], ["", "a\u00E9"], ["", "a\u00E9"], ["a\u00E9", ""]]
+["\x00", "\x00\x61", "\x00\x61\x00\x00\x00\xE9", "\x00\x61\x00\x00\x00"]
+["a\u00E9xy", "a\u00E9xy", "a\u00E9xy", "a\u00E9xy"]
+3
+[nil, nil, nil, nil, nil, nil, nil, "a\u00E9", "a\u00E9"]
+[[nil, "a\u00E9"], [nil, "a\u00E9"], [nil, "a\u00E9"], ["a\u00E9", ""]]
+["\x61", "\x61\x00", "\x61\x00\x00\x00\xE9", "\x61\x00\x00\x00"]
+["IndexError: index 3 out of string (ASCII-8BIT)", "IndexError: index 3 out of string (ASCII-8BIT)", "RangeError: 3.. out of range (ASCII-8BIT)", "RangeError: 3...-1 out of range (ASCII-8BIT)"]
+cut UTF-32LE
+-3
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "\x61\x62\x63\x64\x65"], [nil, "\x61\x62\x63\x64\x65"], [nil, "\x61\x62\x63\x64\x65"], ["", "\x61\x62\x63\x64\x65"]]
+["\x63", "\x63\x64", "\x63\x64\x65", "\x63\x64"]
+["IndexError: index -3 out of string (ASCII-8BIT)", "IndexError: index -3 out of string (ASCII-8BIT)", "RangeError: -3.. out of range (ASCII-8BIT)", "RangeError: -3...-1 out of range (ASCII-8BIT)"]
+-2
+["\x61\x62\x63\x64", "", "\x61\x62\x63\x64", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64", "\x61\x62\x63\x64", ""]
+[["\x61\x62\x63\x64", "\x65"], ["\x61\x62\x63\x64\x65", ""], ["\x61\x62\x63\x64\x65", ""], ["\x61\x62\x63\x64", "\x65"]]
+["\x64", "\x64\x65", "\x64\x65", "\x64"]
+["xy\x65", "xy", "xy", "xy\x65"]
+-1
+["\x65", "", "\x65", "\x65", "\x65", "\x65", "", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64"]
+[["\x65", "\x61\x62\x63\x64"], ["\x65", "\x61\x62\x63\x64"], ["\x65", "\x61\x62\x63\x64"], ["\x61\x62\x63\x64\x65", ""]]
+["\x65", "\x65", "\x65", ""]
+["\x61\x62\x63\x64xy", "\x61\x62\x63\x64xy", "\x61\x62\x63\x64xy", "\x61\x62\x63\x64xy\x65"]
+0
+["\x61\x62\x63\x64", "", "\x61\x62\x63\x64", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64", "\x61\x62\x63\x64", ""]
+[["\x61\x62\x63\x64", "\x65"], ["\x61\x62\x63\x64\x65", ""], ["\x61\x62\x63\x64\x65", ""], ["\x61\x62\x63\x64", "\x65"]]
+["\x61", "\x61\x62", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64"]
+["xy\x65", "xy", "xy", "xy\x65"]
+1
+["\x65", "", "\x65", "\x65", "\x65", "\x65", "", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64"]
+[["\x65", "\x61\x62\x63\x64"], ["\x65", "\x61\x62\x63\x64"], ["\x65", "\x61\x62\x63\x64"], ["\x61\x62\x63\x64\x65", ""]]
+["\x62", "\x62\x63", "\x62\x63\x64\x65", "\x62\x63\x64"]
+["\x61\x62\x63\x64xy", "\x61\x62\x63\x64xy", "\x61\x62\x63\x64xy", "\x61\x62\x63\x64xy\x65"]
+2
+[nil, "", nil, nil, "", "", "", "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64\x65"]
+[[nil, "\x61\x62\x63\x64\x65"], [nil, "\x61\x62\x63\x64\x65"], ["", "\x61\x62\x63\x64\x65"], ["\x61\x62\x63\x64\x65", ""]]
+["\x63", "\x63\x64", "\x63\x64\x65", "\x63\x64"]
+["\x61\x62\x63\x64\u7865\u7900\x00", "\x61\x62\x63\x64\u7865\u7900\x00", "\x61\x62\x63\x64\u7865\u7900\x00", "\x61\x62\x63\x64\u7865\u7900\x00"]
+3
+[nil, nil, nil, nil, nil, nil, nil, "\x61\x62\x63\x64\x65", "\x61\x62\x63\x64\x65"]
+[[nil, "\x61\x62\x63\x64\x65"], [nil, "\x61\x62\x63\x64\x65"], [nil, "\x61\x62\x63\x64\x65"], ["\x61\x62\x63\x64\x65", ""]]
+["\x64", "\x64\x65", "\x64\x65", "\x64"]
+["IndexError: index 3 out of string (ASCII-8BIT)", "IndexError: index 3 out of string (ASCII-8BIT)", "RangeError: 3.. out of range (ASCII-8BIT)", "RangeError: 3...-1 out of range (ASCII-8BIT)"]
+EUC-JP
+-4
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, "a\x{8FABB1}\x{A4A2}"], [nil, "a\x{8FABB1}\x{A4A2}"], [nil, "a\x{8FABB1}\x{A4A2}"], ["", "a\x{8FABB1}\x{A4A2}"]]
+["\xAB", "\x{ABB1}", "\x{ABB1}\x{A4A2}", "\x{ABB1}\xA4"]
+["IndexError: index -4 out of string (ASCII-8BIT)", "IndexError: index -4 out of string (ASCII-8BIT)", "RangeError: -4.. out of range (ASCII-8BIT)", "RangeError: -4...-1 out of range (ASCII-8BIT)"]
+-3
+["a", "", "a", "a\x{8FABB1}", "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}", "a", ""]
+[["a", "\x{8FABB1}\x{A4A2}"], ["a\x{8FABB1}", "\x{A4A2}"], ["a\x{8FABB1}\x{A4A2}", ""], ["a", "\x{8FABB1}\x{A4A2}"]]
+["\xB1", "\x{B1A4}", "\x{B1A4}\xA2", "\x{B1A4}"]
+["xy\x{8FABB1}\x{A4A2}", "xy\x{A4A2}", "xy", "xy\x{A4A2}"]
+-2
+["\x{8FABB1}", "", "\x{8FABB1}", "\x{8FABB1}\x{A4A2}", "\x{8FABB1}\x{A4A2}", "\x{8FABB1}\x{A4A2}", "\x{8FABB1}", "a\x{8FABB1}", "a"]
+[["\x{8FABB1}", "a\x{A4A2}"], ["\x{8FABB1}\x{A4A2}", "a"], ["\x{8FABB1}\x{A4A2}", "a"], ["a\x{8FABB1}", "\x{A4A2}"]]
+["\xA4", "\x{A4A2}", "\x{A4A2}", "\xA4"]
+["axy\x{A4A2}", "axy", "axy", "axy\x{A4A2}"]
+-1
+["\x{A4A2}", "", "\x{A4A2}", "\x{A4A2}", "\x{A4A2}", "\x{A4A2}", "", "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}"]
+[["\x{A4A2}", "a\x{8FABB1}"], ["\x{A4A2}", "a\x{8FABB1}"], ["\x{A4A2}", "a\x{8FABB1}"], ["a\x{8FABB1}\x{A4A2}", ""]]
+["\xA2", "\xA2", "\xA2", ""]
+["a\x{8FABB1}xy", "a\x{8FABB1}xy", "a\x{8FABB1}xy", "a\x{8FABB1}xy\x{A4A2}"]
+0
+["a", "", "a", "a\x{8FABB1}", "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}", "a", ""]
+[["a", "\x{8FABB1}\x{A4A2}"], ["a\x{8FABB1}", "\x{A4A2}"], ["a\x{8FABB1}\x{A4A2}", ""], ["a", "\x{8FABB1}\x{A4A2}"]]
+["a", "a\x8F", "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}\xA4"]
+["xy\x{8FABB1}\x{A4A2}", "xy\x{A4A2}", "xy", "xy\x{A4A2}"]
+1
+["\x{8FABB1}", "", "\x{8FABB1}", "\x{8FABB1}\x{A4A2}", "\x{8FABB1}\x{A4A2}", "\x{8FABB1}\x{A4A2}", "\x{8FABB1}", "a\x{8FABB1}", "a"]
+[["\x{8FABB1}", "a\x{A4A2}"], ["\x{8FABB1}\x{A4A2}", "a"], ["\x{8FABB1}\x{A4A2}", "a"], ["a\x{8FABB1}", "\x{A4A2}"]]
+["\x8F", "\x8F\xAB", "\x{8FABB1}\x{A4A2}", "\x{8FABB1}\xA4"]
+["axy\x{A4A2}", "axy", "axy", "axy\x{A4A2}"]
+2
+["\x{A4A2}", "", "\x{A4A2}", "\x{A4A2}", "\x{A4A2}", "\x{A4A2}", "", "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}"]
+[["\x{A4A2}", "a\x{8FABB1}"], ["\x{A4A2}", "a\x{8FABB1}"], ["\x{A4A2}", "a\x{8FABB1}"], ["a\x{8FABB1}\x{A4A2}", ""]]
+["\xAB", "\x{ABB1}", "\x{ABB1}\x{A4A2}", "\x{ABB1}\xA4"]
+["a\x{8FABB1}xy", "a\x{8FABB1}xy", "a\x{8FABB1}xy", "a\x{8FABB1}xy\x{A4A2}"]
+3
+[nil, "", "", "", "", "", "", "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}\x{A4A2}"]
+[[nil, "a\x{8FABB1}\x{A4A2}"], ["", "a\x{8FABB1}\x{A4A2}"], ["", "a\x{8FABB1}\x{A4A2}"], ["a\x{8FABB1}\x{A4A2}", ""]]
+["\xB1", "\x{B1A4}", "\x{B1A4}\xA2", "\x{B1A4}"]
+["a\x{8FABB1}\x{A4A2}xy", "a\x{8FABB1}\x{A4A2}xy", "a\x{8FABB1}\x{A4A2}xy", "a\x{8FABB1}\x{A4A2}xy"]
+4
+[nil, nil, nil, nil, nil, nil, nil, "a\x{8FABB1}\x{A4A2}", "a\x{8FABB1}\x{A4A2}"]
+[[nil, "a\x{8FABB1}\x{A4A2}"], [nil, "a\x{8FABB1}\x{A4A2}"], [nil, "a\x{8FABB1}\x{A4A2}"], ["a\x{8FABB1}\x{A4A2}", ""]]
+["\xA4", "\x{A4A2}", "\x{A4A2}", "\xA4"]
+["IndexError: index 4 out of string (ASCII-8BIT)", "IndexError: index 4 out of string (ASCII-8BIT)", "RangeError: 4.. out of range (ASCII-8BIT)", "RangeError: 4...-1 out of range (ASCII-8BIT)"]
+empty
+-1
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, ""], [nil, ""], [nil, ""], ["", ""]]
+[nil, nil, nil, nil]
+["IndexError: index -1 out of string (ASCII-8BIT)", "IndexError: index -1 out of string (ASCII-8BIT)", "RangeError: -1.. out of range (ASCII-8BIT)", "RangeError: -1...-1 out of range (ASCII-8BIT)"]
+0
+[nil, "", "", "", "", "", "", "", ""]
+[[nil, ""], ["", ""], ["", ""], ["", ""]]
+[nil, "", "", ""]
+["xy", "xy", "xy", "xy"]
+1
+[nil, nil, nil, nil, nil, nil, nil, "", ""]
+[[nil, ""], [nil, ""], [nil, ""], ["", ""]]
+[nil, nil, nil, nil]
+["IndexError: index 1 out of string (ASCII-8BIT)", "IndexError: index 1 out of string (ASCII-8BIT)", "RangeError: 1.. out of range (ASCII-8BIT)", "RangeError: 1...-1 out of range (ASCII-8BIT)"]
+a part of the text
+"é"
+nil
+"Encoding::CompatibilityError: incompatible character encodings: UTF-8 and BINARY (ASCII-8BIT) (ASCII-8BIT)"
+""
+"Encoding::CompatibilityError: incompatible character encodings: UTF-8 and UTF-16LE (ASCII-8BIT)"
+"aéxyzc"
+"IndexError: string not matched (ASCII-8BIT)"
+"Encoding::CompatibilityError: incompatible character encodings: UTF-8 and UTF-16LE (ASCII-8BIT)"
+["é", "ab", nil]
+large and odd indexes
+4611686018427387904
+[[nil, nil, nil, "IndexError: index 4611686018427387904 out of string (ASCII-8BIT)", "ébc", nil], [nil, nil, nil, "IndexError: index 4611686018427387904 out of string (ASCII-8BIT)", "bcd", nil]]
+18446744073709551616
+[["RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)"], ["RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)"]]
+-4611686018427387904
+[[nil, nil, nil, "IndexError: index -4611686018427387904 out of string (ASCII-8BIT)", nil, nil], [nil, nil, nil, "IndexError: index -4611686018427387904 out of string (ASCII-8BIT)", nil, nil]]
+1..4611686018427387904
+[["ébc", "ébc", "ébc", "aQ", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["bcd", "bcd", "bcd", "aQ", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+1..1180591620717411303424
+[["RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "RangeError: bignum too big to convert into 'long' (ASCII-8BIT)", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+-4611686018427387904..2
+[[nil, nil, nil, "RangeError: -4611686018427387904..2 out of range (ASCII-8BIT)", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], [nil, nil, nil, "RangeError: -4611686018427387904..2 out of range (ASCII-8BIT)", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+1..-4611686018427387904
+[["", "", "", "aQébc", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["", "", "", "aQbcd", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+1...-9223372036854775808
+[["", "", "", "aQébc", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["", "", "", "aQbcd", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+9223372036854775807..9223372036854775807
+[[nil, nil, nil, "RangeError: 9223372036854775807..9223372036854775807 out of range (ASCII-8BIT)", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], [nil, nil, nil, "RangeError: 9223372036854775807..9223372036854775807 out of range (ASCII-8BIT)", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+nil
+[["TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)"], ["TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)", "TypeError: no implicit conversion of nil into Integer (UTF-8)"]]
+nil..nil
+[["aébc", "aébc", "aébc", "Q", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["abcd", "abcd", "abcd", "Q", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+1..
+[["ébc", "ébc", "ébc", "aQ", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["bcd", "bcd", "bcd", "aQ", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+..1
+[["aé", "a\xC3", "aé", "Qbc", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["ab", "ab", "ab", "Qcd", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+1.9
+[["é", "\xC3", "é", "aQbc", "é", "é"], ["b", "b", "b", "aQcd", "b", "b"]]
+1.5..2.5
+[["éb", "é", "éb", "aQc", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["bc", "bc", "bc", "aQd", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+"1".."2"
+[["TypeError: no implicit conversion of String into Integer (UTF-8)", "TypeError: no implicit conversion of String into Integer (UTF-8)", "TypeError: no implicit conversion of String into Integer (UTF-8)", "TypeError: no implicit conversion of String into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"], ["TypeError: no implicit conversion of String into Integer (UTF-8)", "TypeError: no implicit conversion of String into Integer (UTF-8)", "TypeError: no implicit conversion of String into Integer (UTF-8)", "TypeError: no implicit conversion of String into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)", "TypeError: no implicit conversion of Range into Integer (UTF-8)"]]
+Object
+[["TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)"], ["TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)", "TypeError: no implicit conversion of Class into Integer (UTF-8)"]]
+:a
+[["TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)"], ["TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)", "TypeError: no implicit conversion of Symbol into Integer (UTF-8)"]]
+a copy has class String
+[String, String, String, String, String, String, String]
+a to_int that changes the text
+[:append, 0, ["abcdef", "abcdefZZZ"], ["abcdef", "ZZZ"], ["abcdef", "abcdefZZZ"]]
+"q"
+"qZZZ"
+[:append, 3, ["def", "abcdefZZZ"], ["def", "abcZZZ"], ["def", "abcdefZZZ"]]
+"q"
+"abcqZZZ"
+[:clear, 0, ["", ""], ["", ""], ["", ""]]
+"q"
+"q"
+[:clear, 3, [nil, ""], [nil, ""], [nil, ""]]
+"IndexError: index 3 out of string (ASCII-8BIT)"
+""
+[:freeze, 0, ["abcdef", "abcdef"], ["FrozenError: can't modify frozen String: \"abcdef\" (ASCII-8BIT)", "abcdef"], ["abcdef", "abcdef"]]
+"FrozenError: can't modify frozen String: \"abcdef\" (ASCII-8BIT)"
+"abcdef"
+[:freeze, 3, ["def", "abcdef"], ["FrozenError: can't modify frozen String: \"abcdef\" (ASCII-8BIT)", "abcdef"], ["def", "abcdef"]]
+"FrozenError: can't modify frozen String: \"abcdef\" (ASCII-8BIT)"
+"abcdef"
+both ends convert, the first one first
+low high low high low high low high low high [nil, nil, nil, "RangeError: <low>..<high> out of range (ASCII-8BIT)", "abcdef", nil]
+low high low high low high low high low high [nil, nil, nil, "RangeError: <low>..<high> out of range (ASCII-8BIT)", "abcdef", nil]
+low high low high low high low high low high ["bc", "bc", "bc", "x", "axdef", [2, 3]]
+arguments
+"ArgumentError: wrong number of arguments (given 0, expected 1..2) (ASCII-8BIT)"
+"ArgumentError: wrong number of arguments (given 3, expected 1..2) (ASCII-8BIT)"
+"ArgumentError: wrong number of arguments (given 0, expected 1..2) (ASCII-8BIT)"
+"TypeError: no implicit conversion of Range into Integer (UTF-8)"
+"TypeError: no implicit conversion of Range into Integer (UTF-8)"
+"TypeError: no implicit conversion of nil into Integer (UTF-8)"
+"TypeError: no implicit conversion of nil into Integer (UTF-8)"
+"FrozenError: can't modify frozen String: \"abc\" (ASCII-8BIT)"
+"TypeError: no implicit conversion of nil into Integer (UTF-8)"
+"FrozenError: can't modify frozen String: \"abc\" (ASCII-8BIT)"

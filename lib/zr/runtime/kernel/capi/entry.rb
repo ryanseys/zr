@@ -193,7 +193,7 @@ module Zr::Kern
     zr_capi_set(Machine.global(:rb_cBinding), zr_core_class(Machine.id(:Binding)))
     zr_capi_set(Machine.global(:rb_cDir), zr_core_class(Machine.id(:Dir)))
     zr_capi_set(Machine.global(:rb_cEnumerator), zr_core_class(Machine.id(:Enumerator)))
-    zr_capi_set(Machine.global(:rb_cMatch), zr_core_class(Machine.id(:MatchData)))
+    zr_capi_set(Machine.global(:rb_cMatch), zr_global(G_MATCH_DATA))
     zr_capi_set(Machine.global(:rb_cRactor), zr_core_class(Machine.id(:Ractor)))
     zr_capi_set(Machine.global(:rb_cRefinement), zr_core_class(Machine.id(:Refinement)))
     zr_capi_set(Machine.global(:rb_cSet), zr_core_class(Machine.id(:Set)))

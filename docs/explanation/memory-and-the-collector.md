@@ -187,7 +187,8 @@ memory" and end the program. zr raises the error for both where it can:
   collection keeps 16 MiB back that no code uses (`zr_memory_keep` in
   `lib/zr/runtime/kernel/heap.rb`). An allocation that finds nothing else
   takes it, and the next safe point raises the error if a major
-  collection cannot replace it.
+  collection cannot replace it. When nothing is kept back, an allocation
+  runs a major collection before it ends the program.
 
 If the program needs more than this before its next safe point, it ends
 as with CRuby.

@@ -617,10 +617,11 @@ module Zr::Kern
   # `&:name`: a Proc that sends `name` to its first argument, as a call
   # with a receiver and as public_send, so it calls neither a private nor
   # a protected method (the public call of rb_sym_proc_call). The block
-  # function reads the Symbol from the self of the Proc. A Proc made where refinements are active keeps their list in
-  # its cref. Its send looks up the name under them wherever the Proc is
-  # called, as ruby's refined Symbol#to_proc does. A Proc that the core
-  # library wrote keeps the mode of the core's send there.
+  # function reads the Symbol from the self of the Proc. A Proc made where
+  # refinements are active keeps their list in its cref. Its send looks up
+  # the name under them wherever the Proc is called, as ruby's refined
+  # Symbol#to_proc does. A Proc that the core library wrote keeps the mode
+  # of the core's send there.
   #: (value, word, ptr, value) -> value
   def zr_symbol_block(p, argc, argv, blk)
     if argc == 0
@@ -1232,12 +1233,7 @@ module Zr::Kern
     converted = zr_convert_call(v, Machine.id(:to_proc), slot)
     return converted if converted == QUNDEF
     if converted == QFALSE
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-      zr_buf_class_of(b, v)
-      zr_buf_push(b, Machine.bytes(" into Proc"), 10)
-      return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+      return zr_raise_no_conversion(v, Machine.bytes("Proc"), 4)
     end
     pr = Machine.value(Machine.load64(slot, 0))
     if zr_cell_p(pr, T_PROC)
@@ -1270,6 +1266,13 @@ module Zr::Kern
     Task[zr_task()].kw = kw
     Block.call(RProc[blk].fn, blk, argc, argv, Machine.value(QNIL))
   end
+
+  # The block of the core method that calls the kernel, or nil.
+  #: () -> value
+  def zr_given_block
+    Frame[Task[zr_task()].top].blk
+  end
+  inline :zr_given_block
 
   #: (value, value) -> value
   def zr_yield1(blk, v)

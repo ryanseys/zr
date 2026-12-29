@@ -152,31 +152,33 @@ module Zr::Kern
   end
 
   # stack_double: doubles the stack size. The first time, it copies out of
-  # the arena. After that, it copies out of the smaller heap block and
-  # frees it. This does the work of realloc, because a wasm module's
-  # allocator has no realloc.
-  #: (ptr) -> void
+  # the arena. After that, the heap block grows. Returns false, and changes
+  # nothing, when memory has no room.
+  #: (ptr) -> bool
   def zr_onig_stack_double(m)
     base = OnigMatch[m].stk_base
-    n = Machine.word((OnigMatch[m].stk_end - base) / OnigStk.size)
-    x = Libc.malloc(OnigStk.size * n * 2)
-    Libc.abort() if x == 0
-    Libc.memmove(x, base, n * OnigStk.size)
+    used = OnigMatch[m].stk - base
+    bytes = Machine.word(OnigMatch[m].stk_end - base)
     if base != OnigMatch[m].stk_alloc || OnigMatch[m].stack_p != 0
-      Libc.free(base)
+      x = Libc.realloc(base, bytes * 2)
+      return false if x == 0
+    else
+      x = Libc.malloc(bytes * 2)
+      return false if x == 0
+      Libc.memmove(x, base, bytes)
     end
-    n = n * 2
-    OnigMatch[m].stk = x + (OnigMatch[m].stk - base)
+    OnigMatch[m].stk = x + used
     OnigMatch[m].stk_base = x
-    OnigMatch[m].stk_end = x + (n * OnigStk.size)
+    OnigMatch[m].stk_end = x + (bytes * 2)
+    true
   end
 
-  # STACK_ENSURE(1).
-  #: (ptr) -> void
+  # STACK_ENSURE(1): whether the stack has room for one entry more. The
+  # functions that push an entry return ONIG_OP_NEXT, or ONIGERR_MEMORY when
+  # it has none, which ends the match.
+  #: (ptr) -> bool
   def zr_onig_stack_ensure(m)
-    if OnigMatch[m].stk_end - OnigMatch[m].stk < OnigStk.size
-      zr_onig_stack_double(m)
-    end
+    OnigMatch[m].stk_end - OnigMatch[m].stk >= OnigStk.size || zr_onig_stack_double(m)
   end
   # Each push of the match loop runs these, so they are in its code.
   inline :zr_onig_stack_ensure
@@ -200,9 +202,9 @@ module Zr::Kern
   inline :zr_onig_inherit_null_check
 
   # STACK_PUSH: a state entry (ALT, POS, POS_NOT, LOOK_BEHIND_NOT).
-  #: (ptr, word, ptr, ptr, ptr, ptr) -> void
+  #: (ptr, word, ptr, ptr, ptr, ptr) -> word
   def zr_onig_push(m, type, pat, s, sprev, keep)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = type
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
@@ -211,24 +213,26 @@ module Zr::Kern
     OnigStk[stk].c = Machine.word(sprev)
     OnigStk[stk].d = Machine.word(keep)
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   inline :zr_onig_push
 
   # STACK_PUSH_TYPE: a marker entry (STOP_BT, ABSENT, RETURN).
-  #: (ptr, word) -> void
+  #: (ptr, word) -> word
   def zr_onig_push_type(m, type)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = type
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_REPEAT.
-  #: (ptr, word, ptr) -> void
+  #: (ptr, word, ptr) -> word
   def zr_onig_push_repeat(m, id, pat)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_REPEAT
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
@@ -236,23 +240,25 @@ module Zr::Kern
     OnigStk[stk].b = Machine.word(pat)
     OnigStk[stk].a = 0
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_REPEAT_INC.
-  #: (ptr, word) -> void
+  #: (ptr, word) -> word
   def zr_onig_push_repeat_inc(m, sindex)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_REPEAT_INC
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
     OnigStk[stk].a = sindex
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_MEM_START.
-  #: (ptr, word, ptr) -> void
+  #: (ptr, word, ptr) -> word
   def zr_onig_push_mem_start(m, mnum, s)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_MEM_START
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
@@ -263,12 +269,13 @@ module Zr::Kern
     zr_onig_set_mem_start(m, mnum, zr_onig_stk_index(m, stk))
     zr_onig_set_mem_end(m, mnum, ONIG_INVALID_STACK_INDEX)
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_MEM_END.
-  #: (ptr, word, ptr) -> void
+  #: (ptr, word, ptr) -> word
   def zr_onig_push_mem_end(m, mnum, s)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_MEM_END
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
@@ -278,63 +285,69 @@ module Zr::Kern
     OnigStk[stk].d = zr_onig_mem_end(m, mnum)
     zr_onig_set_mem_end(m, mnum, zr_onig_stk_index(m, stk))
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_MEM_END_MARK.
-  #: (ptr, word) -> void
+  #: (ptr, word) -> word
   def zr_onig_push_mem_end_mark(m, mnum)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_MEM_END_MARK
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
     OnigStk[stk].a = mnum
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_NULL_CHECK_START: its null_check is its own index.
-  #: (ptr, word, ptr) -> void
+  #: (ptr, word, ptr) -> word
   def zr_onig_push_null_check_start(m, cnum, s)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_NULL_CHECK_START
     OnigStk[stk].null_check = zr_onig_stk_index(m, stk)
     OnigStk[stk].a = cnum
     OnigStk[stk].b = Machine.word(s)
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_NULL_CHECK_END.
-  #: (ptr, word) -> void
+  #: (ptr, word) -> word
   def zr_onig_push_null_check_end(m, cnum)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_NULL_CHECK_END
     OnigStk[stk].null_check = zr_onig_stk_index(m, stk)
     OnigStk[stk].a = cnum
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_CALL_FRAME.
-  #: (ptr, ptr) -> void
+  #: (ptr, ptr) -> word
   def zr_onig_push_call_frame(m, pat)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_CALL_FRAME
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
     OnigStk[stk].a = Machine.word(pat)
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # STACK_PUSH_ABSENT_POS.
-  #: (ptr, ptr, ptr) -> void
+  #: (ptr, ptr, ptr) -> word
   def zr_onig_push_absent_pos(m, start, e)
-    zr_onig_stack_ensure(m)
+    return ONIGERR_MEMORY if !zr_onig_stack_ensure(m)
     stk = OnigMatch[m].stk
     OnigStk[stk].type = STK_ABSENT_POS
     OnigStk[stk].null_check = zr_onig_inherit_null_check(m, stk)
     OnigStk[stk].a = Machine.word(start)
     OnigStk[stk].b = Machine.word(e)
     OnigMatch[m].stk = stk + OnigStk.size
+    ONIG_OP_NEXT
   end
 
   # Restores the group positions when the stack pops a MEM_START or

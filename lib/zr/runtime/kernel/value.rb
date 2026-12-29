@@ -365,8 +365,13 @@ module Zr::Kern
   # words, which can overlap.
   #: (ptr, ptr, word) -> void
   def zr_copy_bytes(to, from, n)
-    if n > 16
+    if n > 32
       zr_memcpy(to, from, n)
+    elsif n > 16
+      Machine.store64(to, 0, Machine.load64(from, 0))
+      Machine.store64(to, 8, Machine.load64(from, 8))
+      Machine.store64(to + (n - 16), 0, Machine.load64(from + (n - 16), 0))
+      Machine.store64(to + (n - 16), 8, Machine.load64(from + (n - 16), 8))
     elsif n >= 8
       Machine.store64(to, 0, Machine.load64(from, 0))
       Machine.store64(to + (n - 8), 0, Machine.load64(from + (n - 8), 0))

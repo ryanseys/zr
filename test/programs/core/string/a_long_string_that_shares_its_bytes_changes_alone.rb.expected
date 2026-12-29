@@ -1,0 +1,76 @@
+setbyte: 885:UTF-8:true:84762 877:UTF-8:true:84039 884:UTF-8:true:84499 876:UTF-8:true:83776
+setbyte_end: 885:UTF-8:true:84853 877:UTF-8:true:84061 884:UTF-8:true:84590 876:UTF-8:true:83798
+index_set: 886:UTF-8:true:84861 878:UTF-8:true:84074 885:UTF-8:true:84598 877:UTF-8:true:83811
+range_set: 7:UTF-8:true:475 7:UTF-8:true:482
+text_set: 881:UTF-8:true:84313 873:UTF-8:true:83521 880:UTF-8:true:84050 872:UTF-8:true:83258
+pattern_set: 885:UTF-8:true:84766 877:UTF-8:true:83974 884:UTF-8:true:84503 876:UTF-8:true:83711
+append: 889:UTF-8:true:85233 881:UTF-8:true:84441 888:UTF-8:true:84970 880:UTF-8:true:84178
+append_code: 886:UTF-8:true:84895 878:UTF-8:true:84103 885:UTF-8:true:84632 877:UTF-8:true:83840
+append_self: 1770:UTF-8:true:169596 1754:UTF-8:true:168012 1768:UTF-8:true:169070 1752:UTF-8:true:167486
+append_bytes: 888:UTF-8:false:85417 880:UTF-8:false:84625 887:UTF-8:false:85154 879:UTF-8:false:84362
+concat: 1772:UTF-8:true:169791 1756:UTF-8:true:168207 1770:UTF-8:true:169265 1754:UTF-8:true:167681
+prepend: 887:UTF-8:true:84993 879:UTF-8:true:84201 886:UTF-8:true:84730 878:UTF-8:true:83938
+insert: 888:UTF-8:true:85092 880:UTF-8:true:84300 887:UTF-8:true:84829 879:UTF-8:true:84037
+insert_end: 888:UTF-8:true:85092 880:UTF-8:true:84300 887:UTF-8:true:84829 879:UTF-8:true:84037
+replace: 5:UTF-8:true:560
+replace_long: 884:UTF-8:true:84535
+replace_self: 885:UTF-8:true:84798 877:UTF-8:true:84006 884:UTF-8:true:84535 876:UTF-8:true:83743
+clear: 0:UTF-8:true:0
+slice_first: 884:UTF-8:true:84690 876:UTF-8:true:83891 883:UTF-8:true:84427 875:UTF-8:true:83628
+slice_front: 585:UTF-8:true:55673 577:UTF-8:true:54881 584:UTF-8:true:55410 576:UTF-8:true:54618
+slice_middle: 869:UTF-8:true:83269 861:UTF-8:true:82406 868:UTF-8:true:83006 860:UTF-8:true:82143
+slice_end: 585:UTF-8:true:56647 577:UTF-8:true:55855 584:UTF-8:true:56384 576:UTF-8:true:55592
+slice_pattern: 880:UTF-8:true:84240 872:UTF-8:true:83448 879:UTF-8:true:83977 871:UTF-8:true:83185
+sub: 881:UTF-8:true:84313 873:UTF-8:true:83521 880:UTF-8:true:84050 872:UTF-8:true:83258
+sub_block: 884:UTF-8:true:84661 876:UTF-8:true:83869 883:UTF-8:true:84398 875:UTF-8:true:83606
+gsub: 885:UTF-8:true:77238 877:UTF-8:true:76509 884:UTF-8:true:76975 876:UTF-8:true:76246
+gsub_longer: 1125:UTF-8:true:99438 1115:UTF-8:true:98524 1124:UTF-8:true:99175 1114:UTF-8:true:98261
+tr: 885:UTF-8:true:88958 877:UTF-8:true:88114 884:UTF-8:true:88708 876:UTF-8:true:87864
+tr_s: 325:UTF-8:true:24758 323:UTF-8:true:24606 324:UTF-8:true:24514 322:UTF-8:true:24362
+squeeze: 884:UTF-8:true:84766 876:UTF-8:true:83974 883:UTF-8:true:84503 875:UTF-8:true:83711
+delete: 605:UTF-8:true:54358 600:UTF-8:true:53883 603:UTF-8:true:53994 598:UTF-8:true:53519
+upcase: 885:UTF-8:true:61726 877:UTF-8:true:61158 884:UTF-8:true:61463 876:UTF-8:true:60895
+swapcase: 885:UTF-8:true:61726 877:UTF-8:true:61158 884:UTF-8:true:61463 876:UTF-8:true:60895
+capitalize: 885:UTF-8:true:84766 877:UTF-8:true:83974 884:UTF-8:true:84503 876:UTF-8:true:83711
+downcase: 885:UTF-8:true:84798 877:UTF-8:true:84006 884:UTF-8:true:84535 876:UTF-8:true:83743
+reverse: 885:UTF-8:true:84798 877:UTF-8:true:84006 884:UTF-8:true:84535 876:UTF-8:true:83743
+succ: 885:UTF-8:true:84799 877:UTF-8:true:84007 884:UTF-8:true:84536 876:UTF-8:true:83744
+strip: 882:UTF-8:true:84724 874:UTF-8:true:83932 881:UTF-8:true:84461 873:UTF-8:true:83669
+lstrip: 885:UTF-8:true:84798 877:UTF-8:true:84006 884:UTF-8:true:84535 876:UTF-8:true:83743
+rstrip: 882:UTF-8:true:84724 874:UTF-8:true:83932 881:UTF-8:true:84461 873:UTF-8:true:83669
+chomp: 884:UTF-8:true:84788 876:UTF-8:true:83996 883:UTF-8:true:84525 875:UTF-8:true:83733
+chomp_text: 881:UTF-8:true:84608 873:UTF-8:true:83816 880:UTF-8:true:84345 872:UTF-8:true:83553
+chop: 884:UTF-8:true:84788 876:UTF-8:true:83996 883:UTF-8:true:84525 875:UTF-8:true:83733
+delete_prefix: 880:UTF-8:true:84255 877:UTF-8:true:84006 879:UTF-8:true:83992 876:UTF-8:true:83743
+delete_suffix: 879:UTF-8:true:84388 871:UTF-8:true:83596 878:UTF-8:true:84125 870:UTF-8:true:83333
+bytesplice: 890:UTF-8:true:85531 882:UTF-8:true:84721 889:UTF-8:true:85268 881:UTF-8:true:84458
+bytesplice_same: 885:UTF-8:true:84638 877:UTF-8:true:83908 884:UTF-8:true:84375 876:UTF-8:true:83645
+force_encoding: 885:ASCII-:true:84798 877:ASCII-:true:84006 884:ASCII-:true:84535 876:ASCII-:true:83743
+encode: 1768:UTF-16:true:84667 1752:UTF-16:true:83875 1768:UTF-16:true:84535 1752:UTF-16:true:83743
+scrub: 888:UTF-8:true:85417 880:UTF-8:true:84625 887:UTF-8:true:85154 879:UTF-8:true:84362
+unicode_normalize: 886:UTF-8:true:84868 878:UTF-8:true:84076 884:UTF-8:true:84535 876:UTF-8:true:83743
+pack_buffer: 403:UTF-8:true:39173 403:UTF-8:true:39112
+pack_append: 888:UTF-8:true:85092 880:UTF-8:true:84300 887:UTF-8:true:84829 879:UTF-8:true:84037
+pack_nothing: 885:US-ASC:false:84798 877:US-ASC:false:84006 884:US-ASC:true:84535 876:US-ASC:true:83743
+pack_shorter: 11:UTF-8:true:1089 11:UTF-8:true:1013
+read: 200:UTF-8:true:19203
+read_long: 2000:UTF-8:true:192140
+read_nothing: 0:UTF-8:true:0
+read_all: 3:UTF-8:true:294
+stream: 885:UTF-8:true:84656 877:UTF-8:true:83883 884:UTF-8:true:84393 876:UTF-8:true:83620
+truncate: 250:UTF-8:true:24324 250:UTF-8:true:24248
+buffer: 885:UTF-8:true:84695 877:UTF-8:true:83978 884:UTF-8:true:84432 876:UTF-8:true:83715
+initialize_copy: 320:UTF-8:true:35440
+initialize_new: 240:UTF-8:true:26400
+freeze: 885:UTF-8:true:84798 877:UTF-8:true:84006 884:UTF-8:true:84535 876:UTF-8:true:83743
+ivar: 885:UTF-8:true:84798 877:UTF-8:true:84006 884:UTF-8:true:84535 876:UTF-8:true:83743
+extend: 885:UTF-8:true:84798 877:UTF-8:true:84006 884:UTF-8:true:84535 876:UTF-8:true:83743
+3240
+"\n"
+true
+Text
+String
+false
+Text
+Text
+[[String, #<Encoding:UTF-8>, true, true, false], [String, #<Encoding:UTF-8>, false, true, false], [String, #<Encoding:BINARY (ASCII-8BIT)>, true, true, false], [String, #<Encoding:UTF-16LE>, true, true, false]]

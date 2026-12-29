@@ -816,6 +816,17 @@ module Zr::Kern
     e == 0 ? Machine.value(QNIL) : zr_hash_remove(recv, e)
   end
 
+  # Takes `key` out of `h`, a frozen one too, as rb_get_kwargs takes an option
+  # out. Returns its value, or nil.
+  #: (value, value) -> value
+  def zr_hash_take_m(h, key)
+    e = zr_hash_entry(h, key)
+    if e == HASH_RAISED
+      return Machine.value(QUNDEF)
+    end
+    e == 0 ? Machine.value(QNIL) : zr_hash_remove(h, e)
+  end
+
   # Removes the live entry `e` of `h` and returns its value.
   #: (value, ptr) -> value
   def zr_hash_remove(h, e)
@@ -1242,7 +1253,7 @@ module Zr::Kern
   # The block is that of the frame on top, `Hash#initialize`'s own.
   #: (value, value, value, value) -> value
   def zr_hash_init(recv, capacity, unset, ifnone)
-    blk = Frame[Task[zr_task()].top].blk
+    blk = zr_given_block()
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
@@ -1640,12 +1651,7 @@ module Zr::Kern
       end
       return zr_raise_gives(other, Machine.bytes("Hash"), 4, Machine.bytes("#to_hash gives "), 15, converted)
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-    zr_buf_cname(b, other)
-    zr_buf_push(b, Machine.bytes(" into Hash"), 10)
-    zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8))
+    zr_raise_no_conversion(other, Machine.bytes("Hash"), 4)
   end
 
   # A call's keywords of a `**value` alone, which the call lends

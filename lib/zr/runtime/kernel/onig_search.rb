@@ -34,20 +34,19 @@ module Zr::Kern
   # after it tells the two apart by the address.
   SCRATCH_ROW = 24
 
+  # Returns 0 when memory has no room for the buffer.
   #: (word, word) -> ptr
   def zr_onig_scratch(row, bytes)
     s = Machine.static(:onig_scratch, SCRATCH_ROW * 2) + (row * SCRATCH_ROW)
     if Machine.load64(s, 16) != 0
-      p = Libc.malloc(bytes)
-      Libc.abort() if p == 0
-      return p
+      return Libc.malloc(bytes)
     end
     if Machine.load64(s, 8) < bytes
+      p = Libc.malloc(bytes)
+      return p if p == 0
       if Machine.load64(s, 0) != 0
         Libc.free(Machine.ptr(Machine.load64(s, 0)))
       end
-      p = Libc.malloc(bytes)
-      Libc.abort() if p == 0
       Machine.store64(s, 0, Machine.word(p))
       Machine.store64(s, 8, bytes)
     end
@@ -69,8 +68,8 @@ module Zr::Kern
   # writes `region` (a word array of 2 * (num_mem + 1), or 0), with a time
   # `limit` in nanoseconds (0 for no limit). This is MATCH_ARG_INIT plus
   # the arena of STACK_INIT: the index words and the first stack, in one
-  # malloc.
-  #: (ptr, ptr, ptr, ptr, ptr, word) -> void
+  # malloc. False when memory has no room for the arena.
+  #: (ptr, ptr, ptr, ptr, ptr, word) -> bool
   def zr_onig_msa_init(m, prog, str, text_end, region, limit)
     OnigMatch[m].prog = prog
     OnigMatch[m].code = prog + OnigProg[prog].code_off
@@ -103,25 +102,51 @@ module Zr::Kern
     # ADD_NUMMEM: group 0 also has a slot, for \g<0>.
     words = num_repeat + ((num_mem + 1) * 2)
     arena = zr_onig_scratch(1, (words * 8) + (ONIG_INIT_MATCH_STACK_SIZE * OnigStk.size))
+    return false if arena == 0
     OnigMatch[m].repeat_stk = arena
     OnigMatch[m].mem_start_stk = arena + (num_repeat * 8)
     OnigMatch[m].mem_end_stk = arena + (num_repeat * 8) + ((num_mem + 1) * 8)
     OnigMatch[m].stk_alloc = arena + (words * 8)
+    true
   end
 
-  # MATCH_ARG_FREE (with the match cache's entries and bits) and the
-  # arena.
-  #: (ptr) -> void
-  def zr_onig_msa_free(m)
-    if OnigMatch[m].stack_p != 0
-      Libc.free(OnigMatch[m].stack_p)
+  # Makes the match state ready for another search of the same text, which
+  # writes `region`. The arena, and a stack that grew, stay.
+  #: (ptr, ptr) -> void
+  def zr_onig_msa_again(m, region)
+    OnigMatch[m].region = region
+    OnigMatch[m].counter = 0
+    OnigMatch[m].end_time = 0
+    OnigMatch[m].best_len = ONIG_MISMATCH
+    OnigMatch[m].num_fails = 0
+    if OnigMatch[m].match_cache_status != ONIG_MATCH_CACHE_STATUS_UNINIT
+      zr_onig_match_cache_free(m)
+      OnigMatch[m].match_cache_status = ONIG_MATCH_CACHE_STATUS_UNINIT
+      OnigMatch[m].num_cache_opcodes = ONIG_NUM_CACHE_OPCODES_UNINIT
+      OnigMatch[m].cache_opcodes = Machine.ptr(0)
+      OnigMatch[m].num_cache_points = 0
+      OnigMatch[m].match_cache_buf = Machine.ptr(0)
     end
+  end
+
+  # The match cache's entries and bits.
+  #: (ptr) -> void
+  def zr_onig_match_cache_free(m)
     if OnigMatch[m].cache_opcodes != 0
       Libc.free(OnigMatch[m].cache_opcodes)
     end
     if OnigMatch[m].match_cache_buf != 0
       Libc.free(OnigMatch[m].match_cache_buf)
     end
+  end
+
+  # MATCH_ARG_FREE and the arena.
+  #: (ptr) -> void
+  def zr_onig_msa_free(m)
+    if OnigMatch[m].stack_p != 0
+      Libc.free(OnigMatch[m].stack_p)
+    end
+    zr_onig_match_cache_free(m)
     zr_onig_scratch_free(1, OnigMatch[m].repeat_stk)
   end
 
@@ -821,11 +846,12 @@ module Zr::Kern
   # It searches from start toward range (forward when range > start, and
   # backward if not). `region` is a word array of 2 * (num_mem + 1), or 0.
   # `limit` is in nanoseconds (0 for no limit). Returns ONIG_MISMATCH for
-  # no match, and ONIGERR_TIMEOUT when the time limit is exceeded.
+  # no match, ONIGERR_TIMEOUT when the time limit is exceeded, and
+  # ONIGERR_MEMORY when memory has no room for its stack.
   #: (ptr, ptr, ptr, ptr, ptr, ptr, word) -> word
   def zr_onig_search(prog, str, text_end, start, range, region, limit)
     m = Machine.slot(OnigMatch.size)
-    zr_onig_msa_init(m, prog, str, text_end, region, limit)
+    return ONIGERR_MEMORY if !zr_onig_msa_init(m, prog, str, text_end, region, limit)
     r = zr_onig_search_gpos(m, start, start, range)
     zr_onig_msa_free(m)
     r
@@ -836,7 +862,7 @@ module Zr::Kern
   #: (ptr, ptr, ptr, ptr, ptr, word) -> word
   def zr_onig_match(prog, str, text_end, at, region, limit)
     m = Machine.slot(OnigMatch.size)
-    zr_onig_msa_init(m, prog, str, text_end, region, limit)
+    return ONIGERR_MEMORY if !zr_onig_msa_init(m, prog, str, text_end, region, limit)
     if region != 0
       zr_onig_region_clear(region, OnigProg[prog].num_mem)
     end

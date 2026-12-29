@@ -52,8 +52,14 @@ module Zr
         def global(name, size = 8) = static(:"global #{name}", size)
         #: (Integer size) -> Integer
         def slot(size) = @host.slot(size)
+        # Each word is 0 at first, as in a binary.
         #: (Integer count) -> Integer
-        def roots(count) = @host.slot(8 * count)
+        def roots(count)
+          words = @host.slot(8 * count)
+          count.times { |i| STORE64.call(words + (8 * i), 0) }
+          words
+        end
+
         #: (Symbol name) -> Integer
         def addr(name) = @addrs[name] ||= @host.addr(name.to_s)
 

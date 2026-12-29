@@ -546,19 +546,20 @@ module Zr::Kern
     while s < e
       OnigMatch[m].s = s
       r = zr_onig_check_match_cache(m, pbegin)
+      return r if r < 0
       return ONIG_OP_FAIL if r == 1
       if r == 2
         OnigMatch[m].sprev = sprev
         return ONIG_OP_NEXT
       end
-      if peek
-        if Machine.load8(p, 0) == Machine.load8(s, 0)
-          zr_onig_push(m, STK_ALT, p + 1, s, sprev, pkeep)
-        else
-          OnigMatch[m].num_fails = OnigMatch[m].num_fails + 1
-        end
+      if !peek
+        r = zr_onig_push(m, STK_ALT, p, s, sprev, pkeep)
+        return r if r != ONIG_OP_NEXT
+      elsif Machine.load8(p, 0) == Machine.load8(s, 0)
+        r = zr_onig_push(m, STK_ALT, p + 1, s, sprev, pkeep)
+        return r if r != ONIG_OP_NEXT
       else
-        zr_onig_push(m, STK_ALT, p, s, sprev, pkeep)
+        OnigMatch[m].num_fails = OnigMatch[m].num_fails + 1
       end
       n = zr_onig_enclen_approx(enc, s, e)
       if multiline
@@ -838,8 +839,7 @@ module Zr::Kern
     mem = zr_onig_get_memnum(p)
     OnigMatch[m].pc = p + ONIG_SIZE_MEMNUM
     if op == OP_MEMORY_START_PUSH
-      zr_onig_push_mem_start(m, mem, s)
-      return ONIG_OP_NEXT
+      return zr_onig_push_mem_start(m, mem, s)
     end
     if op == OP_MEMORY_START
       zr_onig_set_mem_start(m, mem, Machine.word(s))
@@ -847,8 +847,7 @@ module Zr::Kern
       return ONIG_OP_NEXT
     end
     if op == OP_MEMORY_END_PUSH
-      zr_onig_push_mem_end(m, mem, s)
-      return ONIG_OP_NEXT
+      return zr_onig_push_mem_end(m, mem, s)
     end
     if op == OP_MEMORY_END
       zr_onig_set_mem_end(m, mem, Machine.word(s))
@@ -857,8 +856,7 @@ module Zr::Kern
     if op == OP_MEMORY_END_PUSH_REC
       stkp = zr_onig_get_mem_start(m, mem)
       zr_onig_set_mem_start(m, mem, zr_onig_stk_index(m, stkp))
-      zr_onig_push_mem_end(m, mem, s)
-      return ONIG_OP_NEXT
+      return zr_onig_push_mem_end(m, mem, s)
     end
     if op == OP_MEMORY_END_REC
       zr_onig_set_mem_end(m, mem, Machine.word(s))
@@ -868,8 +866,7 @@ module Zr::Kern
       else
         zr_onig_set_mem_start(m, mem, OnigStk[stkp].b)
       end
-      zr_onig_push_mem_end_mark(m, mem)
-      return ONIG_OP_NEXT
+      return zr_onig_push_mem_end_mark(m, mem)
     end
     ONIGERR_UNDEFINED_BYTECODE
   end
@@ -892,16 +889,19 @@ module Zr::Kern
         if r != 0
           # MATCH_CACHE_HIT: remove the count that this visit added.
           OnigStk[stkp].a = OnigStk[stkp].a - 1
+          return r if r < 0
           return ONIG_OP_FAIL if r == 1
           return ONIG_OP_NEXT
         end
       end
-      zr_onig_push(m, STK_ALT, p, OnigMatch[m].s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
+      r = zr_onig_push(m, STK_ALT, p, OnigMatch[m].s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
+      return r if r != ONIG_OP_NEXT
       p = Machine.ptr(OnigStk[zr_onig_stk_at(m, si)].b)
     else
       p = Machine.ptr(OnigStk[stkp].b)
     end
-    zr_onig_push_repeat_inc(m, si)
+    r = zr_onig_push_repeat_inc(m, si)
+    return r if r != ONIG_OP_NEXT
     OnigMatch[m].pc = p
     return ONIGERR_TIMEOUT if zr_onig_check_interrupt(m)
     ONIG_OP_NEXT
@@ -917,19 +917,24 @@ module Zr::Kern
     if count < upper
       if count >= zr_onig_repeat_range(m, mem, 0)
         pcode = Machine.ptr(OnigStk[stkp].b)
-        zr_onig_push_repeat_inc(m, si)
+        r = zr_onig_push_repeat_inc(m, si)
+        return r if r != ONIG_OP_NEXT
         if pbegin != 0
           r = zr_onig_check_match_cache(m, pbegin)
+          return r if r < 0
           return ONIG_OP_FAIL if r == 1
           return ONIG_OP_NEXT if r == 2
         end
-        zr_onig_push(m, STK_ALT, pcode, OnigMatch[m].s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
+        r = zr_onig_push(m, STK_ALT, pcode, OnigMatch[m].s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
+        return r if r != ONIG_OP_NEXT
       else
         p = Machine.ptr(OnigStk[stkp].b)
-        zr_onig_push_repeat_inc(m, si)
+        r = zr_onig_push_repeat_inc(m, si)
+        return r if r != ONIG_OP_NEXT
       end
     elsif count == upper
-      zr_onig_push_repeat_inc(m, si)
+      r = zr_onig_push_repeat_inc(m, si)
+      return r if r != ONIG_OP_NEXT
     end
     OnigMatch[m].pc = p
     return ONIGERR_TIMEOUT if zr_onig_check_interrupt(m)
@@ -954,11 +959,11 @@ module Zr::Kern
       addr = zr_onig_get_i32(p)
       p = p + 4
       r = zr_onig_check_match_cache(m, p - 5)
+      return r if r < 0
       return ONIG_OP_FAIL if r == 1
       return ONIG_OP_NEXT if r == 2
-      zr_onig_push(m, STK_ALT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
       OnigMatch[m].pc = p
-      return ONIG_OP_NEXT
+      return zr_onig_push(m, STK_ALT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
     end
     if op == OP_POP
       OnigMatch[m].stk = OnigMatch[m].stk - OnigStk.size
@@ -969,13 +974,13 @@ module Zr::Kern
       addr = zr_onig_get_i32(p)
       p = p + 4
       r = zr_onig_check_match_cache(m, p - 5)
+      return r if r < 0
       return ONIG_OP_FAIL if r == 1
       return ONIG_OP_NEXT if r == 2
       if s < OnigMatch[m].aend && Machine.load8(p, 0) == Machine.load8(s, 0)
         p = p + 1
-        zr_onig_push(m, STK_ALT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
         OnigMatch[m].pc = p
-        return ONIG_OP_NEXT
+        return zr_onig_push(m, STK_ALT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
       end
       OnigMatch[m].num_fails = OnigMatch[m].num_fails + 1
       OnigMatch[m].pc = p + 1
@@ -985,19 +990,21 @@ module Zr::Kern
       mem = zr_onig_get_memnum(p)
       addr = zr_onig_get_i32(p + ONIG_SIZE_MEMNUM)
       p = p + ONIG_SIZE_MEMNUM + 4
-      zr_onig_stack_ensure(m)
       Machine.store64(OnigMatch[m].repeat_stk + (mem * 8), 0, zr_onig_stk_index(m, OnigMatch[m].stk))
-      zr_onig_push_repeat(m, mem, p)
+      r = zr_onig_push_repeat(m, mem, p)
+      return r if r != ONIG_OP_NEXT
       if zr_onig_repeat_range(m, mem, 0) == 0
         r = zr_onig_check_match_cache(m, p - ONIG_SIZE_MEMNUM - 5)
+        return r if r < 0
         return ONIG_OP_FAIL if r == 1
         return ONIG_OP_NEXT if r == 2
         if op == OP_REPEAT
-          zr_onig_push(m, STK_ALT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
+          r = zr_onig_push(m, STK_ALT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
         else
-          zr_onig_push(m, STK_ALT, p, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
+          r = zr_onig_push(m, STK_ALT, p, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
           p = p + addr
         end
+        return r if r != ONIG_OP_NEXT
       end
       OnigMatch[m].pc = p
       return ONIG_OP_NEXT
@@ -1051,8 +1058,7 @@ module Zr::Kern
     p = p + ONIG_SIZE_MEMNUM
     OnigMatch[m].pc = p
     if op == OP_NULL_CHECK_START
-      zr_onig_push_null_check_start(m, mem, s)
-      return ONIG_OP_NEXT
+      return zr_onig_push_null_check_start(m, mem, s)
     end
     if op == OP_NULL_CHECK_END
       if zr_onig_null_check(m, mem, s)
@@ -1074,8 +1080,7 @@ module Zr::Kern
         return ONIG_OP_FAIL if isnull == 0 - 1
         return zr_onig_null_check_found(m, p)
       end
-      zr_onig_push_null_check_end(m, mem)
-      return ONIG_OP_NEXT
+      return zr_onig_push_null_check_end(m, mem)
     end
     ONIGERR_UNDEFINED_BYTECODE
   end
@@ -1090,8 +1095,7 @@ module Zr::Kern
     enc = OnigMatch[m].enc
     str = OnigMatch[m].str
     if op == OP_PUSH_POS
-      zr_onig_push(m, STK_POS, Machine.ptr(0), s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
-      return ONIG_OP_NEXT
+      return zr_onig_push(m, STK_POS, Machine.ptr(0), s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
     end
     if op == OP_POP_POS
       stkp = zr_onig_stack_void_til(m, STK_POS)
@@ -1102,9 +1106,8 @@ module Zr::Kern
     if op == OP_PUSH_POS_NOT
       addr = zr_onig_get_i32(p)
       p = p + 4
-      zr_onig_push(m, STK_POS_NOT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
       OnigMatch[m].pc = p
-      return ONIG_OP_NEXT
+      return zr_onig_push(m, STK_POS_NOT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
     end
     if op == OP_FAIL_POS
       zr_onig_stack_pop_til(m, STK_POS_NOT)
@@ -1131,11 +1134,11 @@ module Zr::Kern
         OnigMatch[m].pc = p + addr
         return ONIG_OP_NEXT
       end
-      zr_onig_push(m, STK_LOOK_BEHIND_NOT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
+      r = zr_onig_push(m, STK_LOOK_BEHIND_NOT, p + addr, s, OnigMatch[m].sprev, OnigMatch[m].pkeep)
       OnigMatch[m].pc = p
       OnigMatch[m].s = q
       OnigMatch[m].sprev = zr_onig_prev_char_head(enc, str, q, e)
-      return ONIG_OP_NEXT
+      return r
     end
     if op == OP_FAIL_LOOK_BEHIND_NOT
       zr_onig_stack_pop_til(m, STK_LOOK_BEHIND_NOT)
@@ -1155,8 +1158,7 @@ module Zr::Kern
     pkeep = OnigMatch[m].pkeep
     if op == OP_PUSH_ABSENT_POS
       # Save the absent-start-pos and the original end-pos.
-      zr_onig_push_absent_pos(m, s, e)
-      return ONIG_OP_NEXT
+      return zr_onig_push_absent_pos(m, s, e)
     end
     if op == OP_ABSENT
       aend = e
@@ -1185,13 +1187,14 @@ module Zr::Kern
         return ONIG_OP_FAIL if s > e
         OnigMatch[m].pc = p + addr
       else
-        zr_onig_push(m, STK_ALT, p + addr, s, sprev, pkeep)
         n = zr_onig_enclen(enc, s, e)
-        zr_onig_push_absent_pos(m, absent, e)
-        zr_onig_push(m, STK_ALT, selfp, s + n, s, pkeep)
-        zr_onig_push_type(m, STK_ABSENT)
+        r = zr_onig_push(m, STK_ALT, p + addr, s, sprev, pkeep)
+        r = zr_onig_push_absent_pos(m, absent, e) if r == ONIG_OP_NEXT
+        r = zr_onig_push(m, STK_ALT, selfp, s + n, s, pkeep) if r == ONIG_OP_NEXT
+        r = zr_onig_push_type(m, STK_ABSENT) if r == ONIG_OP_NEXT
         OnigMatch[m].aend = aend
         OnigMatch[m].pc = p
+        return r
       end
       return ONIG_OP_NEXT
     end
@@ -1214,14 +1217,12 @@ module Zr::Kern
     if op == OP_CALL
       addr = zr_onig_get_i32(p)
       p = p + 4
-      zr_onig_push_call_frame(m, p)
       OnigMatch[m].pc = OnigMatch[m].code + addr
-      return ONIG_OP_NEXT
+      return zr_onig_push_call_frame(m, p)
     end
     if op == OP_RETURN
       OnigMatch[m].pc = zr_onig_stack_return(m)
-      zr_onig_push_type(m, STK_RETURN)
-      return ONIG_OP_NEXT
+      return zr_onig_push_type(m, STK_RETURN)
     end
     if op == OP_CONDITION
       mem = zr_onig_get_memnum(p)
@@ -1259,8 +1260,7 @@ module Zr::Kern
     # An atomic group, which the tune pass makes of a repeat that cannot
     # give back (`\w+` before `=`): common, and cheap here.
     if op == OP_PUSH_STOP_BT
-      zr_onig_push_type(m, STK_STOP_BT)
-      return ONIG_OP_NEXT
+      return zr_onig_push_type(m, STK_STOP_BT)
     end
     if op == OP_POP_STOP_BT
       zr_onig_stack_void_til(m, STK_STOP_BT)

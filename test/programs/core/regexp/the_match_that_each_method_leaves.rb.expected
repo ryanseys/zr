@@ -1,0 +1,127 @@
+=~
+  1 [["b"], [1, 2], "a", "c"]
+  nil nil
+===
+  true [["b", "b"], [1, 2], "a", "c"]
+  true [["b"], [1, 2], "a", "c"]
+  false nil
+  false nil
+match
+  #<MatchData "c"> [["c"], [2, 3], "ab", ""]
+  #<MatchData "b"> [["b"], [1, 2], "a", "c"]
+  nil nil
+  #<MatchData ""> [[""], [1, 1], "e", ""]
+match?
+  true [["z"], [0, 1], "", "z"]
+  false [["z"], [0, 1], "", "z"]
+  false [["z"], [0, 1], "", "z"]
+[]
+  "bc" [["bc", "c"], [1, 3], "a", ""]
+  "c" [["bc", "c"], [1, 3], "a", ""]
+  "b" [["z"], [0, 1], "", "z"]
+  nil nil
+[]=
+  "x" [["b"], [1, 2], "a", "c"]
+  "x" [["z"], [0, 1], "", "z"]
+slice!
+  "b" [["b"], [1, 2], "a", "c"]
+  "b" [["z"], [0, 1], "", "z"]
+  nil nil
+sub
+  "axcb" [["b"], [1, 2], "a", "cb"]
+  "axcb" [["b"], [1, 2], "a", "cb"]
+  "abc" nil
+  "abc" nil
+gsub
+  "axcx" [["b"], [3, 4], "abc", ""]
+  "axcx" [["b"], [3, 4], "abc", ""]
+  "abc" nil
+  #<Enumerator: "abcb":gsub(/b/)> [["z"], [0, 1], "", "z"]
+scan
+  ["b", "b"] [["b"], [3, 4], "abc", ""]
+  ["b", "b"] [["b"], [3, 4], "abc", ""]
+  [] nil
+split
+  ["a", "b", "c"] nil
+  ["a", "b,c"] [[","], [1, 2], "a", "b,c"]
+  ["abc"] nil
+  ["a", "b", "c"] [["z"], [0, 1], "", "z"]
+  ["a", "b"] [["z"], [0, 1], "", "z"]
+  ["a", "b"] [["z"], [0, 1], "", "z"]
+  ["a", "b"] [["z"], [0, 1], "", "z"]
+  [] nil
+partition
+  ["a", "b", "cb"] [["b"], [1, 2], "a", "cb"]
+  ["a", "b", "cb"] [["z"], [0, 1], "", "z"]
+  ["abc", "", ""] nil
+rpartition
+  ["abc", "b", ""] [["b"], [3, 4], "abc", ""]
+  ["abc", "b", ""] [["z"], [0, 1], "", "z"]
+  ["", "", "abc"] nil
+index
+  3 [["b"], [3, 4], "abc", ""]
+  1 [["z"], [0, 1], "", "z"]
+  nil nil
+  nil nil
+rindex
+  3 [["b"], [3, 4], "abc", ""]
+  3 [["z"], [0, 1], "", "z"]
+  nil nil
+  1 [["b"], [1, 2], "a", "cb"]
+byteindex
+  2 [["a"], [1, 2], "é", "b"]
+  2 [["a"], [1, 2], "é", "b"]
+start_with?
+  true [["ab"], [0, 2], "", "c"]
+  true [["z"], [0, 1], "", "z"]
+  false nil
+others
+  "bbc" [["z"], [0, 1], "", "z"]
+  true [["z"], [0, 1], "", "z"]
+  true [["z"], [0, 1], "", "z"]
+  ["a\n", "b"] [["z"], [0, 1], "", "z"]
+  1 [["z"], [0, 1], "", "z"]
+blocks
+[true, [["b"], [1, 2], "a", "cb"], true]
+[true, [["b"], [3, 4], "abc", ""], true]
+[true, [["b"], [1, 2], "a", "cb"]]
+[false, [["b"], [1, 2], "a", "cb"]]
+[false, [["b"], [3, 4], "abc", ""]]
+[["bc", "b", "c"], "b", "c", "a", "b", "c", "bc"]
+[["b", "b", nil], "b", nil, "abc", "", "b", "b"]
+[["b", "b", nil], [3, 4], "abc", ""]
+"a<b1>c<b3>"
+[["b"], [3, 4], "abc", ""]
+["gsub", [[1, 2], [3, 4], [5, 6]], 3, [5, 6]]
+["scan", [[1, 2], [3, 4], [5, 6]], 3, [5, 6]]
+["split", [[5, 6], [5, 6], [5, 6], nil], 2, nil]
+["split 3", [[3, 4], [3, 4], [3, 4]], 1, [3, 4]]
+\K behind and ahead
+["(?<=a\\Kb)c", :gsub, "ab-ab-", "ab[2, 3]ab[5, 6]"]
+["(?<=a\\Kb)c", :sub, "ab-abc", "ab[2, 3]abc"]
+["(?<=a\\Kb)c", ["c", "c"], ["ab", "ab"], ["ab", "c", "abc"], "c", [["c"], [2, 3], "ab", "abc"]]
+["(?<=\\Kb)c", :gsub, "ab-ab-", "ab[2, 3]ab[5, 6]"]
+["(?<=\\Kb)c", :sub, "ab-abc", "ab[2, 3]abc"]
+["(?<=\\Kb)c", ["c", "c"], ["ab", "ab"], ["ab", "c", "abc"], "c", [["c"], [2, 3], "ab", "abc"]]
+["(?=b\\Kc)b", :gsub, "ab-cab-c", "ab[2, 2]cab[5, 5]c"]
+["(?=b\\Kc)b", :sub, "ab-cabc", "ab[2, 2]cabc"]
+["(?=b\\Kc)b", ["", ""], ["ab", "cab", "c"], ["ab", "", "cabc"], "", [[""], [2, 2], "ab", "cabc"]]
+["a(?=b\\Kc)", :gsub, "a-bca-bc", "a[1, 1]bca[4, 4]bc"]
+["a(?=b\\Kc)", :sub, "a-bcabc", "a[1, 1]bcabc"]
+["a(?=b\\Kc)", ["", ""], ["a", "bca", "bc"], ["a", "", "bcabc"], "", [[""], [1, 1], "a", "bcabc"]]
+the text of a match
+[[Text, false, true], [String, false, true], [String, false, true]]
+[[Text, false, true], [String, false, true], [String, false, true]]
+[[Text, true, true], [String, false, true], [String, false, true]]
+[[String, true, true], [String, false, true], [String, true, true]]
+[[String, false, true], [String, false, true], [String, false, true]]
+a String as the pattern
+#<MatchData "-">
+/\-/
+#<Encoding:US-ASCII>
+[]
+{}
+#<MatchData "-">
+false
+true
+#<Encoding:US-ASCII>

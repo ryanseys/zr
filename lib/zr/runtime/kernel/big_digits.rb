@@ -650,20 +650,10 @@ module Zr::Kern
     letter == 111 ? 8 : (letter == 100 ? 10 : 0)
   end
 
-  # An integer literal outside the fixnum range. The first time its site
-  # runs, its decimal digits are read. A table keeps the Integer at the
-  # site's index, and later runs return the same Integer.
-  G_BIG_LITERALS = 54
-
-  #: (word, ptr, word) -> value
-  def zr_big_literal(index, bytes, n)
-    big = zr_site_literal(G_BIG_LITERALS, index)
-    if big != QNIL
-      return big
-    end
+  # An integer literal outside the fixnum range, from its decimal digits.
+  #: (ptr, ptr, word) -> value
+  def zr_big_literal(cell, bytes, n)
     neg = Machine.load8(bytes, 0) == Machine.i8(45)
-    big = zr_int_parse(neg ? bytes + 1 : bytes, bytes + n, 10, neg)
-    zr_site_literal_set(G_BIG_LITERALS, index, big)
-    big
+    zr_literal_keep(cell, zr_int_parse(neg ? bytes + 1 : bytes, bytes + n, 10, neg))
   end
 end

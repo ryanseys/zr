@@ -67,11 +67,13 @@ module Marshal
     Primitive.zr_hidden_set(Object.const_get(name), :__data_kind__, true) if !name.include?(".") && Object.const_defined?(name)
   end
 
-  # Whether CRuby keeps the objects of `klass` as T_DATA.
+  # Whether CRuby keeps the objects of `klass` as T_DATA: one of the kinds
+  # above, or a class that a port marks (Ractor.data_class!).
   def self.data_kind?(klass)
     Primitive.attr! :hidden
     klass.ancestors.any? do |kind|
-      Primitive.zr_hidden_get(kind, :__data_kind__) || Primitive.zr_table_member_p(DATA_KINDS, MODULE_NAME.bind_call(kind))
+      Primitive.zr_hidden_get(kind, :__data_kind__) || Primitive.zr_hidden_get(kind, :__unshareable_data__) ||
+        Primitive.zr_table_member_p(DATA_KINDS, MODULE_NAME.bind_call(kind))
     end
   end
 

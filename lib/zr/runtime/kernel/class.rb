@@ -3794,7 +3794,7 @@ end
     if ClassExt[RClass[k].ext].boxed != QNIL
       k = zr_box_view(k)
     end
-    if zr_class_inherits(k, klass)
+    if k == klass || zr_class_inherits(k, klass)
       return true
     end
     # A box shadow is in place of the shared class, so the shadow responds
@@ -3859,7 +3859,11 @@ end
       zr_mark_ary(v)
     elsif t == T_HASH
       zr_mark_hash(v)
-    elsif t == T_STRING || t == T_FLOAT || t == T_BIGNUM
+    elsif t == T_STRING
+      if zr_str_shared_p(v)
+        zr_mark(SharedString[v].root)
+      end
+    elsif t == T_FLOAT || t == T_BIGNUM
       return
     elsif t == T_ICLASS
       # A refinement's proxy (zr_refinement_iclass) does not keep its node:
@@ -3916,6 +3920,8 @@ end
       zr_mark_fiber(v)
     elsif t == T_REGEXP
       zr_mark_regexp(v)
+    elsif t == T_MATCH
+      zr_mark_match(v)
     elsif t == T_DATA
       zr_mark_data(v)
     elsif t == T_FILE

@@ -122,10 +122,10 @@ module Zr
 
         # `s.getbyte(i)` and `s.setbyte(i, b)` on a String at a fixnum
         # index in range, with a fixnum byte, as zr_str_byte_at and
-        # zr_str_setbyte do them. A write also needs a String that is not
-        # frozen or chilled, and clears what the String remembers of a scan
-        # of its bytes (zr_str_modified). Without this, `bm_ruby_xor`
-        # spends three fifths of its time in the entries.
+        # zr_str_setbyte do them. A write also needs a String that may
+        # change and has its bytes for itself, and clears what the String
+        # remembers of a scan of them (zr_str_modified). Without this,
+        # `bm_ruby_xor` spends three fifths of its time in the entries.
         #: (CallSite site, String slow) -> void
         def string_byte(site, slow)
           string = @l.layout("RString")
@@ -140,13 +140,13 @@ module Zr
           else
             byte = @f.fetch("i64", site.argv, 8)
             flags = header(str)
-            sealed = @l.const("FL_FREEZE") | @l.const("FL_CHILLED")
+            sealed = @l.const("FL_FREEZE") | @l.const("FL_CHILLED") | @l.const("FL_LOCKED") | @l.const("FL_SHARED")
             ok = @f.band(ok, @f.icmp("ne", @f.band(byte, imm(1)), imm(0)))
             ok = @f.band(ok, @f.icmp("eq", @f.band(flags, imm(sealed)), imm(0)))
             proceed(@f.band(ok, gate_clear("GATE_SETBYTE")), slow)
             at = @f.iadd(@f.fetch("i64", str, off(string, "ptr"), region: :heap), i)
             @f.store(@f.ireduce("i8", @f.sshr(byte, imm(1))), at, region: :malloc)
-            @f.store(@f.band(flags, imm(@l.const("FL_SCANS_CLEAR"))), str, off(@l.layout("RBasic"), "flags"), region: :heap)
+            @f.store(@f.band(flags, imm(@l.const("FL_CR_CLEAR"))), str, off(@l.layout("RBasic"), "flags"), region: :heap)
             @f.jump(site.done, [byte])
           end
         end

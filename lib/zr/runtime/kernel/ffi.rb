@@ -203,9 +203,10 @@ module Zr::Kern
   # String has one byte after its length for that NUL.
   #: (value) -> ptr
   def zr_ffi_cstr(str)
-    # C can write through the address. Thus the scan results for the bytes
-    # and a MatchData copy that shares them are no longer valid.
-    RBasic[str].flags = RBasic[str].flags & FL_SCANS_CLEAR
+    # C can write through the address, so the bytes must be this String's
+    # own, and what is known of them no longer counts.
+    zr_str_own(str)
+    zr_str_modified(str)
     Machine.store8(RString[str].ptr + RString[str].len, 0, Machine.i8(0))
     RString[str].ptr
   end

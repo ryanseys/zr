@@ -1,2 +1,17 @@
 ["global-variable", "global-variable", "a"]
 ["global-variable", "global-variable", "a"]
+[["0", "1"], "2"]
+"3"
+"o"
+["2", "0", "0", "2"]
+"y"
+["2", ["2"]]
+["w", "q"]
+"1"
+"2"
+"in"
+"in"
+"0"
+#<MatchData "top">
+#<MatchData "top">
+[["01", "02"], ["0", "0"]]

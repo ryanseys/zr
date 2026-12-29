@@ -248,7 +248,23 @@ class Encoding
   # runtime calls this, because the names are here.
   def self.invalid_bytes(text)
     Primitive.attr! :hidden
-    raise ArgumentError, "invalid byte sequence in #{text.encoding.name}"
+    raise ArgumentError, "invalid byte sequence in #{text.encoding.name}".force_encoding(BINARY)
+  end
+
+  # The error of a method that needs an ASCII-compatible encoding.
+  def self.ascii_incompatible(text)
+    Primitive.attr! :hidden
+    raise CompatibilityError, "ASCII incompatible encoding: #{text.encoding.name}".force_encoding(BINARY)
+  end
+
+  # The error of a method that walks back over the characters of a text: a
+  # dummy encoding, or bytes that make no character.
+  def self.unreadable_end(text)
+    Primitive.attr! :hidden
+    encoding = text.encoding
+    raise CompatibilityError, "incompatible encoding with this operation: #{encoding}".force_encoding(BINARY) if encoding.dummy?
+
+    raise CompatibilityError, "invalid byte sequence in #{encoding}".force_encoding(BINARY)
   end
 
   # A multibyte encoding's entries, unpacked on first use. They map the
@@ -414,7 +430,7 @@ class Encoding
   # this because the names are here.
   def self.incompatible(a, b)
     Primitive.attr! :hidden
-    raise CompatibilityError, "incompatible character encodings: #{shown(a.encoding)} and #{shown(b.encoding)}"
+    raise CompatibilityError, "incompatible character encodings: #{shown(a.encoding)} and #{shown(b.encoding)}".force_encoding(BINARY)
   end
 
   # The error that `to_sym` raises for broken text.
@@ -1297,9 +1313,9 @@ class Encoding
 
     text = Primitive.zr_convert_type(name, String, :to_str)
     # rb_to_encoding_index: a name must be in an ASCII-compatible encoding.
-    return yield(+"invalid encoding name (non ASCII)") unless text.encoding.ascii_compatible?
+    return yield("invalid encoding name (non ASCII)".b) unless text.encoding.ascii_compatible?
     # rb_enc_find_index: a NUL ends the C string, so a name has none.
-    return yield(+"invalid encoding name (NUL byte)") if text.include?("\0")
+    return yield("invalid encoding name (NUL byte)".b) if text.include?("\0")
 
     if text.ascii_only?
       key = text.upcase(:ascii)
@@ -1317,7 +1333,7 @@ class Encoding
     end
     return found.send(:load) if found
 
-    yield "unknown encoding name - #{text}"
+    yield "unknown encoding name - ".b << text
   end
   private_class_method :lookup
 

@@ -29,7 +29,8 @@ module Comparable
   # bounds, either of them nil.
   def clamp(low, high = (one = true))
     if one
-      unless low.is_a?(Range)
+      range = Primitive.zr_range_operand(low)
+      unless range
         shown = case low
                 when nil then +"nil"
                 when true then +"true"
@@ -38,10 +39,9 @@ module Comparable
                 end
         raise TypeError, "wrong argument type #{shown} (expected Range)"
       end
-      raise ArgumentError, +"cannot clamp with an exclusive range" if low.exclude_end? && !low.end.nil?
-
-      high = low.end
-      low = low.begin
+      low = Primitive.zr_range_begin(range)
+      high = Primitive.zr_range_end(range)
+      raise ArgumentError, +"cannot clamp with an exclusive range" if Primitive.zr_range_excl(range) && !high.nil?
     end
     if !low.nil? && !high.nil? && Comparable.cmp(low, high) > 0
       raise ArgumentError, +"min argument must be less than or equal to max argument"

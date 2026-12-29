@@ -94,7 +94,7 @@ module Zr
             when Hir::Defined then defined(node, s)
             when Hir::RegexpLit then regexp(node)
             when Hir::RegexpOnce then regexp_once(node, s)
-            when Hir::BackRef then back_ref(node)
+            when Hir::BackRef then back_ref(node, s)
             when Hir::IndexOpAssign then index_op_assign(node, s)
             when Hir::AttrOpAssign then attr_op_assign(node, s)
             when Hir::KwSplatElement then kw_element(node, s)
@@ -170,12 +170,11 @@ module Zr
               return constant((v << 1) | 1) if v.bit_length < 63
 
               text = v.to_s
-              site = @sites[node]
               bytes = @host.bytes(text)
-              ->(_) { check(@kern.zr_big_literal(site, bytes, text.bytesize)) }
+              kept_literal(node) { |at, _| @kern.zr_big_literal(at, bytes, text.bytesize) }
             when Float
               bits = [v].pack("E").unpack1("q<")
-              ->(_) { @kern.zr_float_from_bits(bits) }
+              kept_literal(node) { |at, _| @kern.zr_float_literal(at, bits) }
             when String then string_literal(v, node.chilled && !s.internal? ? :zr_str_new_chilled : :zr_str_new)
             when Symbol then constant(sym(v))
             when nil then constant(@qnil)
@@ -215,16 +214,21 @@ module Zr
             end
           end
 
-          # The one shared frozen String of a literal, which the site's
-          # first run makes and keeps in the site's word
-          # (`Expressions#shared_literal`). Later runs read the word.
+          # The one shared frozen String of a literal
+          # (`Expressions#shared_literal`).
           def shared_literal(node, text)
-            at = cell(node, :str, 8)
             args = literal_words(text)
-            kern = @kern
-            lambda do |_|
+            kept_literal(node) { |at, _| @kern.zr_str_literal_cell(at, *args) }
+          end
+
+          # The one object of a literal, which the block makes in the site's
+          # first run and keeps in the site's word
+          # (`Expressions#kept_literal`). Later runs read the word.
+          def kept_literal(node)
+            at = cell(node, :str, 8)
+            lambda do |f|
               word = Memory.word(at)
-              word.zero? ? kern.zr_str_literal_cell(at, *args) : word
+              word.zero? ? check(yield(at, f)) : word
             end
           end
 
@@ -245,10 +249,9 @@ module Zr
 
           def regexp(node)
             src = node.source.b
-            site = @sites[node]
             ptr = @host.bytes(src)
             encoding = node.pinned ? ::Encoding.list.index(node.pinned) : -1
-            ->(_) { check(@kern.zr_regexp_literal(site, ptr, src.bytesize, node.options, encoding)) }
+            kept_literal(node) { |at, _| @kern.zr_regexp_literal(at, ptr, src.bytesize, node.options, encoding) }
           end
 
           def regexp_once(node, s)
@@ -266,8 +269,7 @@ module Zr
             excl = node.exclusive ? 1 : 0
             return ->(f) { check(@kern.zr_range_new(low.call(f), high.call(f), excl)) } unless node.static
 
-            site = @sites[node]
-            ->(f) { check(@kern.zr_range_literal(site, low.call(f), high.call(f), excl)) }
+            kept_literal(node) { |at, f| @kern.zr_range_literal(at, low.call(f), high.call(f), excl) }
           end
 
           def array(node, s)
@@ -663,18 +665,16 @@ module Zr
             end
           end
 
-          def back_ref(node)
-            number = (node.number.to_i << 1) | 1
-            lambda do |_|
-              m = @kern.zr_backref_get
-              next @qnil if m == @qnil
-
-              case node.kind
-              when :nth then @kern.zr_match_nth(m, number)
-              when :pre then @kern.zr_match_pre(m)
-              when :post then @kern.zr_match_post(m)
-              when :last then @kern.zr_match_last(m)
-              end
+          def back_ref(node, s)
+            word = line_word(node, s)
+            lambda do |f|
+              line!(f, word)
+              check(case node.kind
+                    when :nth then @kern.zr_backref_nth(node.number)
+                    when :pre then @kern.zr_backref_pre
+                    when :post then @kern.zr_backref_post
+                    when :last then @kern.zr_backref_last
+                    end)
             end
           end
 

@@ -1068,35 +1068,9 @@ class Array
     Primitive.zr_ary_aref2_m(self, n, Primitive.zr_ary_len_m(self) - n).concat(Primitive.zr_ary_aref2_m(self, 0, n))
   end
 
-  # A Range past the end pads with nils up to its end.
-  # rb_ary_values_at: a Range, or any object with begin, end and
-  # exclude_end? (rb_range_values), selects a run; the length is the one
-  # the Array had before the call, whatever the ends' methods do to it.
-  def values_at(*indexes)
-    out = []
-    olen = Primitive.zr_ary_len_m(self)
-    indexes.each do |i|
-      ranged = i.is_a?(Range) || (i.respond_to?(:begin) && i.respond_to?(:end) && i.respond_to?(:exclude_end?))
-      next out << Primitive.zr_ary_aref1_m(self, Primitive.zr_index_operand_m(i)) unless ranged
-
-      # rb_range_beg_len: the ends convert with to_int.
-      ends = [i.begin, i.end]
-      first = ends[0].nil? ? 0 : Primitive.zr_index_operand_m(ends[0])
-      first += olen if first < 0
-      raise RangeError, "#{i} out of range" if first < 0
-
-      last = ends[1].nil? ? olen - 1 : Primitive.zr_index_operand_m(ends[1])
-      last += olen if last < 0
-      # The largest end has no next one, so it counts as excluded.
-      last -= 1 if (i.exclude_end? && ends[1]) || last == 0x7fff_ffff_ffff_ffff
-      # rb_get_values_at: the nils past the Array's end must fit.
-      padded = last + 1 - (olen > first ? olen : first)
-      raise IndexError, "index #{last} too big" if padded > Primitive.zr_ary_max_size - out.size
-
-      (first..last).each { |j| out << Primitive.zr_ary_aref1_m(self, j) }
-    end
-    out
-  end
+  # A Range, or an object that acts as one, names a run of elements, with nil
+  # for each place past the end.
+  def values_at(*indexes) = Primitive.zr_ary_values_at_m(self, indexes)
 
   def dig(index, *rest)
     v = Primitive.zr_ary_aref1_m(self, Primitive.zr_index_operand_m(index))

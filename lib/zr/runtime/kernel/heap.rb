@@ -999,10 +999,32 @@ module Zr::Kern
   end
   slow :zr_memory_settle
 
-  # Makes an arena that the running code needs now.
+  # Makes room in size class `c`, which still has no free cell after a
+  # collection. With no memory for an arena, a major collection runs before
+  # the program ends: what an error unwound can be old garbage by now, which
+  # a minor collection leaves.
+  #: (ptr, word) -> void
+  def zr_room_make(sc, c)
+    made = zr_arena_got_p(c)
+    if !made && Heap[zr_heap()].disabled == 0
+      zr_gc_for_memory()
+    end
+    if !zr_run_next(sc)
+      zr_memory_exhausted()
+    end
+  end
+  slow :zr_room_make
+
+  # Makes an arena, also from the memory kept back.
+  #: (word) -> bool
+  def zr_arena_got_p(c)
+    zr_arena_made_p(c) || (zr_memory_give() && zr_arena_made_p(c))
+  end
+
+  # Makes an arena for the start of the program.
   #: (word) -> void
   def zr_arena_add(c)
-    if !zr_arena_made_p(c) && !(zr_memory_give() && zr_arena_made_p(c))
+    if !zr_arena_got_p(c)
       zr_memory_exhausted()
     end
   end
@@ -1388,7 +1410,8 @@ module Zr::Kern
   # times has two proxies). `serial` identifies a frame at an address
   # against the next frame at that address; it is 0 until something needs
   # it (`zr_frame_serial`). `svars` is nil until `$~` or `$_` is written
-  # under the frame, then a two-element Array of them (`zr_svars`).
+  # under the frame, then the MatchData of `$~`, or a two-element Array of
+  # both (lib/zr/runtime/kernel/backref.rb).
   class Frame < Layout
     attr_accessor :prev #: ptr
     attr_accessor :meta #: ptr
@@ -1467,6 +1490,11 @@ module Zr::Kern
     # The Ruby::Box of the code that the eval walker runs now, or nil for
     # main (zr_walk_enter): the box of the walker's World calls.
     attr_accessor :walk_box #: value
+    # The last match that was put into a frame record, and that record: once
+    # the frame has returned, the next match uses the cell (zr_backref_left).
+    # This keeps nothing alive: each collection forgets it.
+    attr_accessor :match #: value
+    attr_accessor :match_home #: ptr
     # The objects whose texts zr_error_name makes now, the innermost first:
     # records on the stack of (outer record, object), or 0.
     attr_accessor :naming #: ptr
@@ -1486,7 +1514,7 @@ module Zr::Kern
   G_FALSE = 10
   G_MAIN = 11
   G_NUMERIC = 13
-  G_COUNT = 78
+  G_COUNT = 79
 
   #: () -> ptr
   def zr_globals
@@ -1600,12 +1628,13 @@ module Zr::Kern
     if Heap[zr_heap()].verifying != 0
       zr_verify_reached(v)
     end
-    # A String, a Float or a bignum contains no Value. In a collection, this marks
-    # its class here, and the queue never gets it. ObjectSpace's walk of one
-    # object's references reads them from the queue, so there each cell
+    # A String, a Float or a bignum contains no Value, but for the String
+    # that another one shares its bytes with. In a collection, this marks the
+    # class here, and the queue never gets the cell. ObjectSpace's walk of
+    # one object's references reads them from the queue, so there each cell
     # goes on it.
     t = flags & T_MASK
-    if (t == T_STRING || t == T_FLOAT || t == T_BIGNUM) && (flags & FL_EXIVAR) == 0 && Machine.load64(zr_mark_every(), 0) == 0
+    if (t == T_STRING || t == T_FLOAT || t == T_BIGNUM) && (flags & (FL_EXIVAR | FL_SHARED)) == 0 && Machine.load64(zr_mark_every(), 0) == 0
       zr_mark_class(v)
       return
     end
@@ -2084,6 +2113,7 @@ module Zr::Kern
     zr_mark(Task[t].parked)
     zr_mark(Task[t].c_unwind)
     zr_mark(Task[t].spread)
+    Task[t].match = Machine.value(QNIL)
     Task[t].askers = Machine.value(QNIL)
     # C's frames hold Values that no record lists: each C call's range of
     # the stack is read word by word.
@@ -2195,7 +2225,9 @@ module Zr::Kern
     if flags < 0
       # A plain object. An ivar table is the only memory it can own.
       owns = false
-    elsif t == T_STRING || t == T_ARRAY || t == T_BIGNUM
+    elsif t == T_STRING
+      owns = (flags & (FL_EMBED | FL_SHARED)) == 0
+    elsif t == T_ARRAY || t == T_BIGNUM
       owns = (flags & FL_EMBED) == 0
     elsif t == T_HASH
       owns = RHash[v].entries != 0
@@ -3264,8 +3296,7 @@ module Zr::Kern
       room = zr_run_next(sc)
     end
     if !room
-      zr_arena_add(c)
-      zr_run_next(sc)
+      zr_room_make(sc, c)
     end
     v = zr_cell_take(sc, flags, klass, c)
     # The new arena's place in the table can put the payload over its limit.
@@ -3298,8 +3329,7 @@ module Zr::Kern
       room = zr_run_next(sc)
     end
     if !room
-      zr_arena_add(c)
-      zr_run_next(sc)
+      zr_room_make(sc, c)
     end
     v = zr_cell_take(sc, flags, klass, c)
     # The next allocation comes here too, also one of the hook below.

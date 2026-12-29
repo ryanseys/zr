@@ -737,12 +737,7 @@ module Zr::Kern
       return r if zr_integer_p(r)
       return zr_raise_gives(v, Machine.bytes("Integer"), 7, Machine.bytes("#to_int gives "), 14, r)
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-    zr_buf_cname(b, v)
-    zr_buf_push(b, Machine.bytes(" into Integer"), 13)
-    zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8))
+    zr_raise_no_conversion(v, Machine.bytes("Integer"), 7)
   end
 
   # `a[beg, len]`: a new Array of the elements from `beg`, or nil after
@@ -763,6 +758,35 @@ module Zr::Kern
   # Returns false when the start is out of range.
   #: (value, word, ptr) -> value
   def zr_range_beg_len(range, n, out)
+    r = zr_range_ends(range, n, out)
+    r == QTRUE && Machine.load64(out, 0) > n ? Machine.value(QFALSE) : r
+  end
+
+  # The same when both ends are fixnums that count from the start, for which
+  # no length matters. Returns false for any other Range.
+  #: (value, ptr) -> bool
+  def zr_range_up_p(range, out)
+    low = Machine.word(zr_range_begin(range))
+    high = Machine.word(zr_range_end(range))
+    if (low & high & 1) == 0 || (low | high) < 0
+      return false
+    end
+    count = (high >> 1) - (low >> 1)
+    if zr_range_excl(range) != QTRUE
+      count += 1
+    end
+    Machine.store64(out, 0, low >> 1)
+    Machine.store64(out, 8, count > 0 ? count : 0)
+    true
+  end
+
+  # zr_range_beg_len for a Range that can begin after the last element. False
+  # is only a start before the first one.
+  #: (value, word, ptr) -> value
+  def zr_range_ends(range, n, out)
+    if zr_range_up_p(range, out)
+      return Machine.value(QTRUE)
+    end
     low = zr_range_begin(range)
     high = zr_range_end(range)
     slot = Machine.slot(8)
@@ -793,16 +817,72 @@ module Zr::Kern
     if high != QNIL && zr_range_excl(range) != QTRUE && stop != 0x7fff_ffff_ffff_ffff
       stop += 1
     end
-    len = stop - beg
-    if len < 0
-      len = 0
-    end
-    if beg > n
-      return Machine.value(QFALSE)
-    end
     Machine.store64(out, 0, beg)
-    Machine.store64(out, 8, len)
+    Machine.store64(out, 8, stop > beg ? stop - beg : 0)
     Machine.value(QTRUE)
+  end
+
+  # `a.values_at(*indexes)` (rb_ary_values_at).
+  #: (value, value) -> value
+  def zr_ary_values_at_m(a, indexes)
+    n = RArray[a].len
+    out = zr_ary_new(RArray[indexes].len)
+    slot = Machine.slot(8)
+    i = 0
+    while i < RArray[indexes].len
+      index = zr_ary_at(indexes, i)
+      if zr_fixnum_p(index)
+        zr_ary_push(out, zr_ary_at(a, zr_fix2long(index)))
+      else
+        r = zr_ary_put_range(out, a, index, n)
+        if r == QNIL
+          r = zr_index_operand(index, slot)
+          zr_ary_push(out, zr_ary_at(a, Machine.load64(slot, 0))) unless r == QUNDEF
+        end
+        return r if r == QUNDEF
+      end
+      i += 1
+    end
+    out
+  end
+
+  # Appends the elements of `a` that a Range names among `n` of them to `out`,
+  # and nil for each place past the end (append_values_at_single). Returns
+  # true, nil for an `index` that is no Range, or undef after an error.
+  #: (value, value, value, word) -> value
+  def zr_ary_put_range(out, a, index, n)
+    range = zr_range_operand(index)
+    if range == QUNDEF || range == QNIL
+      return range
+    end
+    span = Machine.slot(16)
+    r = zr_range_ends(range, n, span)
+    return r if r == QUNDEF
+    if r == QFALSE
+      return zr_out_of_range(index)
+    end
+    beg = Machine.load64(span, 0)
+    count = Machine.load64(span, 8)
+    # A to_int can change `a`.
+    rest = RArray[a].len - beg
+    size = RArray[out].len
+    if count > 0 && rest > 0
+      there = count < rest ? count : rest
+      if !zr_ary_room_p(out, size + there)
+        return zr_no_memory()
+      end
+      zr_ary_push_words(out, RArray[a].ptr + (beg * 8), there)
+    end
+    if count > 0 && count > rest
+      r = zr_ary_store(out, Machine.add_wrap(size, count - 1), Machine.value(QNIL))
+      return r if r == QUNDEF
+    end
+    Machine.value(QTRUE)
+  end
+
+  #: (value, value, value) -> value
+  def zr_ary_put_range_m(out, a, index)
+    zr_ary_put_range(out, a, index, RArray[a].len)
   end
 
   # zr_range_beg_len for the core: the start and the length, or nil when

@@ -96,12 +96,12 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
   end
 
   # The message of CRuby's rb_error_arity (error.c), for `raise
-  # ArgumentError, ...`. `expected` is a count, a Range, or an endless
-  # Range for "N+".
+  # ArgumentError, ...`, in the encoding of rb_sprintf. `expected` is a
+  # count, a Range, or an endless Range for "N+".
   def wrong_arity(given, expected)
     Primitive.attr! :hidden
     shown = expected.is_a?(Range) && expected.end.nil? ? "#{expected.begin}+" : expected
-    "wrong number of arguments (given #{given}, expected #{shown})"
+    "wrong number of arguments (given #{given}, expected #{shown})".force_encoding(Encoding::BINARY)
   end
 
   def cant_convert(value, type)
@@ -1068,7 +1068,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     unless category.nil?
       # rb_to_symbol_type: a Symbol, or what `to_sym` makes one.
       unless category.is_a?(Symbol)
-        raise TypeError, "no implicit conversion of #{conversion_name(category)} into Symbol" unless category.respond_to?(:to_sym)
+        raise TypeError, no_implicit_conversion(category, "Symbol") unless category.respond_to?(:to_sym)
 
         symbol = category.send(:to_sym)
         unless symbol.is_a?(Symbol)
@@ -1133,7 +1133,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
   def to_integer(value)
     Primitive.attr! :hidden
     return value if value.is_a?(Integer)
-    raise TypeError, "no implicit conversion of #{conversion_name(value)} into Integer" unless value.respond_to?(:to_int)
+    raise TypeError, no_implicit_conversion(value, "Integer") unless value.respond_to?(:to_int)
 
     converted = value.to_int
     return converted if converted.is_a?(Integer)
@@ -1313,7 +1313,7 @@ module Kernel
         raise TypeError, String.send(:message, shown, " must have write method, ", value.class, " given") unless value.respond_to?(:write)
       when :$0
         text = String.try_convert(value)
-        raise TypeError, "no implicit conversion of #{conversion_name(value)} into String" if text.nil?
+        raise TypeError, no_implicit_conversion(value, "String") if text.nil?
 
         Process.setproctitle(text)
         return text.frozen? ? text : text.dup.freeze

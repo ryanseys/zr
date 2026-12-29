@@ -41,6 +41,7 @@ end
 | 11 | `FL_FREEZE` |
 | 13 | `FL_SINGLETON` |
 | 22-28 | the encoding index of a String (CRuby's ENCODING_SHIFT) |
+| 32 | `FL_SHARED` of a String: its bytes are those of another String |
 | 62 | `FL_ALLOCATED` |
 | 63 | `SHAPED`: a plain object. Its other bits are in [Instance variables](#instance-variables) |
 
@@ -53,7 +54,7 @@ end
 | `T_STRING` | 5 | `T_ICLASS` | 28 |
 | `T_REGEXP` | 6 | `T_METHOD` | 29 |
 | `T_ARRAY` | 7 | `T_FIBER` | 30 |
-| `T_HASH` | 8 | | |
+| `T_HASH` | 8 | `T_MATCH` | 13 |
 
 ## Objects
 
@@ -75,6 +76,14 @@ end
 
 class RObject < Layout
   attr_reader :basic #: RBasic
+end
+
+class RMatch < Layout
+  attr_reader :basic #: RBasic
+  attr_accessor :text #: value
+  attr_accessor :regexp #: value
+  attr_accessor :count #: i32
+  attr_accessor :room #: i32
 end
 
 class RProc < Layout
@@ -109,6 +118,14 @@ end
 - A String's bytes and an Array's elements stay in the object's cell
   while they fit, and move to a malloc block when they grow. `ptr`
   points to them in both cases.
+- A long text is not copied. A frozen copy, a `dup`, the rest of a text
+  and the text of a match point into the bytes of a frozen String, their
+  `root`, and end where it ends (`SharedString` in
+  `lib/zr/runtime/kernel/string.rb`). The first write to such a String
+  gives it bytes of its own.
+- A MatchData has the byte offsets of its groups after its header, two
+  `i32` for each. A match that only `$~` has is written over by the next
+  one of the same frame (`lib/zr/runtime/kernel/backref.rb`).
 - The values of a plain object's instance variables follow its header.
 - A Hash keeps its entries in insertion order, and adds an
   open-addressed index when it has more than eight.
@@ -203,7 +220,7 @@ contains `undef`. The task's `top` points at the newest record, and
 | `defined` | the ancestor chain node the method was found on |
 | `live` | the slots that hold a Value at this call: the low bit is 1, and the bit n + 1 is set for the slot n. For a record with more than 62 slots, the low bit is 0, and the other bits are the number of slots |
 | `serial` | 0 until the frame makes a block; then a number that makes this frame different from a later frame at the same address |
-| `svars` | nil, or the pair of `$~` and `$_` once one is written |
+| `svars` | nil, the MatchData of `$~`, or the pair of `$~` and `$_` once `$_` is written |
 
 ## Method entries and inline caches
 

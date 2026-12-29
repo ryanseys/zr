@@ -177,17 +177,17 @@ class Range
   private :more_args
 
   # range_clamp (ruby 4.1): a new Range of this one's bounds clamped to
-  # `min` and `max`, or to the begin and end of a range (rb_range_values,
-  # never an ArithmeticSequence). The end stays excluded where the end it
-  # took was, and a range wholly past one side is empty. Two optional
-  # parameters and `given`; more go to more_args.
+  # `min` and `max`, or to the begin and end of a range (rb_range_values).
+  # The end stays excluded where the end it took was, and a range wholly past
+  # one side is empty. Two optional parameters and `given`; more go to
+  # more_args.
   def clamp(min = (given = 0; nil), max = (given ||= 1; nil))
     Primitive.attr! :more_args
     raise ArgumentError, +"wrong number of arguments (given 0, expected 1..2)" if (given ||= 2) == 0
 
     excl = false
     if given == 1
-      range = min.is_a?(Range) ? min : (Primitive.zr_range_duck_m(min) unless Enumerator::ArithmeticSequence === min)
+      range = Primitive.zr_range_operand(min)
       raise TypeError, "wrong argument type #{conversion_name(min)} (expected Range)" unless range
 
       min, max, excl = range.send(:bounds)

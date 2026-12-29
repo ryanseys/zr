@@ -95,11 +95,51 @@ can change the command line or the environment variables.
   `format`. They take from a tenth to a half of the time.
 - The core library has the runtime's small functions in its own code, in
   place of a call. `block_given?` is a test of one word.
+- A String of more than 215 bytes shares its bytes with a frozen copy, with
+  a `dup` and with a cut that goes to its end, until one of them changes, as
+  in ruby. A match keeps such a text without a copy. A parser that takes a
+  long text apart from the front uses memory for the text once.
+- A match of a Regexp is one small object, and the next match of the method
+  uses it again unless the program has kept it. `=~`, `match`, `match?`,
+  `$~` and `$1`, `sub`, `gsub`, `scan`, `split`, `partition`, `index` and
+  `start_with?` search in the runtime's own loops, in every encoding. They
+  take from a tenth to a half of the time.
+- `String#[]`, `[]=`, `slice!`, `insert`, `strip`, `chomp`, `chop`,
+  `delete_prefix`, `lines`, `chars`, `bytes`, `codepoints` and their like
+  work in the runtime too, with every kind of index.
+- zr's port of StringScanner, which runs where no C of strscan is linked,
+  keeps its state in one object. A scan takes a tenth to two thirds of the
+  time that ruby's takes.
+- A literal that is one object, such as `/re/`, `1..10`, `2.5e300` or a
+  frozen String, is read from one word at its place in the program.
 - Small reads and writes of a file take less than half the time: what each
   of them needs is in the cell of the `File` object.
 
 ### Fixed
 
+- `MatchData#string` of a MatchData that `allocate` made crashed. It raises
+  TypeError, as in ruby.
+- `split` with a Regexp and `s[/re/] = v` set `$~`. The MatchData that a
+  block of `scan` or `gsub` got stays as it is after the call.
+- `sub` and `gsub` with a String as the pattern give the block that String,
+  and `$~.string` is of class String then. `gsub!` of a frozen String raises
+  FrozenError first, and `sub!` after it has looked at its arguments.
+- `m[2**40]` on a MatchData raises RangeError, and so does `m[2**70]`.
+  `Regexp.last_match(nil)` raises TypeError when there is a match.
+- An index that is a Range converts both of its ends before it looks at
+  them, in `String#[]`, `byteslice`, `values_at`, `Integer#[]`, `clamp` and
+  `rand`. An object with `begin`, `end` and `exclude_end?` acts as a Range
+  there where it does in ruby. A collection while such an object answered
+  could free the first of its ends.
+- `strip`, `chomp`, `delete`, `count`, `squeeze`, `chop`, `lines` and
+  `StringScanner` give ruby's answers for text with broken bytes, and their
+  errors have the encoding that ruby gives them.
+- A Range literal whose ends do not fit into 62 bits is the same object each
+  time. A Hash literal whose value nothing uses calls no `hash` of its keys.
+- `setbyte` on a String that `IO::Buffer.for` has locked raises, as in ruby.
+- A match of a Regexp that finds no memory for its stack raises
+  NoMemoryError. zr aborted the program. A program that rescued an error for
+  lack of memory runs a collection of all its objects before zr ends it.
 - `system` and `spawn` with an option that needs a fork (`uid:`, `gid:`,
   `umask:`, a resource limit) give ruby's answer for a command that could
   not start, also when a signal arrives at that moment. `system` could
