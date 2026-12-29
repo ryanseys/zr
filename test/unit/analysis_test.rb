@@ -60,6 +60,56 @@ class AnalysisTest < Minitest::Test
     assert a.dominates?(b[:head], b[:head])
   end
 
+  # A block dominates another when the entry cannot reach the second one
+  # without the first. Random graphs also have loops with two entries, which
+  # need more than one round.
+  def test_dominators_agree_with_their_definition_on_random_graphs
+    r = Random.new(7)
+    300.times do |k|
+      f = random_graph(r)
+      a = f.analysis
+      names = a.rpo.map(&:name)
+      under = names.to_h { |x| [x, names - reached(f, x)] }
+      names.each do |x|
+        names.each { |y| assert_equal under[x].include?(y), a.dominates?(x, y), "graph #{k}: #{x} and #{y}" }
+        above = names.select { |y| y != x && under[y].include?(x) }
+        nearest = above.find { |y| above.all? { |z| under[z].include?(y) } }
+        above_x = a.idom.fetch(x)
+        assert_equal [nearest], [above_x], "graph #{k}: the dominator of #{x}"
+      end
+    end
+  end
+
+  def random_graph(r)
+    f = Zr::IR::Function.new("graph", %w[i64], nil)
+    labels = Array.new(r.rand(2..10)) { f.label }
+    test = f.icmp("eq", f.args[0], f.args[0])
+    pick = -> { labels.sample(random: r) }
+    f.brif(test, pick.call, pick.call)
+    labels.each do |l|
+      f.switch(l)
+      case r.rand(5)
+      when 0 then f.ret
+      when 1, 2 then f.jump(pick.call)
+      else f.brif(test, pick.call, pick.call)
+      end
+    end
+    f
+  end
+
+  # The blocks that the entry reaches on ways that do not pass `without`.
+  def reached(f, without)
+    seen = { without => true }
+    work = [f.entry_block.name]
+    while (name = work.pop)
+      next if seen[name]
+
+      seen[name] = true
+      work.concat((f.block_named(name).insts.last.targets || []).map(&:first))
+    end
+    seen.keys - [without]
+  end
+
   def test_the_natural_loop_has_its_header_body_and_depth
     f, b = looped
     loops = f.analysis.loops

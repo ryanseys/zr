@@ -36,11 +36,13 @@ end
 | Bits of `flags` | Meaning |
 |---|---|
 | 0-4 | the type (`T_MASK = 31`) |
-| 5 | `FL_ALLOCATED` |
+| 5 | `FL_OLD`: an old object, whose stores need the write barrier |
 | 10 | `FL_EXIVAR` |
 | 11 | `FL_FREEZE` |
 | 13 | `FL_SINGLETON` |
 | 22-28 | the encoding index of a String (CRuby's ENCODING_SHIFT) |
+| 62 | `FL_ALLOCATED` |
+| 63 | `SHAPED`: a plain object. Its other bits are in [Instance variables](#instance-variables) |
 
 | Type | Number | Type | Number |
 |---|---|---|---|
@@ -73,7 +75,6 @@ end
 
 class RObject < Layout
   attr_reader :basic #: RBasic
-  attr_reader :iv #: IvTab
 end
 
 class RProc < Layout
@@ -108,10 +109,53 @@ end
 - A String's bytes and an Array's elements stay in the object's cell
   while they fit, and move to a malloc block when they grow. `ptr`
   points to them in both cases.
-- An object's instance variables are a table of `(id, value)` entries.
-  The first entries are in the cell; the others are in a malloc block.
+- The values of a plain object's instance variables follow its header.
 - A Hash keeps its entries in insertion order, and adds an
   open-addressed index when it has more than eight.
+
+## Instance variables
+
+A plain object has only the values in its cell, one word for each. The
+upper half of its header has the number of its *shape*: the list of its
+names, in the order in which the object got them
+(`lib/zr/runtime/kernel/shape.rb`). Value `i` is at byte `16 + 8 * i`.
+
+| Bits of a plain object's `flags` | Meaning |
+|---|---|
+| 0-20 | the type and the flags, as in the table above |
+| 24-27 | the slot size that ruby gives the object, which selects the size of the cell |
+| 32-53 | the number of the shape |
+| 54-60 | the number of values in the cell |
+| 61 | `FL_BESIDE`: the object has a table too |
+| 62 | `FL_ALLOCATED` |
+| 63 | `SHAPED` |
+
+```ruby
+class Shape < Layout
+  attr_accessor :names #: word
+  attr_accessor :name #: i32
+  attr_accessor :parent #: i32
+  attr_accessor :shown #: i32
+  attr_accessor :link #: i32
+end
+```
+
+A shape is its parent and one more name. It says nothing about the class
+or the cell, so objects of different classes can have the same shape. A
+class remembers how many instance variables its objects had, and gives
+the next object a cell with room for as many. A value for which the cell
+has no room goes into a table of `(id, value)` entries outside the heap.
+Every other type of object keeps all its instance variables in such a
+table, except a class and a module, which have it in their `ClassExt`.
+
+An instance of a Struct or Data class (`T_STRUCT`) has the same layout,
+and its members are its first values (`lib/zr/runtime/kernel/struct.rb`).
+A new instance has all of them, nil until something sets one. They have
+their positions as names (`"0"`, `"1"`), which no program can read, so
+all struct classes share the same shapes. The class has the header for
+its next instances (`ClassExt.obj_flags`) and the number of the members
+(`ClassExt.nmembers`). The members after the 30th are the first entries
+of the table.
 
 ## Cell sizes
 
@@ -140,14 +184,16 @@ class Frame < Layout
   attr_accessor :entry #: ptr
   attr_accessor :defined #: value
   attr_accessor :serial #: word
-  attr_accessor :nvalues #: word
+  attr_accessor :live #: word
   attr_accessor :svars #: value
 end
 ```
 
-`nvalues` Value slots follow the header: locals, the staging slots of
-sends, and the slots of the prologue. The task's `top` points at the
-newest record, and `prev` links each record to its caller's.
+Slots for Values follow the header: locals, the staging slots of sends,
+and the slots of the prologue. After them come the doubles of the locals
+that can hold one: while such a local is a plain double, its own slot
+contains `undef`. The task's `top` points at the newest record, and
+`prev` links each record to its caller's.
 
 | Field | Contains |
 |---|---|
@@ -155,6 +201,7 @@ newest record, and `prev` links each record to its caller's.
 | `line` | the current line, for backtraces |
 | `entry` | the method entry the call came through, or 0 |
 | `defined` | the ancestor chain node the method was found on |
+| `live` | the slots that hold a Value at this call: the low bit is 1, and the bit n + 1 is set for the slot n. For a record with more than 62 slots, the low bit is 0, and the other bits are the number of slots |
 | `serial` | 0 until the frame makes a block; then a number that makes this frame different from a later frame at the same address |
 | `svars` | nil, or the pair of `$~` and `$_` once one is written |
 
@@ -180,15 +227,45 @@ end
 
 class CallCache < Layout
   attr_accessor :klass #: value
-  attr_accessor :stamp #: word
   attr_accessor :entry #: ptr
   attr_accessor :found #: value
   attr_accessor :fn #: ptr
-  attr_accessor :shape #: word
-  attr_accessor :direct #: ptr
+  attr_accessor :form #: word
+  attr_reader :place #: IvarCache
+  attr_accessor :more #: ptr
+  attr_accessor :link #: ptr
+end
+
+class SelfCache < Layout
+  attr_accessor :shape #: i32
+  attr_accessor :used #: i32
+end
+
+class SelfIvar < Layout
+  attr_accessor :offset #: i32
+  attr_accessor :id #: i32
+end
+
+class IvarStore < Layout
+  attr_accessor :flags #: word
+  attr_accessor :delta #: word
+  attr_accessor :offset #: word
 end
 ```
 
-A compiled method takes `(recv, argc, argv, entry, blk, found)`. A
-builtin takes `(recv, argc, argv, cref, blk)`. Each send site owns four
-`CallCache` entries: its inline cache.
+A compiled method takes `(recv, argc, argv, entry, blk, found)`, and its
+direct entry `(recv, cc, blk, a1, ..., an)`. A builtin takes
+`(recv, argc, argv, cref, blk)`. Each send site owns one `CallCache`
+entry: its inline cache. `place` has the function that a site with a
+fixed number of arguments calls, or for an accessor's form the shape and
+the place of the value in the object. `more` points to three more, which
+the kernel makes when a second class comes to the site. `link` puts the
+entry in the list of the filled ones, which a change to any method
+empties.
+
+A function has one `SelfCache` for the instance variables of its self,
+with one `SelfIvar` for each name. `shape` is the upper half of the
+header of the last self, and `offset` the place of the value in an
+object of that shape. A run of writes in an `initialize` has an
+`IvarStore`: the header before the writes, and what the writes add to
+it.

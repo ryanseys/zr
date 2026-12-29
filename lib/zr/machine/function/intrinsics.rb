@@ -41,12 +41,13 @@ module Zr
         end
         case node.name
         when :id, :bytesize, :extern, :bytes, :addr then named(node, args, want)
-        when :load64, :load32, :load8, :store64, :store32, :store8, :slot, :static, :global, :va_list then memory(node, args)
+        when :load64, :load32, :load8, :store64, :store32, :store8, :slot, :roots, :static, :global, :va_list then memory(node, args)
         when :gates, :gates_set, :gates_enter then machine_state(node, args)
         when :i32, :i8, :word, :sword, :ptr, :value, :u8, :u32, :f64, :bits, :to_f64, :to_int then conversion(node, args)
         when :add_wrap, :sub_wrap, :mul_wrap, :shl_wrap, :uadd_wrap, :usub_wrap, :umul_wrap, :ushl_wrap, :sdiv, :srem,
              :ctz, :clz, :popcnt, :bswap, :sqrt, :floor, :ceil, :trunc, :nearest, :fabs
           arithmetic(node, args, want)
+        when :umul_add then refuse(node, "Machine.umul_add gives two halves: write `low, high = Machine.umul_add(x, y, a, b)`")
         else refuse(node, "Machine.#{node.name} is not an intrinsic")
         end
       end
@@ -99,9 +100,15 @@ module Zr
         when :slot
           refuse(node, "Machine.slot takes a size") unless args.size == 1
           [@f.stack_addr(@f.slot(immediate(args.first))), "Ptr"]
+        when :roots
+          refuse(node, "Machine.roots takes the number of its slots") unless args.size == 1
+          [root_slots(node, immediate(args.first)), "Ptr"]
         when :static
           name, size = args
           refuse(node, "Machine.static takes a symbol and a size") unless name.is_a?(Prism::SymbolNode) && size
+          # A def that changes to another chain of root frames changes to
+          # another task's call records with it.
+          sees(IR::Effects::ROOTS | IR::Effects::FRAMES) if name.unescaped == Lower::ROOTS
           [@f.symbol_value(@f.symbol(@unit.static(node, name.unescaped, immediate(size)))), "Ptr"]
         when :global
           name, size = args
@@ -179,7 +186,8 @@ module Zr
           unless lt == (unsigned ? "Ptr" : "Word")
             refuse(node, "Machine.#{node.name} of a #{lt}; #{unsigned ? "it wraps a Ptr" : "a Ptr wraps by Machine.u#{node.name}"}")
           end
-          binary(node, WRAPS.fetch(node.name), lhs, lt, rhs, rt, named: true)
+          value, type = binary(node, WRAPS.fetch(node.name), lhs, lt, rhs, rt, named: true)
+          [value, unsigned ? "Ptr" : type]
         when :sdiv, :srem
           refuse(node, "Machine.#{node.name} takes two operands") unless args.size == 2
           lhs, lt = expr(args[0], want)

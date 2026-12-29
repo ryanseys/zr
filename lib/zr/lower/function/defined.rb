@@ -20,7 +20,7 @@ module Zr
           backref: "global-variable", attrasgn: "method", cvar: "class variable",
           const: "constant", method: "method", yield: "yield", super: "super", self: "self", nil: "nil",
           true: "true", false: "false", assignment: "assignment", expression: "expression", list: "expression"
-        }.freeze #: Hash[Symbol, String]
+        }.transform_values { |name| name.encode(::Encoding::US_ASCII).freeze }.freeze #: Hash[Symbol, String]
 
         private
 
@@ -50,7 +50,7 @@ module Zr
           case node.kind
           when :ivar
             name = target #: Symbol
-            truth(checked(kernel("zr_ivar_defined", @self, sym_word(ivar_name(name)))))
+            ivar_defined(name)
           when :gvar
             name = target #: Symbol
             at_node(node)
@@ -108,7 +108,7 @@ module Zr
 
         #: (Symbol kind) -> String
         def defined_name(kind)
-          kernel("zr_str_frozen", @f.symbol_value(@f.symbol(@l.literal(NAMES.fetch(kind)))), imm(NAMES.fetch(kind).bytesize))
+          shared_literal(NAMES.fetch(kind))
         end
 
         # A constant: looked up through its scope if the scope is an
@@ -185,7 +185,7 @@ module Zr
                   end
           @f.jump(merge, [yield(value)])
           switch(merge)
-          @sp = base
+          release(base)
           ok
         end
 

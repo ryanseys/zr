@@ -22,11 +22,13 @@ module Zr
     end
     type f64 = Float
 
-    # `inline :name`, `collects :name` and `any_thread :name` in a kernel
-    # file's module.
+    # `inline :name`, `collects :name`, `slow :name`, `any_thread :name`
+    # and `framed :name` in a kernel file's module.
     def self.inline: (Symbol name) -> void
     def self.collects: (Symbol name) -> void
+    def self.slow: (Symbol name) -> void
     def self.any_thread: (Symbol name) -> void
+    def self.framed: (Symbol name) -> void
 
     # The superclass of each `class Name < Layout`. `Name[p]` is a view
     # of the layout at `p`; each field is an attribute of the class.
@@ -50,6 +52,7 @@ module Zr
       def self.extern: (Symbol name) -> ptr
       def self.addr: (Symbol name) -> ptr
       def self.slot: (word bytes) -> ptr
+      def self.roots: (word count) -> ptr
       def self.static: (Symbol name, word bytes) -> ptr
       # The address of an exported word that C reads by its name.
       def self.global: (Symbol name) -> ptr
@@ -83,6 +86,7 @@ module Zr
       def self.usub_wrap: (ptr a, word b) -> ptr
       def self.umul_wrap: (ptr a, word b) -> ptr
       def self.ushl_wrap: (ptr a, word b) -> ptr
+      def self.umul_add: (ptr x, ptr y, ptr a, ptr b) -> [ptr, ptr]
       def self.sdiv: (Integer a, Integer b) -> Integer
       def self.srem: (Integer a, Integer b) -> Integer
 

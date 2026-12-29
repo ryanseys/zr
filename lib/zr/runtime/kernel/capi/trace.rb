@@ -14,7 +14,7 @@ module Zr::Kern
   def rb_tracepoint_new(_thread, events, func, data)
     Machine.gates_enter
     zr_c_entered()
-    argv = Machine.slot(64)
+    argv = Machine.roots(8)
     Machine.store64(argv, 0, Machine.word(zr_fix(Machine.sword(events) & 0xffffffff)))
     Machine.store64(argv, 8, Machine.word(zr_capi_hook(func, Machine.word(data), HOOK_POINT)))
     zr_c_result(zr_trace_point_send(zr_core_class(Machine.id(:TracePoint)), Machine.id(:c_point), 2, argv))
@@ -106,7 +106,7 @@ module Zr::Kern
   #: (value, ptr, i32, value, i32) -> void
   def zr_capi_add_hook(thread, func, events, data, flags)
     form = (Machine.sword(flags) & EVENT_HOOK_RAW_ARG) != 0 ? HOOK_RAW : HOOK_EVENT
-    argv = Machine.slot(64)
+    argv = Machine.roots(8)
     Machine.store64(argv, 0, Machine.word(zr_fix(Machine.sword(events) & 0xffffffff)))
     Machine.store64(argv, 8, Machine.word(zr_capi_hook(func, Machine.word(data), form)))
     Machine.store64(argv, 16, Machine.word(thread))

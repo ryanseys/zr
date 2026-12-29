@@ -66,11 +66,15 @@ module Zr
         # The integer argument registers of the System V ABI, in order.
         ARGS = [RDI, RSI, RDX, RCX, R8, R9].freeze #: Array[Register]
 
-        # What the register allocator gives out (`Native::Regalloc`): the
-        # callee-saved rbx and r12..r15, and the caller-saved rdi, rsi, r8
-        # and r9. The codegen keeps rax, rcx (shift counts), rdx (division)
-        # and r10, r11 for itself, and rbp holds the frame.
-        POOLS = Native::Pools.new(callee: [RBX, R12, R13, R14, R15], caller_saved: [RDI, RSI, R8, R9], args: ARGS) #: Native::Pools
+        # What the register allocator gives out (`Native::Regalloc`): every
+        # register but rsp, and rax and rcx, which the codegen keeps for
+        # itself (rcx is also the count of a shift). A division writes rdx.
+        # The arguments of most calls are in the first ones, so a value that
+        # no call reads takes the last ones first. The pointer of a call goes
+        # to a register that no argument uses.
+        POOLS = Native::Pools.new(callee: [RBX, RBP, R12, R13, R14, R15], caller_saved: [R9, R8, R10, R11, RDX, RSI, RDI],
+                                  args: ARGS, pointer: R11, open_cost: 2.0, two_address: true,
+                                  clobbers: { udiv: [RDX], sdiv: [RDX], urem: [RDX], srem: [RDX], umul_add: [RDX] }) #: Native::Pools
       end
     end
   end

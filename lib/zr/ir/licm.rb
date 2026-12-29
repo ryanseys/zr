@@ -2,6 +2,7 @@
 
 require_relative "effects"
 require_relative "gvn"
+require_relative "passes/renaming"
 require_relative "regions"
 
 module Zr
@@ -31,9 +32,12 @@ module Zr
     # preheader goes before the header, takes the header parameters and
     # jumps to the header. Inner loops go first, so an instruction can
     # move out of more than one loop.
+    #
+    # The two versions of a loop (`Passes::Versions`) often have the same
+    # instruction, which no version can take from the other. So the
+    # preheader gets one of the two, and both versions read it.
     class LICM
       # @rbs @analysis: Analysis
-      # @rbs @block: Hash[String, Block]
       # @rbs @header_of: Hash[String, String]
       # @rbs @moved: bool
       # @rbs @tested: Hash[String, bool]
@@ -47,6 +51,7 @@ module Zr
       # @rbs @exits: Array[String]
       # @rbs @read: Hash[[String, Integer], bool]
 
+      include Passes::Renaming
       include Regions
 
       # The most instructions that leave one loop. Each moved value is live
@@ -64,9 +69,9 @@ module Zr
         @f = f
         @analysis = f.analysis
         @effects = f.callees.to_h { |c| [c.fn, c.effects || Effects::ALL] }
-        @block = f.blocks.to_h { |b| [b.name, b] }
         @header_of = {}
         @moved = false
+        @rename = {} #: Hash[String, String]
       end
 
       #: () -> Function
@@ -85,6 +90,7 @@ module Zr
         loops.reverse_each { |l| hoist(l, loops) unless l.header == entry }
         return @f unless @moved
 
+        rename_uses unless @rename.empty?
         @f.place_before(@pre_of.transform_values { |pre| [pre] })
         @f.changed!(:cfg)
       end
@@ -98,26 +104,36 @@ module Zr
         @in = @body.fetch(loop)
         survey
         pre = nil #: Block?
+        found = {} #: Hash[untyped, String]
         left = LIMIT
         # The loop's own reachable blocks, in reverse postorder.
         @in.each_key.select { |name| @rank.key?(name) }.sort_by! { |name| @rank.fetch(name) }.each do |name|
-          insts = @block.fetch(name).insts
+          insts = @f.block_named(name).insts
           # `while`: a moved instruction leaves `insts`.
           n = 0
           while n < insts.size
             return if left.zero?
 
             i = insts[n]
+            rename(i)
             unless invariant?(i, name)
               n += 1
               next
             end
 
             insts.delete_at(n)
+            v = i.results[0]
+            @variant.delete(v)
+            same = found[key = [i.op, i.type, i.cond, i.args, i.offset, i.region]]
+            if same
+              @rename[v] = same
+              next
+            end
+
+            found[key] = v
             into = pre ||= preheader(loop, loops)
             into.insts.insert(-2, i)
             left -= 1
-            i.results.each { |v| @variant.delete(v) }
           end
         end
       end
@@ -135,7 +151,7 @@ module Zr
         @written = 0
         @exits = []
         @in.each_key do |name|
-          b = @block.fetch(name)
+          b = @f.block_named(name)
           @written |= writes_of(b)
           b.params.each { |(v, _)| @variant[v] = true }
           b.insts.each { |i| i.results.each { |v| @variant[v] = true } }
@@ -146,7 +162,7 @@ module Zr
         idom = @analysis.idom
         name = @loop.header #: String?
         while (name = idom[name])
-          reads(@block.fetch(name))
+          reads(@f.block_named(name))
           pre = @pre_of[name]
           reads(pre) if pre
         end
@@ -157,8 +173,8 @@ module Zr
       def reads(b)
         b.insts.each do |i|
           case i.op
-          when :load then @read[[i.args[0], i.offset]] = true
-          when :store then @read[[i.args[1], i.offset]] = true
+          when :load then @read[[resolve(i.args[0]), i.offset]] = true
+          when :store then @read[[resolve(i.args[1]), i.offset]] = true
           end
         end
       end
@@ -192,7 +208,7 @@ module Zr
 
         region = region_of(i, addr)
         return false if region == :volatile || region == :slot
-        return false unless (@written & (region ? Effects.bit(region) : Effects::ALL)).zero?
+        return false unless (@written & (region ? Effects.bit(region) : Effects::REGIONS)).zero?
 
         @placed.key?(addr) || @read.key?([addr, i.offset]) || dominates_exits?(at)
       end
@@ -246,25 +262,32 @@ module Zr
       # Makes a new block for the edges into the header of `loop` from
       # outside the loop. Each such edge changes to target the new block.
       # The block takes the header parameters and jumps to the header
-      # with them. Moved instructions go before the jump. The block
-      # becomes part of the body of each loop that contains this loop.
+      # with them. With one block before the loop, it passes on what that
+      # block gives, and takes no parameters: so the passes after this one
+      # see each value under one name. Moved instructions go before the
+      # jump. The block becomes part of the body of each loop that contains
+      # this loop.
       #: (Analysis::Loop loop, Array[Analysis::Loop] loops) -> Block
       def preheader(loop, loops)
         @moved = true
-        header = @block.fetch(loop.header)
+        header = @f.block_named(loop.header)
         # `run` places it before the header with the other preheaders.
         pre = @f.unplaced_block
-        params = header.params.map { |(_, type)| [@f.value, type] } #: Array[[String, String]]
-        pre.params.concat(params)
-        pre.insts << Inst.new(:jump, targets: [[header.name, params.map(&:first)]])
-        @analysis.preds.fetch(header.name).uniq.each do |p|
-          next if @in.key?(p)
-
-          # Make a new pair; do not change the old pair, because two
-          # jumps can share it.
-          @block.fetch(p).insts.last.targets.map! { |t| t[0] == header.name ? [pre.name, t[1]] : t }
+        before = @analysis.preds.fetch(header.name).uniq.reject { |p| @in.key?(p) }.map { |p| @f.block_named(p).insts.last }
+        if before.size == 1
+          args = before[0].targets.to_h.fetch(header.name)
+        else
+          header.params.each { |_, type| pre.params << [@f.value, type] }
+          args = pre.params.map(&:first)
         end
-        @block[pre.name] = pre
+        pre.insts << Inst.new(:jump, targets: [[header.name, args]])
+        # Make new pairs; do not change the old ones, because two jumps can
+        # share one.
+        before.each do |last|
+          last.targets = last.targets.map do |to, passed|
+            to == header.name ? [pre.name, passed.first(pre.params.size)] : [to, passed]
+          end
+        end
         @header_of[pre.name] = header.name
         @pre_of[header.name] = pre
         @rank[pre.name] = @rank.fetch(header.name) - 1

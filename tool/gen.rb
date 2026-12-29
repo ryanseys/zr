@@ -56,6 +56,8 @@ module Zr
           "capi" => ["docs/reference/c-api.md: the C API that zr gives C extensions", -> { require_relative "gen/capi"; CApi }],
           "gem-compat" => ["docs/reference/gem-compat.md: how far each gem gets, from log/gems/compat.tsv",
                            -> { require_relative "gen/gem_compat"; GemCompat }],
+          "startup_order" => ["lib/zr/native/startup_order.rb: the runtime's functions that programs enter first",
+                              -> { require_relative "gen/startup_order"; StartupOrder }],
           "perf" => ["docs/explanation/performance.md: the newest benchmark reports", -> { require_relative "gen/perf"; Perf }],
           "targets" => ["README.md and docs/reference/targets.md: the tables of targets", -> { require_relative "gen/targets"; Targets }]
         })
@@ -63,14 +65,16 @@ module Zr
         # Runs every generator that this host can run, and warns for each
         # other one: libsystem reads macOS's libSystem (`host_os`). A
         # generator that needs a checkout (RUBY_SRC, PRISM_SRC) stops the
-        # run when the checkout is missing. Two are never in the run (APART):
+        # run when the checkout is missing. Three are never in the run (APART):
         # `openssl_constants`, whose order comes from the host's OpenSSL
         # build (tool/gen/openssl_constants.rb), so run it by name and read
         # the diff (test/unit/openssl_constants_test.rb compares the rows);
-        # and `gem-compat`, whose table (log/gems/compat.tsv) is not
-        # committed, so only a machine that swept the gems writes the page.
+        # `gem-compat`, whose table (log/gems/compat.tsv) is not committed,
+        # so only a machine that swept the gems writes the page; and
+        # `startup_order`, whose list each change to the runtime changes
+        # (tool/gen/startup_order.rb).
         class All < Command
-          APART = %w[all openssl_constants gem-compat].freeze
+          APART = %w[all openssl_constants gem-compat startup_order].freeze
 
           summary "Every generator, in order"
           usage "[--check] [--except NAME,...]"

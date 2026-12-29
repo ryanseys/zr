@@ -198,10 +198,7 @@ module Enumerable
   def each_with_object(memo)
     return to_enum(:each_with_object, memo) { enumerable_size } unless block_given?
 
-    Primitive.zr_enum_each(self, nil) do |x|
-      yield(x, memo)
-      nil
-    end
+    Primitive.zr_enum_each(self, nil) { |x| yield(x, memo) }
     memo
   end
 
@@ -212,7 +209,7 @@ module Enumerable
     Primitive.zr_enum_each_values(self, nil, blk) do |_, v|
       # flat_map_i: rb_check_array_type, so to_ary counts and nil appends.
       array = v.is_a?(Array) ? v : Array.try_convert(v)
-      array ? out.concat(array) : out << v
+      array ? Primitive.zr_ary_append(out, array) : out << v
       nil
     end
     out
@@ -228,7 +225,7 @@ module Enumerable
     Primitive.zr_enum_each_values(self, nil, blk) do |_, v|
       # flat_map_i: rb_check_array_type, so to_ary counts and nil appends.
       array = v.is_a?(Array) ? v : Array.try_convert(v)
-      array ? out.concat(array) : out << v
+      array ? Primitive.zr_ary_append(out, array) : out << v
       nil
     end
     out
@@ -294,10 +291,9 @@ module Enumerable
 
     window = []
     Primitive.zr_enum_each(self, nil) do |x|
+      window.shift if window.size == n
       window << x
-      window.shift if window.size > n
-      yield window.dup if window.size == n
-      nil
+      window.size == n ? yield(Primitive.zr_ary_copy(window)) : nil
     end
     self
   end
@@ -314,10 +310,10 @@ module Enumerable
     Primitive.zr_enum_each(self, nil) do |x|
       slice << x
       if slice.size == n
-        yield slice
+        given = yield(slice)
         slice = []
+        given
       end
-      nil
     end
     yield slice unless slice.empty?
     self
@@ -817,12 +813,8 @@ module Enumerable
     # in one cold runtime build.
     return Primitive.zr_ary_each_with_index_m(self) { |x, i| yield(x, i) } if args.empty? && Primitive.zr_ary_plain_each_p(self)
 
-    i = 0
-    Primitive.zr_enum_each(self, args) do |x|
-      yield(x, i)
-      i += 1
-      nil
-    end
+    i = -1
+    Primitive.zr_enum_each(self, args) { |x| yield(x, i += 1) }
     self
   end
 
@@ -894,8 +886,13 @@ module Enumerable
   # element that is not one; any other operator is called by name.
   def array_injected(acc, first, op)
     Primitive.attr! :hidden
-    i = 0
     adding = op == :+ && Primitive.zr_basic_method_m(0, :+)
+    if adding && Primitive.zr_ary_len_m(self) > 0
+      sum = first ? Primitive.zr_ary_add_plain(self, Primitive.zr_ary_aref1_m(self, 0), 1) : Primitive.zr_ary_add_plain(self, acc, 0)
+      return sum if sum
+    end
+
+    i = 0
     while i < Primitive.zr_ary_len_m(self)
       x = Primitive.zr_ary_aref1_m(self, i)
       if first
@@ -996,7 +993,7 @@ module Enumerable
       raise ArgumentError, "element has wrong array length (expected 2, was #{pair.size})" unless pair.size == 2
 
       out[pair[0]] = pair[1]
-      nil
+      out
     end
     if block
       Primitive.zr_enum_each_values(self, args, block) { |_, pair| add.(pair) }

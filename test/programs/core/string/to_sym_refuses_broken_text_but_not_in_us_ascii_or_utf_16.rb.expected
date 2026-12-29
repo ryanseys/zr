@@ -1,0 +1,20 @@
+["US-ASCII", :"\xE9", #<Encoding:US-ASCII>, false, true, 1, #<Encoding:US-ASCII>]
+UTF-8: EncodingError: invalid symbol in encoding UTF-8 :"\xE9"
+["BINARY", :"\xE9", #<Encoding:BINARY (ASCII-8BIT)>, true, true, 1, #<Encoding:BINARY (ASCII-8BIT)>]
+["ISO-8859-1", :"\xE9", #<Encoding:ISO-8859-1>, true, true, 1, #<Encoding:ISO-8859-1>]
+EUC-JP: EncodingError: invalid symbol in encoding EUC-JP :"\xA4"
+Shift_JIS: EncodingError: invalid symbol in encoding Shift_JIS :"\x81"
+["UTF-16LE", :"\x61", #<Encoding:UTF-16LE>, false, true, 1, #<Encoding:UTF-16LE>]
+["UTF-16BE", :"", #<Encoding:US-ASCII>, true, true, 0, #<Encoding:US-ASCII>]
+["UTF-16LE", :"a", #<Encoding:UTF-16LE>, true, true, 1, #<Encoding:UTF-16LE>]
+["UTF-32LE", :"\x61\x62\x63", #<Encoding:UTF-32LE>, false, true, 1, #<Encoding:UTF-32LE>]
+["EUC-JP", :abc, #<Encoding:US-ASCII>, true, true, 3, #<Encoding:US-ASCII>]
+["Shift_JIS", :"", #<Encoding:US-ASCII>, true, true, 0, #<Encoding:US-ASCII>]
+false
+false
+{"\xE9": 1}
+#<Encoding:US-ASCII>
+#<Encoding:UTF-8>
+false
+true
+EncodingError: invalid symbol in encoding UTF-8 :"@\xFF"

@@ -589,8 +589,8 @@ module Zr
       # may mark it. A pin can hold a word that is no longer one: a cell
       # that a sweep freed, or a stack image (a block's Proc) in slots
       # that other frames use now. So the flags at `v` prove nothing; the
-      # cell must be in one of the heap's `arenas`, with its allocated bit
-      # set. A stack image is in none, and the collector never marks one.
+      # cell must be in one of the heap's `arenas`, and allocated there. A
+      # stack image is in none, and the collector never marks one.
       #: (Integer v, Set[Integer] arenas) -> bool
       def live?(v, arenas)
         return false if @kern.zr_special_p(v)
@@ -598,9 +598,7 @@ module Zr
         a = @kern.zr_arena_of(v)
         return false unless arenas.include?(a)
 
-        i = @kern.zr_cell_index(v)
-        word = Memory.word(@kern.zr_arena_allocated(a) + ((i >> 6) * 8))
-        word.anybits?(@kern.zr_marks_bit(i))
+        @kern.zr_cell_taken_p(a, @kern.zr_cell_index(v))
       end
 
       # Whether the local `v` of a rooted def holds an object. A local is
@@ -633,8 +631,10 @@ module Zr
         kern.const_set(:Libc, Libc.new(self))
         kern.const_set(:Layout, view_base)
         kern.define_singleton_method(:inline) { |_name| nil }
+        kern.define_singleton_method(:slow) { |_name| nil }
         # The host runs C on one thread: an any_thread def is any def here.
         kern.define_singleton_method(:any_thread) { |_name| nil }
+        kern.define_singleton_method(:framed) { |_name| nil }
         kern.define_singleton_method(:collects) { |name| host.collectors << name.to_s }
         Zr.send(:remove_const, :Kern) if Zr.const_defined?(:Kern, false)
         Zr.const_set(:Kern, kern)

@@ -5,7 +5,7 @@ why the compiler has its layers.
 
 ```
 app.rb ───────────┐
-lib/zr/runtime/** ├─ prism ─► HIR ─► IR ─► passes ─┬─► aarch64 backend ─► Obj ─┬─► Mach-O executable writer ─► binary
+lib/zr/runtime/** ├─ prism ─► HIR ─► IR ─► passes ─┬─► native backends ─► Obj ─┬─► Mach-O executable writer ─► binary
                   │                                │                          ├─► ELF object ─► cc ─► Linux binary
                   │                                │                          └─► JIT loader (eval, in process)
                   │                                ├─► wasm emitter ─► WASI module
@@ -53,14 +53,27 @@ arguments on the stack. No call is variadic.
 Before a backend gets a function, `IR::Passes` runs the same passes for
 every emitter, in this order:
 
-1. It puts copies of small leaf functions into their callers.
+1. It puts copies of small functions into their callers.
 2. It folds constants.
-3. It forwards a stored value to a load of the same place.
-4. It numbers the values over the dominator tree. A load is a value
+3. It makes values of the words of a method's frame record: its local
+   variables and the arguments of its calls. The record stays, because
+   the collector reads it.
+4. It forwards a stored value to a load of the same place.
+5. It gives the fast ways through a Ruby method code of their own
+   (`IR::Passes::Versions`). An operator tests its operands (are they
+   small Integers, is the operator redefined), and a slow path joins the
+   fast one after it. On the fast way, each test that passed stays known,
+   so the next operator does not do it again. A loop gets one test before
+   it for all that its iterations need.
+6. It numbers the values over the dominator tree. A load is a value
    too, and stays valid across code that cannot write its region.
-5. It moves code that does not change in a loop to the loop's
+7. It moves code that does not change in a loop to the loop's
    preheader.
-6. It joins chains of branches, merges blocks, and removes dead code.
+8. It splits tests into chains of branches, skips a branch that the way
+   to it has already decided, and makes jump tables of long chains.
+9. It removes the stores to the frame record that no collection can see,
+   and moves others to the slow ways that need them.
+10. It merges blocks, and removes dead code.
 
 `IR::Verify` then checks the result.
 
@@ -71,12 +84,25 @@ it from its static.
 
 ## The backends
 
-The **aarch64 backend** (`lib/zr/backend/aarch64/`) selects
-instructions almost one to one from the IR, and its own assembler
-encodes them. A linear-scan allocator gives values registers from two
-groups: callee-saved registers for values that live across a call, and
-caller-saved registers for the others. The program tests run what it
-encodes on the host.
+The **aarch64 backend** (`lib/zr/backend/aarch64/`) and the **x86-64
+backend** (`lib/zr/backend/x86_64/`) select instructions almost one to
+one from the IR, and their own assemblers encode them. They share what
+does not depend on the machine (`lib/zr/backend/native/`):
+
+- `Sink` makes a cheap value where it is read, so that it uses no
+  register between.
+- `Split` divides the life of a value that lives across calls, so that it
+  is in a register where it is read often.
+- `Regalloc` gives each value a register. Values that a move connects get
+  one register together when they can. A value that lives across a call
+  needs a register that the callee saves; around a call on a slow path, the
+  slow path saves the register.
+- `Placement` orders the blocks, so that the common path has few jumps and
+  the slow paths come last.
+
+They read an estimate of how often each block runs (`IR::Frequency`),
+which comes from the loops and from the marks that the lowering puts on slow
+paths. The program tests run what they encode on the host.
 
 The **wasm emitter** (`lib/zr/backend/wasm/`) writes one WASI module.
 Control flow is a loop around a `br_table` over the function's blocks,

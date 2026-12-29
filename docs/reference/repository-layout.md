@@ -67,7 +67,12 @@ Two kinds of code meet on a program's load path (`Zr::Library::Layout`):
 | `lib/zr/digests.rb` | the digests of the cache's names that belong to no one target: the link, eval support's keys |
 | `lib/zr/machine/` | the kernel's typed Ruby to the IR, and the kernel's description |
 | `lib/zr/ir.rb`, `lib/zr/ir/` | the IR, its passes and its verifier |
-| `lib/zr/backend/aarch64/` | the aarch64 backend: assembler, register allocator, code generator |
+| `lib/zr/ir/passes/records/` | the parts of `IR::Passes::Records`, which moves the stores to a method's frame record |
+| `lib/zr/ir/passes/versions/` | the parts of `IR::Passes::Versions`, which gives the fast ways of a method code of their own |
+| `lib/zr/ir/verify/` | `IR::Verify::RecordCheck`, the check of the stores to a frame record |
+| `lib/zr/backend/native/` | what the native backends share: register allocation, the order of the blocks, frame slots, moves |
+| `lib/zr/backend/aarch64/` | the aarch64 backend: assembler and code generator |
+| `lib/zr/backend/x86_64/` | the x86-64 backend: assembler and code generator |
 | `lib/zr/backend/wasm/` | the wasm emitter: `codegen.rb`, and `codegen/body.rb` (`Codegen::Body`, the code of one function) |
 | `lib/zr/obj/` | the object model, relocations, and the JIT loader |
 | `lib/zr/obj/macho/`, `lib/zr/obj/elf/` | the Mach-O object and executable writers, the prelinked image and the skeleton; the ELF object writer |

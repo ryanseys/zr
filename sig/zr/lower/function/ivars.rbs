@@ -1,0 +1,18 @@
+# The record of lib/zr/lower/function/ivars.rb: the address of a cache
+# entry, a row in it, and the name that the row has.
+module Zr
+  class Lower
+    class Function
+      module Ivars
+        class Place < Data
+          attr_reader cell: String
+          attr_reader row: Integer
+          attr_reader name: Symbol
+
+          def self.new: (String cell, Integer row, Symbol name) -> instance
+                      | (cell: String, row: Integer, name: Symbol) -> instance
+        end
+      end
+    end
+  end
+end

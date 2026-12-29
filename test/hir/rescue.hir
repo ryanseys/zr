@@ -102,8 +102,9 @@
         (send self puts
           (interp
             (str "n=")
-            (seq
-              (local n)))))
+            (embedded
+              (seq
+                (local n))))))
       (rescue
         (seq
           (retry)))
@@ -182,9 +183,10 @@
           (send self puts
             (interp
               (str "outer ")
-              (seq
-                (send message
-                  (local e)))))))
+              (embedded
+                (seq
+                  (send message
+                    (local e))))))))
       (none)
       (none))
     (begin
@@ -211,9 +213,10 @@
             (send self puts
               (interp
                 (str "k: ")
-                (seq
-                  (send message
-                    (local e)))))
+                (embedded
+                  (seq
+                    (send message
+                      (local e))))))
             (sym :k)))
         (none)
         (none)))
@@ -251,8 +254,9 @@
               (send self puts
                 (interp
                   (str "loop ensure ")
-                  (seq
-                    (local i)))))))))
+                  (embedded
+                    (seq
+                      (local i))))))))))
     (send self p
       (local r))
     (begin

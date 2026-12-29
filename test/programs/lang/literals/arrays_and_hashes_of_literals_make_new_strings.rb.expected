@@ -1,0 +1,29 @@
+["one", "two", :three, 4, "", "ünï", "one"]
+{"one" => "last", "ünï" => "2", k: "3"}
+["alpha", "beta", "gamma", "delta"]
+[:alpha, :beta]
+["only"]
+true
+false
+false
+false
+false
+["one!", "two", :three, 4, "", "ünï¡", "one"]
+["one", "two", :three, 4, "", "ünï", "one"]
+[String, String, Symbol, Integer, String, String, String]
+[["UTF-8", true, true, 3], ["UTF-8", true, true, 3], ["UTF-8", true, true, 0], ["UTF-8", false, true, 5], ["UTF-8", true, true, 3]]
+true
+true
+false
+false
+{"one" => "last!", "ünï" => "2", k: "3"}
+{"one" => "last", "ünï" => "2", k: "3"}
+["one", "ünï", :k]
+deprecated: line 27: warning: literal string will be frozen in the future (run with --debug-frozen-string-literal for more information)
+deprecated: line 29: warning: literal string will be frozen in the future (run with --debug-frozen-string-literal for more information)
+deprecated: line 31: warning: literal string will be frozen in the future (run with --debug-frozen-string-literal for more information)
+["one", "twoxy", :three, 4, "", "ünï", "one"]
+"2w"
+[["alpha", "beta", "gamma", "delta"], {"one" => "last", "ünï" => "2", k: "3"}, ["one", "two", :three, 4, "", "ünï", "one"]]
+["alpha", "beta", "gamma", "delta"]
+21

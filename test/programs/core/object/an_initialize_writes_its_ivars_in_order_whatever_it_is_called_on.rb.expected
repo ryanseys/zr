@@ -1,0 +1,23 @@
+[[:@x, 1], [:@y, 2], [:@list, []], [:@table, {}], [:@name, "p1"], true, [:@one, [1, 2]], [:@two, {1 => 1, a: [1, 2]}]]
+[[:@x, 3], [:@y, 3], [:@list, []], [:@table, {}], [:@name, "p3"], true, [:@other, nil], [:@one, :none]]
+[[:@x, 0], [:@y, 0], [:@list, []], [:@table, {}], [:@name, "p4"], true, [:@other, nil], [:@one, :none]]
+false
+false
+[]
+[[:@x, 7], [:@y, 8], [:@list, []], [:@table, {}], [:@name, "p7"], true, [:@one, :none], [:@two, {1 => 1, a: [1, 2]}], [:@other, nil]]
+[[:@x, 1], [:@y, 1], [:@list, []], [:@table, {}], [:@name, "p1"], true, [:@other, nil], [:@one, [1, 1]], [:@two, {1 => 1, a: [1, 1]}]]
+[[:@list, []], [:@x, 5], [:@y, 6], [:@table, {}], [:@name, "p5"], true, [:@other, nil], [:@one, :none]]
+[[:@z, 3], [:@x, 1], [:@y, 2], [:@list, []], [:@table, {}], [:@name, "p1"], true, [:@one, [1, 2]], [:@two, {1 => 1, a: [1, 2]}], [:@w, 3]]
+[[:@z, 1], [:@x, 3], [:@y, 2], [:@list, []], [:@table, {}], [:@name, "p3"], true, [:@other, nil], [:@one, :none], [:@w, 1]]
+[[:@a, nil], [:@b, [2, 1]], [:@c, 3], [:@d, 3]]
+[[:@a, nil], [:@b, [6, 5]], [:@c, 7], [:@d, 7]]
+[[:@third, 3], [:@fourth, 4], [:@first, :filled], [:@second, 2]]
+can't modify frozen Frozen: #<Frozen:0x>
+true
+96
+[]
+[[0], 0, [0], [:@a, :@b]]
+[[1], 1, [1], [:@a, :@b]]
+[0, [0], [:@a, :@b], 0]
+[1, [1], [:@a, :@b], 1]
+32752

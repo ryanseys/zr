@@ -27,6 +27,7 @@ module Zr
       # Env), no binding, no super, no def.
       module Iterators
         # @type instance: Function
+        # @rbs @doubles: Hash[Integer, Integer]
         # @rbs @f: IR::Function
         # @rbs @inline_scope: Iterators::InlineScope?
         # @rbs @l: Lower
@@ -37,6 +38,7 @@ module Zr
         # @rbs @raw_block: Symbol?
         # @rbs @rec: String
         # @rbs @regions: Array[Regions::Region]
+        # @rbs @sp: Integer
         # @rbs @task: Machine::Layout
         # @rbs @task_addr: String
 
@@ -75,7 +77,7 @@ module Zr
         #: (Hir::Send node, String recv, String argv, String argc) -> String
         def iterate(node, recv, argv, argc)
           fast = @f.label
-          slow = @f.label
+          slow = @f.aside(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           case node.name
           when :each
@@ -85,7 +87,7 @@ module Zr
             ranged = @f.label
             @f.brif(@f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil)), cell, slow)
             switch(cell)
-            klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
+            klass = class_word(recv)
             @f.brif(@f.band(@f.icmp("eq", klass, global("G_ARRAY")), each_gate_clear("GATE_EACH")), array, other)
             switch(array)
             # An empty Array runs no body, so it needs no frames.
@@ -108,7 +110,7 @@ module Zr
             cell = @f.label
             @f.brif(@f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil)), cell, slow)
             switch(cell)
-            klass = @f.fetch("i64", recv, off(@l.layout("RBasic"), "klass"))
+            klass = class_word(recv)
             gate = node.name == :map ? "GATE_MAP" : "GATE_SELECT"
             @f.brif(@f.band(@f.icmp("eq", klass, global("G_ARRAY")), gates_clear(gate)), fast, slow)
             switch(fast)
@@ -162,8 +164,9 @@ module Zr
           base = reserve(Scope.loop_slots(node))
           index_at = value_offset(base + block.locals.size)
           slots = block.locals.each_with_index.to_h { |name, i| [name, base + i] }
+          doubles = keep_doubles(block, slots)
           param = block.params.required.first
-          @f.store(kind == :range ? @f.fetch("i64", ends, 0) : imm(1), @rec, index_at)
+          @f.store(kind == :range ? @f.fetch("i64", ends, 0) : imm(1), @rec, index_at, mark: IR::Inst::PLAIN)
           # `map` and `select` make an Array as their builtins do (the
           # receiver's length, or 4), and push to it in the step.
           if %i[map select].include?(node.name)
@@ -176,7 +179,7 @@ module Zr
           take = @f.label
           out = @f.label
           done, (value,) = @f.block(["i64"]) #: [String, [String]]
-          loop = Loop.new(head: head, body: body, done: done, depth: @regions.size, step: step)
+          loop = Loop.new(head: head, body: body, done: done, depth: @regions.size, slots: @sp, step: step)
           @loops << loop
           unlink = Regions::Region.new(@f.cold(@f.label), nil, nil, [@inline_scope, @line_rec])
           @regions << unlink
@@ -189,12 +192,13 @@ module Zr
           when :range then @f.brif(@f.icmp("sle", i, @f.fetch("i64", ends, 8)), take, out)
           end
           switch(take)
-          @f.store(@f.iadd(i, imm(2)), @rec, index_at)
+          @f.store(@f.iadd(i, imm(2)), @rec, index_at, mark: IR::Inst::PLAIN)
           if param
-            v = kind == :array ? @f.fetch("i64", @f.iadd(array_ptr(recv), @f.ishl(@f.sshr(i, imm(1)), imm(3)))) : i
-            @f.store(v, @rec, value_offset(slots.fetch(param)))
+            v = kind == :array ? @f.fetch("i64", element_address(array_ptr(recv), @f.sshr(i, imm(1))), region: :malloc) : i
+            @f.store(v, @rec, value_offset(slots.fetch(param)), mark: kind == :array ? IR::Inst::ACCESS : IR::Inst::PLAIN)
           end
-          slots.each { |name, slot| @f.store(@qnil, @rec, value_offset(slot)) unless name == param }
+          slots.each { |name, slot| clear(slot, slot + 1) unless name == param }
+          clear_doubles(doubles)
           @f.jump(body)
           switch(body)
           saved_scope = @inline_scope
@@ -202,11 +206,12 @@ module Zr
           @inline_scope = InlineScope.new(slots)
           @line_rec = block_rec
           @line = nil
-          last = block.body ? expr(block.body) : @qnil
-          unless @f.terminated?
-            if step
-              @f.jump(step, [last])
-            else
+          if step
+            last = block.body ? expr(block.body) : @qnil
+            @f.jump(step, [last]) unless @f.terminated?
+          else
+            unused(block.body, popped: false) if block.body
+            unless @f.terminated?
               preempt
               @f.jump(head)
             end
@@ -214,6 +219,7 @@ module Zr
           @inline_scope = saved_scope
           @line_rec = saved_rec
           @line = nil
+          doubles.each { |slot| @doubles.delete(slot) }
           @regions.pop
           @loops.pop
           collect(node, recv, loop, got, base) if step
@@ -222,12 +228,19 @@ module Zr
           # An unwind from the body: put the caller's frame back on top,
           # then go to the outer landing block.
           switch(unlink.landing, open: true)
-          @f.store(@rec, @task_addr, off(@task, "top"), region: :task)
+          relink
           @f.jump(landing)
           switch(done)
-          @f.store(@rec, @task_addr, off(@task, "top"), region: :task)
+          relink
           release(base)
           value
+        end
+
+        # The function's record is the top of the task's chain again, after
+        # the two frames of an inline loop.
+        #: () -> void
+        def relink
+          @f.store(@rec, @task_addr, off(@task, "top"), region: :task, mark: IR::Inst::LINK)
         end
 
         # The step of an inline `map` or `select`: push the body's value

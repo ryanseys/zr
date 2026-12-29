@@ -131,6 +131,10 @@ module Zr::Library::Roots
   extend Zr::Library::Roots
 end
 
+module Zr::Lower::Literals
+  extend Zr::Lower::Literals
+end
+
 module Zr::Lower::Scope
   extend Zr::Lower::Scope
 end
@@ -157,6 +161,10 @@ end
 
 module Zr::Native::Link::Static
   extend Zr::Native::Link::Static
+end
+
+module Zr::Native::Order
+  extend Zr::Native::Order
 end
 
 module Zr::Native::Parallel

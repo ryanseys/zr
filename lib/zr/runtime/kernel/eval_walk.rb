@@ -128,7 +128,7 @@ module Zr::Kern
     Frame[rec].self = zr_ary_at(members, WALK_SELF)
     Frame[rec].cref = zr_ary_at(members, WALK_CREF)
     Frame[rec].blk = zr_ary_at(members, WALK_BLOCK)
-    Frame[rec].nvalues = 2
+    Frame[rec].live = 7 # both slots
     Frame[rec].entry = 0
     Frame[rec].svars = zr_ary_at(members, WALK_SVARS)
     Frame[rec].defined = Machine.value(QNIL)
@@ -178,14 +178,11 @@ module Zr::Kern
   end
 
   # `recv.new(*args)` as opt_new runs it: the object and its initialize,
-  # with no frame and no event of Class#new, through a call cache that
-  # starts empty (the walker keeps none for a site): 2 * CALL_WAYS entries,
-  # those of `new` and of `initialize`.
+  # with no frame and no event of Class#new. The walker keeps no call cache
+  # for a site.
   #: (value, value, value, word) -> value
   def zr_walk_new(recv, args, blk, mode)
-    cc = Machine.slot(CallCache.size * 8)
-    Libc.memset(cc, Machine.i32(0), CallCache.size * 8)
-    zr_new_cached(cc, recv, RArray[args].len, RArray[args].ptr, blk, mode)
+    zr_new_cached(0, recv, RArray[args].len, RArray[args].ptr, blk, mode)
   end
 
   # A `yield` with the Array `args` to the block of the method, or the
@@ -592,11 +589,21 @@ module Zr::Kern
     zr_walk_pop(rec, zr_block_pass(v))
   end
 
+  # Each of the parts of zr_walk_interp_m is a literal, or a text that
+  # zr_walk_interp_text_m made of a `#{v}`.
   #: (value, value, value) -> value
   def zr_walk_interp_m(ctx, line, parts)
     rec = Machine.slot(Frame.size + 16)
     zr_walk_push(rec, ctx, line)
-    zr_walk_pop(rec, zr_str_interp(RArray[parts].len, RArray[parts].ptr))
+    n = RArray[parts].len
+    zr_walk_pop(rec, zr_str_interp(n, 0, 0, n, RArray[parts].ptr))
+  end
+
+  #: (value, value, value) -> value
+  def zr_walk_interp_text_m(ctx, line, v)
+    rec = Machine.slot(Frame.size + 16)
+    zr_walk_push(rec, ctx, line)
+    zr_walk_pop(rec, zr_interp_text(v))
   end
 
   # A Hash literal: `**v` into `hash`, and the Array `pairs`, key then
@@ -779,24 +786,23 @@ module Zr::Kern
   end
 
   # A frozen String literal of walked code, as the compiled literal gives
-  # it (zr_str_literal_freeze and its kin): `kind` 0 is the interned String
-  # of `text`; 1 the same unless the program redefined String#freeze, which
-  # then runs; 2 the same for String#-@; 3 a frozen copy, not interned.
+  # it (zr_str_literal_freeze and its kin): `kind` 0 is the one frozen
+  # String of `text`; 1 the same unless the program redefined
+  # String#freeze, which then runs; 2 the same for String#-@.
   #: (value, value) -> value
   def zr_walk_frozen_m(text, kind)
-    copy = zr_str_exact_copy(zr_str_new(RString[text].ptr, RString[text].len), text)
+    # @type var mid: word
     k = zr_fix2long(kind)
+    mid = 0
     if k == 1 && (Machine.gates & GATE_FREEZE) != 0
-      return zr_send(copy, Machine.id(:freeze), 0, 0)
+      mid = Machine.id(:freeze)
+    elsif k == 2 && (Machine.gates & GATE_STR_UMINUS) != 0
+      mid = Machine.id(:-@)
     end
-    if k == 2 && (Machine.gates & GATE_STR_UMINUS) != 0
-      return zr_send(copy, Machine.id(:-@), 0, 0)
+    if mid != 0
+      return zr_send(zr_str_exact_copy(zr_str_new(RString[text].ptr, RString[text].len), text), mid, 0, 0)
     end
-    if k == 3
-      RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
-      return copy
-    end
-    zr_str_intern(copy)
+    zr_str_pinned(RString[text].ptr, RString[text].len, zr_str_encoding_index(text))
   end
 
   # Under debug_frozen_string_literal a literal names `file:line`, where it

@@ -1146,6 +1146,9 @@ class Thread
   def pop_mask
     Primitive.attr! :hidden
     @masks.pop
+    # A signal that came while this thread could run waits for its next
+    # safe point, which is here (RUBY_VM_CHECK_INTS).
+    Primitive.zr_trap_check
     interrupted
   end
 

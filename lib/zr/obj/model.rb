@@ -9,11 +9,10 @@ module Zr
     # `kind`: :branch26, :page21, :pageoff12, :got_page21, :got_pageoff12,
     # :abs64. `offset` is from the start of the owning function or data.
     #
-    # Four more kinds occur only in data, and only until the link numbers
+    # Three more kinds occur only in data, and only until the link numbers
     # the program's symbols (`Zr::SymbolNumbering.number`):
     # - :symid writes the id that the program gives `symbol`.
     # - :symval writes that id as a tagged Symbol.
-    # - :symbit writes the bit for the symbol in an ivar table's `names`.
     # - :site writes the slot of one literal site in the run-time table of
     #   literal objects.
     # A unit gives a name or requests a slot, and the link sets the number.
@@ -90,12 +89,18 @@ module Zr
         self
       end
 
-      # Each item with its kind, `:function` or the datum's section, the
-      # functions first: what an object writer lays out.
+      # Each item with its kind, `:function` or the datum's section: what an
+      # object writer lays out. The functions come first. The zeroed items
+      # come last, the most aligned of them first, so there are no holes
+      # between them.
       #: () -> Array[[Symbol, Code | Datum]]
       def items
         items = @functions.map { |f| [:function, f] } #$ [Symbol, Code | Datum]
-        @data.each { |d| items << [d.section, d] }
+        zeroed, others = @data.partition { |d| d.section == :bss }
+        others.each { |d| items << [d.section, d] }
+        zeroed.group_by(&:align).sort_by { |align, _| -align }.each do |_, data|
+          data.each { |d| items << [d.section, d] }
+        end
         items
       end
 

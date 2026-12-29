@@ -375,7 +375,7 @@ module Zr::Kern
     left = before > Heap[h].malloced ? 0 : Heap[h].malloced - before
     Heap[h].malloced = left + size
     if Heap[h].malloced > Heap[h].malloc_limit
-      Heap[h].slow = 1
+      zr_heap_slow()
     end
     q
   end

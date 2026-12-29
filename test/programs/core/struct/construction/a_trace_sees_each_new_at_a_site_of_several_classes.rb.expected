@@ -1,0 +1,6 @@
+[:c_call, #<Class:One>, :new]
+[:c_return, #<Class:One>, :new]
+[:c_call, #<Class:Two>, :new]
+[:c_return, #<Class:Two>, :new]
+[:c_call, #<Class:Three>, :new]
+[:c_return, #<Class:Three>, :new]

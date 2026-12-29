@@ -30,6 +30,22 @@ module Zr
     # `effects`: the `IR::Effects` bits that a call can write.
     # @rbs skip
     Callee = Struct.new(:fn, :symbol, :sig, :colocated, :from, :effects)
+    # A stack slot that the function links into a chain, where other code
+    # finds it: a call record (`Frame`), or the root frame of a kernel def.
+    # `slot`: the slot. `values`: the offset where its Value slots start.
+    # `sees`: the `IR::Effects` bit of a call that can read the record.
+    # `live`: the offset of the word that says which slots hold a Value.
+    # `shared`: the ranges of offsets that other code reads and writes at
+    # any time (the slots of an Env). `written`: the offsets of the words
+    # that a call that sees the record can also write. `held`: the offsets
+    # of the words before the slots that keep a Value alive. `named`: the
+    # ranges of the words whose reader wants the value itself, not only the
+    # cell that it keeps alive. `relinks`: the names of the calls that leave
+    # a frame of their own at the top of the chain. `doubles`: the range of
+    # the words after the slots that have a double each, which `live` never
+    # names. See `RecordWords` and `Passes::Records`.
+    # @rbs skip
+    Record = Data.define(:slot, :values, :live, :sees, :shared, :written, :held, :named, :relinks, :doubles)
 
     # A basic block: its parameters as `[value, type]` pairs, and its
     # instructions in order.
@@ -40,13 +56,23 @@ module Zr
       # A block that runs rarely (a slow path: a miss, an overflow, a
       # poll that fired). The backend puts it after the other blocks, so
       # the common path falls through and fetches no taken branch.
-      attr_accessor :cold #: bool?
+      attr_accessor :cold #: bool
+      # A path that does the same job as the one beside it for other
+      # operands, which are less common (the flonums of a `+`). The code
+      # after the two is made for the other one (`Passes::Versions`).
+      attr_accessor :aside #: bool
+      # A copy of a common path for the runs that come from a slow path
+      # (`Passes::Versions`).
+      attr_accessor :rejoined #: bool
 
       #: (String name, Array[[String, String]] params) -> void
       def initialize(name, params)
         @name = name
         @params = params
         @insts = []
+        @cold = false
+        @aside = false
+        @rejoined = false
       end
 
       #: () -> bool
@@ -84,6 +110,17 @@ module Zr
       attr_reader :callees #: Array[Callee]
       attr_reader :blocks #: Array[Block]
       attr_reader :entry_block #: Block
+      # The record that the lowering links into a chain, or nil.
+      attr_accessor :record #: Record?
+      # Whether this is the code of Ruby, whose operators test the tag and the
+      # class of each operand. A function of the kernel has words and pointers.
+      attr_accessor :tagged #: bool
+      # Whether the program runs the function one time: a file's toplevel, or
+      # a class body. Only a loop in it is worth work on its speed.
+      attr_accessor :once #: bool
+      # Whether the code itself, and not only a call in it, reads call records
+      # or root frames that it did not make (`Effects::FRAMES`, `ROOTS`).
+      attr_accessor :peeks #: bool
 
       # `params`/`ret`: IR types. The entry block takes the parameters
       # as v0..vN-1. A `ret` of nil returns nothing.
@@ -92,7 +129,7 @@ module Zr
         reset(name, params, ret)
         @args = params.map { value }
         pairs = @args.zip(params) #: Array[[String, String]]
-        @entry = block_named(pairs)
+        @entry = new_block(pairs)
         switch(@entry)
       end
 
@@ -101,6 +138,12 @@ module Zr
       def slot(bytes)
         @slots << Slot.new(bytes, 8)
         "ss#{@slots.size - 1}"
+      end
+
+      # Gives the stack slot `slot` another size.
+      #: (String slot, Integer bytes) -> void
+      def resize(slot, bytes)
+        @slots.fetch(slot.delete_prefix("ss").to_i).bytes = bytes
       end
 
       # The global value that refers to `symbol`.
@@ -132,7 +175,7 @@ module Zr
       def block(params = [])
         values = params.map { value }
         pairs = values.zip(params) #: Array[[String, String]]
-        [block_named(pairs), values]
+        [new_block(pairs), values]
       end
 
       # A block with no parameters, by name only.
@@ -145,6 +188,13 @@ module Zr
       #: (String label) -> String
       def cold(label)
         @block_of.fetch(label).cold = true
+        label
+      end
+
+      # Marks the block `label` as a less common path (`Block#aside`).
+      #: (String label) -> String
+      def aside(label)
+        @block_of.fetch(label).aside = true
         label
       end
 
@@ -242,14 +292,15 @@ module Zr
       end
 
       # A store of `value` to `addr` (+`offset`), with no trap and aligned.
-      # The lowering never writes other flags. `region` is the
-      # `IR::Effects` region of the word, when the lowering knows it.
-      # `region` is a Symbol, because `Machine::Lower` selects it in a
-      # local that Steep types as a Symbol.
-      #: (String value, String addr, ?Integer offset, ?region: Symbol?) -> nil
-      def store(value, addr, offset = 0, region: nil)
+      # `region` is the `IR::Effects` region of the word, when the lowering
+      # knows it. `region` is a Symbol, because `Machine::Lower` selects it
+      # in a local that Steep types as a Symbol. `mark` is what the store
+      # tells of the function's record (`Inst::CLEAR`, `PLAIN`, `LINK`,
+      # `UNLINK`).
+      #: (String value, String addr, ?Integer offset, ?region: Symbol?, ?mark: String) -> nil
+      def store(value, addr, offset = 0, region: nil, mark: Inst::ACCESS)
         known = region #: region?
-        emit(Inst.new(:store, args: [value, addr], offset: offset, flags: "notrap aligned", region: known))
+        emit(Inst.new(:store, args: [value, addr], offset: offset, flags: mark, region: known))
         nil
       end
 
@@ -258,8 +309,7 @@ module Zr
       #: (String type, String addr, ?Integer offset, ?region: region?) -> String
       def fetch(type, addr, offset = 0, region: nil)
         v = value
-        emit(Inst.new(:load, type: type, results: [v], args: [addr], offset: offset, flags: "notrap aligned",
-                      region: region))
+        emit(Inst.new(:load, type: type, results: [v], args: [addr], offset: offset, flags: Inst::ACCESS, region: region))
         v
       end
 
@@ -425,6 +475,15 @@ module Zr
       #: (String a, String b) -> [String, String]
       def smul_overflow(a, b) = pair_overflow(:smul_overflow, a, b)
 
+      # The low and the high half of `x * y + a + b`.
+      #: (String x, String y, String a, String b) -> [String, String]
+      def umul_add(x, y, a, b)
+        low = value
+        high = value
+        emit(Inst.new(:umul_add, results: [low, high], args: [x, y, a, b]))
+        [low, high]
+      end
+
       #: (String gv) -> String
       def symbol_value(gv)
         v = value
@@ -443,10 +502,10 @@ module Zr
       # change while the function runs (for example a pooled symbol id of a
       # unit). The load goes in the entry block, which dominates all other
       # blocks, so the value is available at each use.
-      #: (String type, String addr, ?Integer offset, ?region: region?) -> String
-      def hoisted_fetch(type, addr, offset = 0, region: nil)
+      #: (String type, String addr, ?Integer offset) -> String
+      def hoisted_fetch(type, addr, offset = 0)
         hoisted(:hoisted_fetch, [addr, offset]) do
-          Inst.new(:load, type: type, args: [addr], offset: offset, flags: "notrap aligned", region: region)
+          Inst.new(:load, type: type, args: [addr], offset: offset, flags: Inst::ACCESS, region: :fixed)
         end
       end
 
@@ -574,10 +633,27 @@ module Zr
         @blocks.insert(at + 1, *blocks)
       end
 
+      # Drops the blocks that the entry does not reach. A pass that follows a
+      # value to each block before a join does this first, because such a
+      # block has no value.
+      #: () -> void
+      def drop_unreachable
+        order = analysis.rpo
+        return if order.size == @blocks.size
+
+        reached = order.to_h { |b| [b.name, true] }
+        @blocks.select! { |b| reached.key?(b.name) }
+        changed!(:cfg)
+      end
+
       # A new block with no parameters that is not in `blocks` yet. The pass
       # places it (`place_before`, `place_after`).
       #: () -> Block
-      def unplaced_block = @block_of.fetch(block_named([]))
+      def unplaced_block = @block_of.fetch(new_block([]))
+
+      # The block `name`. It can be one that a pass has removed.
+      #: (String name) -> Block
+      def block_named(name) = @block_of.fetch(name)
 
       # A value name that no instruction uses. A pass on a finished function
       # uses it for a new block parameter.
@@ -603,14 +679,16 @@ module Zr
 
       # A pass that changes the function calls this: `:cfg` when it adds,
       # removes or retargets a block or an edge, `:insts` when it changes
-      # only instructions. The strict check rejects a kept analysis when a
-      # change was not reported.
+      # only instructions, and `:edges` for a change of the graph after which
+      # it kept the counts of `Analysis#uses` right. The strict check rejects
+      # a kept analysis when a change was not reported.
       #: (Symbol what) -> self
       def changed!(what)
         case what
         when :cfg then @analysis = nil
         when :insts then @analysis&.insts_changed!
-        else raise ArgumentError, "changed!(:cfg) or changed!(:insts), not #{what.inspect}"
+        when :edges then @analysis&.edges_changed!
+        else raise ArgumentError, "changed!(:cfg), changed!(:insts) or changed!(:edges), not #{what.inspect}"
         end
         self
       end
@@ -637,6 +715,9 @@ module Zr
         @next_value = 0
         @current = nil #: untyped
         @args = []
+        @record = nil
+        @tagged = false
+        @once = false
         @analysis = nil
       end
 
@@ -658,7 +739,7 @@ module Zr
       end
 
       #: (Array[[String, String]] params) -> String
-      def block_named(params)
+      def new_block(params)
         name = -"block#{@next_block}"
         @next_block += 1
         b = Block.new(name, params)

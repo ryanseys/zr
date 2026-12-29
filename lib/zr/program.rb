@@ -65,11 +65,18 @@ module Zr
     # of the compile benchmark is above.
     HEAVY_SOURCE = 256 * 1024
 
+    # The bytes of source above which the files that no earlier build kept
+    # are lowered and assembled in workers (`ahead`): some seconds of work.
+    AHEAD_SOURCE = 128 * 1024
+    # The bytes of a file whose functions the workers can share.
+    LARGE_SOURCE = 256 * 1024
+
     # The program of `source` (the file `file`) for `target`.
     #
     # With a block, each function goes to the block when its file is
     # lowered (`Lower#run`), with the lowering's entry name. The program
-    # contains the block's results.
+    # contains the block's results. `jobs` is the most workers that lower
+    # files at one time.
     #
     # With `sources`, the program lists the files it was built from
     # (`Program#sources`), for the run cache.
@@ -78,10 +85,11 @@ module Zr
     # @rbs source: String
     # @rbs file: String
     # @rbs options: BuildOptions
+    # @rbs jobs: Integer
     # @rbs sources: bool
     # @rbs &finish: ? (IR::Function, String) -> Obj::Code
     # @rbs return: Program
-    def self.build(source, file, options = BuildOptions.new, sources: false, &finish)
+    def self.build(source, file, options = BuildOptions.new, jobs: 1, sources: false, &finish)
       target = options.target
       gem_set = options.gem_set
       rt = Runtime.for(target)
@@ -113,7 +121,11 @@ module Zr
                         plain_new: hir.plain_new ? true : false)
       doing, done = finish ? ["lowering and assembling the program", "program lowered and assembled"] : ["lowering the program", "program lowered"]
       functions, data = Timing.phase(doing, done) do
-        finish ? lower.run { |f| yield(f, lower.entry) } : lower.run
+        next lower.run unless finish
+
+        code = ->(f) { yield(f, lower.entry) } #: ^(IR::Function) -> Obj::Code
+        ahead(lower, jobs, code) if jobs > 1
+        lower.run(&code)
       end
       units = hir.entries.map do |path, i|
         [path, lower.unit_entry(i)] #: [String, String]
@@ -128,6 +140,33 @@ module Zr
                               gems: options.switches.gems, metas: hir.traced ? true : false)
       new(rt, functions, data + SymbolNumbering.names_table(symbols) + tables.data(units), (support if hir.evals), sources, gems, bundles)
     end
+
+    # Lowers and assembles the files that no earlier build kept in `jobs`
+    # workers, which put their code in the cache. The lowering then takes it
+    # from there, as a later build does, so the program does not depend on
+    # `jobs`. `code` finishes a function.
+    #: (Lower lower, Integer jobs, ^(IR::Function) -> Obj::Code code) -> void
+    def self.ahead(lower, jobs, code)
+      units = lower.program.units
+      weight = ->(i) { units[i].source.to_s.bytesize } #: ^(Integer) -> Integer
+      missing = lower.uncached
+      total = missing.sum(&weight)
+      return if total < AHEAD_SOURCE
+
+      # One worker would still have a file of this share when the others are
+      # done, so the workers share its functions.
+      large, small = missing.partition { |i| weight.call(i) > LARGE_SOURCE && weight.call(i) * jobs > total }
+      Native::Parallel.map(small, jobs: jobs, weight: weight, label: ->(i) { units[i].file.to_s }) do |i|
+        lower.keep_unit(i) { |functions| functions.map(&code) }
+        nil
+      end
+      large.each do |i|
+        lower.keep_unit(i) do |functions|
+          Native::Parallel.map(functions, jobs: jobs, weight: Native::Build::SIZE, label: Native::Build::NAME, &code)
+        end
+      end
+    end
+    private_class_method :ahead
 
     # The roots of the gems whose files a require at run time can load: a
     # gem that zr can use, or one whose C extension the build links.

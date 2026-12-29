@@ -158,6 +158,10 @@ module Zr
           end
         end
         ops["smul_overflow"] = build("smul_overflow", %w[i64 i64], "i64") { |f, a, b| f.smul_overflow(a, b).first }
+        ops["umul_add"] = build("umul_add", %w[i64 i64 i64 i64], "i64") { |f, *args| f.umul_add(*args).reduce { |x, y| f.bxor(x, y) } }
+        ops["umul_add.sum"] = build("umul_add_sum", %w[i64 i64], "i64") do |f, a, b|
+          f.umul_add(a, f.iconst("i64", 1), b, f.iconst("i64", 0)).reduce { |x, y| f.bxor(x, y) }
+        end
       end
 
       def floats(ops)

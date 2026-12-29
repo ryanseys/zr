@@ -1,0 +1,61 @@
+"1": 1, 1, radix 1, 1, 1, 1, 1, 1, radix 37, radix 99, 1, 1, 1, 1, 1, radix 37
+"": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+" ": value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for
+"-": value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for, value for
+"+ 1": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"0x": value for, value for, radix 1, value for, value for, value for, value for, 33, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0x ": value for, value for, radix 1, value for, value for, value for, value for, 33, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0": 0, 0, radix 1, 0, 0, 0, 0, 0, radix 37, radix 99, 0, 0, 0, 0, 0, radix 37
+"00": 0, 0, radix 1, 0, 0, 0, 0, 0, radix 37, radix 99, 0, 0, 0, 0, 0, 0
+"0_": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0_5": 5, 5, radix 1, value for, 5, 5, 5, 5, radix 37, radix 99, 5, 5, 5, 5, 5, 5
+"0__5": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"09": value for, value for, radix 1, value for, value for, 9, 9, 9, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0b2": value for, value for, radix 1, value for, value for, value for, 178, 398, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0o8": value for, value for, radix 1, value for, value for, value for, value for, 872, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"1_0\u0000zz": 10, 10, radix 1, 2, 8, 10, 16, 36, radix 37, radix 99, 2, 8, 10, 16, 36, radix 37
+"10\u0000zz": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"1_0 \u0000zz": 10, 10, radix 1, 2, 8, 10, 16, 36, radix 37, radix 99, 2, 8, 10, 16, 36, radix 37
+"0_5\u0000x": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"99999999999999999999\u0000zz": 99999999999999999999, 99999999999999999999, radix 1, value for, value for, 99999999999999999999, 725355491768777504823705, 3437355738559817331729988965405, radix 37, radix 99, value for, value for, 99999999999999999999, 725355491768777504823705, 3437355738559817331729988965405, radix 37
+"99999999999999999999 \u0000zz": 99999999999999999999, 99999999999999999999, radix 1, value for, value for, 99999999999999999999, 725355491768777504823705, 3437355738559817331729988965405, radix 37, radix 99, value for, value for, 99999999999999999999, 725355491768777504823705, 3437355738559817331729988965405, radix 37
+"99999999999999999999_\u0000zz": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"99999999999999999999 z": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"18446744073709551615\u0000": value for, value for, radix 1, value for, value for, value for, 114598615266301018707477, 455013943109275812644532567497, radix 37, radix 99, value for, value for, value for, 114598615266301018707477, 455013943109275812644532567497, radix 37
+"18446744073709551616\u0000": 18446744073709551616, 18446744073709551616, radix 1, value for, value for, 18446744073709551616, 114598615266301018707478, 455013943109275812644532567498, radix 37, radix 99, value for, value for, 18446744073709551616, 114598615266301018707478, 455013943109275812644532567498, radix 37
+"0_18446744073709551616": value for, value for, radix 1, value for, value for, 18446744073709551616, 114598615266301018707478, 455013943109275812644532567498, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"1 2": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+" 12 ": 12, 12, radix 1, value for, 10, 12, 18, 38, radix 37, radix 99, value for, 10, 12, 18, 38, radix 37
+"\u0000": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"1__2": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"_1": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"1_": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"0x_1": value for, value for, radix 1, value for, value for, value for, value for, 1189, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0_x1": value for, value for, radix 1, value for, value for, value for, value for, 1189, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"-0x1f": -31, -31, radix 1, value for, value for, value for, -31, -42819, radix 37, radix 99, -31, -31, -31, -31, -31, -31
+"- 1": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, radix 37
+"+0b11": 3, 3, radix 1, 3, value for, value for, 2833, 14293, radix 37, radix 99, 3, 3, 3, 3, 3, 3
+"0b": value for, value for, radix 1, value for, value for, value for, 11, 11, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0o": value for, value for, radix 1, value for, value for, value for, value for, 24, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0d": value for, value for, radix 1, value for, value for, value for, 13, 13, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0d9": 9, 9, radix 1, value for, value for, 9, 217, 477, radix 37, radix 99, 9, 9, 9, 9, 9, 9
+"z": value for, value for, radix 1, value for, value for, value for, value for, 35, radix 37, radix 99, value for, value for, value for, value for, 35, radix 37
+"\v12\f\r\n": 12, 12, radix 1, value for, 10, 12, 18, 38, radix 37, radix 99, value for, 10, 12, 18, 38, radix 37
+"0 ": 0, 0, radix 1, 0, 0, 0, 0, 0, radix 37, radix 99, 0, 0, 0, 0, 0, 0
+"0\u0000": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0 1": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0_0_0": 0, 0, radix 1, 0, 0, 0, 0, 0, radix 37, radix 99, 0, 0, 0, 0, 0, 0
+"0_0__0": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"0_0_": value for, value for, radix 1, value for, value for, value for, value for, value for, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+"00x1": value for, value for, radix 1, value for, value for, value for, value for, 1189, radix 37, radix 99, value for, value for, value for, value for, value for, value for
+RangeError: integer 1099511627776 too big to convert to 'int'
+RangeError: bignum too big to convert into 'long'
+RangeError: integer -1099511627776 too small to convert to 'int'
+8
+TypeError: no implicit conversion of nil into Integer
+TypeError: no implicit conversion of String into Integer
+Encoding::CompatibilityError: ASCII incompatible encoding: UTF-16LE
+ArgumentError: invalid radix 99
+nil
+ArgumentError: invalid radix 99
+ArgumentError: invalid value for Integer(): "\xFF1"

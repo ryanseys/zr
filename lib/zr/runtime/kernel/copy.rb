@@ -7,15 +7,15 @@ module Zr::Kern
   # Copies the ivar entries of one table into a new table. The object id,
   # and the mark that a core class puts on a cell it built, stay with the
   # original.
-  #: (ptr, ptr, value) -> void
-  def zr_ivtab_copy(to, from, owner)
+  #: (ptr, ptr) -> void
+  def zr_ivtab_copy(to, from)
     IvTab[to].len = 0
     IvTab[to].names = 0
     i = 0
     while i < IvTab[from].len
       e = IvTab[from].rows + (i * IvEntry.size)
       if IvEntry[e].id != Machine.id(:__object_id__) && IvEntry[e].id != Machine.id(:__built__)
-        zr_ivtab_set_in(to, IvEntry[e].id, IvEntry[e].value, owner)
+        zr_ivtab_set(to, IvEntry[e].id, IvEntry[e].value)
       end
       i += 1
     end
@@ -28,12 +28,7 @@ module Zr::Kern
   #: (value, value) -> value
   def zr_copy_payload(copy, orig)
     t = zr_type(orig)
-    if t == T_OBJECT || t == T_RATIONAL || t == T_COMPLEX
-      # The copy has the cell's bytes, including the ivar entries pointer.
-      zr_obj_ivtab_init(copy)
-      zr_ivtab_copy(Machine.ptr(RObject[copy].iv), Machine.ptr(RObject[orig].iv), copy)
-      zr_write_barrier_all(copy)
-    elsif t == T_STRING
+    if t == T_STRING
       RBasic[copy].flags = RBasic[copy].flags | FL_STR_NEW
       zr_str_buf_new(copy, 0)
       Machine.store8(RString[copy].ptr, 0, Machine.i8(0))
@@ -56,6 +51,7 @@ module Zr::Kern
         rows = zr_xmalloc(RException[orig].nrows * BtRow.size)
         zr_memcpy(rows, RException[orig].rows, RException[orig].nrows * BtRow.size)
         RException[copy].rows = rows
+        zr_own(copy)
         zr_write_barrier_all(copy)
       end
     elsif t == T_FIBER
@@ -91,8 +87,8 @@ module Zr::Kern
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("can't copy this kind of object"), 30)
     end
     if (RBasic[orig].flags & FL_EXIVAR) != 0
-      zr_ivtab_copy(zr_exivar_tab_for_write(copy), zr_exivar_tab(orig), Machine.value(QNIL))
-    zr_write_barrier_all(copy)
+      zr_ivtab_copy(zr_exivar_tab_for_write(copy), zr_exivar_tab(orig))
+      zr_write_barrier_all(copy)
     end
     copy
   end
@@ -104,8 +100,20 @@ module Zr::Kern
     if zr_type(orig) == T_DATA
       return zr_copy_data(orig)
     end
+    if RBasic[orig].flags < 0
+      klass = zr_real_class(orig)
+      # The copy of a struct has nil for each member, as a new one has, until
+      # `initialize_copy` sets them.
+      copy = zr_type(orig) == T_STRUCT ? zr_struct_made(klass, 0, Machine.ptr(0), 0) : zr_obj_alloc_as(zr_type(orig), klass)
+      zr_obj_ivars_copy(copy, orig)
+      return copy
+    end
     bytes = zr_cell_bytes(orig)
-    copy = zr_alloc(zr_type(orig), zr_real_class(orig), bytes)
+    t = zr_type(orig)
+    copy = zr_alloc(t, zr_real_class(orig), bytes)
+    if ((OWNERS >> t) & 1) != 0
+      zr_own(copy)
+    end
     zr_memcpy(Machine.ptr(copy) + RBasic.size, Machine.ptr(orig) + RBasic.size, bytes - RBasic.size)
     zr_copy_payload(copy, orig)
   end
@@ -119,7 +127,7 @@ module Zr::Kern
     copy = zr_alloc_shape(klass, zr_alloc_kind(klass))
     return copy if copy == QUNDEF
     if (RBasic[orig].flags & FL_EXIVAR) != 0
-      zr_ivtab_copy(zr_exivar_tab_for_write(copy), zr_exivar_tab(orig), Machine.value(QNIL))
+      zr_ivtab_copy(zr_exivar_tab_for_write(copy), zr_exivar_tab(orig))
       zr_write_barrier_all(copy)
     end
     copy
@@ -148,7 +156,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_ary_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_ARRAY
+    if !zr_cell_p(other, T_ARRAY)
       return zr_send(recv, Machine.id(:replace), 1, argv)
     end
     if other == recv
@@ -163,7 +171,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_STRING
+    if !zr_cell_p(other, T_STRING)
       return zr_send(recv, Machine.id(:replace), 1, argv)
     end
     r = zr_str_replace(recv, other)
@@ -178,7 +186,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_hash_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_HASH || other == recv || RHash[recv].iter != 0 || zr_frozen_p(recv)
+    if !zr_cell_p(other, T_HASH) || other == recv || RHash[recv].iter != 0 || zr_frozen_p(recv)
       return zr_send(recv, Machine.id(:replace), 1, argv)
     end
     zr_hash_copy_from(recv, other)
@@ -197,6 +205,7 @@ module Zr::Kern
       entries = zr_xmalloc(RHash[other].cap * HEntry.size)
       zr_memcpy(entries, RHash[other].entries, RHash[other].cap * HEntry.size)
       RHash[recv].entries = entries
+      zr_own(recv)
       if RHash[other].nbins != 0
         bins = zr_xmalloc(RHash[other].nbins * 8)
         zr_memcpy(bins, RHash[other].bins, RHash[other].nbins * 8)
@@ -273,8 +282,9 @@ module Zr::Kern
       end
       zr_autoload_copy(orig, copy)
     end
-    zr_ivtab_copy(Machine.ptr(ClassExt[ext].iv), Machine.ptr(ClassExt[from].iv), Machine.value(QNIL))
-    zr_ivtab_copy(Machine.ptr(ClassExt[ext].cv), Machine.ptr(ClassExt[from].cv), Machine.value(QNIL))
+    zr_ivtab_copy(Machine.ptr(ClassExt[ext].iv), Machine.ptr(ClassExt[from].iv))
+    zr_ivtab_copy(Machine.ptr(ClassExt[ext].cv), Machine.ptr(ClassExt[from].cv))
+    zr_class_expect_as(ext, from)
     if RClass[orig].origin != QNIL
       zr_class_copy_prepends(copy, orig)
     end

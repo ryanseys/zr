@@ -272,7 +272,7 @@ module Zr::Kern
     i = G_BASIC_OBJECT
     while i < G_COUNT
       k = zr_global(i)
-      if k != QNIL && !zr_special_p(k) && zr_type(k) == T_CLASS
+      if k != QNIL && zr_cell_p(k, T_CLASS)
         zr_singleton_class(k)
       end
       i += 1
@@ -466,9 +466,6 @@ module Zr::Kern
     zr_builtin(zr_global(G_STRING), Machine.id(:eql?), Machine.addr(:zr_str_eq), 1)
     zr_builtin(zr_global(G_STRING), Machine.id(:length), Machine.addr(:zr_str_length), 0)
     zr_builtin(zr_global(G_STRING), Machine.id(:size), Machine.addr(:zr_str_length), 0)
-    zr_builtin(zr_global(G_STRING), Machine.id(:upcase), Machine.addr(:zr_str_upcase), 0)
-    zr_builtin(zr_global(G_STRING), Machine.id(:downcase), Machine.addr(:zr_str_downcase), 0)
-    zr_builtin(zr_global(G_STRING), Machine.id(:capitalize), Machine.addr(:zr_str_capitalize), 0)
     zr_builtin(zr_global(G_STRING), Machine.id(:reverse), Machine.addr(:zr_str_reverse), 0)
     zr_builtin(zr_global(G_STRING), Machine.id(:include?), Machine.addr(:zr_str_include_p), 1)
     zr_builtin(zr_global(G_STRING), Machine.id(:index), Machine.addr(:zr_str_index), 1)

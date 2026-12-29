@@ -57,6 +57,7 @@ module Zr::Kern
       RString[s].ptr = zr_xmalloc(n + 1)
       RString[s].capa = n
       RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_GAP_CLEAR
+      zr_own(s)
     end
   end
 
@@ -100,13 +101,19 @@ module Zr::Kern
     if capa < n
       capa = n
     end
-    p = zr_xmalloc(capa + 1)
-    zr_memcpy(p, RString[s].ptr, RString[s].len)
-    zr_str_buf_free(s)
+    if zr_str_embedded_p(s) || zr_str_gap(s) != 0
+      p = zr_xmalloc(capa + 1)
+      zr_memcpy(p, RString[s].ptr, RString[s].len)
+      zr_str_buf_free(s)
+    else
+      p = zr_sized_xrealloc(RString[s].ptr, RString[s].capa + 1, capa + 1)
+    end
     RString[s].ptr = p
     RString[s].capa = capa
     RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_GAP_CLEAR
+    zr_own(s)
   end
+  slow :zr_str_grow
 
   # Room for `n` bytes, the bytes kept, as rb_str_modify_expand gives the
   # buffer of a read (io_setstrbuf) and String.new(capacity:).
@@ -177,6 +184,13 @@ module Zr::Kern
   #: (value) -> void
   def zr_str_modified(s)
     RBasic[s].flags = RBasic[s].flags & FL_SCANS_CLEAR
+  end
+
+  # ENC_CODERANGE_CLEAR: nothing is known of the bytes of `s`.
+  #: (value) -> value
+  def zr_str_forget_m(s)
+    zr_str_modified(s)
+    s
   end
 
   # Whether a scan already found every byte of `s` below 0x80. It scans
@@ -276,10 +290,18 @@ module Zr::Kern
 
   #: (ptr, word) -> value
   def zr_str_new(bytes, len)
+    s = zr_str_room(len)
+    zr_copy_bytes(RString[s].ptr, bytes, len)
+    s
+  end
+
+  # A new String of `len` bytes, which the caller writes. The NUL after them
+  # is there.
+  #: (word) -> value
+  def zr_str_room(len)
     s = zr_alloc(T_STRING, zr_global(G_STRING), zr_str_cell_bytes(len))
     RBasic[s].flags = RBasic[s].flags | FL_STR_NEW
     zr_str_buf_new(s, len)
-    zr_memcpy(RString[s].ptr, bytes, len)
     Machine.store8(RString[s].ptr + len, 0, Machine.i8(0))
     RString[s].len = len
     s
@@ -292,7 +314,7 @@ module Zr::Kern
     if src == QNIL
       return recv
     end
-    if zr_special_p(src) || zr_type(src) != T_STRING
+    if !zr_cell_p(src, T_STRING)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
@@ -351,7 +373,7 @@ module Zr::Kern
   #: (value, ptr, word, word) -> value
   def zr_str_created(s, file, len, line)
     info = zr_ary_new(2)
-    zr_ary_push(info, zr_str_frozen(file, len))
+    zr_ary_push(info, zr_str_fstring(file, len, ENC_UTF8))
     zr_ary_push(info, zr_fix(line))
     zr_state_set(s, zr_sym(Machine.id(:__created__)), info)
     s
@@ -378,7 +400,7 @@ module Zr::Kern
   # --debug=frozen-string-literal literal made it.
   #: (value) -> value
   def zr_str_created_at(s)
-    if zr_special_p(s) || zr_type(s) != T_STRING
+    if !zr_cell_p(s, T_STRING)
       return Machine.value(QNIL)
     end
     info = zr_ivar_get(s, Machine.id(:__created__))
@@ -439,31 +461,37 @@ module Zr::Kern
   # of `to_str`, else raises CRuby's TypeError.
   #: (value) -> value
   def zr_str_operand(v)
-    if zr_special_p(v) || zr_type(v) != T_STRING
-      out = Machine.slot(8)
-      converted = zr_special_p(v) ? Machine.value(QFALSE) : zr_convert_call(v, Machine.id(:to_str), out)
-      return converted if converted == QUNDEF
-      if converted == QTRUE
-        s = Machine.value(Machine.load64(out, 0))
-        if !zr_special_p(s) && zr_type(s) == T_STRING
-          return s
-        end
-        return zr_raise_gives(v, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, s)
-      end
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-      if v == QNIL || v == QTRUE || v == QFALSE
-        s = zr_inspect(v)
-        return s if s == QUNDEF
-        zr_buf_str(b, s)
-      else
-        zr_buf_class_of(b, v)
-      end
-      zr_buf_push(b, Machine.bytes(" into String"), 12)
-      return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+    if zr_cell_p(v, T_STRING)
+      return v
     end
-    v
+    zr_str_converted(v)
+  end
+
+  # The String that `to_str` gives for a `v` that is none.
+  #: (value) -> value
+  def zr_str_converted(v)
+    out = Machine.slot(8)
+    converted = zr_special_p(v) ? Machine.value(QFALSE) : zr_convert_call(v, Machine.id(:to_str), out)
+    return converted if converted == QUNDEF
+    if converted == QTRUE
+      s = Machine.value(Machine.load64(out, 0))
+      if zr_cell_p(s, T_STRING)
+        return s
+      end
+      return zr_raise_gives(v, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, s)
+    end
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
+    if v == QNIL || v == QTRUE || v == QFALSE
+      s = zr_inspect(v)
+      return s if s == QUNDEF
+      zr_buf_str(b, s)
+    else
+      zr_buf_class_of(b, v)
+    end
+    zr_buf_push(b, Machine.bytes(" into String"), 12)
+    zr_raise_buf(zr_global(G_TYPE_ERROR), b)
   end
 
   # Returns the encoding of `s`: ruby's own index into `Encoding.list`.
@@ -471,6 +499,14 @@ module Zr::Kern
   def zr_str_encoding_index(s)
     (RBasic[s].flags >> FL_ENC_SHIFT) & FL_ENC_MASK
   end
+
+  # Whether `index` is one of the three encodings that most text has, whose
+  # Strings join and search the short way (rb_str_encindex_fastpath).
+  #: (word) -> bool
+  def zr_plain_encoding_p(index)
+    index <= ENC_USASCII
+  end
+  inline :zr_plain_encoding_p
 
   # Returns the symbol table's tag for the encoding `index`. The table that
   # the compiler writes (lib/zr/symbol_numbering.rb) swaps 0 and 1, so a
@@ -841,6 +877,26 @@ module Zr::Kern
     zr_send(klass, Machine.id(:incompatible), 2, slot)
   end
 
+  # The coderange of `s`, as rb_enc_str_coderange gives it: FL_CR_7BIT,
+  # FL_CR_VALID or FL_CR_BROKEN. The first caller scans the bytes, and `s`
+  # keeps what the scan found.
+  #: (value) -> word
+  def zr_str_coderange(s)
+    cr = RBasic[s].flags & FL_CR_MASK
+    cr == 0 ? zr_str_coderange_scan(s) : cr
+  end
+  inline :zr_str_coderange
+
+  #: (value) -> word
+  def zr_str_coderange_scan(s)
+    # The ASCII scan finds the whole coderange of a String in an encoding
+    # that holds ASCII text. Only the others need a scan here.
+    if !zr_str_ascii_bytes_p(s) && (RBasic[s].flags & FL_CR_MASK) == 0
+      zr_str_set_coderange(s, zr_str_valid_scan(s) == QTRUE ? FL_CR_VALID : FL_CR_BROKEN)
+    end
+    RBasic[s].flags & FL_CR_MASK
+  end
+
   # Whether each byte of `s` is below 0x80. It scans once and keeps the
   # coderange: 7BIT, or for a String with a byte at or above 0x80, VALID or
   # BROKEN, as CRuby's coderange scan does. So a text with one such byte is
@@ -851,6 +907,11 @@ module Zr::Kern
     if cr != 0
       return cr == FL_CR_7BIT
     end
+    zr_str_find_ascii_p(s)
+  end
+
+  #: (value) -> bool
+  def zr_str_find_ascii_p(s)
     if !zr_enc_ascii_compat_p(zr_str_encoding_index(s))
       return false
     end
@@ -865,8 +926,12 @@ module Zr::Kern
   # Whether each byte of `s` is below 0x80, by a scan that keeps nothing.
   #: (value) -> bool
   def zr_str_scan_ascii(s)
-    n = RString[s].len
-    p = RString[s].ptr
+    zr_ascii_p(RString[s].ptr, RString[s].len)
+  end
+
+  # Whether each of the `n` bytes at `p` is below 0x80.
+  #: (ptr, word) -> bool
+  def zr_ascii_p(p, n)
     i = 0
     # Eight bytes at a time: one of them has its high bit set, or none has.
     while i + 8 <= n && (Machine.load64(p + i, 0) & Machine.word(0x8080808080808080)) == 0
@@ -896,12 +961,12 @@ module Zr::Kern
     if zr_str_join_incompatible_p(recv, other)
       return zr_str_join_incompatible(recv, other)
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_str(b, recv)
-    zr_buf_str(b, other)
+    len = RString[recv].len
+    s = zr_str_room(len + RString[other].len)
+    zr_copy_bytes(RString[s].ptr, RString[recv].ptr, len)
+    zr_copy_bytes(RString[s].ptr + len, RString[other].ptr, RString[other].len)
     index = zr_str_join_index(recv, other)
-    s = zr_str_set_index(zr_buf_take(b), index)
+    zr_str_set_index(s, index)
     if zr_enc_ascii_compat_p(index)
       zr_str_set_coderange(s, zr_str_coderange_and(RBasic[recv].flags & FL_CR_MASK, RBasic[other].flags & FL_CR_MASK))
     end
@@ -1008,32 +1073,14 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    # A non-ASCII byte makes a US-ASCII String binary, as in rb_str_concat.
-    # A frozen String raises before its encoding changes.
-    if c > 127 && zr_str_encoding_index(recv) == ENC_USASCII
-      if zr_modify_frozen_p(recv)
-        return zr_frozen_error(recv)
-      end
-      zr_str_set_binary(recv)
-    end
+    zr_str_forget_broken(recv)
     # Writes one byte directly onto a String whose characters are bytes. A
     # separate String for the one byte costs a cell, a malloc and a copy, and
     # `out << byte` is how a program writes bytes: `Array#pack` writes each
     # byte of each integer that way, which is four cells for an `L<` and
-    # eight for a `Q<`. The flags follow the rule of zr_str_concat: plain
-    # ASCII onto plain ASCII stays plain ASCII. The encoding cannot change,
-    # because zr_str_join_index returns the receiver's own encoding for a
-    # piece in that encoding.
+    # eight for a `Q<`.
     if c < 128 || !zr_str_wide_p(recv)
-      n = RString[recv].len + 1
-      zr_str_reserve(recv, n)
-      Machine.store8(RString[recv].ptr + n - 1, 0, Machine.i8(c))
-      RString[recv].len = n
-      Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
-      if c >= 128 || !zr_str_known_ascii_p(recv)
-        zr_str_modified(recv)
-      end
-      return recv
+      return zr_str_append_byte(recv, c)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -1050,23 +1097,120 @@ module Zr::Kern
       zr_buf_byte(b, 128 | ((c >> 6) & 63))
       zr_buf_byte(b, 128 | (c & 63))
     end
-    s = zr_str_copy_encoding(zr_buf_take(b), recv)
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(s))
-    zr_str_concat(recv, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
+    zr_str_append(recv, zr_str_copy_encoding(zr_buf_take(b), recv))
+  end
+
+  # Appends one byte. What `s` knows of its bytes is then as
+  # rb_str_buf_cat_byte and rb_str_concat have it: a byte above ASCII makes
+  # an ASCII String binary if it was US-ASCII.
+  #: (value, word) -> value
+  def zr_str_append_byte(s, c)
+    index = zr_str_encoding_index(s)
+    cr = RBasic[s].flags & FL_CR_MASK
+    n = RString[s].len + 1
+    if n == 1 && (index == ENC_BINARY || index == ENC_USASCII)
+      cr = FL_CR_7BIT
+    end
+    zr_str_reserve(s, n)
+    Machine.store8(RString[s].ptr + n - 1, 0, Machine.i8(c))
+    RString[s].len = n
+    Machine.store8(RString[s].ptr + n, 0, Machine.i8(0))
+    if cr == FL_CR_7BIT
+      zr_str_set_coderange(s, c < 128 ? FL_CR_7BIT : FL_CR_VALID)
+      if c >= 128 && index == ENC_USASCII
+        zr_str_set_binary(s)
+      end
+    end
+    s
+  end
+
+  # str_modify_keep_cr: `s` changes, and keeps what it knows of its bytes,
+  # unless it is broken text. More bytes can complete a character of that.
+  #: (value) -> void
+  def zr_str_forget_broken(s)
+    if (RBasic[s].flags & FL_CR_MASK) == FL_CR_BROKEN
+      zr_str_modified(s)
+    end
+  end
+  inline :zr_str_forget_broken
+
+  # Writes the bytes of `other` after the bytes of `s`, and changes nothing
+  # else that `s` knows of itself. The two can be one String.
+  #: (value, value) -> void
+  def zr_str_extend(s, other)
+    len = RString[s].len
+    more = RString[other].len
+    zr_str_reserve(s, len + more)
+    zr_copy_bytes(RString[s].ptr + len, RString[other].ptr, more)
+    RString[s].len = len + more
+    Machine.store8(RString[s].ptr + len + more, 0, Machine.i8(0))
   end
 
   # Appends the bytes of `other` to `recv`, whatever the encoding of each.
   # The write buffer of an IO takes text as bytes.
   #: (value, value) -> value
   def zr_str_cat_bytes(recv, other)
-    n = RString[recv].len + RString[other].len
-    zr_str_reserve(recv, n)
-    zr_memcpy(RString[recv].ptr + RString[recv].len, RString[other].ptr, RString[other].len)
-    RString[recv].len = n
-    Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
+    zr_str_extend(recv, other)
     zr_str_modified(recv)
     recv
+  end
+
+  # Appends the String `other` to `s`, as rb_str_buf_append does. ASCII
+  # onto text in one of the three common encodings changes nothing that `s`
+  # knows of its bytes, so a text that grows piece by piece is never
+  # scanned as a whole: only each piece is, and it keeps the answer.
+  #: (value, value) -> value
+  def zr_str_append(s, other)
+    if zr_modify_frozen_p(s)
+      return zr_frozen_error(s)
+    end
+    zr_str_forget_broken(s)
+    if zr_str_coderange(other) == FL_CR_7BIT && zr_plain_encoding_p(zr_str_encoding_index(s))
+      zr_str_extend(s, other)
+      s
+    else
+      zr_str_append_text(s, other)
+    end
+  end
+
+  # The other cases of zr_str_append, which rb_enc_cr_str_buf_cat decides.
+  # The coderange of `other` is known.
+  #: (value, value) -> value
+  def zr_str_append_text(s, other)
+    index = zr_str_encoding_index(s)
+    own = zr_str_encoding_index(other)
+    cr = RBasic[s].flags & FL_CR_MASK
+    piece = RBasic[other].flags & FL_CR_MASK
+    # An empty String is ASCII, scanned or not, except to the short way that
+    # ruby has for valid text in one of the three common encodings.
+    if RString[s].len == 0 && !(piece == FL_CR_VALID && index == own && zr_plain_encoding_p(index))
+      cr = FL_CR_7BIT
+    end
+    if index != own
+      if !zr_enc_ascii_compat_p(index) || !zr_enc_ascii_compat_p(own)
+        if RString[other].len == 0
+          return s
+        end
+        if RString[s].len != 0
+          return zr_str_join_incompatible(s, other)
+        end
+        index = own
+      else
+        if cr == 0 && (index == ENC_BINARY || piece != FL_CR_7BIT)
+          cr = zr_str_coderange(s)
+        end
+        if piece != FL_CR_7BIT
+          if cr != FL_CR_7BIT
+            return zr_str_join_incompatible(s, other)
+          end
+          index = own
+        end
+      end
+    end
+    zr_str_extend(s, other)
+    zr_str_set_index(s, index)
+    zr_str_set_coderange(s, zr_str_coderange_and(cr, piece))
+    s
   end
 
   # Appends `len` bytes of `other` from byte `from` to `recv`, another
@@ -1084,97 +1228,8 @@ module Zr::Kern
     recv
   end
 
-  # The integer directives of Array#pack and String#unpack for machine
-  # words: `size` bytes (1, 2, 4 or 8) for each integer, most significant
-  # first when `big` is true. lib/zr/runtime/core/pack.rb does all other elements
-  # and directives, and calls these for the rest.
-
-  # Appends at most `n` elements of the Array `items`, from `at`, to the
-  # String `out` in two's complement, while each element is a fixnum.
-  # Returns the number of elements done. The caller packs the rest, which
-  # can convert through to_int or be a bignum.
-  #: (value, value, value, value, value, value) -> value
-  def zr_pack_ints(out, items, at, n, size, big)
-    from = zr_fix2long(at)
-    count = zr_fix2long(n)
-    width = zr_fix2long(size)
-    i = 0
-    while i < count && zr_fixnum_p(Machine.value(Machine.load64(RArray[items].ptr + ((from + i) * 8), 0)))
-      i += 1
-    end
-    len = RString[out].len
-    zr_str_reserve(out, len + (i * width))
-    p = RString[out].ptr + len
-    j = 0
-    while j < i
-      v = zr_fix2long(Machine.value(Machine.load64(RArray[items].ptr + ((from + j) * 8), 0)))
-      k = 0
-      while k < width
-        if big == QTRUE
-          Machine.store8(p + (width - 1 - k), 0, Machine.i8(v & 255))
-        else
-          Machine.store8(p + k, 0, Machine.i8(v & 255))
-        end
-        v = v >> 8
-        k += 1
-      end
-      p += width
-      j += 1
-    end
-    RString[out].len = len + (i * width)
-    Machine.store8(RString[out].ptr + RString[out].len, 0, Machine.i8(0))
-    zr_str_modified(out)
-    zr_fix(i)
-  end
-
-  # Reads `n` integers from byte `at` of the String `bytes` onto the Array
-  # `out`, in two's complement when `signed` is true. A slot that the
-  # String ends inside gives nil, as CRuby's unpack gives for one past the
-  # end.
-  #: (value, value, value, value, value, value, value) -> value
-  def zr_unpack_ints(out, bytes, at, n, size, signed, big)
-    from = zr_fix2long(at)
-    count = zr_fix2long(n)
-    width = zr_fix2long(size)
-    i = 0
-    while i < count
-      start = from + (i * width)
-      if start + width > RString[bytes].len
-        zr_ary_push(out, Machine.value(QNIL))
-      else
-        p = RString[bytes].ptr + start
-        v = 0
-        k = 0
-        while k < width
-          # The bytes of a word: the eighth byte fills the sign bit.
-          if big == QTRUE
-            v = Machine.shl_wrap(v, 8) | Machine.u8(Machine.load8(p + k, 0))
-          else
-            v = Machine.shl_wrap(v, 8) | Machine.u8(Machine.load8(p + (width - 1 - k), 0))
-          end
-          k += 1
-        end
-        if width < 8
-          if signed == QTRUE && v >= (1 << ((width * 8) - 1))
-            v -= 1 << (width * 8)
-          end
-          zr_ary_push(out, zr_fix(v))
-        elsif signed == QTRUE || v >= 0
-          zr_ary_push(out, zr_int_from_word(v))
-        else
-          pair = Machine.slot(16)
-          Machine.store64(pair, 0, Machine.word(zr_fix((v >> 32) & 4294967295)))
-          Machine.store64(pair, 8, Machine.word(zr_fix(v & 4294967295)))
-          zr_ary_push(out, zr_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair))
-        end
-      end
-      i += 1
-    end
-    out
-  end
-
-  # `<<` appends in place. A frozen receiver raises, after a code point
-  # that is no character, as rb_str_concat checks the code first.
+  # `<<` appends in place. A frozen receiver raises before the operand is
+  # looked at.
   #: (value, word, ptr, value, value) -> value
   def zr_str_concat(recv, argc, argv, cref, blk)
     if zr_modify_frozen_p(recv)
@@ -1188,29 +1243,9 @@ module Zr::Kern
       # rb_str_concat: no code point is that wide.
       return zr_raise_msg(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum out of char range"), 24)
     end
-    if zr_special_p(other) || zr_type(other) != T_STRING
-      other = zr_str_operand(other)
-      return other if other == QUNDEF
-    end
-    if zr_str_join_incompatible_p(recv, other)
-      return zr_str_join_incompatible(recv, other)
-    end
-    index = zr_str_join_index(recv, other)
-    # Plain ASCII onto plain ASCII stays plain ASCII. The code scans the
-    # piece when the receiver is known ASCII: a scan of the piece costs the
-    # same as its copy, and without the flag the next join scans all of the
-    # receiver.
-    ascii = zr_str_known_ascii_p(recv) && zr_str_ascii_bytes_p(other)
-    n = RString[recv].len + RString[other].len
-    zr_str_reserve(recv, n)
-    zr_memcpy(RString[recv].ptr + RString[recv].len, RString[other].ptr, RString[other].len)
-    RString[recv].len = n
-    Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
-    if !ascii
-      zr_str_modified(recv)
-    end
-    zr_str_set_index(recv, index)
-    recv
+    other = zr_str_operand(other)
+    return other if other == QUNDEF
+    zr_str_append(recv, other)
   end
 
   # `concat`: appends the arguments in order, as `<<` appends one. It joins
@@ -1232,9 +1267,7 @@ module Zr::Kern
       return r if r == QUNDEF
       i += 1
     end
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(joined))
-    zr_str_concat(recv, 1, slot, cref, blk)
+    zr_str_append(recv, joined)
   end
 
   # Compares two byte strings bytewise; on a shared prefix, the shorter is
@@ -1275,16 +1308,21 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_cmp(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_STRING
+    if !zr_cell_p(other, T_STRING)
       return zr_str_cmp_other(recv, other)
     end
-    r = zr_bytes_cmp(RString[recv].ptr, RString[recv].len, RString[other].ptr, RString[other].len)
-    if r != 0 || zr_str_comparable(recv, other)
-      return zr_fix(r)
+    zr_fix(zr_str_order(recv, other))
+  end
+
+  # The order of two Strings (rb_str_cmp): -1, 0 or 1. Equal bytes that do
+  # not compare are in the order of their encodings.
+  #: (value, value) -> word
+  def zr_str_order(a, b)
+    r = zr_bytes_cmp(RString[a].ptr, RString[a].len, RString[b].ptr, RString[b].len)
+    if r != 0 || zr_str_comparable(a, b)
+      return r
     end
-    a = zr_str_encoding_index(recv)
-    b = zr_str_encoding_index(other)
-    zr_fix(a < b ? 0 - 1 : 1)
+    zr_str_encoding_index(a) < zr_str_encoding_index(b) ? 0 - 1 : 1
   end
 
   # rb_str_cmp_m for an operand that is not a String. If the operand has
@@ -1297,7 +1335,7 @@ module Zr::Kern
     if !zr_special_p(other) && zr_find_method(zr_class_of(other), Machine.id(:to_str)) != 0
       s = zr_send(other, Machine.id(:to_str), 0, 0)
       return s if s == QUNDEF
-      if !zr_special_p(s) && zr_type(s) == T_STRING
+      if zr_cell_p(s, T_STRING)
         Machine.store64(slot, 0, Machine.word(s))
         return zr_str_cmp(recv, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
       end
@@ -1342,10 +1380,17 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_eq(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_STRING
+    if !zr_cell_p(other, T_STRING)
       return Machine.value(QFALSE)
     end
-    zr_bool(zr_bytes_eq(RString[recv].ptr, RString[recv].len, RString[other].ptr, RString[other].len) && zr_str_comparable(recv, other))
+    zr_str_same(recv, other)
+  end
+
+  # Whether the Strings `a` and `b` are equal, as `==` and `eql?` compare
+  # them (rb_str_hash_cmp).
+  #: (value, value) -> value
+  def zr_str_same(a, b)
+    zr_bool(zr_bytes_eq(RString[a].ptr, RString[a].len, RString[b].ptr, RString[b].len) && zr_str_comparable(a, b))
   end
 
   # Whether two Strings hold the same bytes, with no send: the core's bang
@@ -1362,7 +1407,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_equal(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if !zr_special_p(other) && zr_type(other) == T_STRING
+    if zr_cell_p(other, T_STRING)
       return zr_str_eq(recv, argc, argv, cref, blk)
     end
     zr_eq_by_conversion(recv, other, Machine.id(:to_str))
@@ -1704,12 +1749,7 @@ module Zr::Kern
   # encoding of this runtime accepts any byte.
   #: (value) -> value
   def zr_str_valid_p(s)
-    # The ASCII scan finds the whole coderange of a String in an encoding
-    # that holds ASCII text. Only UTF-16 and UTF-32 need a scan here.
-    if !zr_str_ascii_bytes_p(s) && (RBasic[s].flags & FL_CR_MASK) == 0
-      zr_str_set_coderange(s, zr_str_valid_scan(s) == QTRUE ? FL_CR_VALID : FL_CR_BROKEN)
-    end
-    zr_bool((RBasic[s].flags & FL_CR_MASK) != FL_CR_BROKEN)
+    zr_bool(zr_str_coderange(s) != FL_CR_BROKEN)
   end
 
   #: (value) -> value
@@ -1761,48 +1801,58 @@ module Zr::Kern
     Machine.value(QTRUE)
   end
 
-  # Returns the error for a String whose bytes are not all characters, or
-  # nil when they are.
-  #: (value, ptr, word) -> value
-  def zr_non_ascii_stop(s, what, len)
-    if zr_str_bytes_are_chars(s)
-      return Machine.value(QNIL)
-    end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("String#"), 7)
-    zr_buf_push(b, what, len)
-    zr_buf_push(b, Machine.bytes(" on a non-ASCII String"), 22)
-    zr_unimplemented(zr_buf_take(b))
+  # The kinds of zr_str_map_case: capitals, small letters, the other case of
+  # each letter, and small letters after a capital.
+  CASE_UP = 1
+  CASE_DOWN = 2
+  CASE_SWAP = 3
+  CASE_TITLE = 4
+
+  # The bit that tells a capital from a small letter, set in each byte of
+  # `w` that is a letter. `w` has eight ASCII characters. The letters are
+  # from the first byte that `from` takes to 128 up to the one before the
+  # byte that `after` takes there.
+  #: (ptr, ptr, ptr) -> ptr
+  def zr_ascii_letters(w, from, after)
+    (Machine.uadd_wrap(w, from) & (Machine.uadd_wrap(w, after) ^ Machine.ptr(-1)) & Machine.ptr(-0x7F7F_7F7F_7F7F_7F80)) >> 2
   end
 
-  # Returns a copy with each byte mapped: 1 upcases, 2 downcases, 3
-  # capitalizes.
+  # Returns a copy of `s`, which is all ASCII, with its letters changed to
+  # the kind `how`.
   #: (value, word) -> value
   def zr_str_map_case(s, how)
-    r = zr_non_ascii_stop(s, Machine.bytes("upcase, downcase or capitalize"), 30)
-    return r if r == QUNDEF
+    up = Machine.ptr((how & 1) == 0 ? 0 : -1)
+    down = Machine.ptr(how >= CASE_DOWN ? -1 : 0)
     n = RString[s].len
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
+    copy = zr_str_room(n)
+    from = RString[s].ptr
+    to = RString[copy].ptr
     i = 0
     while i < n
-      c = Machine.u8(Machine.load8(RString[s].ptr + i, 0))
-      up = how == 1 || (how == 3 && i == 0)
-      if up && c >= 97 && c <= 122
-        c -= 32
-      elsif !up && c >= 65 && c <= 90
-        c += 32
+      # The last eight bytes are read in one piece too, some of them again.
+      at = i + 8 <= n ? i : n - 8
+      if at >= 0
+        w = Machine.ptr(Machine.load64(from + at, 0))
+      else
+        at = i
+        w = Machine.ptr(Machine.u8(Machine.load8(from + i, 0)))
       end
-      zr_buf_byte(b, c)
-      i += 1
+      small = zr_ascii_letters(w, Machine.ptr(0x1F1F_1F1F_1F1F_1F1F), Machine.ptr(0x0505_0505_0505_0505))
+      large = zr_ascii_letters(w, Machine.ptr(0x3F3F_3F3F_3F3F_3F3F), Machine.ptr(0x2525_2525_2525_2525))
+      w ^= (small & up) | (large & down)
+      if n >= 8
+        Machine.store64(to + at, 0, Machine.word(w))
+        i = at + 8
+      else
+        Machine.store8(to + at, 0, Machine.i8(Machine.word(w)))
+        i += 1
+      end
     end
-    zr_str_copy_encoding(zr_buf_take(b), s)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_upcase(recv, argc, argv, cref, blk)
-    zr_str_map_case(recv, 1)
+    if how == CASE_TITLE && n > 0
+      c = Machine.u8(Machine.load8(from, 0))
+      Machine.store8(to, 0, Machine.i8(c >= 97 && c <= 122 ? c - 32 : c))
+    end
+    zr_str_copy_encoding(copy, s)
   end
 
   # The core's own case mapping, which skips any String method that a
@@ -1812,14 +1862,15 @@ module Zr::Kern
     zr_str_map_case(s, zr_fix2long(how))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_downcase(recv, argc, argv, cref, blk)
-    zr_str_map_case(recv, 2)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_capitalize(recv, argc, argv, cref, blk)
-    zr_str_map_case(recv, 3)
+  # The same for a call with no option. Nil for text that is not ASCII, or in
+  # an encoding that can have rules of its own.
+  #: (value, value) -> value
+  def zr_str_case_plain(s, how)
+    index = zr_str_encoding_index(s)
+    if !zr_plain_encoding_p(index) || !zr_str_ascii_only(s)
+      return Machine.value(QNIL)
+    end
+    zr_str_map_case(s, zr_fix2long(how))
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -1943,7 +1994,7 @@ module Zr::Kern
   # Whether `sep` is the one String that splits on blanks: " ".
   #: (value) -> value
   def zr_str_blank_sep_p(sep)
-    if zr_special_p(sep) || zr_type(sep) != T_STRING
+    if !zr_cell_p(sep, T_STRING)
       return Machine.value(QFALSE)
     end
     zr_bool(RString[sep].len == 1 && Machine.u8(Machine.load8(RString[sep].ptr, 0)) == 32)
@@ -1953,72 +2004,16 @@ module Zr::Kern
   # splits into characters), and not " " (which splits on blanks).
   #: (value) -> value
   def zr_str_plain_sep_p(sep)
-    if zr_special_p(sep) || zr_type(sep) != T_STRING
+    if !zr_cell_p(sep, T_STRING)
       return Machine.value(QFALSE)
     end
     n = RString[sep].len
     zr_bool(n > 1 || (n == 1 && Machine.u8(Machine.load8(RString[sep].ptr, 0)) != 32))
   end
 
-  # `s.to_i` in base 10 when the result is a fixnum. It reads leading
-  # blanks (C's isspace, so not NUL, which the core's strip removes), a
-  # sign, and digits with single underscores between them, and stops at the
-  # first other byte. It returns nil and leaves the rest to the core for a
-  # `0d` prefix, or a number of more than 18 digits.
-  #: (value) -> value
-  def zr_str_to_i10(s)
-    # @type var b: word
-    p = RString[s].ptr
-    n = RString[s].len
-    i = 0
-    while i < n && zr_blank_byte_p(Machine.u8(Machine.load8(p + i, 0)))
-      i += 1
-    end
-    negative = false
-    if i < n
-      b = Machine.u8(Machine.load8(p + i, 0))
-      if b == 45 || b == 43
-        negative = b == 45
-        i += 1
-      end
-    end
-    v = 0
-    digits = 0
-    start = i
-    while i < n
-      b = Machine.u8(Machine.load8(p + i, 0))
-      if zr_digit_byte_p(b)
-        # A 19th digit can overflow the word, so stop before it.
-        if digits == 18
-          return Machine.value(QNIL)
-        end
-        v = (v * 10) + (b - 48)
-        digits += 1
-        i += 1
-      elsif b == 95 && digits > 0 && i + 1 < n && zr_digit_byte_p(Machine.u8(Machine.load8(p + i + 1, 0)))
-        i += 1
-      else
-        break
-      end
-    end
-    # `0d12`: a prefix that the core reads, not a zero.
-    if digits == 1 && i == start + 1 && v == 0 && i < n
-      b = Machine.u8(Machine.load8(p + i, 0))
-      if b == 100 || b == 68
-        return Machine.value(QNIL)
-      end
-    end
-    zr_fix(negative ? 0 - v : v)
-  end
-
   #: (word) -> bool
   def zr_blank_byte_p(b)
     b == 32 || (b >= 9 && b <= 13)
-  end
-
-  #: (word) -> bool
-  def zr_digit_byte_p(b)
-    b >= 48 && b <= 57
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -2044,9 +2039,6 @@ module Zr::Kern
     zr_bool(RString[recv].len == 0)
   end
 
-  # `to_sym`: a Symbol is its bytes and their encoding, the key that
-  # rb_str_intern uses. ASCII bytes give the same Symbol in every encoding.
-  # Bytes that are invalid in their encoding give no Symbol.
   # rb_str_intern for the core: the Symbol of a String, which no
   # program's String#to_sym answers (Symbol#upcase and the others).
   #: (value) -> value
@@ -2054,28 +2046,22 @@ module Zr::Kern
     zr_str_to_sym(s, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
   end
 
+  # `to_sym`: a Symbol is its bytes and their encoding, the key that
+  # rb_str_intern uses. ASCII text gives the same Symbol in every encoding.
+  # Broken text raises an error, but ruby does not look for it in US-ASCII,
+  # UTF-16 and UTF-32 (sym_check_asciionly).
   #: (value, word, ptr, value, value) -> value
   def zr_str_to_sym(recv, argc, argv, cref, blk)
-    if zr_str_ascii_bytes_p(recv)
+    if RString[recv].len == 0 || zr_str_ascii_bytes_p(recv)
       return zr_sym(zr_intern(RString[recv].ptr, RString[recv].len))
     end
-    if zr_str_valid_p(recv) == QFALSE
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("invalid symbol in encoding "), 27)
-      if zr_str_wide_p(recv)
-        zr_buf_push(b, Machine.bytes("UTF-8"), 5)
-      else
-        zr_buf_push(b, Machine.bytes("US-ASCII"), 8)
-      end
-      zr_buf_push(b, Machine.bytes(" :"), 2)
-      s = zr_inspect(recv)
-      return s if s == QUNDEF
-      zr_buf_str(b, s)
-      return zr_raise_buf(zr_core_class(Machine.id(:EncodingError)), b)
+    index = zr_str_encoding_index(recv)
+    if index != ENC_USASCII && zr_enc_ascii_compat_p(index) && zr_str_valid_p(recv) == QFALSE
+      slot = Machine.slot(8)
+      Machine.store64(slot, 0, Machine.word(recv))
+      return zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:symbol_broken), 1, slot)
     end
-    tag = zr_enc_symbol_tag(zr_str_encoding_index(recv))
-    zr_sym(zr_intern_tagged(RString[recv].ptr, RString[recv].len, tag))
+    zr_sym(zr_intern_tagged(RString[recv].ptr, RString[recv].len, zr_enc_symbol_tag(index)))
   end
 
   # `+str`: returns the string itself unless it is frozen or chilled.
@@ -2101,13 +2087,13 @@ module Zr::Kern
     if zr_frozen_p(recv)
       return bare ? zr_str_intern(recv) : recv
     end
-    copy = zr_str_exact_copy(zr_str_new(RString[recv].ptr, RString[recv].len), recv)
     if zr_real_class(recv) != zr_global(G_STRING)
+      copy = zr_str_exact_copy(zr_str_new(RString[recv].ptr, RString[recv].len), recv)
       RBasic[copy].klass = zr_real_class(recv)
       RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
       return copy
     end
-    zr_str_intern(copy)
+    zr_fstring_copy(recv, zr_value_code(recv))
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -2230,68 +2216,6 @@ module Zr::Kern
     (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
   end
 
-  # `"a#{b}c"`: joins the `to_s` of each piece. A `to_s` that returns no
-  # String falls back to the plain object form, as in CRuby. The result
-  # starts in the encoding of the first piece, and each piece joins it as
-  # rb_str_buf_append joins one: a non-ASCII piece changes a plain ASCII
-  # result to its own encoding, and two non-ASCII pieces in two encodings
-  # are an error. A result in US-ASCII takes the encoding of any piece that
-  # is not US-ASCII (rb_str_concat_literals).
-  #: (word, ptr) -> value
-  def zr_str_interp(argc, argv)
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    index = ENC_UTF8
-    i = 0
-    while i < argc
-      v = Machine.value(Machine.load64(argv + (i * 8), 0))
-      s = v
-      if zr_special_p(v) || zr_type(v) != T_STRING
-        s = zr_obj_as_string(v)
-        if s == QUNDEF
-          zr_buf_free(b)
-          return s
-        end
-      end
-      if zr_special_p(s) || zr_type(s) != T_STRING
-        s = zr_str_from_buf_obj_head(v)
-      end
-      piece = zr_str_encoding_index(s)
-      joined = piece
-      if i > 0
-        joined = index
-        # Whether the pieces so far are plain ASCII matters only for a
-        # piece in another encoding: the buffer's bytes say it then.
-        if piece != index && RString[s].len != 0
-          joined = zr_enc_append_str(index, zr_bytes_ascii_only_p(Buf[b].ptr, Buf[b].len), Buf[b].len, s)
-        end
-      end
-      if joined == ENC_NONE
-        return zr_str_join_incompatible(zr_str_set_index(zr_buf_take(b), index), s)
-      end
-      index = piece != ENC_USASCII && joined == ENC_USASCII ? piece : joined
-      zr_buf_str(b, s)
-      i += 1
-    end
-    zr_str_set_index(zr_buf_take(b), index)
-  end
-
-  # Returns the plain object form, `#<Class:0x...>`, as a String.
-  #: (value) -> value
-  def zr_str_from_buf_obj_head(v)
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_obj_head(b, v)
-    zr_buf_byte(b, 62)
-    zr_buf_take_at(b, ENC_BINARY)
-  end
-
-  # A frozen literal: the same String object at every evaluation.
-  #: (ptr, word) -> value
-  def zr_str_frozen(bytes, len)
-    zr_str_intern(zr_str_new(bytes, len))
-  end
-
   # A String that a literal made in a file with no frozen_string_literal
   # setting (STR_CHILLED). It is not frozen, but its first change warns
   # that it will be frozen, and after that it is an ordinary String. The
@@ -2323,7 +2247,7 @@ module Zr::Kern
 
   #: (value) -> bool
   def zr_str_chilled_p(s)
-    !zr_special_p(s) && zr_type(s) == T_STRING && (RBasic[s].flags & FL_CHILLED) != 0
+    zr_cell_p(s, T_STRING) && (RBasic[s].flags & FL_CHILLED) != 0
   end
 
   # The same question for the core and its extensions (StringIO's
@@ -2414,7 +2338,7 @@ module Zr::Kern
       zr_buf_str(b, created)
       zr_buf_push(b, Machine.bytes(": info: the string was created here"), 35)
     end
-    slot = Machine.slot(8)
+    slot = Machine.roots(1)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
     # The check that called this returns true or false, so a warning that
@@ -2424,193 +2348,43 @@ module Zr::Kern
     end
   end
 
-  # The same three, for a file whose script encoding is not UTF-8: the
-  # literal gets the encoding before any code reads its bytes.
+  # The same, for a file whose script encoding is not UTF-8: the literal
+  # gets the encoding before any code reads its bytes.
   #: (ptr, word, word) -> value
   def zr_str_new_at(bytes, len, index)
     zr_str_set_index(zr_str_new(bytes, len), index)
   end
 
-  #: (ptr, word, word) -> value
-  def zr_str_literal_freeze_at(bytes, len, index)
-    if (Machine.gates & GATE_FREEZE) != 0
-      return zr_send(zr_str_new_at(bytes, len, index), Machine.id(:freeze), 0, 0)
-    end
-    zr_str_literal_shared_at(bytes, len, index)
-  end
-
-  # `"lit".freeze`: the shared frozen String, unless the program redefined
-  # String#freeze, which then runs as any send does.
-  #: (ptr, word) -> value
-  def zr_str_literal_freeze(bytes, len)
-    if (Machine.gates & GATE_FREEZE) != 0
-      return zr_send(zr_str_new(bytes, len), Machine.id(:freeze), 0, 0)
-    end
-    zr_str_literal_shared(bytes, len)
-  end
-
-# `-"lit"`: the shared frozen String, unless the program redefined
-# String#-@, which then runs as any send does.
-#: (ptr, word) -> value
-def zr_str_literal_uminus(bytes, len)
-  if (Machine.gates & GATE_STR_UMINUS) != 0
-    return zr_send(zr_str_new(bytes, len), Machine.id(:-@), 0, 0)
-  end
-  zr_str_literal_shared(bytes, len)
-end
-
-#: (ptr, word, word) -> value
-def zr_str_literal_uminus_at(bytes, len, index)
-  if (Machine.gates & GATE_STR_UMINUS) != 0
-    return zr_send(zr_str_new_at(bytes, len, index), Machine.id(:-@), 0, 0)
-  end
-  zr_str_literal_shared_at(bytes, len, index)
-end
-
-G_FROZEN_LITERALS = 52
-
-  # The one frozen String of a UTF-8 literal, kept under the address of
-  # its bytes.
-  #
-  # `zr_str_frozen` also returns the same object at every evaluation (that
-  # is the purpose of the fstring table), but to find it, it makes a
-  # String, copies the bytes, hashes them and discards the new String.
-  # Under `frozen_string_literal: true` that is an allocation, a malloc, a
-  # copy and a hash of every byte each time a literal runs, which in a
-  # compiler is most of the work.
-  #
-  # The key is the address of the bytes, which the emitter already passes,
-  # so a hit costs one hash of one word. The table is a rooted Hash, so the
-  # collector marks the String in it.
-  #
-  # An address alone does not identify a literal: eval support maps code
-  # at run time, and a freed mapping gives its addresses back. So on a hit,
-  # the code compares the bytes that it found with the requested bytes. It
-  # keeps the entry only when they are equal, and otherwise replaces it.
-  # The check is a compare, not an allocation, and it makes a recycled
-  # address return the literal that is there now.
-  #: (ptr, word) -> value
-  def zr_str_literal_shared(bytes, len)
-    table = zr_frozen_literals()
-    key = zr_fix(Machine.word(bytes))
-    found = zr_hash_lookup(table, key)
-    if found != QUNDEF && zr_bytes_eq(bytes, len, RString[found].ptr, RString[found].len)
-      return found
-    end
-    s = zr_str_fstring(bytes, len, ENC_UTF8)
-    zr_hash_store(table, key, s)
-    s
-  end
-
-  # The same for a literal in a file whose script encoding is not UTF-8
-  # (`# coding: us-ascii`). A hit must also have the literal's encoding.
-  #: (ptr, word, word) -> value
-  def zr_str_literal_shared_at(bytes, len, index)
-    table = zr_frozen_literals()
-    key = zr_fix(Machine.word(bytes))
-    found = zr_hash_lookup(table, key)
-    if found != QUNDEF && zr_str_encoding_index(found) == index && zr_bytes_eq(bytes, len, RString[found].ptr, RString[found].len)
-      return found
-    end
-    s = zr_str_fstring(bytes, len, index)
-    zr_hash_store(table, key, s)
-    s
-  end
-
-  #: () -> value
-  def zr_frozen_literals
-    table = zr_global(G_FROZEN_LITERALS)
-    if zr_special_p(table)
-      table = zr_hash_new()
-      zr_set_global(G_FROZEN_LITERALS, table)
-    end
-    table
-  end
-
-  # The same, kept in `cell`, the word of the literal site, which the site
-  # reads after that with no call. The table above keeps it rooted.
-  #: (ptr, ptr, word) -> value
-  def zr_str_literal_cell(cell, bytes, len)
-    s = zr_str_literal_shared(bytes, len)
+  # The one frozen String of a literal, which stays in `cell`, the word of
+  # the literal's site. After that, the site reads the word with no call.
+  #: (ptr, ptr, word, word) -> value
+  def zr_str_literal_cell(cell, bytes, len, index)
+    s = zr_str_pinned(bytes, len, index)
     Machine.store64(cell, 0, Machine.word(s))
     s
   end
 
+  # `"lit".freeze`, on the first run of its site, and on each run after
+  # the program redefined String#freeze, which then runs as any send does.
+  #: (ptr, ptr, word, word) -> value
+  def zr_str_literal_freeze(cell, bytes, len, index)
+    if (Machine.gates & GATE_FREEZE) != 0
+      return zr_send(zr_str_new_at(bytes, len, index), Machine.id(:freeze), 0, 0)
+    end
+    zr_str_literal_cell(cell, bytes, len, index)
+  end
+
+  # `-"lit"`, the same with String#-@.
+  #: (ptr, ptr, word, word) -> value
+  def zr_str_literal_uminus(cell, bytes, len, index)
+    if (Machine.gates & GATE_STR_UMINUS) != 0
+      return zr_send(zr_str_new_at(bytes, len, index), Machine.id(:-@), 0, 0)
+    end
+    zr_str_literal_cell(cell, bytes, len, index)
+  end
+
   GATE_FREEZE = 32768
   GATE_STR_UMINUS = 1 << 55
-
-  G_FSTRINGS = 44
-
-  # The fstring tables of the encodings other than UTF-8, by encoding
-  # index: a lookup compares Strings with eql?, which takes two ASCII-only
-  # Strings of different encodings as equal, so each encoding has its own.
-  G_FSTRINGS_OTHER = 70
-
-  # CRuby's fstring table: returns the one frozen String of these bytes in
-  # this encoding. A String not yet in the table is frozen and added.
-  #: (value) -> value
-  def zr_str_intern(s)
-    table = zr_fstring_table(s)
-    found = zr_hash_lookup(table, s)
-    if found != QUNDEF
-      return found
-    end
-    # CRuby scans the coderange of each String that it interns.
-    zr_str_valid_p(s)
-    RBasic[s].flags = RBasic[s].flags | FL_FREEZE | FL_FSTR
-    zr_hash_store(table, s, s)
-    s
-  end
-
-  # The fstring table for the encoding of `s`.
-  #: (value) -> value
-  def zr_fstring_table(s)
-    if zr_str_wide_p(s)
-      table = zr_global(G_FSTRINGS)
-      if zr_special_p(table)
-        table = zr_hash_new()
-        zr_set_global(G_FSTRINGS, table)
-      end
-      return table
-    end
-    tables = zr_global(G_FSTRINGS_OTHER)
-    if zr_special_p(tables)
-      tables = zr_hash_new()
-      zr_set_global(G_FSTRINGS_OTHER, tables)
-    end
-    index = zr_fix(zr_str_encoding_index(s))
-    table = zr_hash_lookup(tables, index)
-    if table == QUNDEF
-      table = zr_hash_new()
-      zr_hash_store(tables, index, table)
-    end
-    table
-  end
-
-  # The fstring of `len` bytes at `bytes` in the encoding `index`: the one
-  # in the table, else a new one. As rb_fstring_new does with its fake
-  # String, the lookup uses a String image on the stack, so bytes that the
-  # table has already cost no allocation. A T_STRING key is hashed and
-  # compared in the kernel, so no Ruby code sees the image.
-  #: (ptr, word, word) -> value
-  def zr_str_fstring(bytes, len, index)
-    probe = Machine.value(Machine.slot(RString.size))
-    RBasic[probe].flags = T_STRING | FL_STACK | FL_STR_NOEMBED
-    RBasic[probe].klass = zr_global(G_STRING)
-    RString[probe].len = len
-    RString[probe].capa = len
-    RString[probe].ptr = bytes
-    zr_str_set_index(probe, index)
-    found = zr_hash_lookup(zr_fstring_table(probe), probe)
-    if found != QUNDEF
-      return found
-    end
-    zr_str_intern(zr_str_new_at(bytes, len, index))
-  end
-
-  # A String in the fstring table, which cannot have a singleton class
-  # (CRuby's RSTRING_FSTR).
-  FL_FSTR = 1 << 29
 
   GATE_LTLT = 16384
 
@@ -2622,7 +2396,7 @@ G_FROZEN_LITERALS = 52
       k = RBasic[recv].klass
       other = Machine.value(Machine.load64(argv, 0))
       if k == zr_global(G_STRING) && !zr_special_p(other) && RBasic[other].klass == zr_global(G_STRING)
-        return zr_str_concat(recv, argc, argv, Machine.value(QNIL), Machine.value(QNIL))
+        return zr_str_append(recv, other)
       end
       # An ASCII codepoint to append: only a frozen receiver can raise, and
       # that does not need the frame of the builtin.
@@ -2687,18 +2461,25 @@ G_FROZEN_LITERALS = 52
   # Returns the byte at `i`, or nil past the end.
   #: (value, value) -> value
   def zr_str_byte_at(s, i)
-    # An index that is not a fixnum is past the end of every String.
-    if !zr_fixnum_p(i)
-      return Machine.value(QNIL)
-    end
     n = zr_fix2long(i)
-    if n < 0
+    if zr_fixnum_p(i) && Machine.ptr(n) < Machine.ptr(RString[s].len)
+      return zr_fix(Machine.u8(Machine.load8(RString[s].ptr + n, 0)))
+    end
+    zr_str_byte_from_end(s, i)
+  end
+
+  # The byte at an index that is not from 0 to the length. An index that is
+  # not a fixnum is past the end of every String.
+  #: (value, value) -> value
+  def zr_str_byte_from_end(s, i)
+    n = zr_fix2long(i)
+    if zr_fixnum_p(i) && n < 0
       n += RString[s].len
+      if n >= 0
+        return zr_fix(Machine.u8(Machine.load8(RString[s].ptr + n, 0)))
+      end
     end
-    if n < 0 || n >= RString[s].len
-      return Machine.value(QNIL)
-    end
-    zr_fix(Machine.u8(Machine.load8(RString[s].ptr + n, 0)))
+    Machine.value(QNIL)
   end
 
   # Whether the bytes of `other` are the bytes of the receiver from byte

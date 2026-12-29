@@ -1,0 +1,41 @@
+["one", :two, 3, 4.5, nil, true, false, "", "one"]
+{"one" => "last", two: "two", 3 => "3", nil => nil, 2.5 => -1}
+[1180591620717411303424, "x", 1.0e+300, -0.0, 0.0, 4611686018427387903, -4611686018427387904, 4611686018427387904]
+["only"]
+["a", 9, "b", {"k" => "v", x: 9}, ["n", "m"]]
+false
+true
+true
+true
+true
+true
+false
+["changed", :two, 3, 4.5, nil, true, false, "", "one", 1]
+["one", :two, 3, 4.5, nil, true, false, "", "one"]
+9
+false
+true
+true
+true
+{"one" => "last", 3 => "3", nil => nil, 2.5 => -1, "new" => 1}
+{"one" => "last", two: "two", 3 => "3", nil => nil, 2.5 => -1}
+["one", :two, 3, nil, 2.5]
+["last", "two", "3", nil, -1]
+false
+nil
+true
+false
+can't modify frozen String: "one"
+1
+true
+1
+true
+1
+true
+{"k" => ["v", "w"], "l" => ["v"]}
+true
+true
+[["a", "b"], {"c" => "d"}]
+true
+true
+true

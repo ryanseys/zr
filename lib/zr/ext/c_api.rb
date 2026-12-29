@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../cache/store"
 require_relative "../parse"
 require_relative "../paths"
 require_relative "../refused"
@@ -22,13 +23,21 @@ module Zr
 
       module_function
 
-      # The names, read once for each build from the kernel's source.
+      # The names, from the kernel's source. Each build of a dynamic ELF
+      # binary needs them, and to parse the source takes half a second, so
+      # the cache keeps them.
       #: () -> Set[String]
       def names
         Session.current.memo(:capi_names) do
-          Dir[File.join(DIR, "*.rb")].each_with_object(Set.new) { |path, found| collect(Prism.parse_file(path).value, found) }.freeze
+          sources = Dir[File.join(DIR, "*.rb")].map { |path| File.read(path) }
+          key = Cache::Store.key("capi names", File.read(__FILE__), *sources)
+          kept = Cache::Store.read(:meta, key)
+          (kept || read_names(sources).tap { |names| Cache::Store.write(:meta, key, names) }).to_set.freeze
         end
       end
+
+      #: (Array[String] sources) -> Array[String]
+      def read_names(sources) = sources.each_with_object(Set.new) { |source, found| collect(Prism.parse(source).value, found) }.sort
 
       #: (String name) -> bool
       def ruby?(name) = RUBY.match?(name)

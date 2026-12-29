@@ -124,7 +124,7 @@ module Zr::Kern
     Coverage[c].branches = 0
     Coverage[c].branch_size = 0
     rows = zr_global(G_COVERAGE_METHODS)
-    if !zr_special_p(rows) && zr_type(rows) == T_ARRAY
+    if zr_cell_p(rows, T_ARRAY)
       i = 3
       while i < RArray[rows].len
         zr_ary_store(rows, i, zr_fix(0))
@@ -424,7 +424,7 @@ module Zr::Kern
   #: () -> value
   def zr_coverage_method_rows
     rows = zr_global(G_COVERAGE_METHODS)
-    if zr_special_p(rows) || zr_type(rows) != T_ARRAY
+    if !zr_cell_p(rows, T_ARRAY)
       rows = zr_ary_new(64)
       zr_set_global(G_COVERAGE_METHODS, rows)
     end

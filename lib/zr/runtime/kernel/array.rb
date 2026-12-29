@@ -60,6 +60,7 @@ module Zr::Kern
     else
       buf = zr_xmalloc(capa * 8)
       RBasic[a].flags = RBasic[a].flags & FL_EMBED_CLEAR
+      zr_own(a)
     end
     RArray[a].ptr = buf
     RArray[a].base = buf
@@ -114,15 +115,27 @@ module Zr::Kern
     end
   end
 
+  # The element at `i`, which each call site reads itself when `i` is in
+  # range (`Passes::Inline`).
   #: (value, word) -> value
   def zr_ary_at(a, i)
+    if Machine.ptr(i) < Machine.ptr(RArray[a].len)
+      return Machine.value(Machine.load64(RArray[a].ptr + (i * 8), 0))
+    end
+    zr_ary_from_end(a, i)
+  end
+
+  # The element at an index that is not from 0 to the length: one from the
+  # end, or nil.
+  #: (value, word) -> value
+  def zr_ary_from_end(a, i)
     if i < 0
       i += RArray[a].len
+      if i >= 0
+        return Machine.value(Machine.load64(RArray[a].ptr + (i * 8), 0))
+      end
     end
-    if i < 0 || i >= RArray[a].len
-      return Machine.value(QNIL)
-    end
-    Machine.value(Machine.load64(RArray[a].ptr + (i * 8), 0))
+    Machine.value(QNIL)
   end
 
   #: (value, word) -> void
@@ -153,14 +166,20 @@ module Zr::Kern
     if capa < n || capa > ARY_MAX_SIZE
       capa = n
     end
-    p = zr_xmalloc(capa * 8)
-    zr_memcpy(p, RArray[a].ptr, len * 8)
-    zr_ary_buf_free(a)
+    if gap != 0 || zr_ary_embedded_p(a)
+      p = zr_xmalloc(capa * 8)
+      zr_memcpy(p, RArray[a].ptr, len * 8)
+      zr_ary_buf_free(a)
+    else
+      p = zr_sized_xrealloc(RArray[a].base, zr_ary_buf_bytes(a), capa * 8)
+    end
     RArray[a].ptr = p
     RArray[a].base = p
     RArray[a].capa = capa
     RBasic[a].flags = RBasic[a].flags & FL_EMBED_CLEAR
+    zr_own(a)
   end
+  slow :zr_ary_grow
 
   #: (value, value) -> void
   def zr_ary_push(a, v)
@@ -222,7 +241,7 @@ module Zr::Kern
   #: (word, ptr) -> value
   def zr_ary_of(argc, argv)
     a = zr_ary_new(argc)
-    zr_memcpy(RArray[a].ptr, argv, argc * 8)
+    zr_copy_words(RArray[a].ptr, argv, argc)
     RArray[a].len = argc
     zr_write_barrier_all(a)
     a
@@ -274,7 +293,7 @@ module Zr::Kern
     if v == QNIL
       return zr_ary_new(0)
     end
-    if !zr_special_p(v) && zr_type(v) == T_ARRAY
+    if zr_cell_p(v, T_ARRAY)
       return v
     end
     r = zr_check_call(v, zr_sym(Machine.id(:to_a)))
@@ -284,7 +303,7 @@ module Zr::Kern
       zr_ary_push(a, v)
       return a
     end
-    if zr_special_p(r) || zr_type(r) != T_ARRAY
+    if !zr_cell_p(r, T_ARRAY)
       return zr_raise_gives(v, Machine.bytes("Array"), 5, Machine.bytes("#to_a gives "), 12, r)
     end
     r
@@ -307,14 +326,69 @@ module Zr::Kern
     a
   end
 
-  # Pushes the `n` Values at `p` onto `a`.
+  # Pushes the `n` Values at `p` onto `a`. They are not in `a`.
   #: (value, ptr, word) -> void
   def zr_ary_push_words(a, p, n)
-    i = 0
-    while i < n
-      zr_ary_push(a, Machine.value(Machine.load64(p + (i * 8), 0)))
-      i += 1
+    m = RArray[a].len
+    zr_ary_reserve(a, m + n)
+    zr_copy_words(RArray[a].ptr + (m * 8), p, n)
+    RArray[a].len = m + n
+    zr_write_barrier_all(a)
+  end
+
+  # ary_append: pushes the elements of `b`, which can be `a` itself, onto
+  # `a`. An empty `b` changes nothing, so then `a` can be frozen.
+  #: (value, value) -> value
+  def zr_ary_append(a, b)
+    n = RArray[b].len
+    if n == 0
+      return a
     end
+    if (RBasic[a].flags & FL_FREEZE) != 0
+      return zr_frozen_error(a)
+    end
+    zr_ary_reserve(a, RArray[a].len + n)
+    zr_ary_push_words(a, RArray[b].ptr, n)
+    a
+  end
+
+  # `a + b`.
+  #: (value, value) -> value
+  def zr_ary_plus(a, b)
+    n = RArray[a].len
+    m = RArray[b].len
+    sum = zr_ary_new(n + m)
+    zr_copy_words(RArray[sum].ptr, RArray[a].ptr, n)
+    zr_copy_words(RArray[sum].ptr + (n * 8), RArray[b].ptr, m)
+    RArray[sum].len = n + m
+    zr_write_barrier_all(sum)
+    sum
+  end
+
+  # A new Array of the elements of `a`, whatever class `a` has.
+  #: (value) -> value
+  def zr_ary_copy(a)
+    zr_ary_of(RArray[a].len, RArray[a].ptr)
+  end
+
+  # The row `i` of `a.zip(*columns)`: the element of `a` and that of each
+  # Array in `columns`, or nil where one is too short.
+  #: (value, value, value) -> value
+  def zr_ary_zip_row(a, columns, index)
+    i = zr_fix2long(index)
+    n = RArray[columns].len
+    row = zr_ary_new(n + 1)
+    to = RArray[row].ptr
+    Machine.store64(to, 0, Machine.word(zr_ary_at(a, i)))
+    j = 0
+    while j < n
+      to += 8
+      Machine.store64(to, 0, Machine.word(zr_ary_at(zr_ary_at(columns, j), i)))
+      j += 1
+    end
+    RArray[row].len = n + 1
+    zr_write_barrier_all(row)
+    row
   end
 
   # The task's spread stack: Arrays that a call with a splat stages its
@@ -390,7 +464,7 @@ module Zr::Kern
       return recv
     end
     first = Machine.value(Machine.load64(argv, 0))
-    if argc == 1 && !zr_special_p(first) && zr_type(first) == T_ARRAY
+    if argc == 1 && zr_cell_p(first, T_ARRAY)
       i = 0
       while i < RArray[first].len
         zr_ary_push(recv, zr_ary_at(first, i))
@@ -408,7 +482,7 @@ module Zr::Kern
         given = zr_send(first, Machine.id(:to_ary), 0, 0)
         return given if given == QUNDEF
         if given != QNIL
-          if zr_special_p(given) || zr_type(given) != T_ARRAY
+          if !zr_cell_p(given, T_ARRAY)
             return zr_raise_gives(first, Machine.bytes("Array"), 5, Machine.bytes("#to_ary gives "), 14, given)
           end
           i = 0
@@ -474,35 +548,6 @@ module Zr::Kern
     0 - 1
   end
 
-  # Writes the value of a bignum to `out` when it fits a signed 64-bit
-  # word, as NUM2LONG does: at most three base-2^30 limbs with the top
-  # limb below 8, or exactly -2^63.
-  #: (value, ptr) -> bool
-  def zr_big_to_long(v, out)
-    limbs = zr_hidden_get(v, zr_sym(Machine.id(:__limbs__)))
-    neg = zr_hidden_get(v, zr_sym(Machine.id(:__neg__))) == QTRUE
-    n = RArray[limbs].len
-    if n > 3
-      return false
-    end
-    top = n == 3 ? zr_fix2long(zr_ary_at(limbs, 2)) : 0
-    if top > 8
-      return false
-    end
-    mid = n >= 2 ? zr_fix2long(zr_ary_at(limbs, 1)) : 0
-    low = n >= 1 ? zr_fix2long(zr_ary_at(limbs, 0)) : 0
-    if top == 8
-      if !neg || mid != 0 || low != 0
-        return false
-      end
-      Machine.store64(out, 0, 0 - 9223372036854775807 - 1)
-      return true
-    end
-    mag = (top << 60) | (mid << 30) | low
-    Machine.store64(out, 0, neg ? 0 - mag : mag)
-    true
-  end
-
   #: (value, ptr) -> value
   def zr_index_operand(v, out)
     unless zr_fixnum_p(v)
@@ -545,7 +590,7 @@ module Zr::Kern
     return converted if converted == QUNDEF
     if converted == QTRUE
       r = Machine.value(Machine.load64(out, 0))
-      return r if zr_fixnum_p(r) || zr_big_p(r)
+      return r if zr_integer_p(r)
       return zr_raise_gives(v, Machine.bytes("Integer"), 7, Machine.bytes("#to_int gives "), 14, r)
     end
     b = Machine.slot(Buf.size)
@@ -574,8 +619,8 @@ module Zr::Kern
   # Returns false when the start is out of range.
   #: (value, word, ptr) -> value
   def zr_range_beg_len(range, n, out)
-    low = zr_ivar_get(range, Machine.id(:begin))
-    high = zr_ivar_get(range, Machine.id(:end))
+    low = zr_range_begin(range)
+    high = zr_range_end(range)
     slot = Machine.slot(8)
     if low == QNIL
       beg = 0
@@ -601,7 +646,7 @@ module Zr::Kern
       stop += n
     end
     # The largest end has no next one, so it stays as it is.
-    if high != QNIL && zr_ivar_get(range, Machine.id(:excl)) != QTRUE && stop != 0x7fff_ffff_ffff_ffff
+    if high != QNIL && zr_range_excl(range) != QTRUE && stop != 0x7fff_ffff_ffff_ffff
       stop += 1
     end
     len = stop - beg
@@ -678,6 +723,15 @@ module Zr::Kern
   # and rb_ary_subseq do.
   #: (value, value) -> value
   def zr_ary_aref1_m(a, x)
+    if zr_fixnum_p(x)
+      return zr_ary_at(a, zr_fix2long(x))
+    end
+    zr_ary_aref_by(a, x)
+  end
+
+  # `a[x]` for an `x` that is no Fixnum: a Range, or what `to_int` takes.
+  #: (value, value) -> value
+  def zr_ary_aref_by(a, x)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(x))
     zr_ary_aref(a, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
@@ -947,30 +1001,33 @@ module Zr::Kern
       return Machine.value(QTRUE)
     end
     # A comparison of the same two Arrays inside their own comparison is a
-    # recursion, and it returns equal (rb_exec_recursive_paired).
-    if zr_guard_enter_paired(recv, other, Machine.id(:==))
-      return Machine.value(QTRUE)
-    end
+    # recursion, and it returns equal (rb_exec_recursive_paired). Only an
+    # element that needs a call of its `==` can lead there, so the guard
+    # starts at the first one.
+    guarded = false
+    r = Machine.value(QTRUE)
     i = 0
-    while i < RArray[recv].len
-      # The same object is equal without a call to ==, as in rb_equal.
-      if zr_ary_at(recv, i) != zr_ary_at(other, i)
-        slot = Machine.slot(8)
-        Machine.store64(slot, 0, Machine.word(zr_ary_at(other, i)))
-        r = zr_send(zr_ary_at(recv, i), Machine.id(:==), 1, slot)
-        if r == QUNDEF
-          zr_guard_leave(recv, Machine.id(:==))
-          return r
+    while r == QTRUE && i < RArray[recv].len
+      a = zr_ary_at(recv, i)
+      b = zr_ary_at(other, i)
+      r = zr_equal_leaf(a, b, Machine.id(:==))
+      if r == QUNDEF
+        if !guarded && zr_guard_enter_paired(recv, other, Machine.id(:==))
+          return Machine.value(QTRUE)
         end
-        if r == QNIL || r == QFALSE
-          zr_guard_leave(recv, Machine.id(:==))
-          return Machine.value(QFALSE)
+        guarded = true
+        r = zr_equal_send(a, b, Machine.id(:==))
+        # recursive_equal: the call can change either length.
+        if r == QTRUE && RArray[recv].len != RArray[other].len
+          r = Machine.value(QFALSE)
         end
       end
       i += 1
     end
-    zr_guard_leave(recv, Machine.id(:==))
-    Machine.value(QTRUE)
+    if guarded
+      zr_guard_leave(recv, Machine.id(:==))
+    end
+    r
   end
 
   # `recv[i]` as CRuby's opt_aref instruction runs it. An Array or a Hash
@@ -1045,7 +1102,7 @@ module Zr::Kern
   # when it has none.
   #: (value) -> value
   def zr_check_ary(v)
-    if !zr_special_p(v) && zr_type(v) == T_ARRAY
+    if zr_cell_p(v, T_ARRAY)
       return v
     end
     responds = zr_special_p(v) ? Machine.value(QFALSE) : zr_check_funcall(v, Machine.id(:to_ary))
@@ -1054,7 +1111,7 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     a = zr_send(v, Machine.id(:to_ary), 0, 0)
-    if a == QUNDEF || a == QNIL || (!zr_special_p(a) && zr_type(a) == T_ARRAY)
+    if a == QUNDEF || a == QNIL || (zr_cell_p(a, T_ARRAY))
       return a
     end
     zr_raise_gives(v, Machine.bytes("Array"), 5, Machine.bytes("#to_ary gives "), 14, a)
@@ -1199,6 +1256,11 @@ module Zr::Kern
     if zr_fixnum_p(v)
       return v
     end
+    zr_index_converted(v)
+  end
+
+  #: (value) -> value
+  def zr_index_converted(v)
     out = Machine.slot(8)
     r = zr_index_operand(v, out)
     return r if r == QUNDEF

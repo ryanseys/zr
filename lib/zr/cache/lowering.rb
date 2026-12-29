@@ -29,10 +29,10 @@ module Zr
     # An entry keeps what the rest of the build reads from a piece: the
     # fingerprint of each function, its data (unnumbered: its pool words
     # name their symbols), the symbols it wants, the kernel rows it read,
-    # what each fixed symbol that it called was (a leaf with the fingerprint
-    # of its IR, or not), and which of the symbols it names the unit
-    # defines. A build takes an entry while all of these hold and the code
-    # cache has its code; else a worker makes the piece again.
+    # what each fixed symbol that it called was (a function to inline, with
+    # the fingerprint of its IR, or not), and which of the symbols it names
+    # the unit defines. A build takes an entry while all of these hold and the
+    # code cache has its code; else a worker makes the piece again.
     class Lowering
       # @rbs @kind: String
       # @rbs @target: Target
@@ -42,7 +42,7 @@ module Zr
       # @rbs @wants: Array[[Array[String], Array[String]]]
       # @rbs @fixed: Hash[String, IR::Function]
       # @rbs @fixed_names: Set[String]
-      # @rbs @leaf: Hash[String, String?]
+      # @rbs @inlined: Hash[String, String?]
       # @rbs @why: String?
       # @rbs @whys: Hash[String, Integer]?
 
@@ -77,7 +77,7 @@ module Zr
       private
 
       # Builds `pieces` over the fixed part: `fixed_ir` (already inlined),
-      # whose leaves a piece inlines, and `fixed_names`, every name outside
+      # whose small functions a piece inlines, and `fixed_names`, every name outside
       # the pieces that the unit defines (the fixed part's functions and
       # data, and the pieces' entries). Returns `[functions, data]`: the
       # machine code (`Obj::Code`) and the data of every piece, in order.
@@ -88,7 +88,7 @@ module Zr
         @fixed_names = fixed_names
         inliner = IR::Passes::Inline.new(fixed_ir)
         inliner.run
-        @leaf = fixed_ir.to_h { |f| [f.name, inliner.settled_leaf?(f.name) ? IR::Fingerprint.of(f, Set.new) : nil] }
+        @inlined = fixed_ir.to_h { |f| [f.name, inliner.inlined?(f.name) ? IR::Fingerprint.of(f, Set.new) : nil] }
         records = Timing.phase("#{label}: checking the pieces", "#{label}: checked") { pieces.map { |piece| current(piece) } }
         missing = pieces.each_index.reject { |i| records[i] }
         report(label, pieces.size - missing.size, pieces.size)
@@ -140,13 +140,13 @@ module Zr
         "no code for #{missing.first}" if missing
       end
 
-      # What a fixed symbol is now: the fingerprint of a leaf, :call for a
-      # function that is no leaf, or :absent.
+      # What a fixed symbol is now: the fingerprint of a function that a
+      # piece inlines, :call for one that it calls, or :absent.
       #: (String sym) -> (String | Symbol)
       def state(sym)
         return :absent unless @fixed.key?(sym)
 
-        @leaf[sym] || :call
+        @inlined[sym] || :call
       end
 
       # In a worker: lowers `piece`, inlines it over the fixed part, and

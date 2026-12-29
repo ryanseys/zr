@@ -35,6 +35,15 @@ class EffectsTest < Minitest::Test
         attr_accessor :value #: value
       end
 
+      class IvarCache < Layout
+        attr_accessor :shape #: i32
+        attr_accessor :offset #: i32
+      end
+
+      class MapWord < Layout
+        attr_accessor :bits #: word
+      end
+
       module Thunk
         #: (ptr) -> void
         def self.call(fn) = Machine.indirect
@@ -63,6 +72,16 @@ class EffectsTest < Minitest::Test
       #: (ptr, word) -> void
       def fill(row, v)
         Row[row].id = v
+      end
+
+      #: (ptr, i32) -> void
+      def learn(cache, shape)
+        IvarCache[cache].shape = shape
+      end
+
+      #: (ptr) -> void
+      def mark(at)
+        MapWord[at].bits = 1
       end
 
       #: (ptr) -> void
@@ -126,6 +145,13 @@ class EffectsTest < Minitest::Test
     assert_equal bit(:malloc), effects.fetch("fill")
   end
 
+  # The entries that a site's code reads, and an arena's bitmaps, are apart
+  # from every payload, so a write barrier keeps what a site has loaded.
+  def test_a_cache_entry_and_a_bitmap_have_regions_of_their_own
+    assert_equal bit(:sites), effects.fetch("learn")
+    assert_equal bit(:marks), effects.fetch("mark")
+  end
+
   def test_pointer_store_writes_unknown_region
     assert_equal Zr::IR::Effects::UNKNOWN, effects.fetch("poke")
   end
@@ -169,5 +195,15 @@ class KernelEffectsTest < Minitest::Test
     refute Zr::IR::Effects.writes?(alloc, :gates)
     assert_equal Zr::IR::Effects::ALL, kernel.def_for("zr_send_cached").effects
     assert Zr::IR::Effects.writes?(kernel.def_for("zr_gates_recheck").effects, :gates)
+  end
+
+  # The slow half of the write barrier changes no value and no cache entry
+  # that the code around a store has loaded. A new instance variable can
+  # reach both.
+  def test_the_write_barrier_writes_only_bitmaps
+    assert_equal Zr::IR::Effects.bit(:marks), kernel.def_for("zr_remember").effects
+    put = kernel.def_for("zr_ivar_put").effects
+    assert Zr::IR::Effects.writes?(put, :fields)
+    assert Zr::IR::Effects.writes?(put, :heap)
   end
 end

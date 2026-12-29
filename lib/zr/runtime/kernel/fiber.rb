@@ -242,7 +242,7 @@ module Zr::Kern
     slot = Machine.static(:current_fiber, 8)
     f = Machine.value(Machine.load64(slot, 0))
     if zr_special_p(f)
-      f = zr_alloc(T_FIBER, zr_global(G_FIBER), RFiber.size)
+      f = zr_alloc_owner(T_FIBER, zr_global(G_FIBER), RFiber.size)
       RFiber[f].task = Machine.static(:task, Task.size)
       RFiber[f].ctx = zr_xmalloc(CONTEXT_BYTES)
       RFiber[f].stack = 0
@@ -273,7 +273,7 @@ module Zr::Kern
   # context, no stack and no task, and it refuses to run.
   #: (value) -> value
   def zr_fiber_alloc(klass)
-    f = zr_alloc(T_FIBER, klass, RFiber.size)
+    f = zr_alloc_owner(T_FIBER, klass, RFiber.size)
     RFiber[f].task = 0
     RFiber[f].ctx = 0
     RFiber[f].stack = 0

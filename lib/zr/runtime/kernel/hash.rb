@@ -345,29 +345,33 @@ module Zr::Kern
   end
 
   # Hashes the bytes, one word at a time. Each word is folded into the
-  # state and mixed. The last one to seven bytes are one word. The length
+  # state and mixed. The last word of eight bytes or more can have bytes
+  # of the word before it again, and a shorter text is one word, which has
+  # each byte at least once. So no loop goes over single bytes. The length
   # goes in first, so a string and the same string plus zero bytes are
   # different. No spec can check a particular value, because the seed is
   # different in each process.
   #: (ptr, word) -> word
   def zr_bytes_hash(p, n)
     x = 1469598103934665603 ^ n
-    i = 0
-    while i + 8 <= n
-      x = zr_hash_mix(x ^ Machine.load64(p + i, 0))
-      i += 8
-    end
-    if i < n
-      w = 0
-      shift = 0
-      while i < n
-        w = w | Machine.shl_wrap(Machine.u8(Machine.load8(p + i, 0)), shift)
-        shift += 8
-        i += 1
+    if n >= 8
+      last = n - 8
+      i = 0
+      while i < last
+        x = zr_hash_mix(x ^ Machine.load64(p + i, 0))
+        i += 8
       end
-      x = zr_hash_mix(x ^ w)
+      return zr_hash_mix(x ^ Machine.load64(p + last, 0))
     end
-    x
+    if n >= 4
+      high = Machine.u32(Machine.load32(p + (n - 4), 0))
+      return zr_hash_mix(x ^ (Machine.u32(Machine.load32(p, 0)) | Machine.shl_wrap(high, 32)))
+    end
+    if n == 0
+      return x
+    end
+    ends = Machine.u8(Machine.load8(p, 0)) | (Machine.u8(Machine.load8(p + (n - 1), 0)) << 16)
+    zr_hash_mix(x ^ ends ^ (Machine.u8(Machine.load8(p + (n >> 1), 0)) << 8))
   end
 
   # Returns the live entry for `key`, 0 when there is none, or
@@ -579,6 +583,7 @@ module Zr::Kern
       i += 1
     end
     zr_sized_xfree(RHash[h].entries, RHash[h].cap * HEntry.size)
+    zr_own(h)
     RHash[h].entries = entries
     RHash[h].len = j
     RHash[h].cap = cap
@@ -638,12 +643,11 @@ module Zr::Kern
     # String (a singleton class too) is stored as a frozen copy -- the
     # fstring of its bytes when it is bare (no singleton class, no
     # ivars). A key of a subclass is stored as it is.
-    if !zr_special_p(key) && zr_type(key) == T_STRING && !zr_frozen_p(key) && zr_real_class(key) == zr_global(G_STRING) && (RBasic[h].flags & (FL_IDENTITY | FL_WEAKKEY)) == 0
-      copy = zr_str_copy_encoding(zr_str_new(RString[key].ptr, RString[key].len), key)
+    if zr_cell_p(key, T_STRING) && !zr_frozen_p(key) && zr_real_class(key) == zr_global(G_STRING) && (RBasic[h].flags & (FL_IDENTITY | FL_WEAKKEY)) == 0
       if RBasic[key].klass == zr_global(G_STRING) && (RBasic[key].flags & FL_EXIVAR) == 0
-        key = zr_str_intern(copy)
+        key = zr_fstring_copy(key, code)
       else
-        key = copy
+        key = zr_str_exact_copy(zr_str_new(RString[key].ptr, RString[key].len), key)
         RBasic[key].flags = RBasic[key].flags | FL_FREEZE
       end
     end
@@ -1496,13 +1500,13 @@ module Zr::Kern
   # `to_hash` gives, which must be a Hash.
   #: (value) -> value
   def zr_hash_convert(other)
-    if !zr_special_p(other) && zr_type(other) == T_HASH
+    if zr_cell_p(other, T_HASH)
       return other
     end
     if !zr_special_p(other) && zr_find_method(zr_class_of(other), Machine.id(:to_hash)) != 0
       converted = zr_send(other, Machine.id(:to_hash), 0, 0)
       return converted if converted == QUNDEF
-      if !zr_special_p(converted) && zr_type(converted) == T_HASH
+      if zr_cell_p(converted, T_HASH)
         return converted
       end
       return zr_raise_gives(other, Machine.bytes("Hash"), 4, Machine.bytes("#to_hash gives "), 15, converted)

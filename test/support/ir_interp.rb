@@ -431,6 +431,11 @@ module Zr
         # Inst::BITOPS, written out.
         when :ctz, :clz, :popcnt, :bswap then assign(frame, i.results[0], bitop(frame, i))
         when :sadd_overflow, :ssub_overflow, :smul_overflow then step_overflow(frame, i)
+        when :umul_add
+          x, y, a, b = i.args.map { |v| read(frame, v) }
+          wide = (x * y) + a + b
+          assign(frame, i.results[0], wide & MASK[64])
+          assign(frame, i.results[1], wide >> 64)
         # Inst::FBINOPS and Inst::FUNOPS, written out.
         when :fadd, :fsub, :fmul, :fdiv, :fneg, :fabs, :sqrt, :floor, :ceil, :trunc, :nearest,
              :fcvt_from_sint, :fcvt_to_sint_sat
@@ -564,11 +569,21 @@ module Zr
         when :fneg then to_bits(-a)
         when :fabs then to_bits(a.abs)
         when :sqrt then to_bits(a.negative? ? Float::NAN : Math.sqrt(a))
-        when :floor then to_bits(a.finite? ? a.floor.to_f : a)
-        when :ceil then to_bits(a.finite? ? a.ceil.to_f : a)
-        when :trunc then to_bits(a.finite? ? a.truncate.to_f : a)
-        when :nearest then to_bits(a.finite? ? a.round(half: :even).to_f : a)
+        when :floor then rounded(a) { a.floor }
+        when :ceil then rounded(a) { a.ceil }
+        when :trunc then rounded(a) { a.truncate }
+        when :nearest then rounded(a) { a.round(half: :even) }
         end
+      end
+
+      # The bits of `a` rounded to the integer that the block gives. A zero
+      # has the sign of `a`, as the machines' instructions give it.
+      #: (Float a) { () -> Integer } -> Integer
+      def rounded(a)
+        return to_bits(a) unless a.finite?
+
+        n = yield
+        n.zero? ? to_bits(a) & (1 << 63) : to_bits(n.to_f)
       end
 
       #: (Float a) -> Integer

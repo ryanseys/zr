@@ -155,16 +155,7 @@ class Array
     end
   end
 
-  def +(other)
-    other = Primitive.zr_convert_type(other, Array, :to_ary)
-    out = Array.new(self)
-    i = 0
-    while i < other.size
-      out << other[i]
-      i += 1
-    end
-    out
-  end
+  def +(other) = Primitive.zr_ary_plus(self, Primitive.zr_convert_type(other, Array, :to_ary))
 
   def at(index) = Primitive.zr_ary_aref1_m(self, Primitive.zr_index_operand_m(index))
 
@@ -174,8 +165,11 @@ class Array
   def join(sep = nil)
     # rb_ary_join_m: a join that falls back to `$,` warns that it did.
     Warning.send(:deprecated, "$, is set to non-nil value") if sep.nil? && !(sep = $,).nil?
-    sep = sep.nil? ? +"" : Primitive.zr_str_operand(sep)
+    sep = Primitive.zr_str_operand(sep) unless sep.nil?
     return Primitive.zr_str_usascii(+"") if Primitive.zr_ary_len_m(self) == 0
+
+    text = Primitive.zr_ary_join_plain(self, sep)
+    return text if text
 
     # rb_ary_join: the first element that is not a String gets its
     # to_str before the join starts, and the join then reads the
@@ -189,7 +183,7 @@ class Array
       s = Primitive.zr_str_usascii(+"")
       i = 0
       while i < Primitive.zr_ary_len_m(self)
-        s << sep if i > 0
+        s << sep if i > 0 && sep
         x = Primitive.zr_ary_aref1_m(self, i)
         part = join_part(x)
         if part.is_a?(Array)
@@ -257,10 +251,10 @@ class Array
 
     i = options.empty? ? 0 : walk_offset(**options)
     return if i < 0
+    return Primitive.zr_ary_find_equal(self, v, i) unless omitted
 
     while i < Primitive.zr_ary_len_m(self)
-      x = Primitive.zr_ary_aref1_m(self, i)
-      return i if omitted ? yield(x) : Primitive.zr_rb_equal(x, v)
+      return i if yield(Primitive.zr_ary_aref1_m(self, i))
 
       i += 1
     end
@@ -283,6 +277,9 @@ class Array
   # anything else adds with `+`.
   def sum(init = 0)
     return init if Primitive.zr_ary_len_m(self) == 0
+    if !block_given? && (total = Primitive.zr_ary_sum_plain(self, init))
+      return total
+    end
 
     float_init = init.is_a?(Float)
     acc = float_init ? 0 : init
@@ -317,13 +314,13 @@ class Array
   def min(n = nil, &block)
     return nmin_run(n, false, false, block, true) unless n.nil?
 
-    # ary_min_generic compares the best so far with each element; a
-    # block gets each element first.
+    return Primitive.zr_ary_min_m(self) unless block
+
     best = nil
     i = 0
     while i < Primitive.zr_ary_len_m(self)
       v = Primitive.zr_ary_aref1_m(self, i)
-      best = v if i == 0 || (block ? compared(v, best, block) < 0 : compared(best, v) > 0)
+      best = v if i == 0 || compared(v, best, block) < 0
       i += 1
     end
     best
@@ -331,12 +328,13 @@ class Array
 
   def max(n = nil, &block)
     return nmin_run(n, false, true, block, true) unless n.nil?
+    return Primitive.zr_ary_max_m(self) unless block
 
     best = nil
     i = 0
     while i < Primitive.zr_ary_len_m(self)
       v = Primitive.zr_ary_aref1_m(self, i)
-      best = v if i == 0 || (block ? compared(v, best, block) > 0 : compared(best, v) < 0)
+      best = v if i == 0 || compared(v, best, block) > 0
       i += 1
     end
     best
@@ -698,16 +696,7 @@ class Array
 
   # The same object counts as found before == is called, so NaN finds
   # itself.
-  def include?(v)
-    i = 0
-    while i < Primitive.zr_ary_len_m(self)
-      x = Primitive.zr_ary_aref1_m(self, i)
-      return true if Primitive.zr_rb_equal(x, v)
-
-      i += 1
-    end
-    false
-  end
+  def include?(v) = !Primitive.zr_ary_find_equal(self, v, 0).nil?
 
   def eql?(other)
     return false unless other.is_a?(Array) && Primitive.zr_ary_len_m(self) == other.size
@@ -754,13 +743,15 @@ class Array
   def count(item = (none = true))
     return Primitive.zr_ary_len_m(self) if none && !block_given?
 
-    Primitive.zr_warn_here_m("given block not used") if block_given? && !none
+    unless none
+      Primitive.zr_warn_here_m("given block not used") if block_given?
+      return Primitive.zr_ary_count_equal(self, item)
+    end
 
     n = 0
     i = 0
     while i < Primitive.zr_ary_len_m(self)
-      x = Primitive.zr_ary_at_m(self, i)
-      n += 1 if none ? yield(x) : Primitive.zr_rb_equal(x, item)
+      n += 1 if yield(Primitive.zr_ary_at_m(self, i))
       i += 1
     end
     n
@@ -790,12 +781,16 @@ class Array
   # triples it.
   def concat(*others)
     Primitive.zr_frozen_error(self) if frozen?
-    pieces = others.map do |o|
-      ary = Primitive.zr_convert_type(o, Array, :to_ary)
-      ary.equal?(self) ? ary.dup : ary
+    # rb_ary_concat_multi: one Array needs no copy.
+    return Primitive.zr_ary_append(self, Primitive.zr_convert_type(others[0], Array, :to_ary)) if Primitive.zr_ary_len_m(others) == 1
+
+    all = []
+    i = 0
+    while i < Primitive.zr_ary_len_m(others)
+      Primitive.zr_ary_append(all, Primitive.zr_convert_type(Primitive.zr_ary_aref1_m(others, i), Array, :to_ary))
+      i += 1
     end
-    pieces.each { |o| Primitive.zr_ary_splice(self, Primitive.zr_ary_len_m(self), 0, o) }
-    self
+    Primitive.zr_ary_append(self, all)
   end
 
   def delete_at(index) = deleted_at(Primitive.zr_index_operand_m(index))
@@ -814,13 +809,9 @@ class Array
   def delete(v)
     found = nil
     i = 0
-    while i < Primitive.zr_ary_len_m(self)
-      if Primitive.zr_rb_equal(Primitive.zr_ary_aref1_m(self, i), v)
-        found = Primitive.zr_ary_aref1_m(self, i)
-        Primitive.zr_ary_splice(self, i, 1, [])
-      else
-        i += 1
-      end
+    while (i = Primitive.zr_ary_find_equal(self, v, i))
+      found = Primitive.zr_ary_aref1_m(self, i)
+      Primitive.zr_ary_splice(self, i, 1, [])
     end
     found.nil? && block_given? ? yield(v) : found
   end
@@ -1317,8 +1308,7 @@ class Array
     out = []
     i = 0
     while i < Primitive.zr_ary_len_m(self)
-      row = [Primitive.zr_ary_aref1_m(self, i)]
-      columns.each { |column| row << column[i] }
+      row = Primitive.zr_ary_zip_row(self, columns, i)
       block_given? ? yield(row) : out << row
       i += 1
     end
@@ -1473,10 +1463,10 @@ class Array
 
     i = options.empty? ? 0 : walk_offset(**options)
     return if i < 0
+    return Primitive.zr_ary_find_equal(self, v, i) unless omitted
 
     while i < Primitive.zr_ary_len_m(self)
-      x = Primitive.zr_ary_aref1_m(self, i)
-      return i if omitted ? yield(x) : Primitive.zr_rb_equal(x, v)
+      return i if yield(Primitive.zr_ary_aref1_m(self, i))
 
       i += 1
     end
@@ -1544,20 +1534,7 @@ class Array
   def minmax
     return super if block_given?
 
-    low = high = nil
-    i = 0
-    while i < Primitive.zr_ary_len_m(self)
-      v = Primitive.zr_ary_aref1_m(self, i)
-      low = v if i == 0 || compared(low, v) > 0
-      i += 1
-    end
-    i = 0
-    while i < Primitive.zr_ary_len_m(self)
-      v = Primitive.zr_ary_aref1_m(self, i)
-      high = v if i == 0 || compared(high, v) < 0
-      i += 1
-    end
-    [low, high]
+    [Primitive.zr_ary_min_m(self), Primitive.zr_ary_max_m(self)]
   end
 
   # The core's own min and max, which a literal's fast path stands in for.
