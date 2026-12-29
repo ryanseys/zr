@@ -1023,7 +1023,6 @@ class IO
     text, binary, external, internal, conversion = IO.send(:open_options, mode, options)
     external, internal = IO.send(:default_encodings, external) if internal.nil? && !binary
     @fd = fd
-    @born = BIRTHS[0] += 1
     @mode = text
     # What the mode allows, decided once: every read and write checks it.
     @readable = !text.start_with?("w", "a") || text.include?("+")
@@ -1038,8 +1037,6 @@ class IO
     converting(conversion)
     @autoclose = options.fetch(:autoclose, true) && fd > 2
     @path = options[:path]
-    @name = options[:name]
-    @pid = options[:pid]
     @closed = false
     own_descriptor
     @sync = false
@@ -1057,6 +1054,11 @@ class IO
     clear_buffer
     @wbuf = +"".b
     @eof = false
+    # The rarest come last. An object has room for thirty instance
+    # variables, and a table beside it, which is slower, for the others.
+    @born = BIRTHS[0] += 1
+    @name = options[:name]
+    @pid = options[:pid]
     # FMODE_SETENC_BY_BOM: a seek to the start reads the mark again.
     @bom = conversion[:bom] && @readable
     strip_bom if @bom
