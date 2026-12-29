@@ -35,10 +35,10 @@ yes yes a x x
 ytrue 
 run
 no  c false x
-61 not
+74 not
 run
 no  b  x
-61 not
+74 not
    [nil, 1, "a", :b] {a: 1} 1.5 1208925819614629174706176 -4611686018427387904 4611686018427387903 -7 1..2 String Kernel
 50
 12345678910-11twelve131516.017181920
