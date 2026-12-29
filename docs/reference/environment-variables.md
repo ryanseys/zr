@@ -78,7 +78,7 @@ them.
 | Variable | Values | Default | Effect |
 |---|---|---|---|
 | `ZR_GC_STRESS` | set (any value) | unset | Collects at every allocation, and poisons freed cells, so that a value the collector does not find fails at once. |
-| `ZR_GC_VERIFY` | set (any value) | unset | Checks every minor collection against a full trace, and tells which store the write barrier missed. |
+| `ZR_GC_VERIFY` | set (any value) | unset | Checks every minor collection against a full trace, and tells which store the write barrier missed. Checks also that the sweep knows of the memory that a dead object owns. |
 | `ZR_GC_TRACE` | set (any value) | unset | Prints one line to stderr for each collection. See [Memory and the collector](../explanation/memory-and-the-collector.md#read-the-collector-trace). |
 | `ZR_MCACHE` | `0`, `verify` | unset | `0`: fills no inline cache, so every send looks up its method. `verify`: checks every cache hit against a fresh lookup, and stops at the first that is different. |
 | `ZR_THREADS` | `green` | unset | `green`: every thread runs on the program's one OS thread, switched as a fiber, as on wasm32-wasi. Unset, each thread has an OS thread of its own and runs while it holds the GVL. |

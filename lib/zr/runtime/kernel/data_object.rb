@@ -205,7 +205,8 @@ module Zr::Kern
     # allocate or raise.
     h = zr_heap()
     Heap[h].collecting = 1
-    Heap[h].slow = 1
+    zr_runs_close()
+    zr_heap_slow()
     n = Heap[h].arenas
     a = 0
     while a < n

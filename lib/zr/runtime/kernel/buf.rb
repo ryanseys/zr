@@ -118,6 +118,7 @@ module Zr::Kern
       zr_buf_reserve(b, 1)
       RString[s].ptr = Buf[b].ptr
       RString[s].capa = Buf[b].capa - 1
+      zr_own(s)
       Buf[b].ptr = 0
       Buf[b].len = 0
       Buf[b].capa = 0

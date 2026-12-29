@@ -50,6 +50,12 @@ can change the command line or the environment variables.
   where it took minutes, and the binary is smaller.
 - `"a#{b}c"` makes its String with one allocation of the right size, and
   its literal parts are no objects of their own.
+- Allocation and collection take less time. A new object takes the next
+  cell of a run of free ones, and the sweep of a collection reads only the
+  dead cells that own memory of their own. A program that makes many
+  objects takes up to 40% less CPU time.
+- The runtime's own functions keep their slow paths (an error, a full
+  arena, an Array that must grow) out of the way of the common path.
 - A method call takes less time. A call site compares one word to know
   that its method is still the right one, because a change of a method
   empties the caches. A method that calls nothing writes no frame record,

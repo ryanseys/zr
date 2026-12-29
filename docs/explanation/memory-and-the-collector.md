@@ -91,27 +91,34 @@ has the number of their list, the *shape*
 So an object with two instance variables has a cell of 32 bytes, and one
 with six has a cell of 64.
 
-Each arena has seven bitmaps before its cells, one bit for each cell:
-the marks, the ages, the remembered set, the allocated cells, and three
-that count the collections of a cell. The state of a cell is in the
-bitmaps, not in the cell. Thus a new arena costs only its bitmaps, a
-collection does not write the pages that a fork shares, and every walk
-of the heap's objects steps through the allocated bitmap.
+Each arena has eight bitmaps before its cells, one bit for each cell:
+the marks, the ages, the remembered set, the allocated cells, three
+that count the collections of a cell, and the cells that own memory
+outside them. The state of a cell is in the bitmaps, not in the cell.
+Thus a new arena costs only its bitmaps, a collection does not write the
+pages that a fork shares, and every walk of the heap's objects steps
+through the allocated bitmap.
 
 The age is also a bit of the object's header (`FL_OLD`). The collector
 writes it one time, when the object becomes old at its third collection.
 The write barrier of a compiled store tests this bit, because the store
 has just read the header.
 
-Each kernel constructor allocates inline. Each size class has a cursor
-at a word of an allocated bitmap. The constructor finds the first
-clear bit of the word (`ctz` of its complement), sets it, and writes
-the header at the cell of that bit. The constructor also tests for a
-full word and for a slow heap. The slow path moves the cursor: along
-its arena, then through the arenas that the last sweep left with free
-cells, then to a reserved arena, and only then to a collection. Every
-constructor writes every field of its object before anything can
-collect or read it, so the heap never spends time to zero cells.
+Each kernel constructor allocates inline, in about eight instructions.
+Each size class has a *run*: a stretch of free cells in one arena, with
+the address of its next cell and the address of its end. The constructor
+takes the next cell, moves the address on, and writes the header. At the
+end of the run, the slow path looks for the next one: in the rest of the
+arena, then in the arenas that the last sweep left with free cells, then
+in a reserved arena, and only then it collects. The cells of a run get
+their bits in the allocated bitmap together, when the run ends or when
+something reads the bitmap. CRuby 4.1 also allocates from such runs.
+
+A run ends at once when each allocation must take the slow path: under
+stress, while something traces allocations, and when the malloc contents
+are past their limit. So the fast path has only one test. Every
+constructor writes every field of its object before anything can collect
+or read it, so the heap never spends time to zero cells.
 
 ## When the collector runs
 
@@ -137,12 +144,15 @@ the usual generational trade.
 A major collection runs:
 
 - when the old generation has doubled;
-- after sixteen minor collections;
-- after four minor collections, when the cells have reached their share
-  of the machine's memory, while the last major collection freed at
-  least a sixteenth of what stayed live. A major collection that freed
-  less shows that the heap is full of live objects, and the next one
-  waits for sixteen.
+- after 128 minor collections;
+- after sixteen minor collections, while the last major collection freed
+  at least a sixteenth of what stayed live;
+- after four, if the cells have also reached their share of the machine's
+  memory.
+
+A major collection that freed less than a sixteenth shows that the old
+objects are the program's lasting data, such as its classes. A trace of
+them all is then a waste of time, so the next one waits.
 
 If a minor collection leaves the size class that ran out still short
 of free cells, a major collection follows at once, because the heap
@@ -153,22 +163,28 @@ also delays a NOFREE major collection for `RVALUE_OLD_AGE`
 collections.
 
 Both kinds sweep every arena one word of bitmaps at a time. The cells
-that are allocated and not marked died in this collection, and the
-sweep releases each one by its bit. The marks become the allocated
-bitmap and the ages, and the remembered set goes to zero. The sweep
-never touches a free cell, and a word of live cells costs four stores.
+that are allocated and not marked died in this collection. The marks
+become the allocated bitmap, and that is all that frees most of them: the
+sweep does not read or write a dead cell, unless the cell owns memory. A
+bit in a bitmap of its own tells that a cell has a malloc'd buffer, a
+Hash's entries or a table of ivars, or is of a type that always owns
+something. The kernel sets this bit where a cell gets the memory
+(`zr_own`), and the sweep visits such a dead cell to free it.
 After the sweep, each size class grows to half free, or to a fifth
 free when the heap has reached its share of the machine. Finalizers run
 later, at a safe point, never inside the sweep.
 
 ## Making a missed root visible
 
-zr poisons a freed cell, and marking stops the program if it reaches
-one: a live object that refers to a freed cell is a root that the
-compiler missed. Under `ZR_GC_STRESS=1`, allocation continues after the
-last cell it gave out, so a stale pointer finds the poison and not a
-new object. A constructor that does not write a field also reads the
-poison.
+Under `ZR_GC_STRESS=1`, zr poisons a freed cell, and marking stops the
+program if it reaches one: a live object that refers to a freed cell is a
+root that the compiler missed. Allocation continues after the last cell
+it gave out, so a stale pointer finds the poison and not a new object. A
+constructor that does not write a field also reads the poison. Without
+stress, the sweep poisons only the cells that it visits.
+
+`ZR_GC_VERIFY=1` checks the write barrier at each minor collection, and
+that no dead cell owns memory which the sweep was not told of.
 
 ## Read the collector trace
 

@@ -57,6 +57,7 @@ module Zr::Kern
       RString[s].ptr = zr_xmalloc(n + 1)
       RString[s].capa = n
       RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_GAP_CLEAR
+      zr_own(s)
     end
   end
 
@@ -106,7 +107,9 @@ module Zr::Kern
     RString[s].ptr = p
     RString[s].capa = capa
     RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_GAP_CLEAR
+    zr_own(s)
   end
+  slow :zr_str_grow
 
   # Room for `n` bytes, the bytes kept, as rb_str_modify_expand gives the
   # buffer of a read (io_setstrbuf) and String.new(capacity:).

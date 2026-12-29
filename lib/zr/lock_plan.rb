@@ -76,7 +76,7 @@ module Zr
        %w[object_id_counter box_slots]],
 
       [:gvl, :stopped, "the collector's state: it runs with every other thread at a safe point",
-       %w[heap size_classes mark_stack marking full_word gc_profile alloc_trace mark_every]],
+       %w[heap size_classes mark_stack marking gc_profile alloc_trace mark_every]],
       [:gvl, :stopped, "the lists of fibers, weak references, finalizers and C roots that each collection reads and prunes",
        %w[fiber_list weak_list finalizer_queue data_frees unprotected c_root_addresses c_root_objects finalizing_at_exit]],
 

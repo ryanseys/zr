@@ -51,6 +51,7 @@ module Zr::Kern
         rows = zr_xmalloc(RException[orig].nrows * BtRow.size)
         zr_memcpy(rows, RException[orig].rows, RException[orig].nrows * BtRow.size)
         RException[copy].rows = rows
+        zr_own(copy)
         zr_write_barrier_all(copy)
       end
     elsif t == T_FIBER
@@ -108,7 +109,11 @@ module Zr::Kern
       return copy
     end
     bytes = zr_cell_bytes(orig)
-    copy = zr_alloc(zr_type(orig), zr_real_class(orig), bytes)
+    t = zr_type(orig)
+    copy = zr_alloc(t, zr_real_class(orig), bytes)
+    if ((OWNERS >> t) & 1) != 0
+      zr_own(copy)
+    end
     zr_memcpy(Machine.ptr(copy) + RBasic.size, Machine.ptr(orig) + RBasic.size, bytes - RBasic.size)
     zr_copy_payload(copy, orig)
   end
@@ -200,6 +205,7 @@ module Zr::Kern
       entries = zr_xmalloc(RHash[other].cap * HEntry.size)
       zr_memcpy(entries, RHash[other].entries, RHash[other].cap * HEntry.size)
       RHash[recv].entries = entries
+      zr_own(recv)
       if RHash[other].nbins != 0
         bins = zr_xmalloc(RHash[other].nbins * 8)
         zr_memcpy(bins, RHash[other].bins, RHash[other].nbins * 8)

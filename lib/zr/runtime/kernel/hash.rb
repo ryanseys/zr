@@ -583,6 +583,7 @@ module Zr::Kern
       i += 1
     end
     zr_sized_xfree(RHash[h].entries, RHash[h].cap * HEntry.size)
+    zr_own(h)
     RHash[h].entries = entries
     RHash[h].len = j
     RHash[h].cap = cap

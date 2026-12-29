@@ -60,6 +60,7 @@ module Zr::Kern
     else
       buf = zr_xmalloc(capa * 8)
       RBasic[a].flags = RBasic[a].flags & FL_EMBED_CLEAR
+      zr_own(a)
     end
     RArray[a].ptr = buf
     RArray[a].base = buf
@@ -160,7 +161,9 @@ module Zr::Kern
     RArray[a].base = p
     RArray[a].capa = capa
     RBasic[a].flags = RBasic[a].flags & FL_EMBED_CLEAR
+    zr_own(a)
   end
+  slow :zr_ary_grow
 
   #: (value, value) -> void
   def zr_ary_push(a, v)

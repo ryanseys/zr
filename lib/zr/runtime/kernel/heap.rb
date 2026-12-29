@@ -2,36 +2,39 @@ module Zr::Kern
   # The heap. Cells have four sizes (32, 64, 128 and 256 bytes) and come
   # from arenas. Each cell's state is a bit in its arena's bitmaps. A
   # precise mark-sweep collector starts from the task's frame records and
-  # the globals. A freed cell is poisoned and loses FL_ALLOCATED, and the
-  # mark phase aborts on a reference to one: a live object that points at
-  # a freed cell is a missed root. Under ZR_GC_STRESS, every allocation
-  # collects first and never reuses a cell, so a stale pointer finds the
-  # poison, not a new object.
+  # the globals. A live object that points at a freed cell is a missed root.
+  # Under ZR_GC_STRESS, every allocation collects first, a freed cell is
+  # poisoned and loses FL_ALLOCATED, and an allocation does not take a cell
+  # that has just been freed. So a stale pointer finds the poison, not a new
+  # object, and the mark phase aborts on it.
   #
   # An arena is ARENA_CELLS cells of one size after a head that describes
   # it. It is aligned to ARENA_BYTES, so a cell's arena is its address with
   # the low bits cleared. The bitmaps are between the head and the cells:
-  # the marks, the ages, the remembered set, the allocated cells and three
+  # the marks, the ages, the remembered set, the allocated cells and four
   # more (ARENA_MAPS). A mark is a bit, never a write into the cell. Thus a
   # collection does not touch the pages that a fork shares, and a sweep
   # reads one word to skip 64 live cells. The one write into a live cell is
   # FL_OLD, when the cell becomes old: the write barrier finds the age at
   # hand in the header.
   #
-  # An allocation (`zr_alloc`) takes the first clear bit of the allocated
-  # word at its size class's cursor. No cell is read or written before an
-  # allocation gives it out, so a new arena costs only its bitmaps. The
-  # sweep frees only the cells that died in this collection
-  # (`allocated & ~marks`, walked by `ctz`), and writes the marks over the
-  # allocated map. It does not touch a cell that was already free. A
-  # `popcnt` gives the free count. The arenas that the sweep left with room
-  # make the size class's list for the cursor, in address order. An arena
-  # with no live cell is reserved: no sweep reads it again, and the cursor
-  # takes it when the list is empty. The collector runs when both are
-  # empty, and grows each size to two times its live cells. At start, the
-  # heap is four arenas of 32,768 cells in total. A malloc'd table that
-  # doubles when full lists the arenas, so the heap has no limit but the
-  # machine's memory.
+  # An allocation (`zr_alloc`) takes the next cell of its size class's run,
+  # a stretch of free cells in one arena. No cell is read or written before
+  # an allocation gives it out, so a new arena costs only its bitmaps. The
+  # run's cells get their bits in the allocated map when the run ends or a
+  # reader of the map needs them (`zr_run_close`).
+  #
+  # The sweep writes the marks over the allocated map. So the cells that
+  # died in this collection (`allocated & ~marks`) are free, and most of
+  # them are never touched: only a dead cell that owns memory outside it
+  # (`zr_own`) is visited, to free that memory. A `popcnt` gives the free
+  # count. The arenas that the sweep left with room make the size class's
+  # list for its next runs, in address order. An arena with no live cell is
+  # reserved: no sweep reads it again, and it gives a run when the list is
+  # empty. The collector runs when both are empty, and grows each size to
+  # two times its live cells. At start, the heap is five arenas of 8,192
+  # cells each. A malloc'd table that doubles when full lists the arenas,
+  # so the heap has no limit but the machine's memory.
   #
   # Compiled code can read the first 64 bytes of a cell before it knows the
   # cell's size (`IR::Passes::Versions::Guards::ROOM`). The last cells of an
@@ -43,10 +46,10 @@ module Zr::Kern
   # MARK_BYTES: the bytes of an arena's mark bitmap, one bit for each cell.
   # ARENA_MAPS: the number of bitmaps of that shape before the cells (the
   # marks, the ages, the remembered set, the allocated cells, the two bits
-  # of each cell's count and the barrier's stores). ALL_MARKED:
-  # a bitmap word in which all cells are live.
+  # of each cell's count, the barrier's stores and the owners of memory).
+  # ALL_MARKED: a bitmap word in which all cells are live.
   MARK_BYTES = ARENA_CELLS >> 3
-  ARENA_MAPS = 7
+  ARENA_MAPS = 8
   ALL_MARKED = 0 - 1
   CELL_MIN = 32
   CELL_MAX = 256
@@ -81,16 +84,19 @@ module Zr::Kern
     attr_accessor :bits #: word
   end
 
-  # One cell size. `cursor` is the allocated-map word that gives the next
-  # cell (`zr_full` while the cursor is in no arena). `origin` and `shift`
-  # (the cell size as a shift) convert a cursor word's address and bit into
-  # a cell address. `room` is its arenas with room, in address order.
-  # `freed` is the free cells after the last sweep. Then its arena count,
-  # its reserved arenas, and the number of objects it has allocated.
+  # One cell size. Its run is a stretch of free cells in `arena`: `next` is
+  # the cell that the next allocation gets, and `stop` the end of the run.
+  # `start` is the first cell that the run gave out and that has no bit in
+  # the allocated map yet (`zr_run_close`). All four are 0 while the class
+  # has no arena. `room` is its arenas with room, in address order. `freed`
+  # is the free cells after the last sweep. Then its arena count, its
+  # reserved arenas, and the number of objects it has allocated, but for
+  # those from `start` on.
   class SizeClass < Layout
-    attr_accessor :cursor #: ptr
-    attr_accessor :origin #: ptr
-    attr_accessor :shift #: word
+    attr_accessor :next #: ptr
+    attr_accessor :stop #: ptr
+    attr_accessor :start #: ptr
+    attr_accessor :arena #: ptr
     attr_accessor :room #: ptr
     attr_accessor :freed #: word
     attr_accessor :arenas #: word
@@ -101,8 +107,8 @@ module Zr::Kern
   # Heap state: the collection count, the stress flag, the arena count,
   # the time spent collecting, the arena table and its capacity, the
   # malloc'd payload bytes (zr_xmalloc, zr_xfree) and the limit that starts
-  # the collector, whether an allocation takes the slow path
-  # (zr_heap_slow_update), the collection counts and times by kind, whether
+  # the collector, whether each allocation takes the slow path
+  # (zr_heap_slow), the collection counts and times by kind, whether
   # ZR_GC_TRACE is on, the collection number and freed bytes of the last
   # major, what started the last collection and why it was major
   # (`last_info`, GC_INFO_*), and the weak references that its prune saw
@@ -251,6 +257,7 @@ module Zr::Kern
   # old, so none contains a young object and none needs to be remembered.
   #: () -> value
   def zr_gc_promote_all
+    zr_runs_close()
     n = Heap[zr_heap()].arenas
     i = 0
     while i < n
@@ -274,7 +281,7 @@ module Zr::Kern
 
   # Gives the memory of every reserved arena back to the system, the
   # spares that zr_arenas_release keeps too, as rb_gc_impl_prepare_heap
-  # frees each empty page for Process.warmup. The cursor takes them back
+  # frees each empty page for Process.warmup. An allocation takes them back
   # as it needs room.
   #: () -> value
   def zr_gc_release_spares
@@ -297,6 +304,7 @@ module Zr::Kern
   # check has it at once, and a forked child writes no page to keep it.
   #: () -> value
   def zr_gc_scan_strings
+    zr_runs_close()
     n = Heap[zr_heap()].arenas
     i = 0
     while i < n
@@ -330,19 +338,24 @@ module Zr::Kern
   # if the old set does not grow. A program with a constant old generation
   # still needs its weak references and finalizers processed.
   #
+  # The short intervals apply only while the last major freed at least the
+  # part 1 / MAJOR_YIELD of the live set. After a major that found less,
+  # the next one waits longer (MAJOR_EVERY_BARREN): the old objects of most
+  # programs are their classes and their tables, which never die, and a
+  # major traces them all. A program that made many short Strings spent
+  # two thirds of its mark time that way.
+  #
   # A heap at its share of the machine asks for a major sooner, because
   # only a major frees an old dead graph. It does not ask for a major every
   # time: that makes the collector non-generational where the heap is
   # largest and a trace costs most. On a cold self-compile, it made 100 of
-  # 114 collections major, and most of the 231.1 s of marking.
-  #
-  # A pressed heap keeps the short interval only while its last major freed
-  # at least this fraction of the live set. Otherwise it uses the normal
-  # interval. A cold self-compile under the compiled compiler had 6 GB live
-  # and no old dead objects, and each fourth collection traced 6 GB in three
-  # seconds to free 15 MB.
+  # 114 collections major, and most of the 231.1 s of marking. A cold
+  # self-compile under the compiled compiler had 6 GB live and no old dead
+  # objects, and each fourth collection traced 6 GB in three seconds to
+  # free 15 MB, before the last major's yield counted.
   MAJOR_EVERY = 16
   MAJOR_EVERY_PRESSED = 4
+  MAJOR_EVERY_BARREN = 128
   MAJOR_YIELD = 16
 
   # The number of collections after a major before a minor that left a size
@@ -455,10 +468,20 @@ module Zr::Kern
     if i >= ArenaHead[a].ncells || (offset & (ArenaHead[a].cell - 1)) != 0
       return false
     end
-    if (Machine.load64(zr_arena_allocated(a) + ((i >> 6) * 8), 0) & zr_marks_bit(i)) == 0
-      return false
+    zr_cell_taken_p(a, i) && (Machine.load64(Machine.ptr(w), 0) & FL_ALLOCATED) != 0
+  end
+
+  # Whether cell `i` of arena `a` is allocated: it has its bit in the map,
+  # or the run of its size class gave it out since the last time that the
+  # map was brought up to date.
+  #: (ptr, word) -> bool
+  def zr_cell_taken_p(a, i)
+    if (Machine.load64(zr_arena_allocated(a) + ((i >> 6) * 8), 0) & zr_marks_bit(i)) != 0
+      return true
     end
-    (Machine.load64(Machine.ptr(w), 0) & FL_ALLOCATED) != 0
+    sc = zr_size_class(ArenaHead[a].index)
+    cell = zr_arena_first(a) + (i << ArenaHead[a].shift)
+    cell >= SizeClass[sc].start && cell < SizeClass[sc].next
   end
 
   # Whether the word `w` is an address in one of the heap's arenas, a
@@ -548,10 +571,10 @@ module Zr::Kern
   end
 
   # Arena `a`'s allocated bitmap, next to its remembered set. A cell's bit
-  # is set from its allocation until the sweep frees it. An allocation
-  # finds a free cell with it, and each walk of the heap's objects reads it
-  # in place of the cells. Thus no code touches a cell before its
-  # allocation.
+  # is set until the sweep frees it. The bits of the cells that a run gave
+  # out come together, when the run ends (`zr_run_close`). The search for a
+  # run reads this map, and so does each walk of the heap's objects, after
+  # `zr_runs_close`. Thus no code touches a cell before its allocation.
   #: (ptr) -> ptr
   def zr_arena_allocated(a)
     a + ARENA_HEAD + (MARK_BYTES * 3)
@@ -588,15 +611,51 @@ module Zr::Kern
     a + ARENA_HEAD + (MARK_BYTES * 6)
   end
 
+  # Arena `a`'s map of the cells that own memory outside them: a malloc'd
+  # buffer or table, or something else that `zr_release` gives back. The
+  # sweep visits a dead cell only for this.
+  #: (ptr) -> ptr
+  def zr_arena_owners(a)
+    a + ARENA_HEAD + (MARK_BYTES * 7)
+  end
+
+  # Notes that `v` owns memory outside its cell from now on. It stays noted
+  # until it dies, whether it gives the memory back before that or not.
+  # Each place that gives a cell such memory calls this, and
+  # `zr_alloc_owner` does for the types that own some from the start.
+  # ZR_GC_VERIFY finds a missing call.
+  #: (value) -> void
+  def zr_own(v)
+    a = zr_arena_of(v)
+    i = zr_cell_index_in(a, v)
+    at = zr_arena_owners(a) + ((i >> 6) * 8)
+    MapWord[at].bits = MapWord[at].bits | zr_marks_bit(i)
+  end
+
   # The first cell of arena `a`, after its head and its bitmaps.
   #: (ptr) -> ptr
   def zr_arena_first(a)
     a + ARENA_HEAD + (MARK_BYTES * ARENA_MAPS)
   end
 
+  # The index of the first free cell of `a` at `i` or after it, or
+  # ARENA_CELLS if there is none.
+  #: (ptr, word) -> word
+  def zr_arena_next_free(a, i)
+    map = zr_arena_allocated(a)
+    while i < ARENA_CELLS
+      word = (0 - 1 - Machine.load64(map + ((i >> 6) * 8), 0)) >> (i & 63)
+      if word != 0
+        return i + Machine.ctz(word)
+      end
+      i = (i | 63) + 1
+    end
+    ARENA_CELLS
+  end
+
   # The index of the first allocated cell of `a` at `i` or after it, or
   # ARENA_CELLS if there is none. A walk of the heap's objects uses it to
-  # step.
+  # step. The walk calls `zr_runs_close` before its first step.
   #: (ptr, word) -> word
   def zr_arena_next_allocated(a, i)
     map = zr_arena_allocated(a)
@@ -856,7 +915,7 @@ module Zr::Kern
   end
 
   # Makes a new reserved arena of size class `c`: its head written and its
-  # four bitmaps clear. It does not touch the cells: no cell is read before
+  # bitmaps clear. It does not touch the cells: no cell is read before
   # an allocation gives it out and writes its header. It has no exivar
   # slots; the first generic ivar in it makes them.
   #: (word) -> void
@@ -904,64 +963,103 @@ module Zr::Kern
     SizeClass[sc].reserve = a
   end
 
-  # A word with all bits set. A size class's cursor points here while it is
-  # in no arena, so `zr_alloc` finds no free cell and takes the slow path,
-  # which moves the cursor.
-  #: () -> ptr
-  def zr_full
-    Machine.static(:full_word, 8)
-  end
-
-  # Sets the cursor of size class `sc` to its arena's allocated word.
-  # `origin` is the base from which the word's address and a bit give the
-  # cell's address (`zr_cell_take`).
-  #: (ptr, ptr, ptr) -> void
-  def zr_cursor_set(sc, a, at)
-    zr_arena_pages_taken(a, at)
-    SizeClass[sc].cursor = at
-    # The origin is a virtual address, and it can be below 0: only the
-    # sum in zr_cell_take is a real address.
-    SizeClass[sc].origin = Machine.usub_wrap(zr_arena_first(a), Machine.word(zr_arena_allocated(a)) << (3 + ArenaHead[a].shift))
-  end
-
-  # Moves the cursor of `sc` to the next allocated word with a clear bit:
-  # first in its arena, then from the start of each arena on its list with
-  # room, then in a reserved arena (all words clear). Returns false if none
-  # of the three has one; the caller then collects or makes an arena.
-  #: (ptr) -> bool
-  def zr_cursor_advance(sc)
-    # @type var a: ptr
-    # @type var stop: ptr
-    # @type var at: ptr
-    at = SizeClass[sc].cursor
-    if at != zr_full()
-      a = zr_arena_of(Machine.value(at))
-      stop = zr_arena_allocated(a) + MARK_BYTES
-      while at < stop
-        if Machine.load64(at, 0) != ALL_MARKED
-          zr_arena_pages_taken(a, at)
-          SizeClass[sc].cursor = at
-          return true
-        end
-        at += 8
+  # Enters the cells that the run of size class `sc` gave out so far in the
+  # allocated map and in the count of its objects. The run goes on.
+  #: (ptr) -> void
+  def zr_run_close(sc)
+    from = SizeClass[sc].start
+    to = SizeClass[sc].next
+    if from == to
+      return
+    end
+    a = SizeClass[sc].arena
+    i = zr_cell_index_in(a, Machine.value(from))
+    n = zr_cell_index_in(a, Machine.value(to))
+    SizeClass[sc].allocated = SizeClass[sc].allocated + (n - i)
+    SizeClass[sc].start = to
+    map = zr_arena_allocated(a)
+    while i < n
+      at = map + ((i >> 6) * 8)
+      bits = Machine.shl_wrap(ALL_MARKED, i & 63)
+      i = (i | 63) + 1
+      if i > n
+        bits &= Machine.sub_wrap(zr_marks_bit(n), 1)
       end
+      Machine.store64(at, 0, Machine.load64(at, 0) | bits)
+    end
+  end
+
+  # Brings the allocated maps and the object counts up to date. Whoever
+  # reads them calls this first.
+  #: () -> void
+  def zr_runs_close
+    c = 0
+    while c < SIZE_CLASSES
+      zr_run_close(zr_size_class(c))
+      c += 1
+    end
+  end
+
+  # Sends each allocation from now on to `zr_alloc_slow`: every run ends at
+  # its next cell. The free cells after it have no bit in the map, so the
+  # search for the next run finds them.
+  #
+  # C can call ruby_xmalloc on a thread without the lock, while another
+  # thread allocates. `zr_alloc_in` takes no cell when `next` is after
+  # `stop`, so a `next` that moved in between does no harm.
+  #: () -> void
+  def zr_heap_slow
+    Heap[zr_heap()].slow = 1
+    c = 0
+    while c < SIZE_CLASSES
+      sc = zr_size_class(c)
+      SizeClass[sc].stop = SizeClass[sc].next
+      c += 1
+    end
+  end
+
+  # Makes the first free cells of arena `a` at index `i` or after it, up to
+  # the next allocated cell, the run of size class `sc`. Returns false if
+  # the arena has none.
+  #: (ptr, ptr, word) -> bool
+  def zr_run_find(sc, a, i)
+    i = zr_arena_next_free(a, i)
+    if i == ARENA_CELLS
+      return false
+    end
+    n = zr_arena_next_allocated(a, i)
+    zr_arena_pages_taken(a, i, n)
+    first = zr_arena_first(a)
+    shift = ArenaHead[a].shift
+    cell = first + (i << shift)
+    SizeClass[sc].arena = a
+    SizeClass[sc].start = cell
+    SizeClass[sc].next = cell
+    SizeClass[sc].stop = first + (n << shift)
+    true
+  end
+
+  # Gives `sc` its next run of free cells: first in the rest of its arena,
+  # then in the arenas on its list with room, then in a reserved arena (all
+  # cells free). Returns false if none of the three has one; the caller then
+  # collects or makes an arena.
+  #: (ptr) -> bool
+  def zr_run_next(sc)
+    zr_run_close(sc)
+    a = SizeClass[sc].arena
+    if a != 0 && zr_run_find(sc, a, zr_cell_index_in(a, Machine.value(SizeClass[sc].next)))
+      return true
     end
     while SizeClass[sc].room != 0
       a = SizeClass[sc].room
       SizeClass[sc].room = ArenaHead[a].next
-      at = zr_arena_allocated(a)
-      stop = at + MARK_BYTES
-      while at < stop
-        if Machine.load64(at, 0) != ALL_MARKED
-          zr_cursor_set(sc, a, at)
-          return true
-        end
-        at += 8
+      if zr_run_find(sc, a, 0)
+        return true
       end
     end
     a = SizeClass[sc].reserve
     if a == 0
-      SizeClass[sc].cursor = zr_full()
+      zr_run_leave(sc)
       return false
     end
     SizeClass[sc].reserve = ArenaHead[a].next
@@ -969,8 +1067,16 @@ module Zr::Kern
       zr_arena_pages(a, false)
     end
     ArenaHead[a].reserved = 0
-    zr_cursor_set(sc, a, zr_arena_allocated(a))
-    true
+    zr_run_find(sc, a, 0)
+  end
+
+  # Leaves `sc` with no run and no arena.
+  #: (ptr) -> void
+  def zr_run_leave(sc)
+    SizeClass[sc].arena = 0
+    SizeClass[sc].start = 0
+    SizeClass[sc].next = 0
+    SizeClass[sc].stop = 0
   end
 
   # Gives the memory of reserved arenas back to the system after a major
@@ -979,7 +1085,7 @@ module Zr::Kern
   # two times its live cells, and one arena more, so a release adds no
   # collection and no growth. A released arena keeps its place in the
   # table and its maps, so a walk of the arenas is not changed. Its cells
-  # come back when the cursor takes it.
+  # come back when it gives a run again.
   #
   # Unless `now` (GC.start), an arena goes back only when it was reserved
   # at the major before this one too. An arena that a burst of short-lived
@@ -1041,8 +1147,8 @@ module Zr::Kern
   # all their pages. A page goes back when it was free at the major before
   # this one too (`idle`), as an arena does, unless `now` (GC.start). A
   # page that went back (`gone`) comes back as zeros at its first touch:
-  # no cell is read before an allocation writes it. The cursor clears its
-  # bit when it takes cells on it again (zr_arena_pages_taken).
+  # no cell is read before an allocation writes it. A run with cells on it
+  # clears its bit again (zr_arena_pages_taken).
   #: (ptr, bool) -> void
   def zr_arena_pages_trim(a, now)
     first = Machine.word(zr_arena_first(a))
@@ -1109,19 +1215,18 @@ module Zr::Kern
     ArenaHead[a].gone_high = gone_high
   end
 
-  # The cursor of arena `a` moves to allocated word `at`: the pages of its
-  # 64 cells are in memory again.
-  #: (ptr, ptr) -> void
-  def zr_arena_pages_taken(a, at)
+  # The cells of arena `a` from index `i` to before `n` become a run: their
+  # pages are in memory again.
+  #: (ptr, word, word) -> void
+  def zr_arena_pages_taken(a, i, n)
     if (ArenaHead[a].gone_low | ArenaHead[a].gone_high) == 0
       return
     end
     first = Machine.word(zr_arena_first(a))
     shift = ArenaHead[a].shift
     base = zr_arena_page_base(a)
-    i = (at - zr_arena_allocated(a)) << 3
     from = first + (i << shift)
-    to = first + ((i + 64) << shift) - 1
+    to = first + (n << shift) - 1
     if to < base
       return
     end
@@ -1293,11 +1398,8 @@ module Zr::Kern
     Heap[h].malloc_limit = MALLOC_LIMIT
     Heap[h].old_limit = OLD_LIMIT_MIN
     Heap[h].old_factor = OLD_LIMIT_FACTOR * 100
-    Machine.store64(zr_full(), 0, ALL_MARKED)
     c = 0
     while c < SIZE_CLASSES
-      SizeClass[zr_size_class(c)].cursor = zr_full()
-      SizeClass[zr_size_class(c)].shift = 5 + c
       zr_arena_add(c)
       c += 1
     end
@@ -1333,11 +1435,13 @@ module Zr::Kern
   end
 
   # The cells that are marked but not yet traced. It is a growable stack,
-  # so a long chain of objects uses no machine stack.
+  # so a long chain of objects uses no machine stack. `klass` is the class
+  # that the trace marked last (`zr_mark_class`).
   class MarkStack < Layout
     attr_accessor :ptr #: ptr
     attr_accessor :len #: word
     attr_accessor :capa #: word
+    attr_accessor :klass #: word
   end
 
   #: () -> ptr
@@ -1364,47 +1468,21 @@ module Zr::Kern
     Machine.static(:mark_every, 8)
   end
 
-  # A freed cell here is a missed root. The abort identifies the object
-  # that pointed at it.
   #: (value) -> void
   def zr_mark_cell(v)
     flags = RBasic[v].flags
     if (flags & FL_ALLOCATED) == 0
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("a live object points at a freed cell: from a cell of type "), 58)
-      parent = Machine.value(Machine.load64(zr_marking(), 0))
-      if parent == QNIL
-        zr_buf_push(b, Machine.bytes("root"), 4)
-      elsif zr_fixnum_p(parent)
-        zr_buf_push(b, Machine.bytes("root "), 5)
-        zr_buf_long(b, zr_fix2long(parent))
-      else
-        zr_buf_long(b, RBasic[parent].flags & T_MASK)
-      end
-      zr_buf_push(b, Machine.bytes(" cell "), 6)
-      zr_buf_long(b, Machine.word(v))
-      zr_buf_push(b, Machine.bytes(" flags "), 7)
-      zr_buf_long(b, flags)
-      zr_buf_push(b, Machine.bytes(" index "), 7)
-      zr_buf_long(b, zr_cell_index(v))
-      zr_buf_push(b, Machine.bytes(" alloc "), 7)
-      zr_buf_long(b, Machine.load64(zr_arena_allocated(zr_arena_of(v)) + ((zr_cell_index(v) >> 6) * 8), 0) & zr_marks_bit(zr_cell_index(v)))
-      zr_buf_push(b, Machine.bytes(" mark "), 6)
-      zr_buf_long(b, zr_marked_p(v) ? 1 : 0)
-      zr_buf_push(b, Machine.bytes(" age "), 5)
-      zr_buf_long(b, zr_aged_p(v) ? 1 : 0)
-      zr_buf_push(b, Machine.bytes(" parent "), 8)
-      zr_buf_long(b, Machine.word(parent))
-      zr_buf_push(b, Machine.bytes(" collections "), 13)
-      zr_buf_long(b, Heap[zr_heap()].collections)
-      zr_buf_byte(b, 10)
-      zr_bug(Buf[b].ptr, Buf[b].len)
+      zr_mark_freed(v)
     end
-    if zr_marked_p(v)
+    a = zr_arena_of(v)
+    i = zr_cell_index_in(a, v)
+    at = zr_marks_word(a, i)
+    marks = Machine.load64(at, 0)
+    bit = zr_marks_bit(i)
+    if (marks & bit) != 0
       return
     end
-    zr_mark_set(v)
+    Machine.store64(at, 0, marks | bit)
     if Heap[zr_heap()].verifying != 0
       zr_verify_reached(v)
     end
@@ -1414,39 +1492,108 @@ module Zr::Kern
     # goes on it.
     t = flags & T_MASK
     if (t == T_STRING || t == T_FLOAT || t == T_BIGNUM) && (flags & FL_EXIVAR) == 0 && Machine.load64(zr_mark_every(), 0) == 0
-      zr_mark(RBasic[v].klass)
+      zr_mark_class(v)
       return
     end
     s = zr_mark_stack()
     n = MarkStack[s].len
     if n == MarkStack[s].capa
-      capa = n == 0 ? 1024 : n * 2
-      grown = zr_xmalloc(capa * 8)
-      if n > 0
-        zr_memcpy(grown, MarkStack[s].ptr, n * 8)
-        zr_xfree(MarkStack[s].ptr)
-      end
-      MarkStack[s].ptr = grown
-      MarkStack[s].capa = capa
+      zr_mark_stack_grow()
     end
     Machine.store64(MarkStack[s].ptr + (n * 8), 0, Machine.word(v))
     MarkStack[s].len = n + 1
   end
 
-  # Traces each queued cell: its class, its children, its exivars.
+  # A freed cell in the trace is a missed root. The abort identifies the
+  # object that pointed at it.
+  #: (value) -> void
+  def zr_mark_freed(v)
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_push(b, Machine.bytes("a live object points at a freed cell: from a cell of type "), 58)
+    parent = Machine.value(Machine.load64(zr_marking(), 0))
+    if parent == QNIL
+      zr_buf_push(b, Machine.bytes("root"), 4)
+    elsif zr_fixnum_p(parent)
+      zr_buf_push(b, Machine.bytes("root "), 5)
+      zr_buf_long(b, zr_fix2long(parent))
+    else
+      zr_buf_long(b, RBasic[parent].flags & T_MASK)
+    end
+    zr_buf_push(b, Machine.bytes(" cell "), 6)
+    zr_buf_long(b, Machine.word(v))
+    zr_buf_push(b, Machine.bytes(" flags "), 7)
+    zr_buf_long(b, RBasic[v].flags)
+    zr_buf_push(b, Machine.bytes(" index "), 7)
+    zr_buf_long(b, zr_cell_index(v))
+    zr_buf_push(b, Machine.bytes(" alloc "), 7)
+    zr_buf_long(b, Machine.load64(zr_arena_allocated(zr_arena_of(v)) + ((zr_cell_index(v) >> 6) * 8), 0) & zr_marks_bit(zr_cell_index(v)))
+    zr_buf_push(b, Machine.bytes(" mark "), 6)
+    zr_buf_long(b, zr_marked_p(v) ? 1 : 0)
+    zr_buf_push(b, Machine.bytes(" age "), 5)
+    zr_buf_long(b, zr_aged_p(v) ? 1 : 0)
+    zr_buf_push(b, Machine.bytes(" parent "), 8)
+    zr_buf_long(b, Machine.word(parent))
+    zr_buf_push(b, Machine.bytes(" collections "), 13)
+    zr_buf_long(b, Heap[zr_heap()].collections)
+    zr_buf_byte(b, 10)
+    zr_bug(Buf[b].ptr, Buf[b].len)
+  end
+
+  #: () -> void
+  def zr_mark_stack_grow
+    s = zr_mark_stack()
+    n = MarkStack[s].len
+    capa = n == 0 ? 1024 : n * 2
+    grown = zr_xmalloc(capa * 8)
+    if n > 0
+      zr_memcpy(grown, MarkStack[s].ptr, n * 8)
+      zr_xfree(MarkStack[s].ptr)
+    end
+    MarkStack[s].ptr = grown
+    MarkStack[s].capa = capa
+  end
+  slow :zr_mark_stack_grow
+
+  # Marks the class of `v`. Cells of one class often come one after the
+  # other, and then one compare is all the work.
+  #: (value) -> void
+  def zr_mark_class(v)
+    s = zr_mark_stack()
+    klass = RBasic[v].klass
+    if MarkStack[s].klass != Machine.word(klass)
+      MarkStack[s].klass = Machine.word(klass)
+      zr_mark(klass)
+    end
+  end
+
+  # Starts a trace: no object is being traced, and no class is marked.
+  #: () -> void
+  def zr_mark_start
+    Machine.store64(zr_marking(), 0, QNIL)
+    MarkStack[zr_mark_stack()].klass = 0
+  end
+
+  # Marks what the cell `v` refers to: its class, its children, its
+  # exivars.
+  #: (value) -> void
+  def zr_mark_references(v)
+    Machine.store64(zr_marking(), 0, Machine.word(v))
+    zr_mark_class(v)
+    zr_mark_children(v)
+    if (RBasic[v].flags & FL_EXIVAR) != 0
+      zr_mark_ivtab(zr_exivar_tab(v))
+    end
+  end
+
+  # Traces each queued cell.
   #: () -> void
   def zr_mark_drain
     s = zr_mark_stack()
     while MarkStack[s].len > 0
       n = MarkStack[s].len - 1
       MarkStack[s].len = n
-      v = Machine.value(Machine.load64(MarkStack[s].ptr + (n * 8), 0))
-      Machine.store64(zr_marking(), 0, Machine.word(v))
-      zr_mark(RBasic[v].klass)
-      zr_mark_children(v)
-      if (RBasic[v].flags & FL_EXIVAR) != 0
-        zr_mark_ivtab(zr_exivar_tab(v))
-      end
+      zr_mark_references(Machine.value(Machine.load64(MarkStack[s].ptr + (n * 8), 0)))
     end
   end
 
@@ -1480,6 +1627,7 @@ module Zr::Kern
     if t == 0
       t = zr_xmalloc(IvTab.size)
       zr_ivtab_init(t)
+      zr_own(v)
       Machine.store64(zr_exivar_slot_for_write(v), 0, Machine.word(t))
       RBasic[v].flags = RBasic[v].flags | FL_EXIVAR | (RBasic[v].flags < 0 ? FL_BESIDE : 0)
     end
@@ -1873,8 +2021,7 @@ module Zr::Kern
   # Frees an unmarked cell of `bytes` that was live: releases what it owns,
   # and poisons it. `watched` tells whether allocation tracing, a FREEOBJ
   # hook or stress mode is on, which the sweep reads once for each arena.
-  # A FREEOBJ hook hears the cell before it releases anything. A plain
-  # object whose ivar entries are in its cell owns nothing outside it.
+  # A FREEOBJ hook hears the cell before it releases anything.
   #: (ptr, word, bool) -> void
   def zr_free_cell(cell, bytes, watched)
     if watched
@@ -1882,7 +2029,7 @@ module Zr::Kern
     end
     flags = Machine.load64(cell, 0)
     if (flags & FL_ALLOCATED) != 0
-      # A plain object owns nothing: its values are in its cell.
+      # A plain object owns no memory of its own: its values are in its cell.
       if flags > 0
         zr_release(Machine.value(cell))
       end
@@ -1895,8 +2042,6 @@ module Zr::Kern
     end
     Machine.store64(cell, 0, POISON)
   end
-  # The sweep frees most cells with no call.
-  inline :zr_free_cell
 
   #: (ptr, word) -> void
   def zr_free_watched(cell, bytes)
@@ -1922,15 +2067,58 @@ module Zr::Kern
     end
   end
 
+  # The types whose cells own memory from the start, or need `zr_release`
+  # for something else (`zr_alloc_owner`), as a bit for each. The other
+  # types own none, or get it later: the buffer of a long String or Array,
+  # the entries of a Hash, the words of a large Integer, the rows of a
+  # backtrace, and a table of ivars.
+  OWNERS = (1 << T_CLASS) | (1 << T_MODULE) | (1 << T_ICLASS) | (1 << T_CREF) | (1 << T_FIBER) | (1 << T_REGEXP) |
+           (1 << T_ENV) | (1 << T_DATA) | (1 << T_FILE)
+
+  # ZR_GC_VERIFY: stops at a dead cell that owns memory if no `zr_own` told
+  # the sweep of it.
+  #: (ptr) -> void
+  def zr_verify_owner(cell)
+    v = Machine.value(cell)
+    flags = RBasic[v].flags
+    t = flags & T_MASK
+    first = OWNERS >> t
+    if flags < 0
+      # A plain object. An ivar table is the only memory it can own.
+      owns = false
+    elsif t == T_STRING || t == T_ARRAY || t == T_BIGNUM
+      owns = (flags & FL_EMBED) == 0
+    elsif t == T_HASH
+      owns = RHash[v].entries != 0
+    elsif t == T_EXCEPTION
+      owns = RException[v].rows != 0
+    else
+      owns = (first & 1) != 0
+    end
+    if owns || (flags & FL_EXIVAR) != 0
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      zr_buf_push(b, Machine.bytes("the sweep was not told of the memory that a cell owns, of type "), 63)
+      zr_buf_long(b, t)
+      zr_buf_byte(b, 10)
+      zr_bug(Buf[b].ptr, Buf[b].len)
+    end
+  end
+
   # Sweeps one arena, one word of its maps at a time. Cells that are
-  # allocated and not marked died in this collection, and each is freed by
-  # its bit. The marks become the allocated map, and then go to zero. Thus
-  # no cell is marked outside a collection, and ObjectSpace's walk of an
-  # object's references (lib/zr/runtime/kernel/objspace.rb) can mark and
-  # unmark. Each count moves on (zr_arena_count_low), and the old cells
-  # whose count is not zero make the remembered set. A free cell is never
-  # touched. Returns the live cell count; an arena with none becomes
-  # reserved.
+  # allocated and not marked died in this collection. The marks become the
+  # allocated map, and then go to zero. Thus no cell is marked outside a
+  # collection, and ObjectSpace's walk of an object's references
+  # (lib/zr/runtime/kernel/objspace.rb) can mark and unmark. Each count
+  # moves on (zr_arena_count_low), and the old cells whose count is not zero
+  # make the remembered set.
+  #
+  # The sweep reads a dead cell only when it owns memory (zr_arena_owners).
+  # It does not touch the others, which are most of them: the bit of the map
+  # is all that frees a cell. When something watches the cells that die, or
+  # stress mode must poison them, the sweep visits each one.
+  #
+  # Returns the live cell count; an arena with none becomes reserved.
   #: (ptr) -> word
   def zr_sweep_arena(a)
     bytes = ArenaHead[a].cell
@@ -1942,7 +2130,9 @@ module Zr::Kern
     low = zr_arena_count_low(a)
     high = zr_arena_count_high(a)
     stored = zr_arena_stored(a)
+    owners = zr_arena_owners(a)
     watched = AllocTrace[zr_alloc_trace()].used != 0 || Heap[zr_heap()].stress != 0 || zr_trace_internal_armed(TRACE_FREEOBJ)
+    verify = Heap[zr_heap()].verify != 0
     live = 0
     remembers = 0
     w = 0
@@ -1952,10 +2142,18 @@ module Zr::Kern
       # A word with no cell, before and after, has all its maps at zero.
       if (mark | had) != 0
         dead = had & (0 - 1 - mark)
-        while dead != 0
-          i = Machine.ctz(dead)
-          dead &= Machine.sub_wrap(dead, 1)
-          zr_free_cell(first + (((w << 3) + i) * bytes), bytes, watched)
+        own = Machine.load64(owners + w, 0)
+        if verify
+          silent = dead & (0 - 1 - own)
+          while silent != 0
+            zr_verify_owner(first + (((w << 3) + Machine.ctz(silent)) * bytes))
+            silent &= Machine.sub_wrap(silent, 1)
+          end
+        end
+        visit = watched ? dead : dead & own
+        while visit != 0
+          zr_free_cell(first + (((w << 3) + Machine.ctz(visit)) * bytes), bytes, watched)
+          visit &= Machine.sub_wrap(visit, 1)
         end
         was_old = Machine.load64(ages + w, 0) & mark
         young = mark & (0 - 1 - was_old)
@@ -1973,6 +2171,7 @@ module Zr::Kern
         new_high = (young & was_low) | hit
         kept = (new_low | new_high) & old
         Machine.store64(allocated + w, 0, mark)
+        Machine.store64(owners + w, 0, own & mark)
         Machine.store64(ages + w, 0, old)
         Machine.store64(marks + w, 0, 0)
         Machine.store64(remembered + w, 0, kept)
@@ -1993,9 +2192,9 @@ module Zr::Kern
 
   # Sweeps each arena, from the last to the first, so each size class's
   # list of arenas with room is in address order. A reserved arena is
-  # already all free, and no sweep reads it. If a class's cursor arena
-  # becomes reserved, the cursor is parked (`zr_full`), because no cell
-  # can come from a reserved arena.
+  # already all free, and no sweep reads it. If the arena of a class's run
+  # becomes reserved, the class leaves it, because no cell can come from a
+  # reserved arena.
   #: () -> void
   def zr_sweep
     # @type var sc: ptr
@@ -2018,8 +2217,8 @@ module Zr::Kern
         live = zr_sweep_arena(a)
         SizeClass[sc].freed = SizeClass[sc].freed + (ARENA_CELLS - live)
         if live == 0
-          if SizeClass[sc].cursor != zr_full() && zr_arena_of(Machine.value(SizeClass[sc].cursor)) == a
-            SizeClass[sc].cursor = zr_full()
+          if SizeClass[sc].arena == a
+            zr_run_leave(sc)
           end
         elsif live < ARENA_CELLS
           ArenaHead[a].next = SizeClass[sc].room
@@ -2078,15 +2277,15 @@ module Zr::Kern
     zr_heap_bytes() * 100 > zr_machine_bytes() * HEAP_SHARE
   end
 
-  # The number of minors before a major. A pressed heap uses a smaller
-  # number while its majors free enough.
+  # The number of minors before a major: fewer while the majors free enough,
+  # and fewest in a pressed heap then.
   #: () -> word
   def zr_major_every
     h = zr_heap()
-    if zr_heap_pressed() && Heap[h].reclaimed * MAJOR_YIELD >= Heap[h].live
-      return MAJOR_EVERY_PRESSED
+    if Heap[h].reclaimed * MAJOR_YIELD < Heap[h].live
+      return MAJOR_EVERY_BARREN
     end
-    MAJOR_EVERY
+    zr_heap_pressed() ? MAJOR_EVERY_PRESSED : MAJOR_EVERY
   end
 
   # Whether the sweep left size class `c` below its floor of free cells.
@@ -2132,11 +2331,12 @@ module Zr::Kern
       Heap[h].majors = Heap[h].majors + 1
       Heap[h].last_major = Heap[h].collections
     end
-    Machine.store64(zr_marking(), 0, QNIL)
+    zr_mark_start()
     # C code runs in a collection (a T_DATA's mark and free functions), and
     # must not allocate: each allocation takes the slow path, which stops.
     Heap[h].collecting = 1
-    Heap[h].slow = 1
+    zr_runs_close()
+    zr_heap_slow()
     unless major
       zr_marks_from_ages()
     end
@@ -2388,7 +2588,9 @@ module Zr::Kern
     i = 0
     while i < n
       a = zr_arena_at(i)
-      zr_memcpy(zr_arena_marks(a), zr_arena_ages(a), MARK_BYTES)
+      if ArenaHead[a].reserved == 0
+        zr_memcpy(zr_arena_marks(a), zr_arena_ages(a), MARK_BYTES)
+      end
       i += 1
     end
   end
@@ -2407,23 +2609,14 @@ module Zr::Kern
         first = zr_arena_first(a)
         bytes = ArenaHead[a].cell
         map = zr_arena_remembered(a)
-        j = 0
-        while j < ARENA_CELLS
-          word = Machine.load64(map + ((j >> 6) * 8), 0)
-          if word == 0 && (j & 63) == 0
-            j += 64
-          else
-            if (word & zr_marks_bit(j)) != 0
-              v = Machine.value(first + (j * bytes))
-              Machine.store64(zr_marking(), 0, Machine.word(v))
-              zr_mark(RBasic[v].klass)
-              zr_mark_children(v)
-              if (RBasic[v].flags & FL_EXIVAR) != 0
-                zr_mark_ivtab(zr_exivar_tab(v))
-              end
-            end
-            j += 1
+        w = 0
+        while w < MARK_BYTES
+          cells = Machine.load64(map + w, 0)
+          while cells != 0
+            zr_mark_references(Machine.value(first + (((w << 3) + Machine.ctz(cells)) * bytes)))
+            cells &= Machine.sub_wrap(cells, 1)
           end
+          w += 8
         end
       end
       i += 1
@@ -2450,7 +2643,7 @@ module Zr::Kern
       Libc.memset(zr_arena_marks(a), Machine.i32(0), MARK_BYTES)
       i += 1
     end
-    Machine.store64(zr_marking(), 0, QNIL)
+    zr_mark_start()
     Heap[zr_heap()].verifying = 1
     zr_mark_roots()
     zr_mark_drain()
@@ -2732,6 +2925,7 @@ module Zr::Kern
   # The number of objects that each size class allocated.
   #: () -> value
   def zr_gc_allocated
+    zr_runs_close()
     n = 0
     c = 0
     while c < SIZE_CLASSES
@@ -2750,6 +2944,7 @@ module Zr::Kern
   def zr_gc_pools(n)
     pools = zr_fix2long(n)
     out = zr_ary_new(pools * 5)
+    zr_runs_close()
     own = ArenaHead[zr_arena_of(out)].index
     i = 0
     while i < pools
@@ -2834,62 +3029,96 @@ module Zr::Kern
   # constructor did not write reads as 0xDEAD, not as empty. The caller
   # stores the result to its frame record before any other allocation.
   #
-  # Inline at each allocation: it uses a clear bit in the cursor's word if
-  # there is one and `Heap.slow` is clear, else `zr_alloc_slow`.
+  # Inline at each allocation: it takes the next cell of the run of its size
+  # class, or calls `zr_alloc_slow` at the end of the run.
   #: (word, value, word) -> value
   def zr_alloc(type, klass, bytes)
     zr_alloc_in(type | FL_ALLOCATED, klass, zr_size_class_for(bytes))
+  end
+
+  # The same for a type of OWNERS.
+  #: (word, value, word) -> value
+  def zr_alloc_owner(type, klass, bytes)
+    v = zr_alloc(type, klass, bytes)
+    zr_own(v)
+    v
   end
 
   # The same with the whole header `flags`, in a cell of size class `c`.
   #: (word, value, word) -> value
   def zr_alloc_in(flags, klass, c)
     sc = zr_size_class(c)
-    bits = Machine.load64(SizeClass[sc].cursor, 0)
-    if bits == ALL_MARKED || Heap[zr_heap()].slow != 0
+    if SizeClass[sc].next >= SizeClass[sc].stop
       zr_alloc_slow(flags, klass, c)
     else
-      zr_cell_take(sc, bits, flags, klass)
+      zr_cell_take(sc, flags, klass, c)
     end
   end
 
   inline :zr_alloc
   inline :zr_alloc_in
 
-  # The cell of the first clear bit of `bits`, the word at size class
-  # `sc`'s cursor. It sets the bit and writes the header. The word's
-  # address and the bit give the cell's address from the class's origin,
-  # by its shift. It is small enough that the IR inliner copies it into
-  # each constructor (Passes::Inline::LIMIT).
-  #: (ptr, word, word, value) -> value
-  def zr_cell_take(sc, bits, flags, klass)
-    at = SizeClass[sc].cursor
-    i = Machine.ctz(0 - 1 - bits)
-    Machine.store64(at, 0, bits | Machine.shl_wrap(1, i))
-    SizeClass[sc].allocated = SizeClass[sc].allocated + 1
-    cell = Machine.uadd_wrap(SizeClass[sc].origin, ((Machine.word(at) << 3) + i) << SizeClass[sc].shift)
+  # Takes the next cell of the run of size class `sc`, which has the index
+  # `c`, and writes the header. It is small enough that the IR inliner
+  # copies it into each constructor (Passes::Inline::LIMIT).
+  #: (ptr, word, value, word) -> value
+  def zr_cell_take(sc, flags, klass, c)
+    cell = SizeClass[sc].next
+    SizeClass[sc].next = cell + (CELL_MIN << c)
     Machine.store64(cell, 0, flags)
     Machine.store64(cell, 8, Machine.word(klass))
     Machine.value(cell)
   end
 
-  # Whether an allocation must use `zr_alloc_slow`: under stress, while
-  # allocations are traced or a C hook hears NEWOBJ, or when the payload
-  # is over its limit. Each change to one of these calls this again.
+  # Finds out whether each allocation must use `zr_alloc_slow`: under
+  # stress, while allocations are traced or a C hook hears NEWOBJ, or when
+  # the payload is over its limit. Each change to one of these calls this
+  # again.
   #: () -> void
   def zr_heap_slow_update
     h = zr_heap()
-    slow = Heap[h].stress != 0 || AllocTrace[zr_alloc_trace()].on != 0 || Heap[h].malloced > Heap[h].malloc_limit ||
-           zr_trace_internal_armed(TRACE_NEWOBJ)
-    Heap[h].slow = slow ? 1 : 0
+    if Heap[h].stress != 0 || AllocTrace[zr_alloc_trace()].on != 0 || Heap[h].malloced > Heap[h].malloc_limit ||
+       zr_trace_internal_armed(TRACE_NEWOBJ)
+      zr_heap_slow()
+    else
+      Heap[h].slow = 0
+    end
   end
 
-  # An allocation that `zr_alloc` cannot do inline: it moves the cursor to
-  # a word with room, collects if there is none, or when the payload is
-  # over its limit or stress asks. It also writes the stress poison and
-  # the allocation trace's record.
+  # An allocation at the end of the run of its size class: it goes on in
+  # the next run, and collects if there is none.
   #: (word, value, word) -> value
   def zr_alloc_slow(flags, klass, c)
+    h = zr_heap()
+    if Heap[h].slow != 0
+      return zr_alloc_watched(flags, klass, c)
+    end
+    sc = zr_size_class(c)
+    # A run in a reserved arena comes before a collection: the reserve is
+    # room that the last collection already paid for.
+    room = zr_run_next(sc)
+    if !room && Heap[h].disabled == 0
+      zr_collect(c)
+      room = zr_run_next(sc)
+    end
+    if !room
+      zr_arena_add(c)
+      zr_run_next(sc)
+    end
+    v = zr_cell_take(sc, flags, klass, c)
+    # The new arena's place in the table can put the payload over its limit.
+    if Heap[h].slow != 0
+      zr_heap_slow()
+    end
+    v
+  end
+  slow :zr_alloc_slow
+
+  # An allocation while each one must come here (`zr_heap_slow_update`). It
+  # collects when the payload is over its limit or stress asks, and writes
+  # the stress poison and the allocation trace's record.
+  #: (word, value, word) -> value
+  def zr_alloc_watched(flags, klass, c)
     h = zr_heap()
     if Heap[h].collecting != 0
       zr_bug(Machine.bytes("[BUG] object allocation during garbage collection phase\n"), 56)
@@ -2901,18 +3130,18 @@ module Zr::Kern
     if Heap[h].stress != 0 && Heap[h].disabled == 0
       zr_collect(SIZE_CLASSES)
     end
-    # The cursor takes a reserved arena before a collection: the reserve is
-    # room that the last collection already paid for.
-    room = zr_cursor_advance(sc)
+    room = zr_run_next(sc)
     if (!room || Heap[h].malloced > Heap[h].malloc_limit) && Heap[h].disabled == 0
       zr_collect(c)
-      room = zr_cursor_advance(sc)
+      room = zr_run_next(sc)
     end
     if !room
       zr_arena_add(c)
-      zr_cursor_advance(sc)
+      zr_run_next(sc)
     end
-    v = zr_cell_take(sc, Machine.load64(SizeClass[sc].cursor, 0), flags, klass)
+    v = zr_cell_take(sc, flags, klass, c)
+    # The next allocation comes here too, also one of the hook below.
+    SizeClass[sc].stop = SizeClass[sc].next
     cell = Machine.ptr(v)
     if Heap[h].stress != 0
       zr_poison_payload(cell, CELL_MIN << c)
@@ -2924,6 +3153,7 @@ module Zr::Kern
     zr_heap_slow_update()
     v
   end
+  slow :zr_alloc_watched
 
   # Each kernel function that can run the collector keeps its Values in a
   # root frame (`prev, live, values...`) that the compiler links from here.

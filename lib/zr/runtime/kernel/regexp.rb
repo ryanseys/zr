@@ -70,7 +70,7 @@ module Zr::Kern
   # start.
   #: (value) -> value
   def zr_regexp_alloc(klass)
-    re = zr_alloc(T_REGEXP, klass, RRegexp.size)
+    re = zr_alloc_owner(T_REGEXP, klass, RRegexp.size)
     RRegexp[re].variants = 0
     RRegexp[re].source = Machine.value(QNIL)
     RRegexp[re].options = 0

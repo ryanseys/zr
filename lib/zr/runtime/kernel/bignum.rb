@@ -120,6 +120,7 @@ module Zr::Kern
     big = zr_alloc_in(T_BIGNUM | FL_ALLOCATED | FL_FREEZE | (neg ? FL_NEGATIVE : 0), zr_global(G_INTEGER), 0)
     RBignum[big].len = n
     RBignum[big].ptr = p
+    zr_own(big)
     big
   end
 

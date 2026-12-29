@@ -96,7 +96,7 @@ module Zr::Kern
 
   #: (value, word, ptr) -> value
   def zr_env_new(parent, n, names)
-    e = zr_alloc(T_ENV, Machine.value(QNIL), REnv.size)
+    e = zr_alloc_owner(T_ENV, Machine.value(QNIL), REnv.size)
     REnv[e].parent = parent
     REnv[e].nslots = n
     REnv[e].names = names

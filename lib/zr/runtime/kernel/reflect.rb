@@ -803,6 +803,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_class_subclasses(recv, argc, argv, cref, blk)
     out = zr_ary_new(4)
+    zr_runs_close()
     a = 0
     while a < Heap[zr_heap()].arenas
       base = zr_arena_at(a)

@@ -21,7 +21,7 @@ module Zr::Kern
     h = zr_heap()
     Heap[h].malloced = Heap[h].malloced + n
     if Heap[h].malloced > Heap[h].malloc_limit
-      Heap[h].slow = 1
+      zr_heap_slow()
     end
     p
   end

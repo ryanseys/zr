@@ -36,7 +36,7 @@ module Zr::Kern
 
   #: (value, value) -> value
   def zr_cref_push(klass, outer)
-    c = zr_alloc(T_CREF, Machine.value(QNIL), RCref.size)
+    c = zr_alloc_owner(T_CREF, Machine.value(QNIL), RCref.size)
     RCref[c].klass = klass
     RCref[c].next = outer
     RCref[c].vis = VIS_PUBLIC

@@ -1197,7 +1197,7 @@ module Zr::Kern
     # the module (`bind_call`) goes on from the object's class, as through
     # the proxy that umethod_bind puts on it (rb_include_class_new).
     if k == QNIL && !zr_special_p(owner) && zr_type(owner) == T_MODULE
-      k = zr_alloc(T_ICLASS, owner, RClass.size)
+      k = zr_alloc_owner(T_ICLASS, owner, RClass.size)
       RClass[k].name = Machine.value(QNIL)
       RClass[k].superclass = zr_class_of(recv)
       RClass[k].ext = RClass[owner].ext

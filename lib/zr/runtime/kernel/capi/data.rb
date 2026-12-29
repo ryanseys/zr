@@ -121,7 +121,7 @@ module Zr::Kern
   #: (value, ptr, ptr) -> value
   def zr_capi_typed_data(klass, datap, type)
     zr_capi_data_check(klass)
-    v = zr_alloc(T_DATA, klass, RTypedData.size)
+    v = zr_alloc_owner(T_DATA, klass, RTypedData.size)
     RTypedData[v].fields_obj = Machine.value(QFALSE)
     RTypedData[v].type = Machine.word(type)
     RTypedData[v].data = datap

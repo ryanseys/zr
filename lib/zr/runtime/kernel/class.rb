@@ -204,7 +204,7 @@ module Zr::Kern
 
   #: (word, value, value) -> value
   def zr_class_alloc(type, sup, klass)
-    c = zr_alloc(type, klass, RClass.size)
+    c = zr_alloc_owner(type, klass, RClass.size)
     RClass[c].name = Machine.value(QNIL)
     RClass[c].superclass = sup
     RClass[c].attached = Machine.value(QNIL)
@@ -301,7 +301,7 @@ module Zr::Kern
   #: (value, value) -> value
   def zr_iclass_new(node, sup)
     mod = zr_type(node) == T_ICLASS ? RClass[node].attached : node
-    ic = zr_alloc(T_ICLASS, mod, RClass.size)
+    ic = zr_alloc_owner(T_ICLASS, mod, RClass.size)
     RClass[ic].name = Machine.value(QNIL)
     RClass[ic].superclass = sup
     RClass[ic].ext = RClass[node].ext
@@ -386,6 +386,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_proxies_of(mod)
     out = zr_ary_new(4)
+    zr_runs_close()
     a = 0
     while a < Heap[zr_heap()].arenas
       base = zr_arena_at(a)
@@ -4454,7 +4455,7 @@ end
         return found
       end
     end
-    ri = zr_alloc(T_ICLASS, h, RClass.size)
+    ri = zr_alloc_owner(T_ICLASS, h, RClass.size)
     RClass[ri].name = Machine.value(QNIL)
     RClass[ri].superclass = node
     RClass[ri].ext = RClass[h].ext

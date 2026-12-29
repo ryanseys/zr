@@ -2,9 +2,9 @@
 
 require "test_helper"
 require_relative "../support/fact_check"
-require_relative "../support/harness/kernel_host"
 require_relative "../support/random_ir"
 require_relative "../support/version_programs"
+require_relative "../../lib/zr/machine/host/boot"
 require_relative "../../lib/zr/obj/jit"
 
 # `IR::Passes::Versions` gives the fast ways through a function code of their
@@ -247,10 +247,10 @@ class VersionsTest < Minitest::Test
   # A cell can be smaller than what such a test reads, also the last one of
   # its arena, or of the data of a unit that a program compiles as it runs.
   def test_the_bytes_after_a_cell_are_there
-    heap = Zr::Harness::KernelHost.new("heap.rb")
+    heap = Zr::Machine::Host::Boot.new.kern
     room = Passes::Versions::Guards::ROOM
 
-    4.times { |size_class| assert_operator(-heap.call("zr_arena_bytes", size_class) % 4096, :>=, room) }
+    4.times { |size_class| assert_operator(-heap.zr_arena_bytes(size_class) % 4096, :>=, room) }
     assert_operator Zr::Obj::JIT::MARGIN, :>=, room
   end
 

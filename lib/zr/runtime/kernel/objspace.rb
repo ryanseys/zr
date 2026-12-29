@@ -48,6 +48,7 @@ module Zr::Kern
   def zr_objspace_objects(mod)
     zr_collect_kind(SIZE_CLASSES, true)
     out = zr_ary_new(1024)
+    zr_runs_close()
     a = 0
     while a < Heap[zr_heap()].arenas
       base = zr_arena_at(a)
@@ -126,6 +127,7 @@ module Zr::Kern
   #: (ptr) -> word
   def zr_objspace_tally(counts)
     Libc.memset(counts, Machine.i32(0), 32 * 8)
+    zr_runs_close()
     live_cells = 0
     a = 0
     while a < Heap[zr_heap()].arenas

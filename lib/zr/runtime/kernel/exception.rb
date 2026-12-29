@@ -364,6 +364,7 @@ end
       rec = Frame[rec].prev
     end
     RException[exc].rows = rows
+    zr_own(exc)
     RException[exc].nrows = i
     zr_write_barrier_all(exc)
   end
