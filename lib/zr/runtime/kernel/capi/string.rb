@@ -247,7 +247,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(from))
     Machine.store64(args, 8, Machine.word(count))
-    zr_c_result(zr_send(str, Machine.id(:[]), 2, args))
+    zr_c_result(zr_core_send(str, Machine.id(:[]), 2, args))
   end
 
   # rb_str_intern: the Symbol of a String.
@@ -255,7 +255,7 @@ module Zr::Kern
   def rb_str_intern(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))
   end
 
   # rb_sym2str: the frozen name of a Symbol.
@@ -263,7 +263,7 @@ module Zr::Kern
   def rb_sym2str(sym)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(sym, Machine.id(:name), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(sym, Machine.id(:name), 0, Machine.ptr(0)))
   end
 
   # rb_str_encode: `str.encode(to, **opts)`. The flags of a C caller
@@ -275,7 +275,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(to))
     if ecopts == QNIL
-      return zr_c_result(zr_send(str, Machine.id(:encode), 1, args))
+      return zr_c_result(zr_core_send(str, Machine.id(:encode), 1, args))
     end
     Machine.store64(args, 8, Machine.word(ecopts))
     zr_c_result(zr_capi_send_kw(str, Machine.id(:encode), 2, args))
@@ -347,7 +347,7 @@ module Zr::Kern
     args = Machine.roots(2)
     Machine.store64(args, 0, Machine.word(zr_capi_encoding_object(target)))
     Machine.store64(args, 8, Machine.word(zr_capi_encoding_object(source)))
-    converted = zr_send(str, Machine.id(:encode), 2, args)
+    converted = zr_core_send(str, Machine.id(:encode), 2, args)
     if converted == QUNDEF
       # Some error: the String as it was, as CRuby gives it.
       Task[zr_task()].pending = Machine.value(QNIL)
@@ -370,11 +370,11 @@ module Zr::Kern
     if index == ENC_BINARY || (index == ENC_USASCII && !ascii)
       return zr_capi_str(bytes, len, ENC_BINARY)
     end
-    internal = zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_internal), 0, Machine.ptr(0)))
+    internal = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_internal), 0, Machine.ptr(0)))
     if internal == QNIL
       return zr_capi_str(bytes, len, index)
     end
-    inner = zr_fix2long(zr_c_result(zr_send(internal, Machine.id(:index), 0, Machine.ptr(0))))
+    inner = zr_fix2long(zr_c_result(zr_core_send(internal, Machine.id(:index), 0, Machine.ptr(0))))
     if inner == index
       return zr_capi_str(bytes, len, index)
     end
@@ -384,7 +384,7 @@ module Zr::Kern
     s = zr_capi_str(bytes, len, index)
     args = Machine.slot(8)
     Machine.store64(args, 0, Machine.word(internal))
-    converted = zr_send(s, Machine.id(:encode), 1, args)
+    converted = zr_core_send(s, Machine.id(:encode), 1, args)
     if converted == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
       return s
@@ -453,7 +453,7 @@ module Zr::Kern
   def rb_str_dump(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(str, Machine.id(:dump), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(str, Machine.id(:dump), 0, Machine.ptr(0)))
   end
 
   # rb_str_times: `str * times`, a new String.
@@ -496,7 +496,7 @@ module Zr::Kern
     zr_str_ascii_bytes_p(str)
     cr = RBasic[str].flags & FL_CR_MASK
     if cr == 0
-      valid = zr_c_result(zr_send(str, Machine.id(:valid_encoding?), 0, Machine.ptr(0)))
+      valid = zr_c_result(zr_core_send(str, Machine.id(:valid_encoding?), 0, Machine.ptr(0)))
       cr = valid == QTRUE ? FL_CR_VALID : FL_CR_BROKEN
       zr_str_set_coderange(str, cr)
     end
@@ -511,7 +511,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     s = zr_str_new_at(p, e - p, zr_capi_enc_index(enc))
-    zr_fix2long(zr_c_result(zr_send(s, Machine.id(:length), 0, Machine.ptr(0))))
+    zr_fix2long(zr_c_result(zr_core_send(s, Machine.id(:length), 0, Machine.ptr(0))))
   end
 
   # rb_enc_codepoint_len: the codepoint of the character at `p` in `enc`,
@@ -526,7 +526,7 @@ module Zr::Kern
     if first == QNIL
       first = s
     end
-    code = zr_c_result(zr_send(first, Machine.id(:ord), 0, Machine.ptr(0)))
+    code = zr_c_result(zr_core_send(first, Machine.id(:ord), 0, Machine.ptr(0)))
     if len != 0
       Machine.store32(len, 0, Machine.i32(RString[first].len))
     end
@@ -553,7 +553,7 @@ module Zr::Kern
       args = Machine.slot(16)
       Machine.store64(args, 0, Machine.word(str))
       Machine.store64(args, 8, Machine.word(zr_fix(10)))
-      return zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:Integer), 2, args))
+      return zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:Integer), 2, args))
     end
     zr_capi_call1(str, Machine.id(:to_i), zr_fix(Machine.sword(base)))
   end
@@ -563,7 +563,7 @@ module Zr::Kern
   def rb_sym_to_s(sym)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(sym, Machine.id(:to_s), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(sym, Machine.id(:to_s), 0, Machine.ptr(0)))
   end
 
   # rb_str_subseq: the `len` bytes of `str` from byte `beg`, in its
@@ -575,7 +575,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(zr_fix(beg)))
     Machine.store64(args, 8, Machine.word(zr_fix(len)))
-    zr_c_result(zr_send(str, Machine.id(:byteslice), 2, args))
+    zr_c_result(zr_core_send(str, Machine.id(:byteslice), 2, args))
   end
 
   # rb_external_str_new: a String of the `len` bytes at `bytes` in the
@@ -584,8 +584,8 @@ module Zr::Kern
   def rb_external_str_new(bytes, len)
     Machine.gates_enter
     zr_c_entered()
-    enc = zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_external), 0, Machine.ptr(0)))
-    zr_capi_str(bytes, len, zr_fix2long(zr_c_result(zr_send(enc, Machine.id(:index), 0, Machine.ptr(0)))))
+    enc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_external), 0, Machine.ptr(0)))
+    zr_capi_str(bytes, len, zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0)))))
   end
 
   # rb_filesystem_str_new and its _cstr form: in the filesystem encoding.
@@ -624,8 +624,8 @@ module Zr::Kern
   def zr_capi_str_found(bytes, len, name, n)
     arg = Machine.roots(1)
     Machine.store64(arg, 0, Machine.word(zr_str_new(name, n)))
-    enc = zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg))
-    zr_capi_str(bytes, len, zr_fix2long(zr_c_result(zr_send(enc, Machine.id(:index), 0, Machine.ptr(0)))))
+    enc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg))
+    zr_capi_str(bytes, len, zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0)))))
   end
 
   # rb_str_inspect: String#inspect of `str`.
@@ -633,7 +633,7 @@ module Zr::Kern
   def rb_str_inspect(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(str, Machine.id(:inspect), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(str, Machine.id(:inspect), 0, Machine.ptr(0)))
   end
 
   # rb_str_resurrect: a new, unfrozen String with `str`'s bytes and
@@ -682,7 +682,7 @@ module Zr::Kern
     if Machine.sword(badcheck) != 0
       f = zr_capi_call1(zr_global(G_KERNEL), Machine.id(:Float), str)
     else
-      f = zr_c_result(zr_send(str, Machine.id(:to_f), 0, Machine.ptr(0)))
+      f = zr_c_result(zr_core_send(str, Machine.id(:to_f), 0, Machine.ptr(0)))
     end
     zr_float_value(f)
   end
@@ -720,7 +720,7 @@ module Zr::Kern
     Machine.store64(args, 16, Machine.word(zr_fix(Machine.sword(base))))
     Machine.store64(args, 24, Machine.word(zr_fix(Machine.sword(flags))))
     Machine.store64(args, 32, Machine.word(zr_bool(Machine.word(endp) == 0)))
-    found = zr_c_result(zr_send(zr_global(G_INTEGER), Machine.id(:parse_cstr), 5, args))
+    found = zr_c_result(zr_core_send(zr_global(G_INTEGER), Machine.id(:parse_cstr), 5, args))
     if Machine.word(endp) != 0
       Machine.store64(endp, 0, Machine.word(str) + zr_fix2long(zr_ary_at(found, 1)))
     end
@@ -754,7 +754,7 @@ module Zr::Kern
       args = Machine.slot(16)
       Machine.store64(args, 0, Machine.word(str))
       Machine.store64(args, 8, Machine.word(zr_fix(b == 0 ? 10 : b)))
-      return zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:Integer), 2, args))
+      return zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:Integer), 2, args))
     end
     zr_capi_call1(str, Machine.id(:to_i), zr_fix(b == 0 ? 10 : b))
   end
@@ -821,7 +821,7 @@ module Zr::Kern
     Machine.store64(args, 0, Machine.word(from))
     Machine.store64(args, 8, Machine.word(count))
     Machine.store64(args, 16, Machine.word(val))
-    zr_c_result(zr_send(str, Machine.id(:[]=), 3, args))
+    zr_c_result(zr_core_send(str, Machine.id(:[]=), 3, args))
   end
 
   # rb_str_strlen and rb_str_length: the characters of `str`, as a long
@@ -830,14 +830,14 @@ module Zr::Kern
   def rb_str_strlen(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_fix2long(zr_c_result(zr_send(str, Machine.id(:length), 0, Machine.ptr(0))))
+    zr_fix2long(zr_c_result(zr_core_send(str, Machine.id(:length), 0, Machine.ptr(0))))
   end
 
   #: (value) -> value
   def rb_str_length(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(str, Machine.id(:length), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(str, Machine.id(:length), 0, Machine.ptr(0)))
   end
 
   # rb_str_to_str: `obj` as a String, through `to_str`.
@@ -890,7 +890,7 @@ module Zr::Kern
     if Machine.sword(badcheck) != 0
       return zr_float_value(zr_capi_call1(zr_global(G_KERNEL), Machine.id(:Float), str))
     end
-    zr_float_value(zr_c_result(zr_send(str, Machine.id(:to_f), 0, Machine.ptr(0))))
+    zr_float_value(zr_c_result(zr_core_send(str, Machine.id(:to_f), 0, Machine.ptr(0))))
   end
 
   # rb_str2inum: the Integer that `str` starts with, in `base`, as
@@ -909,12 +909,12 @@ module Zr::Kern
   def rb_must_asciicompat(str)
     Machine.gates_enter
     zr_c_entered()
-    enc = zr_c_result(zr_send(str, Machine.id(:encoding), 0, Machine.ptr(0)))
-    if zr_c_result(zr_send(enc, Machine.id(:ascii_compatible?), 0, Machine.ptr(0))) != QTRUE
+    enc = zr_c_result(zr_core_send(str, Machine.id(:encoding), 0, Machine.ptr(0)))
+    if zr_c_result(zr_core_send(enc, Machine.id(:ascii_compatible?), 0, Machine.ptr(0))) != QTRUE
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("ASCII incompatible encoding: "), 29)
-      zr_buf_str(b, zr_c_result(zr_send(enc, Machine.id(:to_s), 0, Machine.ptr(0))))
+      zr_buf_str(b, zr_c_result(zr_core_send(enc, Machine.id(:to_s), 0, Machine.ptr(0))))
       zr_c_result(zr_raise_buf(zr_capi_nested(Machine.id(:Encoding), Machine.id(:CompatibilityError)), b))
     end
   end
@@ -957,7 +957,7 @@ module Zr::Kern
   def rb_str_new_shared(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(str, Machine.id(:dup), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(str, Machine.id(:dup), 0, Machine.ptr(0)))
   end
 
   # rb_str_to_interned_str: the frozen, deduplicated String of `str`
@@ -966,7 +966,7 @@ module Zr::Kern
   def rb_str_to_interned_str(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(str, Machine.id(:-@), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(str, Machine.id(:-@), 0, Machine.ptr(0)))
   end
 
   # rb_str_buf_cat_ascii: appends the ASCII C string `text`, as characters
@@ -979,7 +979,7 @@ module Zr::Kern
     index = zr_str_encoding_index(str)
     ascii = zr_capi_str(text, zr_cstr_len(text), ENC_USASCII)
     enc = zr_capi_encoding_object(index)
-    if zr_c_result(zr_send(enc, Machine.id(:ascii_compatible?), 0, Machine.ptr(0))) != QTRUE
+    if zr_c_result(zr_core_send(enc, Machine.id(:ascii_compatible?), 0, Machine.ptr(0))) != QTRUE
       ascii = zr_capi_call1(ascii, Machine.id(:encode), enc)
     end
     zr_capi_call1(str, Machine.id(:<<), ascii)

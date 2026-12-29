@@ -40,6 +40,7 @@ module Zr
 
           SEND_CORE = 8
           SEND_USING = 16
+          SEND_INTERNAL = 64
 
           # The calls whose string runs under the refinements of the call
           # site, or whose Binding keeps them for an eval
@@ -52,7 +53,7 @@ module Zr
           # core's own method (SEND_CORE).
           PROTOCOL = %i[
             initialize initialize_copy initialize_dup initialize_clone
-            to_s inspect to_str to_sym to_proc to_ary to_a to_hash to_h to_int to_i to_f to_r to_c to_path to_io to_regexp
+            to_s inspect to_str to_proc to_ary to_a to_hash to_h to_int to_i to_f to_r to_c to_path to_io to_regexp
             == != eql? hash <=> === =~ ! coerce
             call write warn default
             respond_to? respond_to_missing? method_missing
@@ -197,23 +198,29 @@ module Zr
           def primitive?(node) = node.recv.is_a?(Hir::ConstRead) && node.recv.name == :Primitive && node.recv.scope.nil?
 
           # The send's mode for the kernel: 1 for a vcall, 2 for an explicit
-          # receiver, with SEND_CORE and SEND_USING.
+          # receiver, with SEND_CORE, SEND_INTERNAL and SEND_USING. A send
+          # that the build made is the core's own (`Sends#built_send?`).
           def send_mode(node, s)
+            return SEND_CORE | SEND_INTERNAL if node.recv.is_a?(Hir::Core) && node.name != :new
+
+            private_too = @funcalls[node]
             mode = if node.vcall then 1
-                   elsif node.recv && !node.recv.is_a?(Hir::SelfRef) && !@funcalls.key?(node) then 2
+                   elsif private_too.nil? ? node.recv && !node.recv.is_a?(Hir::SelfRef) : !private_too then 2
                    else 0
                    end
             # A literal `send` in the core is rb_funcall: the program's own
             # method answers it, as any send from CRuby's C does.
-            mode |= SEND_CORE if core_send?(node.name, s) && !@funcalls.key?(node)
+            mode |= SEND_CORE if core_send?(node.name, s) && private_too.nil?
+            mode |= SEND_INTERNAL if c_stand_in?(s)
             mode |= SEND_USING if node.using
             mode
           end
 
           # A send's paths with no send: an operator with one argument
-          # (`operator`), and the core's range check of its own integers.
+          # (`operator`), and the core's range check of its own integers. A
+          # by-name send has none (`Sends#funcall?`).
           def fast_paths(node, s, splat)
-            return [nil, false] if splat || node.block || node.kwargs || node.vcall || node.using == :owner || s.unit.traced
+            return [nil, false] if splat || node.block || node.kwargs || node.vcall || node.using == :owner || s.unit.traced || @funcalls.key?(node)
 
             case node.args.size
             when 1 then [operator(node.name, s, [node.recv, node.args.first]), false]
@@ -285,10 +292,10 @@ module Zr
           end
 
           # In the core, `recv.send(:name, ...)` is rb_funcall in CRuby's C: a
-          # direct call of `name`, private permitted, and never a class's own
-          # `send` (`Sends#kernel_send?`).
+          # direct call of `name`, private permitted but for `public_send`,
+          # and never a class's own `send` (`Sends#kernel_send`).
           def kernel_send?(node, s)
-            return false unless s.internal? && %i[send __send__].include?(node.name)
+            return false unless s.internal? && %i[send __send__ public_send].include?(node.name)
 
             first = node.args.first
             first.is_a?(Hir::Literal) && first.value.is_a?(Symbol) && !%i[send __send__ public_send].include?(first.value)
@@ -309,7 +316,7 @@ module Zr
             @funcall_of[node] ||= node.dup.tap do |n|
               n.name = node.args.first.value
               n.args = node.args.drop(1)
-              @funcalls[n] = true
+              @funcalls[n] = node.name != :public_send
             end
           end
 
@@ -393,16 +400,19 @@ module Zr
           # a method marked `:sends_each`, where ruby's C sends it by name, and
           # an operator, as `native_operators?` says.
           def core_send?(name, s)
-            return false unless s.internal?
-            return false if s.def_node && attributes(s.def_node).include?(:sends_all)
+            return false unless c_stand_in?(s)
             return native_operators?(s) if Hir::CoreDef::SENT_OPS.include?(name)
 
             name == :each ? !(s.def_node && attributes(s.def_node).include?(:sends_each)) : !PROTOCOL.include?(name)
           end
 
+          # Whether the scope stands in for CRuby's C (`Arith#c_stand_in?`):
+          # core code outside a def that CRuby writes in Ruby.
+          def c_stand_in?(s) = s.internal? && !(s.def_node && attributes(s.def_node).include?(:sends_all))
+
           # Whether a constant read finds the core library's own constant,
           # whatever the program did to it (`Definitions#core_constants?`).
-          def core_constants?(s) = s.internal? && !(s.def_node && attributes(s.def_node).include?(:sends_all))
+          def core_constants?(s) = c_stand_in?(s)
 
           # Whether the scope answers the core's operators natively
           # (`Arith#native_operators?`): core code outside a method whose
@@ -445,10 +455,13 @@ module Zr
             when Hir::BlockPass
               value = code(block.value, s)
               using = site&.using
+              name = block.value.value if block.value.is_a?(Hir::Literal)
+              # The core's own `&:name` (`Sends#passed_block`).
+              core = 2 | SEND_CORE | SEND_INTERNAL if name.is_a?(Symbol) && core_send?(name, s)
               lambda do |f|
                 v = value.call(f)
                 activate(using, f) if using
-                check(@kern.zr_block_pass(v))
+                check(core ? @kern.zr_core_sym_to_proc(v, core) : @kern.zr_block_pass(v))
               end
             when Hir::Block then block_image(block, s)
             end
@@ -493,7 +506,7 @@ module Zr
               open = open?(node, :block, unit, node.params)
               # A program's block in a scope that reads `$~` keeps that scope's
               # `$~` (`Lower::Function#reads_backref?`).
-              backref = !unit.internal && Hir.backref_read?(homes.last.respond_to?(:body) ? homes.last.body : homes.last)
+              backref = !unit.internal && (unit.evaled || Hir.backref_read?(homes.last.respond_to?(:body) ? homes.last.body : homes.last))
               m = meta(node, unit, kind, parent: s.meta, params: node.params, locals: node.locals, open: open, cover: node.cover,
                                          reads_backref: backref)
               k::FrameMeta[m].captures = captures_table(node, homes, unit.spelling)
@@ -682,6 +695,7 @@ module Zr
           # @rbs return: ^(Frame, Integer, Array[Integer]) -> untyped
           def sender(node, s, name, kind, mode: 0, using: nil, core: true)
             mode |= SEND_CORE if core && core_send?(name, s)
+            mode |= SEND_INTERNAL if core && c_stand_in?(s)
             mode |= SEND_USING if using
             at = cell(node, kind, k::CallCache.size)
             mid = id(name)

@@ -15,3 +15,5 @@
 16: {k: :v}
 17: Enumerator
 18: ["HOME"]
+19: FrozenError: can't modify frozen #<Module:0xADDR>::D: #<data x=1>
+20: FrozenError: can't modify frozen S: #<struct S a=1>

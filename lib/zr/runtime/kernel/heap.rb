@@ -1325,15 +1325,23 @@ module Zr::Kern
 
   class Task < Layout
     attr_accessor :top #: ptr
-    attr_accessor :serial #: word
     attr_accessor :pending #: value
     attr_accessor :errinfo #: value
+    # The RBacktrace that the task captured last, or nil: the next one can
+    # share its rows. It does not live because of this (zr_backtrace_prune).
+    attr_accessor :backtrace #: value
     attr_accessor :pending_kind #: word
     attr_accessor :pending_home #: ptr
     attr_accessor :pending_site #: word
     attr_accessor :kw #: word
     attr_accessor :stack_limit #: ptr
+    # The limit that the task began with. `stack_limit` is above it for a
+    # time when the recursion takes too much memory (zr_stack_bound).
+    attr_accessor :stack_low #: ptr
     attr_accessor :guards #: value
+    # The number of guards on each object when there are many, or nil
+    # (GUARDS_COUNTED).
+    attr_accessor :guard_counts #: value
     # `Thread.current[:__recursive_key__]` of the fiber (CRuby's
     # local_storage_recursive_hash): nil, or what the program set there,
     # which the guards read too.
@@ -1342,6 +1350,9 @@ module Zr::Kern
     attr_accessor :throw_tag #: value
     attr_accessor :missing #: word
     attr_accessor :found #: value
+    # What long searches for the frame that asks found (zr_asking_far), or
+    # nil. Each collection drops it.
+    attr_accessor :askers #: value
     attr_accessor :refine #: value
     attr_accessor :ractor #: word
     attr_accessor :eval_using #: word
@@ -1351,6 +1362,11 @@ module Zr::Kern
     # (`zr_flip_flop_get`).
     attr_accessor :root_env #: value
     attr_accessor :flip_flops #: value
+    # The `$~` and `$_` cell that this block keeps, or nil, and the cell
+    # that this stack uses in its place, made when it is needed
+    # (`zr_stack_svars`).
+    attr_accessor :root_from #: value
+    attr_accessor :root_svars #: value
     # The innermost C frame record (`CFrame`) of the task: 0 while no C
     # function that zr called runs.
     attr_accessor :cframe #: ptr
@@ -1371,6 +1387,9 @@ module Zr::Kern
     # The Ruby::Box of the code that the eval walker runs now, or nil for
     # main (zr_walk_enter): the box of the walker's World calls.
     attr_accessor :walk_box #: value
+    # The objects whose texts zr_error_name makes now, the innermost first:
+    # records on the stack of (outer record, object), or 0.
+    attr_accessor :naming #: ptr
   end
 
   # The runtime's own roots: the core classes and the main object.
@@ -1686,7 +1705,10 @@ module Zr::Kern
   end
 
   # `alias $new $old`: the alias refers to the same entry. The table maps
-  # an alias to its resolved target name.
+  # an alias to its resolved target name. Only the program's own reads and
+  # writes resolve a name (zr_gvar_read, zr_gvar_assign): after `alias
+  # $stdout $log`, the runtime still writes to its own $stdout, as the C
+  # variable rb_stdout stays in ruby.
   #: () -> ptr
   def zr_gvar_aliases
     Machine.static(:gvar_aliases, IvTab.size)
@@ -1706,46 +1728,45 @@ module Zr::Kern
     if Task[zr_task()].ractor != 0
       args = Machine.slot(8)
       Machine.store64(args, 0, Machine.word(Machine.value(QNIL)))
-      return zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
+      return zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
     end
     zr_ivtab_set(zr_gvar_aliases(), new_id, zr_fix(zr_gvar_resolve(old_id)))
     Machine.value(QNIL)
   end
 
+  # The runtime's own read of the global `id`, which is no alias.
   #: (word) -> value
   def zr_gvar_get(id)
     # `$?` is the current thread's own (core/process.rb, `status`).
-    if zr_gvar_resolve(id) == Machine.id(:$?)
-      return zr_send(zr_core_class(Machine.id(:Process)), Machine.id(:status), 0, 0)
+    if id == Machine.id(:$?)
+      return zr_core_send(zr_core_class(Machine.id(:Process)), Machine.id(:status), 0, 0)
     end
     # `$FILENAME` is ARGF's current file (argf_filename_getter).
     if id == Machine.id(:$FILENAME)
-      return zr_send(zr_core_class(Machine.id(:ARGF)), Machine.id(:filename), 0, 0)
+      return zr_core_send(zr_core_class(Machine.id(:ARGF)), Machine.id(:filename), 0, 0)
     end
     # `$-i` is ARGF's edit in place (opt_i_get).
     if id == Machine.id(:$-i)
-      return zr_send(zr_core_class(Machine.id(:ARGF)), Machine.id(:inplace_mode), 0, 0)
+      return zr_core_send(zr_core_class(Machine.id(:ARGF)), Machine.id(:inplace_mode), 0, 0)
     end
     b = zr_box_current()
     # Kernel's output in a box goes to the box's own $stdout and $stderr,
     # as rb_stdout and rb_stderr are per box in ruby.
     registered = zr_global(G_BOX)
     if b == QNIL && Machine.word(registered) != 0 && registered != QNIL
-      target = zr_gvar_resolve(id)
-      if target == Machine.id(:$stdout) || target == Machine.id(:$stderr) || target == Machine.id(:$stdin)
+      if id == Machine.id(:$stdout) || id == Machine.id(:$stderr) || id == Machine.id(:$stdin)
         b = zr_box_reach()
       end
     end
     if b != QNIL
-      v = zr_hash_lookup(zr_box_gvars(b), zr_fix(zr_gvar_resolve(id)))
+      v = zr_hash_lookup(zr_box_gvars(b), zr_fix(id))
       return v == QUNDEF ? Machine.value(QNIL) : v
     end
-    target = zr_gvar_resolve(id)
-    word = zr_gvar_mirror_word(target)
+    word = zr_gvar_mirror_word(id)
     if word != 0
       return Machine.value(Machine.load64(word, 0))
     end
-    e = zr_gvar_row(target)
+    e = zr_gvar_row(id)
     if e == 0
       return Machine.value(QNIL)
     end
@@ -1756,7 +1777,7 @@ module Zr::Kern
   # deprecated category and gives false.
   #: () -> value
   def zr_gvar_ignorecase
-    if zr_send(zr_global(G_KERNEL), Machine.id(:ignorecase_read), 0, 0) == QUNDEF
+    if zr_core_send(zr_global(G_KERNEL), Machine.id(:ignorecase_read), 0, 0) == QUNDEF
       return Machine.value(QUNDEF)
     end
     Machine.value(QFALSE)
@@ -1768,12 +1789,13 @@ module Zr::Kern
   def zr_gvar_read(id)
     r = zr_ractor_gvar_check(id)
     return r if r == QUNDEF
+    target = zr_gvar_resolve(id)
     # An alias of `$<` (English's $DEFAULT_INPUT) is ARGF, as `$<` is.
-    if zr_gvar_resolve(id) == Machine.id(:$<)
+    if target == Machine.id(:$<)
       return zr_core_class(Machine.id(:ARGF))
     end
     # rb_gvar_undef_getter: under $VERBOSE, a global that was never set warns.
-    if zr_box_current() == QNIL && zr_gvar_row(zr_gvar_resolve(id)) == 0 && zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
+    if zr_box_current() == QNIL && zr_gvar_row(target) == 0 && zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("global variable '"), 17)
@@ -1783,7 +1805,7 @@ module Zr::Kern
       zr_buf_free(b)
       return r if r == QUNDEF
     end
-    zr_gvar_get(id)
+    zr_gvar_get(target)
   end
 
   #: (word) -> value
@@ -1793,7 +1815,7 @@ module Zr::Kern
     end
     args = Machine.slot(8)
     Machine.store64(args, 0, Machine.word(zr_sym(id)))
-    zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
+    zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
   end
 
   # The globals that CRuby keeps for each ractor (rb_gvar_ractor_local).
@@ -1819,21 +1841,21 @@ module Zr::Kern
     zr_bool(zr_gvar_row(zr_gvar_resolve(id)) != 0)
   end
 
+  # The runtime's own write of the global `id`, which is no alias.
   #: (word, value) -> value
   def zr_gvar_set(id, v)
     b = zr_box_current()
     if b != QNIL
-      zr_hash_store(zr_box_gvars(b), zr_fix(zr_gvar_resolve(id)), v)
+      zr_hash_store(zr_box_gvars(b), zr_fix(id), v)
       return v
     end
-    target = zr_gvar_resolve(id)
-    e = zr_gvar_row(target)
+    e = zr_gvar_row(id)
     if e == 0
-      zr_ivtab_set(zr_gvars(), target, v)
+      zr_ivtab_set(zr_gvars(), id, v)
     else
       IvEntry[e].value = v
     end
-    zr_gvar_mirror(target, v)
+    zr_gvar_mirror(id, v)
     v
   end
 
@@ -1883,18 +1905,19 @@ module Zr::Kern
   # used, and returns the value to store.
   #: (word, word, value) -> value
   def zr_gvar_hooked(shown, id, v)
+    id = zr_gvar_resolve(id)
     argv = Machine.slot(24)
     Machine.store64(argv, 0, Machine.word(zr_sym(shown)))
     Machine.store64(argv, 8, Machine.word(zr_sym(id)))
     Machine.store64(argv, 16, Machine.word(v))
-    stored = zr_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv)
+    stored = zr_core_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv)
     return stored if stored == QUNDEF
     zr_gvar_store(id, stored)
     v
   end
 
-  # Stores the value, then runs the trace_var commands of the global with
-  # it. Returns QUNDEF if one raised.
+  # Stores the value in the global `id`, which is no alias, then runs the
+  # trace_var commands of the global with it. Returns QUNDEF if one raised.
   #: (word, value) -> value
   def zr_gvar_store(id, v)
     zr_gvar_set(id, v)
@@ -1902,9 +1925,9 @@ module Zr::Kern
       return v
     end
     argv = Machine.slot(16)
-    Machine.store64(argv, 0, Machine.word(zr_sym(zr_gvar_resolve(id))))
+    Machine.store64(argv, 0, Machine.word(zr_sym(id)))
     Machine.store64(argv, 8, Machine.word(v))
-    if zr_send(zr_global(G_KERNEL), Machine.id(:traced_assign), 2, argv) == QUNDEF
+    if zr_core_send(zr_global(G_KERNEL), Machine.id(:traced_assign), 2, argv) == QUNDEF
       return Machine.value(QUNDEF)
     end
     v
@@ -1968,16 +1991,20 @@ module Zr::Kern
     zr_mark(Task[t].pending)
     zr_mark(Task[t].errinfo)
     zr_mark(Task[t].guards)
+    zr_mark(Task[t].guard_counts)
     zr_mark(Task[t].recursive)
     zr_mark(Task[t].catches)
     zr_mark(Task[t].throw_tag)
     zr_mark(Task[t].found)
     zr_mark(Task[t].refine)
     zr_mark(Task[t].root_env)
+    zr_mark(Task[t].root_from)
+    zr_mark(Task[t].root_svars)
     zr_mark(Task[t].flip_flops)
     zr_mark(Task[t].parked)
     zr_mark(Task[t].c_unwind)
     zr_mark(Task[t].spread)
+    Task[t].askers = Machine.value(QNIL)
     # C's frames hold Values that no record lists: each C call's range of
     # the stack is read word by word.
     c = Task[t].cframe
@@ -2072,10 +2099,10 @@ module Zr::Kern
   # The types whose cells own memory from the start, or need `zr_release`
   # for something else (`zr_alloc_owner`), as a bit for each. The other
   # types own none, or get it later: the buffer of a long String or Array,
-  # the entries of a Hash, the words of a large Integer, the rows of a
-  # backtrace, and a table of ivars.
+  # the entries of a Hash, the words of a large Integer, and a table of
+  # ivars.
   OWNERS = (1 << T_CLASS) | (1 << T_MODULE) | (1 << T_ICLASS) | (1 << T_CREF) | (1 << T_FIBER) | (1 << T_REGEXP) |
-           (1 << T_ENV) | (1 << T_DATA) | (1 << T_FILE)
+           (1 << T_ENV) | (1 << T_DATA) | (1 << T_FILE) | (1 << T_BACKTRACE)
 
   # ZR_GC_VERIFY: stops at a dead cell that owns memory if no `zr_own` told
   # the sweep of it.
@@ -2092,8 +2119,6 @@ module Zr::Kern
       owns = (flags & FL_EMBED) == 0
     elsif t == T_HASH
       owns = RHash[v].entries != 0
-    elsif t == T_EXCEPTION
-      owns = RException[v].rows != 0
     else
       owns = (first & 1) != 0
     end
@@ -2239,7 +2264,7 @@ module Zr::Kern
   def zr_collect(wanting)
     h = zr_heap()
     forced = Heap[h].stress == STRESS_FULL
-    major = forced || zr_major_due()
+    major = forced || zr_major_due() || zr_stack_bounded_p()
     # A collection that an allocation starts sweeps lazily in CRuby.
     by = (Heap[h].malloced > Heap[h].malloc_limit ? GC_INFO_MALLOC : 0) | GC_INFO_LAZY
     zr_collect_kind(wanting, major)
@@ -2271,6 +2296,47 @@ module Zr::Kern
   def zr_major_due
     h = zr_heap()
     Heap[h].live > Heap[h].old_limit || Heap[h].minors >= zr_major_every()
+  end
+
+  # The bytes of cells and malloc'd payload in use from which on no stack
+  # gets deeper than ruby's can.
+  #
+  # A stack here has room for many times the calls that ruby's has. An
+  # endless recursion whose calls all keep memory (arguments that grow, a
+  # longer and longer String) would take all that the machine has before
+  # it fills one, and the system would end the program, where ruby raises
+  # SystemStackError.
+  DEEP_MEMORY = 1 << 30
+  # The least that a call takes on ruby's VM stack: a control frame of
+  # seven words and an environment of three.
+  VM_FRAME_BYTES = 80
+
+  # Whether that much memory is in use, and the program has more calls on
+  # the stack than ruby's has room for.
+  #: () -> bool
+  def zr_stack_bounded_p
+    h = zr_heap()
+    if Heap[h].live + Heap[h].malloced <= DEEP_MEMORY
+      return false
+    end
+    room = zr_vm_stack_size() / VM_FRAME_BYTES
+    rec = Task[zr_task()].top
+    while rec != 0 && room >= 0
+      meta = Frame[rec].meta
+      if meta != 0 && FrameMeta[meta].file_len != 0 && FrameMeta[meta].hidden == 0
+        room -= 1
+      end
+      rec = Frame[rec].prev
+    end
+    room < 0
+  end
+
+  # Ends the stack here if so, and else where it always does. This runs
+  # after a major collection: only then no garbage counts as memory in use.
+  #: () -> void
+  def zr_stack_bound
+    t = zr_task()
+    Task[t].stack_limit = zr_stack_bounded_p() ? Machine.slot(8) : Task[t].stack_low
   end
 
   # Whether the cells are at their share of the machine.
@@ -2352,6 +2418,7 @@ module Zr::Kern
     if !major && Heap[h].verify != 0
       zr_verify_minor()
     end
+    zr_backtrace_prune(zr_task())
     zr_fiber_prune()
     zr_weak_prune()
     zr_unprotected_prune()
@@ -2379,6 +2446,7 @@ module Zr::Kern
     live = zr_live_bytes()
     Heap[h].live = live
     if major
+      zr_stack_bound()
       zr_old_limit_update(h, live)
       Heap[h].reclaimed = was > live ? was - live : 0
     end

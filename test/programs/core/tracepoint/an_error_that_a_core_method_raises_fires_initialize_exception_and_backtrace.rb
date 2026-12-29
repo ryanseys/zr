@@ -21,6 +21,12 @@ p c_calls { Integer("x") rescue nil }
 # A raise of the program's own sends `exception` to the class.
 p c_calls { raise IndexError, "m" rescue nil }
 
+# A core method's `super` goes to the method above it while a TracePoint
+# hears the call too.
+TracePoint.new(:c_call) { }.enable do
+  p KeyError.new("x", key: 1).key, NoMethodError.new("x", :a, [1]).args, Interrupt.new("x").signo, Module.new.dup.class
+end
+
 # An `initialize` that the program writes for a core error runs for the
 # errors that core methods make, as rb_class_new_instance finds it.
 class ZeroDivisionError

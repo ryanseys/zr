@@ -90,12 +90,16 @@ module Zr::Kern
 
   # `Data#initialize`, as rb_data_initialize_m: the keywords name each
   # member once. That call fills the members here. All others (a missing or
-  # an unknown keyword, a value by position, a frozen object) go to the
-  # core's `initialize_members` (lib/zr/runtime/core/data.rb), which raises.
+  # an unknown keyword, a value by position) go to the core's
+  # `initialize_members` (lib/zr/runtime/core/data.rb), which raises. A
+  # frozen object raises before its arguments are read.
   #: (value, word, ptr, value, value) -> value
   def zr_data_initialize(recv, argc, argv, cref, blk)
     kw = zr_kw_take()
-    if argc == kw && !zr_modify_frozen_p(recv)
+    if zr_modify_frozen_p(recv)
+      return zr_frozen_error(recv)
+    end
+    if argc == kw
       if argc == 1
         done = zr_data_fill(recv, Machine.value(Machine.load64(argv, 0)))
         if done != QFALSE
@@ -107,7 +111,7 @@ module Zr::Kern
       end
     end
     Task[zr_task()].kw = kw
-    zr_send(recv, Machine.id(:initialize_members), argc, argv)
+    zr_core_send(recv, Machine.id(:initialize_members), argc, argv)
   end
 
   # Defines the two constructors on the singleton class of `klass`.

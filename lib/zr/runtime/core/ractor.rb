@@ -194,8 +194,8 @@ class Ractor
     raise ArgumentError, "must be called with a block" unless block
 
     block = shareable_copy(block, nil)
-    # The name is a String before anything starts, as ractor_init reads it.
-    name = Primitive.zr_str_operand(name) unless name.nil?
+    # The name is read before anything starts, as ractor_init does.
+    name = Thread.send(:name_text, name) unless name.nil?
     number = next_number
     ractor = Primitive.zr_class_build(self)
     start(ractor, number, args.map { |arg| copy(arg) }, block, caller(1, 1)&.first)
@@ -648,7 +648,7 @@ class Ractor
   private_class_method :on_main
 
   # A message from this ractor's own port.
-  def self.receive(timeout: nil) = current.default_port.receive(timeout: timeout)
+  def self.receive(timeout: nil) = current.send(:default_port).receive(timeout: timeout)
 
   class << self
     alias recv receive
@@ -743,7 +743,7 @@ class Ractor
   end
   private_class_method :passed?
 
-  def self.[](key) = locals(current)[key.to_sym]
+  def self.[](key) = locals(current)[Symbol.named(key)]
 
   # rb_ractor_local_storage_value_lookup: whether the current Ractor
   # holds `key` (a value of nil counts), and its value.
@@ -754,12 +754,12 @@ class Ractor
   end
 
   def self.[]=(key, value)
-    locals(current)[key.to_sym] = value
+    locals(current)[Symbol.named(key)] = value
   end
 
   def self.store_if_absent(key)
     locals = locals(current)
-    key = key.to_sym
+    key = Symbol.named(key)
     locals.key?(key) ? locals[key] : (locals[key] = yield)
   end
 
@@ -1160,10 +1160,10 @@ class Ractor
 
   def name = Primitive.zr_hidden_get(self, :__name__)
 
-  def [](key) = Ractor.__send__(:locals, self)[key.to_sym]
+  def [](key) = Ractor.__send__(:locals, self)[Symbol.named(key)]
 
   def []=(key, value)
-    Ractor.__send__(:locals, self)[key.to_sym] = value
+    Ractor.__send__(:locals, self)[Symbol.named(key)] = value
   end
 
   # The port every message to the ractor goes through, which the ractor
@@ -1174,7 +1174,7 @@ class Ractor
   # takes it, in the order it arrived.
   def send(...)
     Primitive.attr! :ruby
-    default_port.send(...)
+    send(:default_port).send(...)
     self
   end
 
@@ -1185,7 +1185,7 @@ class Ractor
   # arrives here wrapped, with the original as its cause. Only the first
   # ractor to ask (the successor) takes it, and only once.
   def value
-    join
+    send(:join)
     Ractor.__send__(:take, self)
   end
 
@@ -1225,7 +1225,7 @@ class Ractor
   end
 
   # Closes the default port, which only the ractor that owns it may do.
-  def close = default_port.close
+  def close = send(:default_port).close
 
   # What Object#require calls in a ractor that is not the main one. The
   # main ractor then calls `require` on nil with the path, as
@@ -1265,7 +1265,7 @@ class Ractor
     end
   end
 
-  private def receive(timeout: nil) = default_port.receive(timeout: timeout)
+  private def receive(timeout: nil) = send(:default_port).receive(timeout: timeout)
   alias recv receive
 
   def inspect
@@ -1286,7 +1286,7 @@ class Ractor
 
   def self.name!(ractor, text)
     Primitive.attr! :hidden
-    Primitive.zr_hidden_set(ractor, :__name__, text.to_str.dup.freeze)
+    Primitive.zr_hidden_set(ractor, :__name__, text.dup.freeze)
   end
   private_class_method :name!
 

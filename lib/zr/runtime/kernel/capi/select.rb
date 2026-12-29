@@ -193,7 +193,7 @@ module Zr::Kern
     Machine.store64(args, 0, Machine.word(fds))
     Machine.store64(args, 8, Machine.word(events))
     Machine.store64(args, 16, Machine.word(usec))
-    ready = zr_c_result(zr_send(zr_core_class(Machine.id(:IO)), Machine.id(:wait_fds), 3, args))
+    ready = zr_c_result(zr_core_send(zr_core_class(Machine.id(:IO)), Machine.id(:wait_fds), 3, args))
     if zr_fixnum_p(ready)
       zr_os_set_errno(0 - zr_fix2long(ready))
       return Machine.value(QUNDEF)

@@ -57,3 +57,13 @@ o.define_singleton_method(:to_int) { fmt.replace(""); 1 }
 show { [o].pack(fmt) }
 
 show { [].to_enum.first(L) }
+
+# pop and shift take from what the conversion of the count left.
+left = Array.new(40) { |i| i.to_s }
+n = Object.new
+n.define_singleton_method(:to_int) { left.clear; 2 }
+show { left.pop(n) }
+left.push("a", "b")
+show { left.shift(n) }
+n.define_singleton_method(:to_int) { left.push("c").freeze; 1 }
+show { left.shift(n) }

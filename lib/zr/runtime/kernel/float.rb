@@ -230,7 +230,7 @@ module Zr::Kern
       Machine.store64(pair, 0, Machine.word(zr_float_new(abs * zr_os_cospi(ang))))
       Machine.store64(pair, 8, Machine.word(zr_float_new(abs * zr_os_sinpi(ang))))
     end
-    zr_send(zr_core_class(Machine.id(:Complex)), Machine.id(:rectangular), 2, pair)
+    zr_core_send(zr_core_class(Machine.id(:Complex)), Machine.id(:rectangular), 2, pair)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -533,7 +533,7 @@ module Zr::Kern
       return n if n == QUNDEF
       slot = Machine.slot(8)
       Machine.store64(slot, 0, Machine.word(zr_fix(digits)))
-      return zr_send(n, Machine.id(:round), 1, slot)
+      return zr_core_send(n, Machine.id(:round), 1, slot)
     end
     zr_float_to_int(zr_round_half_up(d, Machine.f64(4607182418800017408)))
   end

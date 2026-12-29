@@ -92,9 +92,9 @@ module FFI
         raise NotImplementedError, "cannot set array field" unless %i[INT8 UINT8].include?(array.elem_type.ffi_kind) && value.instance_of?(::String)
 
         if value.bytesize < array.length
-          pointer.put_string(offset, value)
+          pointer.__send__(:put_string, offset, value)
         elsif value.bytesize == array.length
-          pointer.put_bytes(offset, value)
+          pointer.__send__(:put_bytes, offset, value)
         else
           raise IndexError, "String is longer (#{value.bytesize} bytes) than the char array (#{array.length} bytes)"
         end
@@ -113,7 +113,7 @@ module FFI
       elements = fields.each_with_index.map do |field, i|
         raise TypeError, "wrong type for field #{i}." unless field.is_a?(Field)
 
-        name = field.name
+        name = field.__send__(:name)
         type = field.type.ffi_type
         raise TypeError, "type of field #{i} has zero size" if type.size.zero? && i < fields.size - 1
 
@@ -217,10 +217,10 @@ module FFI
     end
 
     def order(*args)
-      return @pointer.order if args.empty?
+      return @pointer.__send__(:order) if args.empty?
 
       struct = dup
-      struct.__send__(:pointer=, @pointer.order(*args))
+      struct.__send__(:pointer=, @pointer.__send__(:order, *args))
       struct
     end
 
@@ -230,7 +230,7 @@ module FFI
 
     def [](name)
       field = ffi_field(name)
-      return field.get(@pointer) unless field.ffi_op?
+      return field.__send__(:get, @pointer) unless field.ffi_op?
 
       @pointer.ffi_get(field.type.ffi_kind, field.offset)
     end
@@ -242,7 +242,7 @@ module FFI
       if field.ffi_op?
         @pointer.ffi_put(field.type.ffi_kind, field.offset, value)
       else
-        field.put(@pointer, value)
+        field.__send__(:put, @pointer, value)
       end
       (@references ||= {})[field.name] = value if field.ffi_reference?
       value
@@ -330,7 +330,7 @@ module FFI
           value = @memory.ffi_get(@kind, ffi_offset(FFI.int_value(index)))
           @component.ffi_kind == :MAPPED ? @component.converter.__send__(:from_native, value, nil) : value
         elsif @component.ffi_kind == :STRUCT
-          pointer = @memory.slice(ffi_offset(FFI.int_value(index)), @component.ffi_type.size)
+          pointer = @memory.__send__(:slice, ffi_offset(FFI.int_value(index)), @component.ffi_type.size)
           struct = Class.instance_method(:allocate).bind_call(@component.struct_class)
           struct.__send__(:initialize, pointer)
           struct
@@ -371,7 +371,7 @@ module FFI
 
       def to_a = ::Array.new(@array.length) { |i| self[i] }
 
-      def to_ptr = @memory.slice(@field.offset, @array.ffi_type.size)
+      def to_ptr = @memory.__send__(:slice, @field.offset, @array.ffi_type.size)
 
       private
 
@@ -390,7 +390,7 @@ module FFI
       def to_s
         return super unless %i[INT8 UINT8].include?(@component.ffi_kind)
 
-        @memory.get_string(@field.offset, @array.length)
+        @memory.__send__(:get_string, @field.offset, @array.length)
       end
 
       alias to_str to_s

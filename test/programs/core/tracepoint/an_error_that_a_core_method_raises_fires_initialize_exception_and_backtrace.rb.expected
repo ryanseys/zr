@@ -7,6 +7,10 @@
 ["Module#const_get", "Module#const_missing", "Exception#exception", "Exception#backtrace", "Module#==="]
 ["Module#==="]
 ["Kernel#raise", "#<Class:Exception>#exception", "Exception#initialize", "Exception#backtrace", "Module#==="]
+1
+[1]
+2
+Module
 "zero: divided by 0"
 "index: index 3 outside of array bounds: 0...0"
 "negative array size"

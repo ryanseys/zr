@@ -64,3 +64,6 @@ t { format("%*s|", 1e20, "a") }
 # A beginless or endless String range cannot tell inclusion.
 t { (.."m").include?("a") }
 t { ("a"..).include?("b") }
+
+# A pattern that is no Regexp converts once.
+t { "abcb".gsub(Class.new { def to_str = "abc"[@n = @n.to_i + 1] }.new, "x") }

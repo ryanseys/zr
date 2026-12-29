@@ -51,10 +51,7 @@ class Set
     raise RuntimeError, +"cannot replace set during iteration" if iterating?
     raise TypeError, "wrong argument type #{Primitive.zr_class_name_of(other)} (expected set)" unless other.is_a?(Set)
 
-    source = other.send(:table)
-    copy = source.compare_by_identity? ? {}.compare_by_identity : {}
-    source.each_key { |item| copy[item] = true }
-    Primitive.zr_state_set(self, :__table__, copy)
+    Primitive.zr_state_set(self, :__table__, Primitive.zr_hash_copy_from({}, other.send(:table)))
     self
   end
 
@@ -163,7 +160,7 @@ class Set
     check_frozen
     return self if table.empty?
 
-    iterating? ? walk { |item| table.delete(item) } : table.clear
+    iterating? ? walk(true) { true } : table.clear
     self
   end
 
@@ -205,7 +202,7 @@ class Set
     return enum_for(:delete_if) { size } unless block_given?
 
     check_frozen
-    walk { |item| table.delete(item) if yield(item) }
+    sweep { |item| yield(item) }
     self
   end
 
@@ -301,7 +298,7 @@ class Set
       small.send(:walk) { |item| return true if large.send(:table).key?(item) }
       false
     elsif other.is_a?(Enumerable)
-      other.any?(self)
+      other.send(:any?, self)
     else
       raise ArgumentError, +"value must be enumerable"
     end
@@ -313,7 +310,7 @@ class Set
     return enum_for(:keep_if) { size } unless block_given?
 
     check_frozen
-    walk { |item| table.delete(item) unless yield(item) }
+    keep { |item| yield(item) }
     self
   end
 
@@ -343,7 +340,7 @@ class Set
 
     check_frozen
     before = size
-    walk { |item| table.delete(item) if yield(item) }
+    sweep { |item| yield(item) }
     before == size ? nil : self
   end
 
@@ -371,7 +368,7 @@ class Set
 
     check_frozen
     before = size
-    walk { |item| table.delete(item) unless yield(item) }
+    keep { |item| yield(item) }
     before == size ? nil : self
   end
   alias filter! select!
@@ -413,15 +410,19 @@ class Set
   # ruby keeps this subclass, which takes no compatibility layer.
   class CoreSet < Set
   end
+end
 
+class Set
   # zr port: follows lib/set/subclass_compatible.rb of ruby at RUBY_REVISION (sha256 afee88af1044fce7c797799feb12e8dfe1c97301c774fcfe724e7b6297ba820a)
   #
   # lib/set/subclass_compatible.rb: the layer a direct subclass takes,
   # which keeps a subclass written for the pure-Ruby Set of Ruby 3 at
   # home. set.c loads it when the first subclass is made, so until then
-  # the constant is not there. It is Ruby in CRuby, so the defs whose
-  # `each` can reach a core Array or Hash send it by name (`:sends_each`).
+  # the constant is not there. It is Ruby in CRuby, so every send goes by
+  # name.
   compatible = Module.new do
+    Primitive.attr! :sends_all
+
     const_set(:ClassMethods, Module.new do
       def [](*ary)
         new(ary)
@@ -439,7 +440,6 @@ class Set
     end
 
     def do_with_enum(enum, &block) # :nodoc:
-      Primitive.attr! :sends_each
       if enum.respond_to?(:each_entry)
         enum.each_entry(&block) if block
       elsif enum.respond_to?(:each)
@@ -466,7 +466,6 @@ class Set
     end
 
     def flatten_merge(set, seen = {}) # :nodoc:
-      Primitive.attr! :sends_each
       set.each { |e|
         if e.is_a?(Set)
           case seen[e_id = e.object_id]
@@ -618,7 +617,6 @@ class Set
     alias filter! select!
 
     def merge(*enums, **nil)
-      Primitive.attr! :sends_each
       enums.each do |enum|
         if enum.instance_of?(self.class)
           super(enum)
@@ -647,7 +645,6 @@ class Set
     alias difference -
 
     def &(enum)
-      Primitive.attr! :sends_each
       n = self.class.new
       if enum.is_a?(Set)
         if enum.size > size
@@ -704,7 +701,7 @@ class Set
     const_set(:InspectKey, :__inspect_key__)         # :nodoc:
 
     def inspect
-      ids = (Thread.current[Set.send(:compatible)::InspectKey] ||= [])
+      ids = (Thread.current[:__inspect_key__] ||= [])
 
       if ids.include?(object_id)
         return sprintf('#<%s: {...}>', self.class.name)
@@ -736,7 +733,9 @@ class Set
     end
   end
   Primitive.zr_state_set(self, :__compatible__, compatible)
+end
 
+class Set
   class << self
     private
 
@@ -781,16 +780,39 @@ class Set
   end
 
   # set_iter: each member, the Set counted as iterating unless frozen.
-  def walk(&block)
+  # With `deleting`, a member goes from its place in the table when the
+  # block's value is true.
+  def walk(deleting = false, &block)
     Primitive.attr! :hidden
     return if table.empty?
     return table.each_key(&block) if frozen?
 
     Primitive.zr_state_set(self, :__level__, Primitive.zr_hidden_get(self, :__level__).to_i + 1)
     begin
-      table.each_key(&block)
+      deleting ? table.delete_if(&block) : table.each_key(&block)
     ensure
       Primitive.zr_state_set(self, :__level__, Primitive.zr_hidden_get(self, :__level__) - 1)
+    end
+  end
+
+  # set_delete_if_i: a member that changed after it was added goes too.
+  def sweep
+    Primitive.attr! :hidden
+    walk(true) do |item|
+      gone = yield(item)
+      check_frozen if gone
+      gone
+    end
+  end
+
+  # set_keep_if_i, which looks the member up to delete it.
+  def keep
+    Primitive.attr! :hidden
+    walk do |item|
+      next if yield(item)
+
+      check_frozen
+      table.delete(item)
     end
   end
 

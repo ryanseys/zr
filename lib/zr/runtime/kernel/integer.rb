@@ -365,9 +365,9 @@ module Zr::Kern
       if !zr_fixnum_p(recv)
         # rb_big_modulo: a Float divisor goes to Float#% as rb_funcall sends
         # it, so its frame shows under this one.
-        f = zr_send(recv, Machine.id(:to_f), 0, 0)
+        f = zr_core_send(recv, Machine.id(:to_f), 0, 0)
         return f if f == QUNDEF
-        return zr_send(f, Machine.id(:%), 1, argv)
+        return zr_core_send(f, Machine.id(:%), 1, argv)
       end
       y = zr_float_value(other)
       if y == Machine.f64(0)

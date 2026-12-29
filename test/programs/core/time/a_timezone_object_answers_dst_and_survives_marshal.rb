@@ -23,3 +23,5 @@ data = ["\x04\x08Iu:".b, Marshal.dump(NamedTime)[3..], "\x0d\xEF\xA7\x1D\x80\x00
         Marshal.dump({ offset: 9 * 3600, zone: "JST" })[3..]].join
 t = Marshal.load(data)
 p [t.utc_offset, (t + 1).utc_offset, t.zone]
+# A name that is no String is no name in the copy.
+p Marshal.load(Marshal.dump(Time.new(2018, 6, 22, 12, 0, 0, Zone.new(5, 3600, 7200)))).zone

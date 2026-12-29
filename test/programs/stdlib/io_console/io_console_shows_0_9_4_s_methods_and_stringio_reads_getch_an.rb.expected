@@ -15,3 +15,13 @@ nil
 #<TypeError: no implicit conversion of Integer into String>
 #<ArgumentError: string contains null byte>
 #<ArgumentError: wrong number of arguments (given 2, expected 0..1)>
+[:write, ["P: "]]
+[:gets, ["\n"]]
+[:write, ["\n"]]
+[:getc, []]
+"pw"
+"c"
+:flush
+[:gets, ["\n"]]
+[:write, ["\n"]]
+"pw"

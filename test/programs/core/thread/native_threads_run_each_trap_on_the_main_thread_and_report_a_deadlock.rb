@@ -28,6 +28,25 @@ end
 Process.kill(:USR1, Process.pid)
 p q.pop, worker.value
 
+# A plain `sleep` waits for a signal, so there is no deadlock while one
+# thread is in it and all others wait for each other.
+trap(:USR2) { raise "the signal" }
+[[-> { q.pop }, -> { sleep }], [-> { sleep }, -> { q.pop }]].each do |other, main|
+  thread = Thread.new(&other)
+  Thread.pass until thread.stop?
+  child = fork do
+    sleep 0.05
+    Process.kill(:USR2, Process.ppid)
+  end
+  begin
+    main.call
+  rescue Exception => e
+    puts "#{e.class}: #{e.message.lines.first}"
+  end
+  Process.wait(child)
+  thread.kill.join
+end
+
 # Every thread waits for good: a deadlock.
 m = Mutex.new
 m.lock

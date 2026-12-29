@@ -688,17 +688,17 @@ module Zr::Kern
   def zr_alias(klass, new_id, old_id)
     owned = zr_class_modify_check(klass)
     return owned if owned == QUNDEF
-    e = zr_find_method(klass, old_id)
+    e = zr_find_named(klass, old_id)
     # A refinement aliases a method of the class it refines.
     if e == 0 && zr_type(klass) == T_MODULE && ClassExt[RClass[klass].ext].refined != QNIL
-      e = zr_find_method(ClassExt[RClass[klass].ext].refined, old_id)
+      e = zr_find_named(ClassExt[RClass[klass].ext].refined, old_id)
     end
     # A module's ancestor list is only the module, so the lookup then
     # tries Object's methods (and Kernel's), as rb_alias does. That
     # fallback is deprecated (#22276).
     fallback = false
     if e == 0 && zr_type(klass) == T_MODULE
-      e = zr_find_method(zr_global(G_OBJECT), old_id)
+      e = zr_find_named(zr_global(G_OBJECT), old_id)
       fallback = true
     end
     if e == 0
@@ -732,7 +732,7 @@ module Zr::Kern
     owner = zr_cell_p(holder, T_ICLASS) ? RClass[holder].attached : holder
     if MEntry[e].from != QNIL && !zr_special_p(holder) && zr_vis_copy_p(owner, old_id)
       above = RClass[holder].superclass
-      e = zr_special_p(above) ? Machine.ptr(0) : zr_find_method(above, old_id)
+      e = zr_special_p(above) ? Machine.ptr(0) : zr_find_named(above, old_id)
       if e == 0
         return zr_undefined_method(klass, old_id, VIS_PUBLIC)
       end
@@ -814,7 +814,7 @@ module Zr::Kern
     slot = Machine.roots(1)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     found = Task[zr_task()].found
-    r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
+    r = zr_core_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
     Task[zr_task()].found = found
     r
   end
@@ -848,7 +848,7 @@ module Zr::Kern
   def zr_undef(klass, id)
     owned = zr_class_modify_check(klass)
     return owned if owned == QUNDEF
-    if zr_find_method(klass, id) == 0 && !zr_refined_has_method_p(klass, id)
+    if zr_find_named(klass, id) == 0 && !zr_refined_has_method_p(klass, id)
       # With the name and the receiver, which did_you_mean reads. The
       # message of a metaclass names its class, as rb_method_name_error
       # names it.
@@ -1015,9 +1015,9 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("class variable "), 15)
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" of "), 4)
-      zr_buf_class(b, near)
+      zr_buf_str(b, zr_real_class_path(near))
       zr_buf_push(b, Machine.bytes(" is overtaken by "), 17)
-      zr_buf_class(b, far)
+      zr_buf_str(b, zr_real_class_path(far))
       return zr_raise_buf(zr_global(G_RUNTIME_ERROR), b)
     end
     if zr_type(front) == T_CLASS
@@ -1046,7 +1046,7 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("uninitialized class variable "), 29)
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" in "), 4)
-      zr_buf_class(b, base)
+      zr_buf_str(b, zr_error_name(base))
       exc = zr_exc_new(zr_global(G_NAME_ERROR), zr_buf_take_at(b, ENC_USASCII))
       zr_exc_detail(exc, Machine.id(:name), zr_sym(id))
       zr_exc_detail(exc, Machine.id(:receiver), base)
@@ -1327,7 +1327,7 @@ module Zr::Kern
     Machine.store64(args, 0, Machine.word(a))
     Machine.store64(args, 8, Machine.word(b))
     Machine.store64(args, 16, Machine.word(c))
-    zr_send(zr_core_class(Machine.id(:Ractor)), mid, 3, args)
+    zr_core_send(zr_core_class(Machine.id(:Ractor)), mid, 3, args)
   end
 
   # A class's own instance variable read by a ractor that did not create
@@ -1764,7 +1764,9 @@ module Zr::Kern
       zr_block_name_used(mid)
     end
     modfn = cref != QNIL && RCref[cref].modfn != 0
-    core = !zr_program_started_p() || zr_internal_meta_p(meta) ? ROW_CORE : 0
+    # An attr or a Struct's member has no meta that says who defined it.
+    # It is the core's own only while a library of the runtime loads.
+    core = !zr_program_started_p() || (fresh ? zr_loading_internal() : zr_internal_meta_p(meta)) ? ROW_CORE : 0
     if modfn
       single = zr_singleton_class(klass)
       owned = zr_meta_owned(meta, single)
@@ -1899,7 +1901,7 @@ module Zr::Kern
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     Machine.store64(slot, 8, Machine.word(relaxed ? Machine.value(QTRUE) : Machine.value(QFALSE)))
     Machine.store64(slot, 16, Machine.word(zr_sym(FrameMeta[meta].name)))
-    zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:unused_block), 3, slot)
+    zr_core_send(zr_core_class(Machine.id(:Warning)), Machine.id(:unused_block), 3, slot)
     Task[t].kw = kw
   end
 
@@ -1946,7 +1948,7 @@ module Zr::Kern
 
   # Frees the meta copies of a freed class. Each entry that names one
   # keeps the class alive (zr_mark_entry), and so does a backtrace row
-  # (zr_mark_backtrace_rows). A sampling profiler keeps raw meta
+  # (zr_mark_backtrace). A sampling profiler keeps raw meta
   # addresses as its frames (capi/profile.rb), so after the first sample
   # the copies stay.
   #: (ptr) -> void
@@ -2055,6 +2057,11 @@ module Zr::Kern
     else
       recv = klass
       hook = Machine.id(:method_added)
+    end
+    # A helper of an extension's Ruby part is no method in ruby.
+    e = zr_find_method_at(zr_origin(klass), mid)
+    if e != 0 && zr_core_helper_p(e) && zr_program_started_p()
+      return Machine.value(QNIL)
     end
     # BasicObject and Module define both hooks, so a program that finds
     # none undefined it, and the call goes to method_missing as
@@ -2479,7 +2486,7 @@ module Zr::Kern
     slot = Machine.slot(16)
     Machine.store64(slot, 0, Machine.word(klass))
     Machine.store64(slot, 8, Machine.word(zr_sym(mid)))
-    zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:operator_redefined), 2, slot)
+    zr_core_send(zr_core_class(Machine.id(:Warning)), Machine.id(:operator_redefined), 2, slot)
   end
 
   # After a prepend into `klass`: warns for each basic operator whose core
@@ -2628,7 +2635,7 @@ module Zr::Kern
     slot = Machine.slot(16)
     Machine.store64(slot, 0, Machine.word(owner))
     Machine.store64(slot, 8, Machine.word(zr_sym(mid)))
-    where = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:redefinition), 2, slot)
+    where = zr_core_send(zr_core_class(Machine.id(:Warning)), Machine.id(:redefinition), 2, slot)
     if where == QTRUE || where == QFALSE
       return where == QTRUE ? Machine.value(QFALSE) : Machine.value(QNIL)
     end
@@ -2730,6 +2737,8 @@ module Zr::Kern
   #: () -> void
   def zr_runtime_written
     Machine.store64(Machine.static(:program_started, 8), 0, 1)
+    # From here on a lookup passes the helpers by (zr_passed_by_p).
+    zr_methods_changed()
   end
 
   # Whether a refinement of Class defines or undefines `new`. In CRuby
@@ -2806,11 +2815,9 @@ end
     0
   end
 
-  # Whether the core library's own sends to an instance of `klass` find
-  # the core library's methods: true for a class that the runtime made
-  # before the program started. A class's singleton class counts as its
-  # attached class, so a program's subclass keeps its own class methods.
-  # Any other singleton class counts as the class after it.
+  # Whether the runtime made `klass`, before the program started. A class's
+  # singleton class counts as its attached class. Any other singleton class
+  # counts as the class after it.
   #: (value) -> bool
   def zr_core_class_p(klass)
     if !zr_program_started_p()
@@ -2870,11 +2877,22 @@ end
   # The same, from the method cache under a separate key.
   #: (value, word) -> ptr
   def zr_find_core_method(klass, mid)
+    zr_find_keyed(klass, mid, CORE_KEY)
+  end
+
+  # What zr_search_own_method finds, from the method cache.
+  #: (value, word) -> ptr
+  def zr_find_own_method(klass, mid)
+    zr_find_keyed(klass, mid, OWN_KEY)
+  end
+
+  #: (value, word, word) -> ptr
+  def zr_find_keyed(klass, mid, kind)
     mode = Machine.load64(Machine.static(:mcache_mode, 8), 0)
     if mode == MCACHE_OFF
-      return zr_search_core_method(klass, mid)
+      return zr_search_keyed(klass, mid, kind)
     end
-    key = mid | CORE_KEY
+    key = mid | kind
     h = ((Machine.word(klass) / CELL_MIN) ^ Machine.mul_wrap(key, 31)) & (MCACHE_ROWS - 1)
     row = Machine.static(:mcache, MCACHE_ROWS * MCache.size) + (h * MCache.size)
     stamp = Machine.load64(Machine.static(:mcache_stamp, 8), 0)
@@ -2883,12 +2901,12 @@ end
       if e != 0
         Task[zr_task()].found = MCache[row].found
       end
-      if mode == MCACHE_VERIFY && e != zr_search_core_method(klass, mid)
+      if mode == MCACHE_VERIFY && e != zr_search_keyed(klass, mid, kind)
         zr_bug(Machine.bytes("the method cache answered what the core chain does not\n"), 55)
       end
       return e
     end
-    e = zr_search_core_method(klass, mid)
+    e = zr_search_keyed(klass, mid, kind)
     MCache[row].klass = klass
     MCache[row].mid = key
     MCache[row].entry = e
@@ -2898,9 +2916,15 @@ end
     e
   end
 
-  # A method cache entry for a core library send uses the name with this
-  # bit as its key. No symbol id has this bit.
+  #: (value, word, word) -> ptr
+  def zr_search_keyed(klass, mid, kind)
+    kind == CORE_KEY ? zr_search_core_method(klass, mid) : zr_search_own_method(klass, mid)
+  end
+
+  # A method cache entry for a core library send uses the name with one of
+  # these bits as its key. No symbol id has them.
   CORE_KEY = 1 << 62
+  OWN_KEY = 1 << 61
 
   # Adds entry `e` again on `klass` as `mid`, then gives the warnings
   # about it. Undef when one raised.
@@ -2930,7 +2954,7 @@ end
     cover = MEntry[e].cover
     direct = MEntry[e].direct
     body = MEntry[e].body
-    if !zr_program_started_p()
+    if !zr_program_started_p() || zr_loading_internal()
       vis = vis | ROW_CORE
     end
     r = zr_method_put(klass, mid, MEntry[e].fn, MEntry[e].arity, meta, MEntry[e].cref, vis | (MEntry[e].kind << ROW_KIND), told)
@@ -3042,16 +3066,16 @@ end
   # method of the name is not the one that changes.
   #: (value, word) -> ptr
   def zr_find_exported(klass, mid)
-    e = zr_find_method(zr_origin(klass), mid)
+    e = zr_find_named(zr_origin(klass), mid)
     module_p = zr_type(klass) == T_MODULE
     # A refinement's superclass is the class it refines, so `public :m`
     # in `refine C` finds C#m, as it does in CRuby.
     if e == 0 && module_p && ClassExt[RClass[klass].ext].refined != QNIL
-      e = zr_find_method(ClassExt[RClass[klass].ext].refined, mid)
+      e = zr_find_named(ClassExt[RClass[klass].ext].refined, mid)
     end
     # A module looks in Object too: `module Kernel; public :m; end` for an
     # m that Object defines.
-    e == 0 && module_p ? zr_find_method(zr_global(G_OBJECT), mid) : e
+    e == 0 && module_p ? zr_find_named(zr_global(G_OBJECT), mid) : e
   end
 
   # Gives the method `mid` the visibility `vis` on `klass`
@@ -3108,9 +3132,9 @@ end
     single = zr_singleton_class(klass)
     m = klass
     while !zr_special_p(m)
-      e = zr_find_method(m, mid)
+      e = zr_find_named(m, mid)
       if e == 0
-        e = zr_find_method(zr_global(G_OBJECT), mid)
+        e = zr_find_named(zr_global(G_OBJECT), mid)
       end
       if e == 0
         return zr_undefined_method(klass, mid, VIS_PUBLIC)
@@ -3125,7 +3149,7 @@ end
       end
       m = RClass[m].superclass
     end
-    e = zr_find_method(RClass[zr_origin(single)].superclass, mid)
+    e = zr_find_named(RClass[zr_origin(single)].superclass, mid)
     e == 0 ? zr_undefined_method(klass, mid, VIS_PUBLIC) : zr_vis_copy_make(single, mid, e, VIS_PUBLIC)
   end
 
@@ -3186,13 +3210,19 @@ end
     if MEntry[e].concealed != 0 && !zr_hidden_now()
       return true
     end
+    zr_core_helper_p(e)
+  end
+
+  # Whether `e` is a def marked `Primitive.attr! :hidden`.
+  #: (ptr) -> bool
+  def zr_core_helper_p(e)
     (MEntry[e].kind == KIND_DEF || MEntry[e].kind == KIND_BUILTIN) && MEntry[e].meta != 0 && FrameMeta[MEntry[e].meta].kind == KIND_HIDDEN
   end
 
   # Adds the names in one level's table to `out`, filtered by `vis` (a
   # visibility, or -1 for all except private). A name found at an earlier
-  # level is in `seen` and was decided there, also an undef or a hidden
-  # helper.
+  # level is in `seen` and was decided there, also an undef. A helper of
+  # the core library decides nothing: a lookup passes it by.
   #: (value, value, value, word) -> void
   def zr_level_method_names(level, out, seen, vis)
     ext = RClass[level].ext
@@ -3200,7 +3230,7 @@ end
     while i < ClassExt[ext].mlen
       e = ClassExt[ext].mtab + (i * MEntry.size)
       name = zr_sym(MEntry[e].mid)
-      if zr_ary_index_of(seen, name) < 0
+      if !zr_core_helper_p(e) && zr_ary_index_of(seen, name) < 0
         zr_ary_push(seen, name)
         e = zr_find_method_at(level, MEntry[e].mid)
         if MEntry[e].kind != KIND_UNDEF && !zr_entry_hidden_p(e) && (vis < 0 ? MEntry[e].vis != VIS_PRIVATE : MEntry[e].vis == vis)
@@ -3258,6 +3288,32 @@ end
     out
   end
 
+  # zr_method_names, with `all` from the arguments of the method that asks.
+  #: (value, word, ptr, word, bool) -> value
+  def zr_method_names_asked(klass, argc, argv, vis, object)
+    all = zr_flag_operand(argc, argv)
+    if all < 0
+      return Machine.value(QUNDEF)
+    end
+    zr_method_names(klass, all, vis, object)
+  end
+
+  # The one argument that a reflection method can take (`methods(all = true)`,
+  # `constants(inherit = true)`): 0 for false and nil, else 1. -1 with an
+  # ArgumentError pending when there is more than one.
+  #: (word, ptr) -> word
+  def zr_flag_operand(argc, argv)
+    if argc == 0
+      return 1
+    end
+    if argc > 1
+      zr_wrong_arity_range(argc, 0, 1)
+      return 0 - 1
+    end
+    flag = Machine.value(Machine.load64(argv, 0))
+    flag == QFALSE || flag == QNIL ? 0 : 1
+  end
+
   # The next class of a method search from `k`: its superclass, or after a
   # refinement's own chain, the class it refines, as CRuby's refinement
   # reaches its refined class (`alias`, `instance_methods`).
@@ -3272,26 +3328,22 @@ end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_instance_methods(recv, argc, argv, cref, blk)
-    all = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_method_names(recv, all ? 1 : 0, 0 - 1, false)
+    zr_method_names_asked(recv, argc, argv, 0 - 1, false)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_public_instance_methods(recv, argc, argv, cref, blk)
-    all = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_method_names(recv, all ? 1 : 0, VIS_PUBLIC, false)
+    zr_method_names_asked(recv, argc, argv, VIS_PUBLIC, false)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_private_instance_methods(recv, argc, argv, cref, blk)
-    all = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_method_names(recv, all ? 1 : 0, VIS_PRIVATE, false)
+    zr_method_names_asked(recv, argc, argv, VIS_PRIVATE, false)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_protected_instance_methods(recv, argc, argv, cref, blk)
-    all = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_method_names(recv, all ? 1 : 0, VIS_PROTECTED, false)
+    zr_method_names_asked(recv, argc, argv, VIS_PROTECTED, false)
   end
 
   #: (value, word, ptr, word) -> void
@@ -3504,13 +3556,70 @@ end
     zr_consts_changed()
   end
 
+  # Whether a lookup passes the entry `e` by: a helper of the core library
+  # (zr_core_helper_p) is no method in ruby, so a call of its name goes on
+  # to a method above it, or to method_missing. The core library's own
+  # sends find it (zr_core_answer, zr_internal_answer). Until the program
+  # starts, all code is the core library's.
+  #: (ptr) -> bool
+  def zr_passed_by_p(e)
+    zr_core_helper_p(e) && zr_program_started_p() && !zr_stand_in_p(MEntry[e].mid)
+  end
+
+  # Whether a hidden def named `mid` stands in for ruby's method of that
+  # name, where CRuby has an allocator, a type's own flag or a C struct to
+  # copy (Thread::Queue.allocate, Thread#freeze). A call reaches it, and
+  # reflection shows ruby's method above it.
+  #: (word) -> bool
+  def zr_stand_in_p(mid)
+    mid == Machine.id(:initialize) || mid == Machine.id(:new) || mid == Machine.id(:allocate) ||
+      mid == Machine.id(:initialize_copy) || mid == Machine.id(:freeze) || mid == Machine.id(:frozen?)
+  end
+
+  # Whether the class of `recv` has such a stand-in for Kernel's method
+  # `mid`, which a Method of Kernel's own passes over: a Thread's freeze.
+  #: (value, word) -> bool
+  def zr_stood_in_p(recv, mid)
+    if zr_special_p(recv) || zr_type(recv) != T_OBJECT
+      return false
+    end
+    e = zr_find_method(zr_class_of(recv), mid)
+    e != 0 && zr_core_helper_p(e)
+  end
+
+  # The same lookup as the core library's own code sees the table, with
+  # its helpers.
+  #: (value, word) -> ptr
+  def zr_search_own_method(klass, mid)
+    while klass != QNIL
+      e = zr_find_method_at(klass, mid)
+      if e != 0
+        if MEntry[e].kind == KIND_UNDEF
+          return 0
+        end
+        Task[zr_task()].found = klass
+        return e
+      end
+      klass = RClass[klass].superclass
+    end
+    0
+  end
+
+  # The method that a change of a method table names (`private :m`,
+  # `alias`). An extension's Ruby part, while it loads, and eval support
+  # name their helpers too.
+  #: (value, word) -> ptr
+  def zr_find_named(klass, mid)
+    zr_loading_internal() || zr_hidden_now() ? zr_find_own_method(klass, mid) : zr_find_method(klass, mid)
+  end
+
   # The entry for `mid` on `klass` or an ancestor, or 0. An undef found on
   # the way also gives 0.
   #: (value, word) -> ptr
   def zr_search_method(klass, mid)
     while klass != QNIL
       e = zr_find_method_at(klass, mid)
-      if e != 0
+      if e != 0 && !zr_passed_by_p(e)
         if MEntry[e].kind == KIND_UNDEF
           return 0
         end
@@ -3790,7 +3899,9 @@ end
       if RException[v].cause != QUNDEF
         zr_mark(RException[v].cause)
       end
-      zr_mark_backtrace_rows(v)
+      zr_mark(RException[v].frames)
+    elsif t == T_BACKTRACE
+      zr_mark_backtrace(v)
     elsif t == T_CREF
       zr_mark(RCref[v].klass)
       zr_mark(RCref[v].lazy)
@@ -3879,10 +3990,8 @@ end
       zr_release_ivtab(Machine.ptr(ClassExt[ext].iv))
       zr_release_ivtab(Machine.ptr(ClassExt[ext].cv))
       zr_xfree(ext)
-    elsif t == T_EXCEPTION
-      if RException[v].rows != 0
-        zr_xfree(RException[v].rows)
-      end
+    elsif t == T_BACKTRACE
+      zr_xfree(RBacktrace[v].rows)
     elsif t == T_FIBER
       zr_release_fiber(v)
     elsif t == T_REGEXP
@@ -4311,7 +4420,7 @@ end
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(Task[zr_task()].refine))
     Machine.store64(args, 8, Machine.load64(argv, 0))
-    zr_send_blk(recv, Machine.id(:refine_under), 2, args, blk)
+    zr_core_send_blk(recv, Machine.id(:refine_under), 2, args, blk)
   end
 
   # The table of activation entries, long enough to contain entry `id`.
@@ -4405,11 +4514,11 @@ end
       zr_buf_push(b, Machine.bytes(" (expected Module)"), 18)
       return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
     end
-    ancestors = zr_send(mod, Machine.id(:ancestors), 0, 0)
+    ancestors = zr_core_send(mod, Machine.id(:ancestors), 0, 0)
     return ancestors if ancestors == QUNDEF
     i = RArray[ancestors].len - 1
     while i >= 0
-      found = zr_send(zr_ary_at(ancestors, i), Machine.id(:refinements), 0, 0)
+      found = zr_core_send(zr_ary_at(ancestors, i), Machine.id(:refinements), 0, 0)
       return found if found == QUNDEF
       zr_ary_splat(list, found)
       i -= 1
@@ -4519,7 +4628,7 @@ end
         return e
       end
       e = zr_find_method_at(k, mid)
-      if e != 0
+      if e != 0 && !zr_passed_by_p(e)
         if MEntry[e].kind == KIND_UNDEF
           return 0
         end

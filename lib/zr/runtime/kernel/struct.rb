@@ -224,13 +224,8 @@ module Zr::Kern
     i = 0
     while i < RArray[members].len
       mid = zr_sym2id(zr_ary_at(members, i))
-      # A member named object_id warns as any new method over it does.
-      problem = zr_program_started_p() ? zr_problem_text(klass, mid) : Machine.value(QNIL)
       r = zr_define_method_as(klass, mid, Machine.ptr(i), 0, KIND_STRUCT_AREF, 0, Machine.value(QNIL), VIS_PUBLIC)
       return r if r == QUNDEF
-      if problem != QNIL && zr_warn_here_m(problem) == QUNDEF
-        return Machine.value(QUNDEF)
-      end
       i += 1
     end
     Machine.value(QNIL)
@@ -418,7 +413,7 @@ module Zr::Kern
       end
     end
     Task[zr_task()].kw = kw
-    zr_send(recv, Machine.id(:initialize_members), argc, argv)
+    zr_core_send(recv, Machine.id(:initialize_members), argc, argv)
   end
 
   # The `keyword_init:` of a struct class: the `__keyword_init__` of the
@@ -455,7 +450,7 @@ module Zr::Kern
   def zr_struct_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
     if zr_special_p(other) || zr_real_class(other) != zr_real_class(recv) || zr_modify_frozen_p(recv)
-      return zr_send(recv, Machine.id(:initialize_copy_members), 1, argv)
+      return zr_core_send(recv, Machine.id(:initialize_copy_members), 1, argv)
     end
     zr_struct_take(recv, other)
   end
@@ -496,7 +491,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_struct_aref(recv, argc, argv, cref, blk)
     i = zr_struct_pos(recv, Machine.value(Machine.load64(argv, 0)))
-    i < 0 ? zr_send(recv, Machine.id(:member_at), 1, argv) : zr_struct_get(recv, i)
+    i < 0 ? zr_core_send(recv, Machine.id(:member_at), 1, argv) : zr_struct_get(recv, i)
   end
 
   # `Struct#[]=`, with the core's `member_at_set`.
@@ -504,7 +499,7 @@ module Zr::Kern
   def zr_struct_aset(recv, argc, argv, cref, blk)
     i = zr_struct_pos(recv, Machine.value(Machine.load64(argv, 0)))
     if i < 0
-      return zr_send(recv, Machine.id(:member_at_set), 2, argv)
+      return zr_core_send(recv, Machine.id(:member_at_set), 2, argv)
     end
     zr_struct_set(recv, i, Machine.value(Machine.load64(argv, 8)))
   end
@@ -576,7 +571,7 @@ module Zr::Kern
         args = Machine.slot(16)
         Machine.store64(args, 0, Machine.word(recv))
         Machine.store64(args, 8, Machine.word(zr_fix(zr_fix2long(seed) & mask)))
-        return zr_send(zr_core_class(Machine.id(:Struct)), Machine.id(:hash_members), 2, args)
+        return zr_core_send(zr_core_class(Machine.id(:Struct)), Machine.id(:hash_members), 2, args)
       end
       h = ((h * 31) + (zr_value_hash(v) & mask)) & mask
       i += 1

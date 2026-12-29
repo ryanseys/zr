@@ -586,11 +586,13 @@ class IO
   # already closed is no error.
   def self.closing(io)
     Primitive.attr! :hidden
-    return if io.__send__(:closed?)
+    return if Primitive.zr_check_call(io, :closed?)
 
-    io.__send__(:close)
-  rescue IOError => e
-    raise unless e.message == "closed stream"
+    begin
+      io.__send__(:close)
+    rescue IOError => e
+      raise unless e.message == "closed stream"
+    end
   end
   private_class_method :closing
 
@@ -674,9 +676,6 @@ class IO
     [POLL_IN, POLL_OUT, POLL_PRI].map { |event| chosen.filter_map { |(io, _, wanted), _| io if wanted == event } }
   end
 
-  # What a `select` list entry represents: a stream, or the value that
-  # its `to_io` returns. An object with no `to_io` is not a stream, and
-  # ruby gives its name in the error.
   # Adds a row for each stream of `list` to `rows`. Each list is an Array
   # or nil, as select_internal's Check_Type wants: a bare IO is an error,
   # not a list of its own lines. One list's entries are checked before
@@ -695,6 +694,7 @@ class IO
     end
   end
 
+  # rb_io_get_io: a stream, or the one that the object's `to_io` returns.
   def self.select_stream(entry)
     Primitive.attr! :hidden
     return entry if entry.is_a?(IO)
@@ -1050,6 +1050,9 @@ class IO
     @nonblock = false
     # FMODE_TTY: a terminal writes at once, as a synchronous stream does.
     @tty = Primitive.zr_io_tty_p(fd)
+    # A pipe or a socket: a read can wait long for another process.
+    kind = rows[2] & 0o170000
+    @pipe = kind == 0o010000 || kind == 0o140000
     @lineno = 0
     clear_buffer
     @wbuf = +"".b
@@ -1191,6 +1194,7 @@ class IO
   # `dup` and `clone` open a fresh descriptor onto the same file, so a
   # close or a reopen of one leaves the other where it was.
   def initialize_copy(other)
+    other = IO.send(:select_stream, other)
     @fd = fd = cloexec_dup(other.fileno)
     @born = BIRTHS[0] += 1
     # rb_io_init_copy: a duplex handle's write end is copied too.
@@ -1331,12 +1335,12 @@ class IO
   # The mode and the conversions of a stream, which a reopen copies.
   def mode_state
     Primitive.attr! :hidden
-    [@mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom]
+    [@mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom, @pipe]
   end
 
   def adopt_mode(state)
     Primitive.attr! :hidden
-    @mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom = state
+    @mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom, @pipe = state
     @bom_written = false
   end
 
@@ -1499,7 +1503,7 @@ class IO
   def close_read
     # rb_io_close_read: a closed stream has nothing left to close.
     return nil if closed?
-    raise IOError, +"closing non-duplex IO for reading" if @mode.start_with?("w", "a") && !@mode.include?("+")
+    raise IOError, +"closing non-duplex IO for reading" if @writable && !@twin && !@pid
     return close unless @twin
 
     # A duplex handle's write end takes the stream's place, with the
@@ -2203,7 +2207,7 @@ class IO
     exception = exception_flag(exception)
     check_writable
     set_nonblock(true) unless nonblock_flag?
-    text = buf.is_a?(String) ? buf : buf.to_s
+    text = Primitive.zr_obj_as_string(buf)
     if would_block?(WRITABLE)
       return :wait_writable unless exception
 
@@ -2222,9 +2226,13 @@ class IO
 
   # rb_io_putc: a String's first character, or the byte NUM2CHR makes of
   # anything else.
-  def putc(c)
-    write(c.is_a?(String) ? c[0, 1] : (IO.send(:c_int, c) & 0xff).chr)
-    c
+  def putc(c) = IO.put_char(self, c)
+
+  # rb_io_putc: `char` written to any stream, through its `write`.
+  def self.put_char(out, char)
+    Primitive.attr! :hidden
+    out.write(char.is_a?(String) ? char[0, 1] : (IO.send(:c_int, char) & 0xff).chr)
+    char
   end
 
   # The byte that setup_narg writes after a buffer, which the result must
@@ -2630,7 +2638,10 @@ class IO
   # A system call on a descriptor that is not ready would stop every
   # green thread. So a task that shares the process with others yields
   # to the scheduler until the descriptor is ready. A single task waits
-  # in the system call itself, or in poll(2) when the descriptor cannot wait.
+  # in the system call itself, or in poll(2) when the descriptor cannot
+  # wait. It also polls before it reads a pipe or a socket, since a signal
+  # that comes right before read(2) would not end that call
+  # (Thread#wait_fds).
   def park_until(event, fd = @fd)
     Primitive.attr! :hidden
     # rb_io_wait: a non-blocking fiber hands a descriptor that is not
@@ -2641,8 +2652,9 @@ class IO
       return IO.send(:blocking_operation, self) { scheduler.io_wait(self, event, @timeout) }
     end
     return wait_timeout(event, fd) if @timeout
-    return unless @nonblock || (Primitive.zr_threaded && !Thread.send(:alone?))
-
+    unless @nonblock || (Primitive.zr_threaded && !Thread.send(:alone?))
+      return if !@pipe || event != READABLE || Primitive.zr_io_wait(fd, event, 0) != 0
+    end
     Thread.current.send(:wait_io, fd, event, tty_read_deadline(event, fd))
   end
 
@@ -3121,7 +3133,7 @@ class IO
     raise IOError, +"not opened for writing" unless @writable
 
     # A write takes the stream's write lock, which is a blocking point.
-    Thread.send(:blocking_point)
+    Thread.send(:blocking_point) if Primitive.zr_threaded
     unread
   end
 
@@ -3833,9 +3845,9 @@ module Kernel
   # rb_f_gets: a call of ARGF's own gets, which a program may redefine.
   def gets(*args, **options) = ARGF.__send__(:gets, *args, **options)
 
-  def readline(*args, **options) = ARGF.readline(*args, **options)
+  def readline(*args, **options) = ARGF.__send__(:readline, *args, **options)
 
-  def readlines(*args, **options) = ARGF.readlines(*args, **options)
+  def readlines(*args, **options) = ARGF.__send__(:readlines, *args, **options)
 
   # rb_f_open: an object that responds to `to_open` opens itself, and
   # the block's stream closes after the block. Any other object is a
@@ -3903,7 +3915,10 @@ class SystemCallError
     # `rb_const_get`, which reaches Object too: on SystemCallError
     # itself the name finds the top-level Errno module, and a module
     # equals no errno, so a duck never matches the bare class.
-    const_defined?(:Errno) && other.errno == const_get(:Errno)
+    # The number that the error holds, else what the duck answers.
+    number = other.errno if other.is_a?(SystemCallError)
+    number = other.send(:errno) if number.nil?
+    const_defined?(:Errno) && number == const_get(:Errno)
   end
 end
 

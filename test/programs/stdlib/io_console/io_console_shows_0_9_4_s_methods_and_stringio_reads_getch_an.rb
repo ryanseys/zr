@@ -16,3 +16,15 @@ s = StringIO.new("ab")
 p s.getch, (s.getch(1) rescue $!)
 s = StringIO.new("x")
 p s.getpass, s.getpass, (s.getpass(1) rescue $!), (s.getpass("a\0") rescue $!), (s.getpass(1, 2) rescue $!)
+# They send getc, gets, write and flush, so a program's own methods answer.
+class Own
+  include StringIO.ancestors.find { |m| m.name == "IO::generic_readable" }
+  def gets(*args) = (p [:gets, args]; +"pw\n")
+  def getc(*args) = (p [:getc, args]; "c")
+  def write(*args) = p([:write, args])
+end
+p Own.new.getpass("P: "), Own.new.getch
+class Own
+  def flush = p(:flush)
+end
+p Own.new.getpass

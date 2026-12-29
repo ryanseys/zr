@@ -28,6 +28,80 @@ module Zr::Kern
     Buf[b].capa = BufTail.size
   end
 
+  # The buffers that grew into malloc'd bytes, in rows of three words: the
+  # Buf, its bytes and their size. A copy of a stack has a Buf, but not
+  # these bytes (zr_cont_bufs_save). A Buf that an error left behind keeps
+  # its row until another one grows at its address, or its stack ends.
+  #: () -> ptr
+  def zr_grown_bufs
+    Machine.static(:grown_bufs, WeakList.size)
+  end
+
+  # The words of the row at the index `i` of the list.
+  #: (word) -> ptr
+  def zr_grown_row_at(i)
+    WeakList[zr_grown_bufs()].ptr + (i * 8)
+  end
+
+  # The index of the last row of `b`, or a negative number.
+  #: (ptr) -> word
+  def zr_grown_row(b)
+    i = WeakList[zr_grown_bufs()].len - 3
+    while i >= 0 && Machine.load64(zr_grown_row_at(i), 0) != Machine.word(b)
+      i -= 3
+    end
+    i
+  end
+
+  # `b` has now the `capa` bytes at `p`, from malloc.
+  #: (ptr, ptr, word) -> void
+  def zr_buf_grown(b, p, capa)
+    Buf[b].ptr = p
+    Buf[b].capa = capa
+    i = zr_grown_row(b)
+    if i < 0
+      l = zr_grown_bufs()
+      zr_weak_list_push(l, Machine.value(Machine.word(b)))
+      zr_weak_list_push(l, Machine.value(Machine.word(p)))
+      zr_weak_list_push(l, Machine.value(capa))
+    else
+      Machine.store64(zr_grown_row_at(i), 8, Machine.word(p))
+      Machine.store64(zr_grown_row_at(i), 16, capa)
+    end
+  end
+
+  # `b` no longer has the bytes that it grew into.
+  #: (ptr) -> void
+  def zr_buf_left(b)
+    i = zr_grown_row(b)
+    if i >= 0
+      zr_grown_row_delete(i)
+    end
+  end
+
+  #: (word) -> void
+  def zr_grown_row_delete(i)
+    l = zr_grown_bufs()
+    zr_memmove(zr_grown_row_at(i), zr_grown_row_at(i + 3), (WeakList[l].len - i - 3) * 8)
+    WeakList[l].len = WeakList[l].len - 3
+  end
+
+  # Frees the bytes of each Buf on the stack from `low` to `high`, whose
+  # frames do not run again.
+  #: (word, word) -> void
+  def zr_grown_bufs_drop(low, high)
+    i = WeakList[zr_grown_bufs()].len - 3
+    while i >= 0
+      row = zr_grown_row_at(i)
+      b = Machine.load64(row, 0)
+      if b >= low && b < high
+        zr_sized_xfree(Machine.ptr(Machine.load64(row, 8)), Machine.load64(row, 16))
+        zr_grown_row_delete(i)
+      end
+      i -= 3
+    end
+  end
+
   # Whether the bytes are still in the buffer's own tail.
   #: (ptr) -> bool
   def zr_buf_inline_p(b)
@@ -39,6 +113,7 @@ module Zr::Kern
   def zr_buf_free(b)
     if !zr_buf_inline_p(b)
       zr_sized_xfree(Buf[b].ptr, Buf[b].capa)
+      zr_buf_left(b)
     end
     Buf[b].ptr = 0
     Buf[b].len = 0
@@ -58,8 +133,7 @@ module Zr::Kern
       if !zr_buf_inline_p(b)
         zr_sized_xfree(Buf[b].ptr, Buf[b].capa)
       end
-      Buf[b].ptr = p
-      Buf[b].capa = capa
+      zr_buf_grown(b, p, capa)
     end
   end
 
@@ -131,6 +205,7 @@ module Zr::Kern
       RString[s].ptr = Buf[b].ptr
       RString[s].capa = Buf[b].capa - 1
       zr_own(s)
+      zr_buf_left(b)
       Buf[b].ptr = 0
       Buf[b].len = 0
       Buf[b].capa = 0

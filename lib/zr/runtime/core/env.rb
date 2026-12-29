@@ -186,8 +186,7 @@ class << ENV
 
   # A value that is not a String names nothing, which is not an error.
   def rassoc(value)
-    value = value.to_str if !value.is_a?(String) && value.respond_to?(:to_str)
-    return nil unless value.is_a?(String)
+    value = String.try_convert(value) or return nil
 
     # The name is a new String, not the frozen one that ENV hands out.
     pair = to_h.find { |_, held| held == value }
@@ -258,8 +257,7 @@ class << ENV
   # A value that is not String-like matches nothing: nil, as env_has_value
   # returns.
   def value?(value)
-    value = value.to_str if !value.is_a?(String) && value.respond_to?(:to_str)
-    return nil unless value.is_a?(String)
+    value = String.try_convert(value) or return nil
 
     values.include?(value)
   end
@@ -352,11 +350,7 @@ class << ENV
   def external(text) = Dir.send(:external_name, text, Encoding.find("locale")).freeze
 
   def variable_name(value, role = +"name")
-    unless value.is_a?(String)
-      raise TypeError, no_implicit_conversion(value, "String") unless value.respond_to?(:to_str)
-
-      value = value.to_str
-    end
+    value = Primitive.zr_str_operand(value)
     unless value.encoding.ascii_compatible?
       raise ArgumentError, "bad environment variable #{role}: ASCII incompatible encoding: #{value.encoding}"
     end

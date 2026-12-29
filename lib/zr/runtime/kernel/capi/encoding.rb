@@ -46,7 +46,7 @@ module Zr::Kern
     end
     enc = zr_capi_encoding_struct(index)
     Libc.memset(enc, Machine.i32(0), RbEncoding.size)
-    name = zr_c_result(zr_send(zr_capi_encoding_object(index), Machine.id(:name), 0, Machine.ptr(0)))
+    name = zr_c_result(zr_core_send(zr_capi_encoding_object(index), Machine.id(:name), 0, Machine.ptr(0)))
     copy = zr_xmalloc(RString[name].len + 1)
     zr_memcpy(copy, RString[name].ptr, RString[name].len + 1)
     RbEncoding[enc].name = copy
@@ -88,7 +88,7 @@ module Zr::Kern
   def zr_capi_encoding_object(index)
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(zr_fix(index)))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:at), 1, arg))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:at), 1, arg))
   end
 
   # The fewest bytes of a character in the encoding `index`.
@@ -118,25 +118,28 @@ module Zr::Kern
     zr_enc_utf8_like_p(index) ? 4 : 1
   end
 
-  # The encoding index of `obj`: a String's or a Symbol's own, else what
-  # its `encoding` gives, else -1 for an object with none.
+  # rb_enc_get_index: the encoding index of a String, a Symbol, a Regexp
+  # or an Encoding, or of the internal or else the external encoding of an
+  # IO; -1 for any other object.
   #: (value) -> word
   def zr_capi_obj_enc_index(obj)
-    if zr_special_p(obj) && !zr_symbol_p(obj)
-      return 0 - 1
-    end
-    if zr_cell_p(obj, T_STRING)
+    type = zr_capi_builtin_type(obj)
+    if type == T_STRING
       return zr_str_encoding_index(obj)
     end
-    # An Encoding is its own encoding, as rb_enc_get_index reads one.
-    if !zr_special_p(obj) && zr_is_a(obj, zr_core_class(Machine.id(:Encoding)))
-      return zr_fix2long(zr_c_result(zr_send(obj, Machine.id(:index), 0, Machine.ptr(0))))
+    enc = obj
+    if type == T_SYMBOL || type == T_REGEXP
+      enc = zr_c_result(zr_core_send(obj, Machine.id(:encoding), 0, Machine.ptr(0)))
+    elsif type == T_FILE
+      enc = zr_c_result(zr_send(obj, Machine.id(:internal_encoding), 0, Machine.ptr(0)))
+      if enc == QNIL
+        enc = zr_c_result(zr_send(obj, Machine.id(:external_encoding), 0, Machine.ptr(0)))
+      end
     end
-    if zr_c_result(zr_check_funcall(obj, Machine.id(:encoding))) == QTRUE
-      enc = zr_c_result(zr_send(obj, Machine.id(:encoding), 0, Machine.ptr(0)))
-      return zr_fix2long(zr_c_result(zr_send(enc, Machine.id(:index), 0, Machine.ptr(0))))
+    if zr_special_p(enc) || !zr_is_a(enc, zr_core_class(Machine.id(:Encoding)))
+      return 0 - 1
     end
-    0 - 1
+    zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0))))
   end
 
   #: () -> ptr
@@ -187,10 +190,13 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     i = Machine.sword(index)
-    if i < 0 || i >= CAPI_ENCODINGS || zr_c_result(zr_capi_encoding_object(i)) == QNIL
-      return Machine.ptr(0)
-    end
-    zr_capi_encoding(i)
+    zr_capi_enc_index_p(i) ? zr_capi_encoding(i) : Machine.ptr(0)
+  end
+
+  # Whether `index` is the index of an encoding.
+  #: (word) -> bool
+  def zr_capi_enc_index_p(index)
+    index >= 0 && index < CAPI_ENCODINGS && zr_capi_encoding_object(index) != QNIL
   end
 
   #: (ptr) -> i32
@@ -229,8 +235,8 @@ module Zr::Kern
   def zr_capi_to_enc_index(obj)
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(obj))
-    enc = zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg))
-    zr_fix2long(zr_c_result(zr_send(enc, Machine.id(:index), 0, Machine.ptr(0))))
+    enc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg))
+    zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0))))
   end
 
   # rb_define_dummy_encoding: a new dummy encoding named `name`, and its
@@ -241,7 +247,7 @@ module Zr::Kern
     zr_c_entered()
     arg = Machine.roots(1)
     Machine.store64(arg, 0, Machine.word(zr_str_new(name, zr_cstr_len(name))))
-    Machine.i32(zr_fix2long(zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:c_define_dummy), 1, arg))))
+    Machine.i32(zr_fix2long(zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:c_define_dummy), 1, arg))))
   end
 
   # rb_enc_find_index: the index of the encoding named `name`, or -1.
@@ -256,12 +262,12 @@ module Zr::Kern
   def zr_capi_find_index(name)
     arg = Machine.roots(1)
     Machine.store64(arg, 0, Machine.word(zr_str_new(name, zr_cstr_len(name))))
-    enc = zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg)
+    enc = zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg)
     if enc == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
       return 0 - 1
     end
-    zr_fix2long(zr_c_result(zr_send(enc, Machine.id(:index), 0, Machine.ptr(0))))
+    zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0))))
   end
 
   # rb_enc_get_index: the encoding index of a String, a Symbol, or an
@@ -315,6 +321,13 @@ module Zr::Kern
     if zr_frozen_p(obj)
       zr_c_result(zr_frozen_error(obj))
     end
+    if !zr_capi_enc_index_p(index)
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      zr_buf_push(b, Machine.bytes("encoding index out of bound: "), 29)
+      zr_buf_long(b, index)
+      zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:EncodingError)), b))
+    end
     zr_str_set_index(obj, index)
   end
 
@@ -336,11 +349,11 @@ module Zr::Kern
 
   #: (word) -> ptr
   def zr_capi_default_encoding(which)
-    enc = zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), which, 0, Machine.ptr(0)))
+    enc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), which, 0, Machine.ptr(0)))
     if enc == QNIL
       return Machine.ptr(0)
     end
-    zr_capi_encoding(zr_fix2long(zr_c_result(zr_send(enc, Machine.id(:index), 0, Machine.ptr(0)))))
+    zr_capi_encoding(zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0)))))
   end
 
   # rb_enc_default_external and rb_enc_default_internal: the Encodings.
@@ -348,14 +361,14 @@ module Zr::Kern
   def rb_enc_default_external
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_external), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_external), 0, Machine.ptr(0)))
   end
 
   #: () -> value
   def rb_enc_default_internal
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_internal), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_internal), 0, Machine.ptr(0)))
   end
 
   # rb_enc_str_new: a String of `len` bytes at `bytes` in `enc`.
@@ -412,7 +425,7 @@ module Zr::Kern
   def rb_enc_dummy_p(enc)
     Machine.gates_enter
     zr_c_entered()
-    dummy = zr_c_result(zr_send(zr_capi_encoding_object(zr_capi_enc_index(enc)), Machine.id(:dummy?), 0, Machine.ptr(0)))
+    dummy = zr_c_result(zr_core_send(zr_capi_encoding_object(zr_capi_enc_index(enc)), Machine.id(:dummy?), 0, Machine.ptr(0)))
     Machine.i32(dummy == QTRUE ? 1 : 0)
   end
 
@@ -433,11 +446,11 @@ module Zr::Kern
     args = Machine.roots(2)
     Machine.store64(args, 0, Machine.word(a))
     Machine.store64(args, 8, Machine.word(b))
-    enc = zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:compatible?), 2, args))
+    enc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:compatible?), 2, args))
     if enc == QNIL
       Machine.store64(args, 0, Machine.word(zr_capi_encoding_object(zr_capi_obj_enc_index(a))))
       Machine.store64(args, 8, Machine.word(zr_capi_encoding_object(zr_capi_obj_enc_index(b))))
-      zr_c_result(zr_send(zr_str_new(Machine.bytes(""), 0), Machine.id(:buf_incompatible), 2, args))
+      zr_c_result(zr_core_send(zr_str_new(Machine.bytes(""), 0), Machine.id(:buf_incompatible), 2, args))
     end
     zr_capi_encoding(zr_capi_to_enc_index(enc))
   end
@@ -472,11 +485,11 @@ module Zr::Kern
   def rb_find_encoding(enc)
     Machine.gates_enter
     zr_c_entered()
-    found = zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, zr_capi_one(enc))
+    found = zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, zr_capi_one(enc))
     if found == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
       return Machine.ptr(0)
     end
-    zr_capi_encoding(zr_fix2long(zr_c_result(zr_send(found, Machine.id(:index), 0, Machine.ptr(0)))))
+    zr_capi_encoding(zr_fix2long(zr_c_result(zr_core_send(found, Machine.id(:index), 0, Machine.ptr(0)))))
   end
 end

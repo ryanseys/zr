@@ -218,6 +218,11 @@ module Zr::Kern
     e = zr_find_method_at(zr_origin(klass), mid)
     if e != 0
       MEntry[e].body = fn
+      # An extension's method is the program's, not one of the core's
+      # (rb_method_basic_definition_p).
+      if zr_program_started_p()
+        MEntry[e].core = 0
+      end
     end
     zr_capi_define_unsafe(meta)
   end
@@ -279,7 +284,7 @@ module Zr::Kern
   def rb_mod_descendants(mod)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(mod, Machine.id(:descendants), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(mod, Machine.id(:descendants), 0, Machine.ptr(0)))
   end
 
   # rb_define_class_id: a new anonymous class under `super_` (Object for
@@ -297,7 +302,7 @@ module Zr::Kern
   def rb_define_module_id(mid)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_global(G_MODULE), Machine.id(:new), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_global(G_MODULE), Machine.id(:new), 0, Machine.ptr(0)))
   end
 
   # rb_path2class: the class or module that the path `A::B` names from
@@ -412,7 +417,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(zr_sym(zr_capi_mid(mid))))
     Machine.store64(args, 8, Machine.word(zr_bool(inherit)))
-    Machine.i32(zr_c_result(zr_send(klass, Machine.id(:const_defined?), 2, args)) == QTRUE ? QTRUE : 0)
+    Machine.i32(zr_c_result(zr_core_send(klass, Machine.id(:const_defined?), 2, args)) == QTRUE ? QTRUE : 0)
   end
 
   # rb_class_superclass, rb_mod_name and rb_mod_ancestors: `superclass`,
@@ -421,21 +426,21 @@ module Zr::Kern
   def rb_class_superclass(klass)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(klass, Machine.id(:superclass), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(klass, Machine.id(:superclass), 0, Machine.ptr(0)))
   end
 
   #: (value) -> value
   def rb_mod_name(mod)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(mod, Machine.id(:name), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(mod, Machine.id(:name), 0, Machine.ptr(0)))
   end
 
   #: (value) -> value
   def rb_mod_ancestors(mod)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(mod, Machine.id(:ancestors), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(mod, Machine.id(:ancestors), 0, Machine.ptr(0)))
   end
 
   # rb_define_method_id: rb_define_method of the method named by `id`.
@@ -450,7 +455,7 @@ module Zr::Kern
   # The name of the C ID `id`, as a String that ends with a NUL.
   #: (word) -> value
   def zr_capi_id_name(id)
-    zr_c_result(zr_send(zr_sym(zr_capi_mid(id)), Machine.id(:name), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_sym(zr_capi_mid(id)), Machine.id(:name), 0, Machine.ptr(0)))
   end
 
   # rb_cvar_set: the class variable `id` of `klass`.
@@ -461,7 +466,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(zr_sym(zr_capi_mid(id))))
     Machine.store64(args, 8, Machine.word(v))
-    zr_c_result(zr_send(klass, Machine.id(:class_variable_set), 2, args))
+    zr_c_result(zr_core_send(klass, Machine.id(:class_variable_set), 2, args))
   end
 
   # rb_mod_include_p: Module#include?.
@@ -478,7 +483,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     method = zr_capi_call1(mod, Machine.id(:instance_method), zr_sym(zr_capi_mid(id)))
-    Machine.i32(zr_fix2long(zr_c_result(zr_send(method, Machine.id(:arity), 0, Machine.ptr(0)))))
+    Machine.i32(zr_fix2long(zr_c_result(zr_core_send(method, Machine.id(:arity), 0, Machine.ptr(0)))))
   end
 
   # rb_module_new and rb_class_new: an anonymous Module, and an anonymous
@@ -487,7 +492,7 @@ module Zr::Kern
   def rb_module_new
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_global(G_MODULE), Machine.id(:new), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_global(G_MODULE), Machine.id(:new), 0, Machine.ptr(0)))
   end
 
   #: (value) -> value
@@ -521,6 +526,7 @@ module Zr::Kern
   def rb_mod_module_eval(argc, argv, mod)
     Machine.gates_enter
     zr_c_entered()
+    # Eval support's module_eval, which takes a String, replaces the core's.
     zr_c_result(zr_send_blk(mod, Machine.id(:module_eval), Machine.sword(argc), argv, zr_capi_block()))
   end
 
@@ -529,7 +535,7 @@ module Zr::Kern
   def rb_class_instance_methods(argc, argv, mod)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(mod, Machine.id(:instance_methods), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(mod, Machine.id(:instance_methods), Machine.sword(argc), argv))
   end
 
   # rb_cv_get: the class variable of the C name `name` (`"@@count"`).

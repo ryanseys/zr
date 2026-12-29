@@ -1,3 +1,6 @@
+[:check, :getpty, :open, :spawn]
+[]
+false
 [:open, true, true]
 [:spawn, true, true, true]
 [:block, true, true]

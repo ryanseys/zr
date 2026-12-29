@@ -62,6 +62,7 @@ class Struct
     # letters (any character past ASCII is one), digits and underscores,
     # not starting with a digit.
     def plain_member?(name)
+      Primitive.attr! :hidden
       text = name.is_a?(Symbol) ? name.own_text : name.to_s
       return false if text.empty? || text.getbyte(0) >= 48 && text.getbyte(0) <= 57
 
@@ -75,19 +76,17 @@ class Struct
     # The first argument when it is not a member nor nil: a String that
     # is the name of a constant under Struct.
     def class_name(arg)
+      Primitive.attr! :hidden
       arg = Primitive.zr_str_operand(arg)
-      raise NameError, "identifier #{arg} needs to be constant" unless arg.getbyte(0).between?(65, 90)
+      raise NameError.new("identifier #{arg} needs to be constant", arg, receiver: self) unless Module.send(:const_name?, arg)
 
       arg
     end
 
-    # rb_to_symbol: a Symbol, a String, or the String that to_str gives.
     # rb_is_attrset_sym: a setter's name (`x=`) is no member.
     def member_name(m)
-      unless m.is_a?(Symbol)
-        text = String.try_convert(m) or raise TypeError, "#{m.inspect} is not a symbol nor a string"
-        m = text.to_sym
-      end
+      Primitive.attr! :hidden
+      m = Symbol.named(m)
       text = m.name
       raise ArgumentError, "invalid struct member: #{m}" if text.end_with?("=") && plain_member?(text.delete_suffix("="))
 
@@ -252,7 +251,7 @@ class Struct
   end
 
   def deconstruct_keys(keys)
-    return to_h if keys.nil?
+    return member_names.zip(Primitive.zr_struct_values(self)).to_h if keys.nil?
     raise TypeError, "wrong argument type #{keys.class} (expected Array or nil)" unless keys.is_a?(Array)
     return {} if keys.size > Primitive.zr_struct_size_m(self)
 
@@ -333,8 +332,9 @@ class Struct
   def self.inspect_members(struct, names)
     Primitive.attr! :hidden
     pairs = []
-    names.each do |name|
-      value = Primitive.zr_struct_get_m(struct, pairs.size)
+    names.each_index do |i|
+      name = names[i]
+      value = Primitive.zr_struct_get_m(struct, i)
       pairs << "#{plain_member?(name) ? name.own_text : name.inspect}=#{value.inspect}"
     end
     pairs.empty? ? "" : " #{pairs.join(', ')}"

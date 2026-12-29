@@ -58,7 +58,7 @@ module Zr::Kern
     if enc == 0 || zr_bytes_ascii_only_p(name, len)
       return zr_capi_id(zr_intern(name, len))
     end
-    zr_capi_id(zr_sym2id(zr_c_result(zr_send(zr_capi_str(name, len, zr_capi_enc_index(enc)), Machine.id(:to_sym), 0, Machine.ptr(0)))))
+    zr_capi_id(zr_sym2id(zr_c_result(zr_core_send(zr_capi_str(name, len, zr_capi_enc_index(enc)), Machine.id(:to_sym), 0, Machine.ptr(0)))))
   end
 
   # rb_id2name: the name of an ID as a C string, which stays valid for
@@ -99,7 +99,7 @@ module Zr::Kern
   def rb_id2str(mid)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_sym(zr_capi_mid(mid)), Machine.id(:name), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_sym(zr_capi_mid(mid)), Machine.id(:name), 0, Machine.ptr(0)))
   end
 
   # rb_check_symbol_cstr: the Symbol of the `len` bytes at `name` in
@@ -157,7 +157,7 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes(" is not a symbol nor a string"), 29)
       zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
     end
-    zr_capi_id(zr_sym2id(zr_c_result(zr_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))))
+    zr_capi_id(zr_sym2id(zr_c_result(zr_core_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))))
   end
 
   # rb_intern_str: the ID of the String `str`.
@@ -165,7 +165,7 @@ module Zr::Kern
   def rb_intern_str(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_id(zr_sym2id(zr_c_result(zr_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))))
+    zr_capi_id(zr_sym2id(zr_c_result(zr_core_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))))
   end
 
   # rb_to_symbol: `name` as a Symbol: a Symbol itself, or the Symbol of a
@@ -185,7 +185,7 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes(" is not a symbol nor a string"), 29)
       zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
     end
-    zr_c_result(zr_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))
   end
 
   # rb_is_const_id: whether `id` names a constant (its first letter is a
@@ -194,7 +194,7 @@ module Zr::Kern
   def rb_is_const_id(id)
     Machine.gates_enter
     zr_c_entered()
-    name = zr_c_result(zr_send(zr_sym(zr_capi_mid(id)), Machine.id(:name), 0, Machine.ptr(0)))
+    name = zr_c_result(zr_core_send(zr_sym(zr_capi_mid(id)), Machine.id(:name), 0, Machine.ptr(0)))
     first = RString[name].len > 0 ? Machine.u8(Machine.load8(RString[name].ptr, 0)) : 0
     first >= 65 && first <= 90 ? Machine.i32(1) : Machine.i32(0)
   end

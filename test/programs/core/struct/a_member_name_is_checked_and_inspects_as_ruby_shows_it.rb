@@ -18,3 +18,10 @@ Struct.new("R\u{e9}sum\u{e9}", :"r\u{e9}sum\u{e9}")
 $VERBOSE = nil
 Struct.new("R\u{e9}sum\u{e9}", :"r\u{e9}sum\u{e9}")
 t(:ops) { Struct.new(:a?, :b!).members }
+
+# The name of the class is a constant's name, all of it.
+["", "lower", "Two words", "A?", "Équipe"].each do |name|
+  p Struct.new(name, :a)
+rescue NameError => e
+  p e, e.name, e.receiver
+end

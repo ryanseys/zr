@@ -59,11 +59,11 @@ module Zr
 
       # Whether a def keeps its matches in its own `$~`, so the program's
       # `$~` is left alone, as a C function's matches leave it: one marked
-      # `Primitive.attr! :own_backref`, or one with a regexp literal that
-      # neither sets nor reads the caller's `$~` or `$_` itself (those are
-      # the methods that ruby defines to set them). An extension's def
-      # also owns them when it matches by a call (Date's parsers match
-      # with Regexps that constants hold).
+      # `Primitive.attr! :own_backref`, or one with a regexp literal or a
+      # part of `$~` (`$1`) that neither sets nor reads the caller's `$~` or
+      # `$_` itself (those are the methods that ruby defines to set them).
+      # An extension's def also owns them when it matches by a call (Date's
+      # parsers match with Regexps that constants hold).
       #: (node? body, extension: bool) -> bool
       def self.owns_backref?(body, extension:)
         return true if attributes(body).include?(:own_backref)
@@ -77,8 +77,7 @@ module Zr
       def self.matches(node, extension)
         found = nil #: Symbol?
         case node
-        when RegexpLit then found = :own
-        when BackRef then return :caller
+        when RegexpLit, BackRef then found = :own
         when GvarRead then return :caller if %i[$~ $_].include?(node.name)
         when Send
           return :caller if node.recv.is_a?(ConstRead) && node.recv.name == :Primitive && BACKREF_PRIMITIVES.include?(node.name)

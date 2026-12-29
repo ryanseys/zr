@@ -272,7 +272,7 @@ module Zr::Kern
     end
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(v))
-    zr_send(b, Machine.id(:__shadow__), 1, slot)
+    zr_core_send(b, Machine.id(:__shadow__), 1, slot)
   end
 
   # A shadow returns the name of the shared class that it is in place of.
@@ -282,9 +282,9 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
-  # The globals table key for a name symbol, after alias resolution.
+  # The key of the runtime's global `name` in a box's table.
   #: (value) -> value
   def zr_box_gvar_key(name)
-    zr_fix(zr_gvar_resolve(zr_sym2id(name)))
+    zr_fix(zr_sym2id(name))
   end
 end

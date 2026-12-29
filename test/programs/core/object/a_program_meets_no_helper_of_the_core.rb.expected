@@ -1,0 +1,45 @@
+[[:wrong_arity, [1]], [:conversion_name, [2]], [:enumerable_size, []], [:cycle_size, [1, 2]], [:implicit_float, [3]], [:quoted_pattern, ["x"]]]
+[:wrong_arity, [2]]
+[:wrong_arity, [3]]
+[[:missing, :quoted_pattern], [:missing, :copied], [:missing, :characters], [:missing, :byteslice_of], [:missing, :shrunk]]
+[[:missing, :member_names], [:missing, :member_index], [:missing, :to_h_pairs]]
+undefined method 'conversion_name' for an instance of Plain
+undefined method 'conversion_name' for an instance of Plain
+undefined method 'conversion_name' for class 'Plain'
+undefined local variable or method 'conversion_name' for an instance of Plain
+super: no superclass method 'wrong_arity' for an instance of Plain
+undefined method 'quoted_pattern' for an instance of String
+false
+false
+false
+nil
+nil
+undefined method 'conversion_name' for class 'Plain'
+undefined method 'conversion_name' for class 'Plain'
+undefined method 'implicit_float' for class 'Plain'
+undefined method 'conversion_name' for class 'Plain'
+method 'conversion_name' not defined in Object
+undefined method 'open_flags' for class File
+undefined method 'lent' for class IO::Buffer
+undefined method 'long_bytes' for module Marshal
+undefined method 'snapshot' for class MatchData
+undefined method 'spawn_command' for module Process
+undefined method 'compile_source' for class Regexp
+undefined method 'member_name' for class Struct
+undefined method 'deadlock' for class Thread
+undefined method 'flag' for class TracePoint
+["# zr writes in Ruby what CRuby writes in C, so its core classes have helper\n"]
+[1, 2, 3]
+"b\n"
+Kernel
+Kernel
+true
+false
+true
+Class
+0
+"size=0"
+Thread::Queue
+BasicObject
+pid 0 exit 0
+undefined method 'new' for class Process::Status

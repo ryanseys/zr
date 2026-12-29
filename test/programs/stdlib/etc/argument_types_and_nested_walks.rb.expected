@@ -9,3 +9,6 @@ true
 #<RuntimeError: parallel group iteration>
 #<RuntimeError: parallel passwd iteration>
 1
+#<TypeError: can't convert Object into String (Object#to_str gives Integer)>
+#<TypeError: can't convert Object into String (Object#to_str gives Integer)>
+#<ArgumentError: string contains null byte>

@@ -64,3 +64,18 @@ show { IO.try_convert(Gives.new("io")) }
 show { [1].each(&Gives.new(1)) }
 show { "#{Gives.new(1)}" == "1" ? nil : puts("to_s fell back") }
 show { File.utime(nil, Gives.new(1), __FILE__) }
+
+# The core methods that hand what a conversion gave to the kernel check it
+# first.
+Warning[:experimental] = false
+show { [1, 2][0, 1] = Gives.new("x") }
+show { ENV.rassoc(Gives.new(1)) }
+show { ENV.value?(Gives.new(1)) }
+show { {}.default_proc = Gives.new(1) }
+show { Module.new.set_temporary_name(Gives.new(1)) }
+show { "abc".gsub(Gives.new(1), "x") }
+show { IO::Buffer.new(8).set_value(:F32, 0, Gives.new("x")) }
+show { IO::Buffer.new(8).set_value(:U8, 0, Gives.new("x")) }
+show { Queue.new.pop(timeout: Gives.new("x")) }
+show { Thread.current.backtrace(Gives.new("x")) }
+show { caller(0, Gives.new("x")) }

@@ -69,6 +69,7 @@ module Marshal
 
   # Whether CRuby keeps the objects of `klass` as T_DATA.
   def self.data_kind?(klass)
+    Primitive.attr! :hidden
     klass.ancestors.any? do |kind|
       Primitive.zr_hidden_get(kind, :__data_kind__) || Primitive.zr_table_member_p(DATA_KINDS, MODULE_NAME.bind_call(kind))
     end
@@ -99,6 +100,7 @@ module Marshal
   # and the bytes of the number, least significant first. A `_dump` that
   # writes a count of its own uses the same spelling.
   def self.long_bytes(n)
+    Primitive.attr! :hidden
     return 0.chr if n == 0
     return (n + 5).chr if n > 0 && n < 123
     return ((n - 5) & 0xff).chr if n < 0 && n > -124
@@ -116,6 +118,7 @@ module Marshal
 
   # The same, read back: the number and the bytes after it.
   def self.read_long_bytes(text)
+    Primitive.attr! :hidden
     head = text.getbyte(0) or return [0, text]
 
     head -= 256 if head > 127
@@ -135,9 +138,13 @@ module Marshal
   # What a `_dump` payload contains next to its bytes: the names that the
   # C API sets on the payload itself, with no `@` in front, which only the
   # `_load` of that class reads. Time writes its zone and offset this way.
-  def self.extras_of(text) = Primitive.zr_hidden_get(text, :__extras__) || []
+  def self.extras_of(text)
+    Primitive.attr! :hidden
+    Primitive.zr_hidden_get(text, :__extras__) || []
+  end
 
   def self.extra_set(text, name, value)
+    Primitive.attr! :hidden
     Primitive.zr_hidden_set(text, :__extras__, extras_of(text) + [[name, value]])
     value
   end
@@ -156,15 +163,25 @@ module Marshal
       @count = 0
       # The objects whose `_dump` is still being written.
       @dumping = {}.compare_by_identity
+      @ended = false
     end
 
     def run(obj)
       @out << MAJOR_VERSION.chr << MINOR_VERSION.chr
       write(obj, @limit)
+      @ended = true
       @out
     end
 
     private
+
+    # What the program's method `name` returned. A continuation that
+    # brings it back after the dump ended raises (check_dump_arg).
+    def dumped(value, name)
+      raise RuntimeError, "Marshal.dump reentered at #{name}" if @ended
+
+      value
+    end
 
     def write(obj, limit)
       raise ArgumentError, "exceed depth limit" if limit == 0
@@ -206,7 +223,7 @@ module Marshal
     # w_object's T_DATA: the extended modules, `d`, the class, then what
     # `_dump_data` returns.
     def data_dump(obj, limit)
-      payload = obj.__send__(:_dump_data)
+      payload = dumped(obj.__send__(:_dump_data), "_dump_data")
       extended(obj)
       @out << "d" << symbol_bytes(class_path(Primitive.zr_real_class(obj)).to_sym)
       write(payload, limit)
@@ -262,7 +279,7 @@ module Marshal
     # bounds as they are (RANGE_EXCL), so a Range before its initialize
     # writes a nil excl, and no method that a subclass defines is called.
     def range_parts(range)
-      low, high, excl = Range.instance_method(:bounds).bind_call(range)
+      low, high, excl = range.send(:bounds)
       [[:excl, excl], [:begin, low], [:end, high]]
     end
 
@@ -368,7 +385,7 @@ module Marshal
 
     def user_marshal(obj, limit)
       remember(obj)
-      value = obj.send(:marshal_dump)
+      value = dumped(obj.send(:marshal_dump), "marshal_dump")
       # A value of the same class would dump itself again without end.
       klass = Primitive.zr_real_class(obj)
       raise RuntimeError, "#{klass}#marshal_dump returned same class instance" if Primitive.zr_real_class(value).equal?(klass)
@@ -383,7 +400,7 @@ module Marshal
       raise RuntimeError, +"can't dump recursive object using _dump()" if @dumping.key?(obj)
 
       @dumping[obj] = true
-      text = obj.send(:_dump, limit)
+      text = dumped(obj.send(:_dump, limit), "_dump")
       raise TypeError, +"_dump() must return string" unless text.is_a?(String)
       ivars = ivars_of(text) + Marshal.send(:extras_of, text)
       @out << "I" unless ivars.empty?
@@ -616,6 +633,7 @@ module Marshal
       # The class or module that each name resolved to: a tree of a
       # thousand nodes refers to its few classes a thousand times.
       @constants = {}
+      @ended = false
     end
 
     def run
@@ -625,10 +643,20 @@ module Marshal
         raise TypeError, "incompatible marshal file format (can't be read)\n\tformat version #{MAJOR_VERSION}.#{MINOR_VERSION} required; #{major}.#{minor} given"
       end
 
-      read
+      value = read
+      @ended = true
+      value
     end
 
     private
+
+    # What the program's method `name` returned. A continuation that
+    # brings it back after the load ended raises (check_load_arg).
+    def given(value, name)
+      raise RuntimeError, "Marshal.load reentered at #{name}" if @ended
+
+      value
+    end
 
     # Every value the reader leaves runs the handler and takes the freeze;
     # a tag that only wraps another one does neither, so a wrapped value
@@ -646,7 +674,7 @@ module Marshal
       if @bytes.getbyte(@pos) == LINK
         @pos += 1
         value = link
-        return @handler && @whole.key?(value) ? @handler.call(value) : value
+        return @handler && @whole.key?(value) ? given(@handler.call(value), "call") : value
       end
       leave(read_value)
     end
@@ -670,7 +698,7 @@ module Marshal
       end
       @whole[value] = true if @handler && !@partial.key?(value)
       # r_post_proc: what the proc returns takes the place of the value.
-      @handler ? @handler.call(value) : value
+      @handler ? given(@handler.call(value), "call") : value
     end
 
     # The kinds a tree dump is mostly made of come first: an object, a
@@ -785,7 +813,7 @@ module Marshal
     # `_load`, then the loader that ruby registers next to it: an
     # Encoding's `_load` returns its name, which the load turns into the encoding.
     def loaded(klass, payload)
-      built = klass.send(:_load, payload)
+      built = given(klass.send(:_load, payload), "_load")
       klass == Encoding ? Encoding.find(built) : built
     end
 
@@ -1080,19 +1108,24 @@ module Marshal
       built
     end
 
-    # A name without an `@` is one of the parts ruby keeps of its own.
+    # A name without an `@` is one of the parts ruby keeps of its own. The
+    # data can give one to an object of a class that has no such part.
     def set_part(built, name, value)
-      case name
-      when :mesg then Primitive.zr_exc_set_message(built, value)
-      when :bt then built.set_backtrace(value) unless value.nil?
-      when :errno then Primitive.zr_hidden_set(built, :__errno__, value)
-      when :status then Primitive.zr_hidden_set(built, :to_i, value) if built.is_a?(Process::Status)
-      when :pid then Primitive.zr_hidden_set(built, :pid, value) if built.is_a?(Process::Status)
-      when :bt_locations then nil
-      when :cause then cause!(built, value)
-      else
-        if SYMBOL_NAME.bind_call(name).getbyte(0) == 0x40 then built.instance_variable_set(name, value)
-        elsif built.is_a?(Exception) then built.send(:marshal_part_set, name, value)
+      if SYMBOL_NAME.bind_call(name).getbyte(0) == 0x40
+        built.instance_variable_set(name, value)
+      elsif Exception === built
+        case name
+        when :mesg then Primitive.zr_exc_set_message(built, value)
+        when :bt then built.set_backtrace(value) unless value.nil?
+        when :errno then Primitive.zr_hidden_set(built, :__errno__, value)
+        when :bt_locations then nil
+        when :cause then cause!(built, value)
+        else built.send(:marshal_part_set, name, value)
+        end
+      elsif Process::Status === built
+        case name
+        when :status then Primitive.zr_hidden_set(built, :to_i, value)
+        when :pid then Primitive.zr_hidden_set(built, :pid, value)
         end
       end
     end
@@ -1135,7 +1168,7 @@ module Marshal
       end
 
       data = read
-      built.send(:marshal_load, data)
+      given(built.send(:marshal_load, data), "marshal_load")
       data.instance_variables.each do |name|
         built.instance_variable_set(name, data.instance_variable_get(name)) unless built.instance_variable_defined?(name)
       end
@@ -1156,7 +1189,7 @@ module Marshal
       keep(built)
       raise TypeError, "class #{name} needs to have instance method '_load_data'" unless built.respond_to?(:_load_data, true)
 
-      built.__send__(:_load_data, read)
+      given(built.__send__(:_load_data, read), "_load_data")
       built
     end
 

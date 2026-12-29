@@ -762,10 +762,7 @@ class Time
       ensure
         Primitive.zr_recursive_leave(self, :<=>)
       end
-      return nil if cmp.nil?
-      return -1 if cmp > 0
-
-      return cmp < 0 ? 1 : 0
+      return cmp.nil? ? nil : -Primitive.zr_cmpint(cmp, self, other)
     end
 
     theirs = other.send(:ns)
@@ -1307,7 +1304,7 @@ class Time
     Marshal.send(:extra_set, out, :offset, utc_offset) unless utc?
     # A timezone object is written by its name, as time_mdump does.
     shown = zone
-    shown = shown.name.to_s unless shown.nil? || shown.is_a?(String)
+    shown = shown.send(:name) unless shown.nil? || shown.is_a?(String)
     Marshal.send(:extra_set, out, :zone, shown)
     out
   end

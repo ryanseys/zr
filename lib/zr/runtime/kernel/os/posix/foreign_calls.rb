@@ -94,7 +94,7 @@ module Zr::Kern
     stop = Machine.slot(8)
     Machine.store64(stop, 0, 0)
     out = Machine.slot(8)
-    if !zr_region_run(Machine.addr(:zr_ffi_foreign_wait), stop, Machine.addr(:zr_ffi_foreign_stop), stop, out)
+    if !zr_region_run(Machine.addr(:zr_ffi_foreign_wait), stop, Machine.addr(:zr_ffi_foreign_stop), stop, true, out)
       return Machine.value(QUNDEF)
     end
     call = Machine.load64(out, 0)

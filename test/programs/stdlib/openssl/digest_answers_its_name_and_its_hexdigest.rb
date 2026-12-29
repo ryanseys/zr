@@ -4,6 +4,7 @@
 require "openssl"
 
 puts "-- digest --"
+p ObjectSpace.each_object(Module).include?(Digest) # openssl requires it
 d = OpenSSL::Digest.new("SHA256")
 p d.class
 p d.name

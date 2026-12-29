@@ -227,7 +227,7 @@ module Zr::Kern
     if Machine.load64(Machine.static(:signal_pending, 8), 0) == 0
       return Machine.value(QNIL)
     end
-    zr_send(zr_core_class(Machine.id(:Signal)), Machine.id(:deliver), 0, 0)
+    zr_core_send(zr_core_class(Machine.id(:Signal)), Machine.id(:deliver), 0, 0)
   end
 
   # A blocking call failed. If a POSIX signal interrupted it, the handlers

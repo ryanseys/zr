@@ -128,7 +128,7 @@ module Zr::Kern
     argv = Machine.slot(64)
     Machine.store64(argv, 16, arg)
     RHash[h].iter = RHash[h].iter + 1
-    i = 0
+    i = zr_hash_first(h)
     while i < RHash[h].len
       e = RHash[h].entries + (i * HEntry.size)
       if HEntry[e].live != 0
@@ -192,7 +192,7 @@ module Zr::Kern
     i = 0
     while i + 1 < argc
       args = argv + (i * 8)
-      zr_c_result(zr_send(hash, Machine.id(:[]=), 2, args))
+      zr_c_result(zr_core_send(hash, Machine.id(:[]=), 2, args))
       i += 2
     end
   end

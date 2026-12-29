@@ -29,3 +29,15 @@ $\ = "!\n"
 print "with ors"
 $\ = nil
 STDOUT.puts [$\, $,].inspect
+
+# An alias takes the name from the program's code alone. ruby itself goes
+# on with its own variables.
+$own = 5
+alias $stdout $own
+alias $, $own
+alias $/ $own
+puts "still here"
+p [1, 2].join, "a\nb".lines, "a\n".chomp
+p $stdout, $,, $/
+$stdout = 6
+p $own

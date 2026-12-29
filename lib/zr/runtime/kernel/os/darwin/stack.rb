@@ -72,36 +72,4 @@ module Zr::Kern
     Libc.mprotect(stack, STACK_GUARD_BYTES, Machine.i32(0))
     stack
   end
-
-  # The timer thread for preemption (send.rb). After a second Ruby thread
-  # starts, it sets the poll word every 100 ms. Thus a thread that
-  # computes with no call into the kernel yields to the scheduler at its
-  # next back edge or method entry, as with CRuby's timer thread.
-  #: (ptr) -> ptr
-  def zr_poll_timer(arg)
-    Machine.gates_enter
-    # The thread that runs Ruby takes the signals, not the timer.
-    zr_signals_mask(true)
-    ts = Machine.slot(16)
-    Machine.store64(ts, 0, 0)
-    Machine.store64(ts, 8, 100000000)
-    while true
-      Libc.nanosleep(ts, 0)
-      zr_poll_set()
-    end
-    arg
-  end
-
-  #: () -> void
-  def zr_os_poll_start
-    started = Machine.static(:poll_started, 8)
-    if Machine.load64(started, 0) != 0
-      return
-    end
-    Machine.store64(started, 0, 1)
-    tid = Machine.slot(8)
-    if Libc.pthread_create(tid, 0, Machine.addr(:zr_poll_timer), 0) == Machine.i32(0)
-      Libc.pthread_detach(Machine.ptr(Machine.load64(tid, 0)))
-    end
-  end
 end

@@ -49,6 +49,11 @@ module Zr::Kern
     bytes <= CELL_MAX ? bytes : RArray.size
   end
 
+  # An Array of the spread stack that a continuation goes back to. The
+  # frames that it saved can have the address of the elements, so they
+  # stay as they are (zr_cont_spread_save). A bit of the Array type only.
+  FL_ARY_KEPT = 1 << 17
+
   # Makes space for `capa` elements in `a`, which has no old elements:
   # the tail of its own cell when they fit, else a malloc'd block.
   #: (value, word) -> void
@@ -166,10 +171,12 @@ module Zr::Kern
     if capa < n || capa > ARY_MAX_SIZE
       capa = n
     end
-    if gap != 0 || zr_ary_embedded_p(a)
+    if gap != 0 || (RBasic[a].flags & (FL_EMBED | FL_ARY_KEPT)) != 0
       p = zr_xmalloc(capa * 8)
       zr_memcpy(p, RArray[a].ptr, len * 8)
-      zr_ary_buf_free(a)
+      if (RBasic[a].flags & FL_ARY_KEPT) == 0
+        zr_ary_buf_free(a)
+      end
     else
       p = zr_sized_xrealloc(RArray[a].base, zr_ary_buf_bytes(a), capa * 8)
     end
@@ -409,13 +416,17 @@ module Zr::Kern
     list = Task[t].spread
     if list == QNIL
       list = zr_ary_new(4)
+      RBasic[list].flags = RBasic[list].flags | FL_CONCEALED
       Task[t].spread = list
     end
     i = Task[t].spread_top
-    if i >= RArray[list].len
-      zr_ary_push(list, zr_ary_new(8))
-    end
     a = zr_ary_at(list, i)
+    if a == QNIL
+      a = zr_ary_new(8)
+      # The program does not see it: a call reads its arguments there.
+      RBasic[a].flags = RBasic[a].flags | FL_CONCEALED
+      zr_ary_store(list, i, a)
+    end
     RArray[a].len = 0
     Task[t].spread_top = i + 1
     a
@@ -432,16 +443,33 @@ module Zr::Kern
     while i < Task[t].spread_top
       list = Task[t].spread
       a = zr_ary_at(list, i)
-      RArray[a].len = 0
-      if RArray[a].capa > 64
-        zr_ary_buf_free(a)
-        zr_ary_buf_new(a, 8)
+      if (RBasic[a].flags & FL_ARY_KEPT) != 0
+        Machine.store64(RArray[list].ptr + (i * 8), 0, QNIL)
+      else
+        RArray[a].len = 0
+        if RArray[a].capa > 64
+          zr_ary_buf_free(a)
+          zr_ary_buf_new(a, 8)
+        end
       end
       i += 1
     end
     if zr_fix2long(mark) < Task[t].spread_top
       Task[t].spread_top = zr_fix2long(mark)
     end
+  end
+
+  # An Array of the spread stack with the word `first` and the `argc`
+  # Values at `argv`, for a call that has one argument more.
+  #: (value, word, ptr) -> value
+  def zr_spread_take_with(first, argc, argv)
+    a = zr_spread_take()
+    zr_ary_push(a, first)
+    zr_ary_reserve(a, argc + 1)
+    zr_copy_words(RArray[a].ptr + 8, argv, argc)
+    RArray[a].len = argc + 1
+    zr_write_barrier_all(a)
+    a
   end
 
   # `Array#initialize`: nothing, `(size, fill = nil)`, `(size) { |i| }`
@@ -555,7 +583,7 @@ module Zr::Kern
         d = zr_float_value(v)
         t = Machine.trunc(d)
         if zr_nan_p(d) || zr_inf_p(d) || Machine.fabs(t) >= Machine.f64(4890909195324358656)
-          return zr_send(v, Machine.id(:index_range_error), 0, 0)
+          return zr_core_send(v, Machine.id(:index_range_error), 0, 0)
         end
         Machine.store64(out, 0, Machine.to_int(t))
         return Machine.value(QNIL)
@@ -661,9 +689,26 @@ module Zr::Kern
     Machine.value(QTRUE)
   end
 
+  # zr_range_beg_len for the core: the start and the length, or nil when
+  # the start is out of range.
+  #: (value, value) -> value
+  def zr_range_beg_len_m(range, n)
+    out = Machine.slot(16)
+    r = zr_range_beg_len(range, zr_fix2long(n), out)
+    return r if r == QUNDEF
+    return Machine.value(QNIL) if r == QFALSE
+    a = zr_ary_new(2)
+    zr_ary_push(a, zr_int_from_word(Machine.load64(out, 0)))
+    zr_ary_push(a, zr_int_from_word(Machine.load64(out, 8)))
+    a
+  end
+
   # `a[i]`, `a[beg, len]` and `a[range]`.
   #: (value, word, ptr, value, value) -> value
   def zr_ary_aref(recv, argc, argv, cref, blk)
+    if argc == 0
+      return zr_wrong_arity_range(0, 1, 2)
+    end
     first = Machine.value(Machine.load64(argv, 0))
     if argc == 1 && zr_fixnum_p(first)
       return zr_ary_at(recv, zr_fix2long(first))
@@ -700,7 +745,7 @@ module Zr::Kern
     # An ArithmeticSequence slices with its stride.
     if !zr_special_p(first) && !zr_float_p(first)
       if zr_is_a(first, zr_core_const(zr_core_class(Machine.id(:Enumerator)), Machine.id(:ArithmeticSequence)))
-        return zr_send(recv, Machine.id(:stride_slice), 1, argv)
+        return zr_core_send(recv, Machine.id(:stride_slice), 1, argv)
       end
     end
     # Any object that answers begin, end and exclude_end? slices as a
@@ -781,8 +826,8 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    n = RArray[recv].len
     if argc == 0
+      n = RArray[recv].len
       if n == 0
         return Machine.value(QNIL)
       end
@@ -790,14 +835,15 @@ module Zr::Kern
       return Machine.value(Machine.load64(RArray[recv].ptr + ((n - 1) * 8), 0))
     end
     out = Machine.slot(8)
-    r = zr_ary_count(argc, argv, n, out)
+    r = zr_ary_count(recv, argc, argv, out)
     return r if r == QUNDEF
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
     k = Machine.load64(out, 0)
-    taken = zr_ary_of(k, RArray[recv].ptr + ((n - k) * 8))
-    RArray[recv].len = n - k
+    left = RArray[recv].len - k
+    taken = zr_ary_of(k, RArray[recv].ptr + (left * 8))
+    RArray[recv].len = left
     taken
   end
 
@@ -806,9 +852,8 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    n = RArray[recv].len
     if argc == 0
-      if n == 0
+      if RArray[recv].len == 0
         return Machine.value(QNIL)
       end
       v = Machine.value(Machine.load64(RArray[recv].ptr, 0))
@@ -816,9 +861,12 @@ module Zr::Kern
       return v
     end
     out = Machine.slot(8)
-    r = zr_ary_count(argc, argv, n, out)
+    r = zr_ary_count(recv, argc, argv, out)
     return r if r == QUNDEF
     k = Machine.load64(out, 0)
+    if k > 0 && zr_modify_frozen_p(recv)
+      return zr_frozen_error(recv)
+    end
     taken = zr_ary_of(k, RArray[recv].ptr)
     zr_ary_drop_front(recv, k)
     taken
@@ -888,10 +936,11 @@ module Zr::Kern
     recv
   end
 
-  # Writes the count for `pop(n)` and `shift(n)` into `out`, limited to
-  # the `n` elements that there are.
-  #: (word, ptr, word, ptr) -> value
-  def zr_ary_count(argc, argv, n, out)
+  # Writes the count for `pop(n)` and `shift(n)` into `out`, limited to the
+  # elements that `recv` has after the conversion of `n`, whose `to_int` can
+  # take some away.
+  #: (value, word, ptr, ptr) -> value
+  def zr_ary_count(recv, argc, argv, out)
     if argc != 1
       return zr_wrong_arity_range(argc, 0, 1)
     end
@@ -901,8 +950,8 @@ module Zr::Kern
     if k < 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative array size"), 19)
     end
-    if k > n
-      Machine.store64(out, 0, n)
+    if k > RArray[recv].len
+      Machine.store64(out, 0, RArray[recv].len)
     end
     Machine.value(QNIL)
   end
@@ -1212,9 +1261,11 @@ module Zr::Kern
       return a
     end
     if beg == 0 && (m - len) <= (RArray[a].ptr - RArray[a].base) / 8
+      # `vals` can be `a` itself, so this reads its place before `ptr` moves.
+      from = RArray[vals].ptr
       RArray[a].ptr = RArray[a].ptr - ((m - len) * 8)
       RArray[a].capa = RArray[a].capa + (m - len)
-      zr_memcpy(RArray[a].ptr, RArray[vals].ptr, m * 8)
+      zr_memmove(RArray[a].ptr, from, m * 8)
       RArray[a].len = n - len + m
       zr_write_barrier_all(a)
       return a
@@ -1225,7 +1276,7 @@ module Zr::Kern
     if m != len
       zr_memmove(p + ((beg + m) * 8), p + ((beg + len) * 8), tail * 8)
     end
-    zr_memcpy(p + (beg * 8), RArray[vals].ptr, m * 8)
+    zr_memmove(p + (beg * 8), RArray[vals].ptr, m * 8)
     RArray[a].len = n - len + m
     zr_write_barrier_all(a)
     a

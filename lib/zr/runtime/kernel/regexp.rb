@@ -316,7 +316,7 @@ module Zr::Kern
       # lets the scheduler wake it.
       tick = Machine.roots(1)
       Machine.store64(tick, 0, Machine.word(zr_float_new(Machine.f64(ONCE_WAIT_BITS))))
-      r = zr_send(zr_fiber_current(), Machine.id(:sleep), 1, tick)
+      r = zr_core_send(zr_fiber_current(), Machine.id(:sleep), 1, tick)
       return r if r == QUNDEF
     end
     top = Task[zr_task()].top
@@ -409,89 +409,127 @@ module Zr::Kern
   end
 
   # Returns the frame record whose `$~` the running code sees. A block
-  # uses the record of its method (a block of the core library too), an
-  # eval uses the scope that called it, and a core method uses the record
-  # of its caller, unless it matches
-  # for its own work (`owns_backref`): then the match stays in its own
-  # record and the program's `$~` is left alone, as a C function's
-  # matches leave it.
+  # uses the one of the scope that it is written in (a block of the core
+  # library too), an eval the one of its Binding or of the code that called
+  # it, and a core method the one of its caller, unless it matches for its
+  # own work (`owns_backref`): then the match stays in its own record and
+  # the program's `$~` is left alone, as a C function's matches leave it.
   #: () -> ptr
   def zr_backref_home
     zr_backref_home_from(Task[zr_task()].top)
   end
 
-  # The same, for code that runs in the frame `rec`.
+  # The same, for code that runs in the frame `rec`. A block's frame keeps
+  # the cell of its scope once it has found it, so the next access has it
+  # at hand, and so has the next call of a block that calls itself
+  # (zr_backref_around).
   #: (ptr) -> ptr
   def zr_backref_home_from(rec)
-    while rec != 0
+    block = Machine.ptr(0)
+    while rec != 0 && Frame[rec].svars == QNIL
       meta = Frame[rec].meta
+      if meta == 0
+        break
+      end
+      kind = FrameMeta[meta].kind
+      if (kind == KIND_BLOCK || kind == KIND_HIDDEN || kind == KIND_EVAL) && FrameMeta[meta].parent != 0
+        up = zr_backref_around(rec)
+        if up == rec
+          break
+        end
+        if block == 0
+          block = rec
+        end
+        rec = up
+      elsif FrameMeta[meta].file_len != 0 || FrameMeta[meta].owns_backref != 0
+        break
+      else
+        rec = Frame[rec].prev
+      end
+    end
+    if block != 0 && rec != 0
+      Frame[block].svars = Frame[rec].svars
+    end
+    rec
+  end
+
+  # One step from the frame `rec` of a block or an eval to the scope whose
+  # `$~` it uses: the frame of the code that it is written in. It is `rec`
+  # itself when that has the cell now, or when there is no frame and no
+  # cell of the scope to share: then the `$~` is the call's own.
+  #: (ptr) -> ptr
+  def zr_backref_around(rec)
+    meta = Frame[rec].meta
+    up = Frame[rec].prev
+    if FrameMeta[meta].kind == KIND_EVAL
+      # The frame that runs the code has the cell of its Binding
+      # (zr_binding_run), if it runs in one.
+      if up != 0 && Frame[up].svars != QNIL && Frame[up].meta != 0 && FrameMeta[Frame[up].meta].file_len == 0
+        Frame[rec].svars = Frame[up].svars
+        return rec
+      end
+      return zr_backref_nearest(rec)
+    end
+    if Frame[rec].entry == 0
+      # A block that a site runs inline has no Proc: its frame is above
+      # the iterator's, which is above the site's (zr_iter_enter). The
+      # body of a define_method method has none either.
+      return FrameMeta[meta].twin == 0 ? Frame[up].prev : zr_backref_nearest(rec)
+    end
+    p = Machine.value(Frame[rec].entry)
+    if (RBasic[p].flags & FL_PROC_SVARS) != 0
+      Frame[rec].svars = zr_stack_svars(RProc[p].svars)
+      return rec
+    end
+    if (RBasic[p].flags & FL_ISOLATED) != 0
+      return rec
+    end
+    while up != 0
+      if up == RProc[p].home && Frame[up].serial == RProc[p].serial
+        return up
+      end
+      if up == RProc[p].ret_home && Frame[up].serial == RProc[p].ret_serial
+        return up
+      end
+      if Frame[up].svars != QNIL && zr_backref_shared_p(up, p)
+        Frame[rec].svars = Frame[up].svars
+        return rec
+      end
+      up = Frame[up].prev
+    end
+    rec
+  end
+
+  # Whether the frame `rec`, which has a cell, is one of a block that is in
+  # the same scope as the block `p`: a `return` in both leaves the same
+  # frame.
+  #: (ptr, value) -> bool
+  def zr_backref_shared_p(rec, p)
+    if !zr_block_frame_p(rec) || Frame[rec].entry == 0 || RProc[p].ret_serial == 0
+      return false
+    end
+    q = Machine.value(Frame[rec].entry)
+    (RBasic[q].flags & FL_ISOLATED) == 0 && RProc[q].ret_home == RProc[p].ret_home && RProc[q].ret_serial == RProc[p].ret_serial
+  end
+
+  # The nearest frame of the scope around the block or the eval that runs in
+  # `rec`, or of a scope further out when that one has returned, or `rec`.
+  #: (ptr) -> ptr
+  def zr_backref_nearest(rec)
+    meta = Frame[rec].meta
+    while FrameMeta[meta].kind == KIND_BLOCK || FrameMeta[meta].kind == KIND_HIDDEN || FrameMeta[meta].kind == KIND_EVAL
+      meta = FrameMeta[meta].parent
       if meta == 0
         return rec
       end
-      if FrameMeta[meta].file_len == 0 && FrameMeta[meta].owns_backref != 0
-        return rec
+      up = Frame[rec].prev
+      while up != 0 && Frame[up].meta != meta
+        up = Frame[up].prev
       end
-      # The frame of walked code has the cell of its scope (zr_walk_push).
-      if FrameMeta[meta].env == ENV_WALKED
-        return rec
-      end
-      # A block, the core's own included, uses the record of the method it
-      # is written in, whoever calls it.
-      if (FrameMeta[meta].kind == KIND_BLOCK || FrameMeta[meta].kind == KIND_HIDDEN || FrameMeta[meta].kind == KIND_EVAL) && FrameMeta[meta].parent != 0
-        parent = FrameMeta[meta].parent
-        up = Frame[rec].prev
-        while up != 0 && Frame[up].meta != parent
-          up = Frame[up].prev
-        end
-        if up == 0
-          # The parent block has returned (a block made in it runs later):
-          # $~ lives further out, as CRuby keeps it in the method's env.
-          up = zr_backref_ancestor(rec, parent)
-          if up == 0
-            return zr_backref_elsewhere(rec, parent)
-          end
-        end
-        rec = up
-      elsif FrameMeta[meta].file_len == 0
-        rec = Frame[rec].prev
-      else
-        return rec
+      if up != 0
+        return up
       end
     end
-    0
-  end
-
-  # The frame whose `$~` a block frame `rec` uses when the scope of its
-  # parent `meta` is not on this stack. On the stack of a Thread or a
-  # Fiber whose own block is in the same scope, it is the `$~` of that
-  # stack, as CRuby's ec->root_svar. Else it is the `$~` that the block's
-  # Proc kept (zr_proc_keep_svars), or one of the block's own.
-  #: (ptr, ptr) -> ptr
-  def zr_backref_elsewhere(rec, meta)
-    # The stack's own block is its lowest block of a program: the core
-    # frames that start a Thread or a Fiber are below it.
-    root = Machine.ptr(0)
-    program = false
-    at = Frame[rec].prev
-    while at != 0
-      if Frame[at].meta != 0 && FrameMeta[Frame[at].meta].file_len != 0
-        program = true
-        if zr_block_frame_p(at)
-          root = at
-        end
-      end
-      at = Frame[at].prev
-    end
-    if root != 0 && zr_backref_scope_meta(FrameMeta[Frame[root].meta].parent) == zr_backref_scope_meta(meta)
-      return root
-    end
-    # No frame of the program is below the block: it is its stack's own
-    # block, so its `$~` is the stack's own, not the one of the scope
-    # that made it (rb_fiber_start sets ec->root_lep to its lep).
-    if !program
-      return rec
-    end
-    zr_backref_kept(rec)
     rec
   end
 
@@ -504,58 +542,14 @@ module Zr::Kern
     meta
   end
 
-  # A block frame uses the `$~` that its Proc kept, if it kept one.
-  #: (ptr) -> void
-  def zr_backref_kept(rec)
-    if Frame[rec].svars != QNIL || Frame[rec].entry == 0
-      return
-    end
-    p = Machine.value(Frame[rec].entry)
-    if zr_special_p(p) || (RBasic[p].flags & FL_STACK) != 0 || zr_type(p) != T_PROC
-      return
-    end
-    kept = zr_ivar_get(p, Machine.id(:__svars__))
-    if kept != QNIL
-      Frame[rec].svars = kept
-    end
-  end
-
-  # The nearest live frame of a scope outside the block scope `meta`,
-  # whose own frame has returned, or 0.
-  #: (ptr, ptr) -> ptr
-  def zr_backref_ancestor(rec, meta)
-    while meta != 0 && (FrameMeta[meta].kind == KIND_BLOCK || FrameMeta[meta].kind == KIND_HIDDEN || FrameMeta[meta].kind == KIND_EVAL)
-      meta = FrameMeta[meta].parent
-      up = Frame[rec].prev
-      while up != 0 && Frame[up].meta != meta
-        up = Frame[up].prev
-      end
-      if up != 0
-        return up
-      end
-    end
-    0
-  end
-
   # The `$~` and `$_` of the scope that called the core method that runs
   # now, as CRuby's ifunc keeps them in `svar_lep` when the method makes
   # its block. A block of the core library can run after its method
   # returned (an `each` that keeps the block calls it later). Then its
-  # matches still set `$~` of that scope, through the Array this returns.
-  # A block on another stack (a Fiber's or a Thread's) uses the record of
-  # the frame that made it, while that frame lives.
+  # matches still set `$~` of that scope, through the cell this returns.
   #: () -> value
   def zr_backref_scope_m
-    home = zr_backref_home()
-    while home != 0 && zr_block_frame_p(home) && Frame[home].entry != 0
-      p = Machine.value(Frame[home].entry)
-      maker = RProc[p].home
-      if maker == 0 || !zr_frame_live_near(maker, RProc[p].serial)
-        break
-      end
-      home = zr_backref_home_from(maker)
-    end
-    home == 0 ? Machine.value(QNIL) : zr_svars(home)
+    zr_scope_svars(Task[zr_task()].top)
   end
 
   # A match that a core block made sets the `$~` of the scope that
@@ -563,9 +557,36 @@ module Zr::Kern
   #: (value) -> value
   def zr_backref_forward_m(svars)
     if svars != QNIL
-      zr_ary_store(svars, 0, zr_backref_get())
+      zr_ary_store(zr_stack_svars(svars), 0, zr_backref_get())
     end
     Machine.value(QNIL)
+  end
+
+  # The cell of the `$~` and `$_` of the scope that the code in the frame
+  # `rec` is written in, for a Proc, a Binding or a core block that uses
+  # them later, maybe on another stack (zr_stack_svars).
+  #: (ptr) -> value
+  def zr_scope_svars(rec)
+    home = zr_backref_home_from(rec)
+    cell = home == 0 ? zr_svars_new() : zr_svars(home)
+    t = zr_task()
+    cell == Task[t].root_svars ? Task[t].root_from : cell
+  end
+
+  # The cell that the stack which runs now uses for a scope whose own is
+  # `cell`. The stack of a Thread or a Fiber has another one for the scope
+  # of the block that it started with (rb_fiber_start sets ec->root_lep to
+  # its lep, so its svars are in ec->root_svar).
+  #: (value) -> value
+  def zr_stack_svars(cell)
+    t = zr_task()
+    if cell != Task[t].root_from
+      return cell
+    end
+    if Task[t].root_svars == QNIL
+      Task[t].root_svars = zr_svars_new()
+    end
+    Task[t].root_svars
   end
 
   # Whether the frame `rec` with `serial` is on a stack that waits for
@@ -597,17 +618,21 @@ module Zr::Kern
     false
   end
 
-  # The `$~` and `$_` of the frame, in an Array that is made at the first
-  # write of one of them.
+  # The cell with the `$~` and `$_` of the frame, an Array that is made at
+  # the first write of one of them.
   #: (ptr) -> value
   def zr_svars(home)
-    cell = Frame[home].svars
-    if cell == QNIL
-      cell = zr_ary_new(2)
-      zr_ary_push(cell, Machine.value(QNIL))
-      zr_ary_push(cell, Machine.value(QNIL))
-      Frame[home].svars = cell
+    if Frame[home].svars == QNIL
+      Frame[home].svars = zr_svars_new()
     end
+    Frame[home].svars
+  end
+
+  #: () -> value
+  def zr_svars_new
+    cell = zr_ary_new(2)
+    zr_ary_push(cell, Machine.value(QNIL))
+    zr_ary_push(cell, Machine.value(QNIL))
     cell
   end
 
@@ -634,7 +659,7 @@ module Zr::Kern
     Machine.store64(argv, 0, Machine.word(zr_sym(Machine.id(:$~))))
     Machine.store64(argv, 8, Machine.word(zr_sym(Machine.id(:$~))))
     Machine.store64(argv, 16, Machine.word(v))
-    if zr_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv) == QUNDEF
+    if zr_core_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv) == QUNDEF
       return Machine.value(QUNDEF)
     end
     zr_backref_set(v)

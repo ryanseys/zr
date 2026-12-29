@@ -5,3 +5,16 @@
 [:inspect, "#<struct Struct::Résumé résumé=42>"]
 core/struct/a_member_name_is_checked_and_inspects_as_ruby_shows_it.rb:17: warning: redefining constant Struct::Résumé
 [:ops, [:a?, :b!]]
+#<NameError: identifier  needs to be constant>
+""
+Struct
+#<NameError: identifier lower needs to be constant>
+"lower"
+Struct
+#<NameError: identifier Two words needs to be constant>
+"Two words"
+Struct
+#<NameError: identifier A? needs to be constant>
+"A?"
+Struct
+Struct::Équipe

@@ -8,3 +8,24 @@ nil
 ["core/thread/caller_caller_locations_and_thread_backtrace_take_a_range_an.rb:9:in 'Thread#backtrace'"]
 ["Thread#backtrace_locations", "Object#c"]
 ["core/thread/caller_caller_locations_and_thread_backtrace_take_a_range_an.rb:10:in 'Object#c'"]
+caller [-1]: ArgumentError: negative level (-1)
+backtrace [-1]: ArgumentError: negative level (-1)
+backtrace_locations [-1]: ArgumentError: negative level (-1)
+caller [0, -1]: ArgumentError: negative size (-1)
+backtrace [0, -1]: ArgumentError: negative size (-1)
+backtrace_locations [0, -1]: ArgumentError: negative size (-1)
+caller ["1"]: TypeError: no implicit conversion of String into Integer
+backtrace ["1"]: TypeError: no implicit conversion of String into Integer
+backtrace_locations ["1"]: TypeError: no implicit conversion of String into Integer
+caller [0, "1"]: TypeError: no implicit conversion of String into Integer
+backtrace [0, "1"]: TypeError: no implicit conversion of String into Integer
+backtrace_locations [0, "1"]: TypeError: no implicit conversion of String into Integer
+caller [nil]: TypeError: no implicit conversion of nil into Integer
+backtrace [nil]: TypeError: no implicit conversion of nil into Integer
+backtrace_locations [nil]: TypeError: no implicit conversion of nil into Integer
+caller [0..1, 1]: TypeError: no implicit conversion of Range into Integer
+backtrace [0..1, 1]: TypeError: no implicit conversion of Range into Integer
+backtrace_locations [0..1, 1]: TypeError: no implicit conversion of Range into Integer
+caller [18446744073709551616]: RangeError: bignum too big to convert into 'long'
+backtrace [18446744073709551616]: RangeError: bignum too big to convert into 'long'
+backtrace_locations [18446744073709551616]: RangeError: bignum too big to convert into 'long'

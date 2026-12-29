@@ -20,3 +20,4 @@ rewind
 19: TypeError: allocator undefined for Enumerator::ArithmeticSequence
 20: 200
 21: 4
+22: 9

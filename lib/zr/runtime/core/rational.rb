@@ -137,10 +137,7 @@ class Rational < Numeric
     # to_rational: rb_convert_type_with_id with to_r.
     def to_rational(value)
       Primitive.attr! :hidden
-      converted = Primitive.zr_check_call(value, :to_r)
-      raise TypeError, "can't convert #{conversion_name(value)} into Rational" if converted.nil?
-
-      checked_type(value, converted)
+      Primitive.zr_convert_type(value, Rational, :to_r)
     end
 
     # rb_check_convert_type_with_id: to_r as rb_check_funcall finds it, a
@@ -148,12 +145,7 @@ class Rational < Numeric
     def checked_rational(value)
       Primitive.attr! :hidden
       converted = Primitive.zr_check_call(value, :to_r)
-      converted.nil? ? nil : checked_type(value, converted)
-    end
-
-    def checked_type(value, converted)
-      Primitive.attr! :hidden
-      return converted if Rational === converted
+      return converted if converted.nil? || Rational === converted
 
       raise TypeError, cant_convert_gives(value, "Rational", :to_r, converted)
     end
@@ -176,7 +168,7 @@ class Rational < Numeric
       Primitive.attr! :hidden
       !(Float === value) && value == 1
     end
-    private :converted, :readable, :to_rational, :checked_rational, :checked_type, :int_value, :exact_zero?, :exact_one?
+    private :converted, :readable, :to_rational, :checked_rational, :int_value, :exact_zero?, :exact_one?
 
     # parse_rat: a sign, a number with a fraction and an exponent, and an
     # optional `/` and a second such number. `strict` (Rational()) wants

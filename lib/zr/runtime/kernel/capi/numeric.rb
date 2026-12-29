@@ -143,8 +143,8 @@ module Zr::Kern
   def rb_absint_size(v, nlz)
     Machine.gates_enter
     zr_c_entered()
-    magnitude = zr_c_result(zr_send(v, Machine.id(:abs), 0, Machine.ptr(0)))
-    bits = zr_fix2long(zr_c_result(zr_send(magnitude, Machine.id(:bit_length), 0, Machine.ptr(0))))
+    magnitude = zr_c_result(zr_core_send(v, Machine.id(:abs), 0, Machine.ptr(0)))
+    bits = zr_fix2long(zr_c_result(zr_core_send(magnitude, Machine.id(:bit_length), 0, Machine.ptr(0))))
     bytes = (bits + 7) / 8
     if nlz != 0
       Machine.store32(nlz, 0, Machine.i32((bytes * 8) - bits))
@@ -162,8 +162,8 @@ module Zr::Kern
     if word_numbits == 0
       return 0 - 1
     end
-    magnitude = zr_c_result(zr_send(v, Machine.id(:abs), 0, Machine.ptr(0)))
-    bits = zr_fix2long(zr_c_result(zr_send(magnitude, Machine.id(:bit_length), 0, Machine.ptr(0))))
+    magnitude = zr_c_result(zr_core_send(v, Machine.id(:abs), 0, Machine.ptr(0)))
+    bits = zr_fix2long(zr_c_result(zr_core_send(magnitude, Machine.id(:bit_length), 0, Machine.ptr(0))))
     words = bits / word_numbits
     rest = bits % word_numbits
     if rest != 0
@@ -313,8 +313,12 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes(" into Float"), 11)
       zr_c_result(zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8)))
     end
+    # big2dbl_without_to_f and rat2dbl_without_to_f: the core's own to_f.
+    if zr_fixnum_p(v) || zr_type(v) == T_BIGNUM || zr_capi_ruby_type(v) == T_RATIONAL
+      return zr_float_value(zr_c_result(zr_core_send(v, Machine.id(:to_f), 0, Machine.ptr(0))))
+    end
     # rb_convert_type_with_id: an object with no to_f cannot convert.
-    if !zr_fixnum_p(v) && zr_c_result(zr_check_funcall(v, Machine.id(:to_f))) != QTRUE
+    if zr_c_result(zr_check_funcall(v, Machine.id(:to_f))) != QTRUE
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("can't convert "), 14)
@@ -322,7 +326,8 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes(" into Float"), 11)
       zr_c_result(zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8)))
     end
-    zr_float_value(zr_c_result(zr_send(v, Machine.id(:to_f), 0, Machine.slot(8))))
+    f = zr_c_result(zr_dispatch(0, v, Machine.id(:to_f), 0, Machine.ptr(0), SEND_FUNCALL, Machine.value(QNIL)))
+    zr_float_value(zr_capi_converted(v, f, T_FLOAT, Machine.bytes("Float"), 5, Machine.id(:to_f)))
   end
 
   # rb_int2big (and rb_int2inum, LONG2NUM's call): a long as an Integer.
@@ -400,7 +405,7 @@ module Zr::Kern
     argv = Machine.roots(2)
     Machine.store64(argv, 0, Machine.word(zr_str_new(Machine.bytes("%-.10g"), 6)))
     Machine.store64(argv, 8, Machine.word(v))
-    text = zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:format), 2, argv))
+    text = zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:format), 2, argv))
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     zr_buf_push(b, Machine.bytes("float "), 6)
@@ -457,7 +462,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(real))
     Machine.store64(args, 8, Machine.word(imag))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Complex)), Machine.id(:rect), 2, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Complex)), Machine.id(:rect), 2, args))
   end
 
   # rb_rational_new: the Rational `num / den`, reduced.
@@ -468,7 +473,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(num))
     Machine.store64(args, 8, Machine.word(den))
-    zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:Rational), 2, args))
+    zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:Rational), 2, args))
   end
 
   # rb_to_float: `v` as a Float. A Float is itself, and any other
@@ -490,7 +495,7 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes(" into Float"), 11)
       zr_c_result(zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8)))
     end
-    f = zr_c_result(zr_send(v, Machine.id(:to_f), 0, Machine.ptr(0)))
+    f = zr_c_result(zr_core_send(v, Machine.id(:to_f), 0, Machine.ptr(0)))
     zr_capi_converted(v, f, T_FLOAT, Machine.bytes("Float"), 5, Machine.id(:to_f))
   end
 
@@ -508,7 +513,7 @@ module Zr::Kern
   def rb_big2dbl(x)
     Machine.gates_enter
     zr_c_entered()
-    zr_float_value(zr_c_result(zr_send(x, Machine.id(:to_f), 0, Machine.ptr(0))))
+    zr_float_value(zr_c_result(zr_core_send(x, Machine.id(:to_f), 0, Machine.ptr(0))))
   end
 
   # rb_big_cmp, rb_big_plus, rb_big_minus, rb_big_mul, rb_big_div,
@@ -575,18 +580,17 @@ module Zr::Kern
   def rb_dbl2big(d)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_float_new(d), Machine.id(:to_i), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_float_new(d), Machine.id(:to_i), 0, Machine.ptr(0)))
   end
 
-  # rb_num_coerce_bin: `x id y` after `y.coerce(x)`, as a numeric
-  # operator does for an operand it does not know.
-  #: (value, value, word) -> value
-  def rb_num_coerce_bin(x, y, id)
-    Machine.gates_enter
-    zr_c_entered()
-    # do_coerce with err: no coerce is coerce_failed's TypeError, and a
-    # coerce must give a pair.
+  # do_coerce: the pair that `y.coerce(x)` gives. With no coerce, or with
+  # a coerce that gives nil, this is a TypeError when `err`, else nil.
+  #: (value, value, bool) -> value
+  def zr_capi_coerced(x, y, err)
     if zr_c_result(zr_check_funcall(y, Machine.id(:coerce))) != QTRUE
+      if !err
+        return Machine.value(QNIL)
+      end
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       if zr_special_p(y)
@@ -598,11 +602,24 @@ module Zr::Kern
       zr_buf_class(b, zr_real_class(x))
       zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
     end
-    pair = zr_capi_call1(y, Machine.id(:coerce), x)
+    pair = zr_capi_funcall1(y, Machine.id(:coerce), x)
+    if pair == QNIL && !err
+      return pair
+    end
     if !zr_cell_p(pair, T_ARRAY) || RArray[pair].len != 2
       zr_c_result(zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("coerce must return [x, y]"), 25))
     end
-    zr_capi_call1(zr_ary_at(pair, 0), zr_capi_mid(id), zr_ary_at(pair, 1))
+    pair
+  end
+
+  # rb_num_coerce_bin: `x id y` after `y.coerce(x)`, as a numeric
+  # operator does for an operand it does not know.
+  #: (value, value, word) -> value
+  def rb_num_coerce_bin(x, y, id)
+    Machine.gates_enter
+    zr_c_entered()
+    pair = zr_capi_coerced(x, y, true)
+    zr_capi_funcall1(zr_ary_at(pair, 0), zr_capi_mid(id), zr_ary_at(pair, 1))
   end
 
   # rb_num_coerce_relop: the same for a comparison. No coerce, or a coerce
@@ -612,14 +629,11 @@ module Zr::Kern
   def rb_num_coerce_relop(x, y, id)
     Machine.gates_enter
     zr_c_entered()
-    pair = Machine.value(QNIL)
-    if zr_c_result(zr_check_funcall(y, Machine.id(:coerce))) == QTRUE
-      pair = zr_capi_call1(y, Machine.id(:coerce), x)
-    end
+    pair = zr_capi_coerced(x, y, false)
     if pair == QNIL
       zr_c_result(zr_cmperr_coerce(x, y))
     end
-    r = zr_capi_call1(zr_ary_at(pair, 0), zr_capi_mid(id), zr_ary_at(pair, 1))
+    r = zr_capi_funcall1(zr_ary_at(pair, 0), zr_capi_mid(id), zr_ary_at(pair, 1))
     if r == QNIL
       zr_c_result(zr_cmperr(x, y))
     end
@@ -633,14 +647,11 @@ module Zr::Kern
   def rb_num_coerce_cmp(x, y, id)
     Machine.gates_enter
     zr_c_entered()
-    if zr_c_result(zr_check_funcall(y, Machine.id(:coerce))) != QTRUE
-      return Machine.value(QNIL)
-    end
-    pair = zr_capi_call1(y, Machine.id(:coerce), x)
+    pair = zr_capi_coerced(x, y, false)
     if pair == QNIL
-      return Machine.value(QNIL)
+      return pair
     end
-    zr_capi_call1(zr_ary_at(pair, 0), zr_capi_mid(id), zr_ary_at(pair, 1))
+    zr_capi_funcall1(zr_ary_at(pair, 0), zr_capi_mid(id), zr_ary_at(pair, 1))
   end
 
   # rb_int_positive_pow: the Integer `x ** y` for a C long and an
@@ -661,7 +672,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(num))
     Machine.store64(args, 8, Machine.word(den))
-    zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:Rational), 2, args))
+    zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:Rational), 2, args))
   end
 
   # rb_complex_real and rb_complex_imag: a Complex's parts.
@@ -669,14 +680,14 @@ module Zr::Kern
   def rb_complex_real(z)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(z, Machine.id(:real), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(z, Machine.id(:real), 0, Machine.ptr(0)))
   end
 
   #: (value) -> value
   def rb_complex_imag(z)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(z, Machine.id(:imaginary), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(z, Machine.id(:imaginary), 0, Machine.ptr(0)))
   end
 
   # rb_rational_num and rb_rational_den: a Rational's numerator and
@@ -685,14 +696,14 @@ module Zr::Kern
   def rb_rational_num(rat)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(rat, Machine.id(:numerator), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(rat, Machine.id(:numerator), 0, Machine.ptr(0)))
   end
 
   #: (value) -> value
   def rb_rational_den(rat)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(rat, Machine.id(:denominator), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(rat, Machine.id(:denominator), 0, Machine.ptr(0)))
   end
 
   # rb_num2short, rb_fix2short and rb_num2ushort: an Integer as a C
@@ -757,7 +768,7 @@ module Zr::Kern
     sign = zr_fix2long(zr_capi_call1(n, Machine.id(:<=>), zr_fix(0)))
     total = numwords * wordsize
     room = zr_capi_call1(zr_fix(1), Machine.id(:<<), zr_fix(total * 8))
-    magnitude = zr_c_result(zr_send(n, Machine.id(:abs), 0, Machine.ptr(0)))
+    magnitude = zr_c_result(zr_core_send(n, Machine.id(:abs), 0, Machine.ptr(0)))
     if (f & INTEGER_PACK_2COMP) != 0 && sign < 0
       magnitude = zr_capi_call1(room, Machine.id(:-), magnitude)
     end
@@ -793,7 +804,7 @@ module Zr::Kern
     if (f & INTEGER_PACK_2COMP) != 0 && total > 0 && (zr_fix2long(zr_ary_at(digits, total - 1)) & 128) != 0
       return zr_capi_call1(n, Machine.id(:-), zr_capi_call1(zr_fix(1), Machine.id(:<<), zr_fix(total * 8)))
     end
-    (f & INTEGER_PACK_NEGATIVE) != 0 ? zr_c_result(zr_send(n, Machine.id(:-@), 0, Machine.ptr(0))) : n
+    (f & INTEGER_PACK_NEGATIVE) != 0 ? zr_c_result(zr_core_send(n, Machine.id(:-@), 0, Machine.ptr(0))) : n
   end
 
   # The address of the byte of significance `i` (0 the least) of the
@@ -815,7 +826,7 @@ module Zr::Kern
   # The Integer of the base-256 `digits`, the least significant first.
   #: (value) -> value
   def zr_capi_from_digits(digits)
-    bytes = zr_capi_call1(zr_c_result(zr_send(digits, Machine.id(:reverse), 0, Machine.ptr(0))), Machine.id(:pack),
+    bytes = zr_capi_call1(zr_c_result(zr_core_send(digits, Machine.id(:reverse), 0, Machine.ptr(0))), Machine.id(:pack),
                           zr_str_new(Machine.bytes("C*"), 2))
     hex = zr_capi_call1(bytes, Machine.id(:unpack1), zr_str_new(Machine.bytes("H*"), 2))
     zr_capi_call1(hex, Machine.id(:to_i), zr_fix(16))

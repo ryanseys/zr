@@ -174,22 +174,27 @@ module Zr::Kern
   def zr_task_init(t, stack_limit)
     Task[t].top = 0
     Task[t].stack_limit = stack_limit
+    Task[t].stack_low = stack_limit
     Task[t].pending = Machine.value(QNIL)
     Task[t].pending_kind = PENDING_RAISE
-    Task[t].serial = 0
     Task[t].errinfo = Machine.value(QNIL)
+    Task[t].backtrace = Machine.value(QNIL)
     Task[t].kw = 0
     Task[t].guards = Machine.value(QNIL)
+    Task[t].guard_counts = Machine.value(QNIL)
     Task[t].recursive = Machine.value(QNIL)
     Task[t].catches = Machine.value(QNIL)
     Task[t].throw_tag = Machine.value(QNIL)
     Task[t].missing = 0
     Task[t].found = Machine.value(QNIL)
+    Task[t].askers = Machine.value(QNIL)
     Task[t].refine = Machine.value(QNIL)
     Task[t].ractor = 0
     Task[t].eval_using = 0
     Task[t].pending_from = 0
     Task[t].root_env = Machine.value(QNIL)
+    Task[t].root_from = Machine.value(QNIL)
+    Task[t].root_svars = Machine.value(QNIL)
     Task[t].flip_flops = Machine.value(QNIL)
     Task[t].walk_box = Machine.value(QNIL)
     Task[t].spread = Machine.value(QNIL)
@@ -198,6 +203,7 @@ module Zr::Kern
     Task[t].parked = Machine.value(QNIL)
     Task[t].c_unwind = Machine.value(QNIL)
     Task[t].c_keywords = 0
+    Task[t].naming = 0
   end
 
   # Whether the current task belongs to a ractor that is not the main one.
@@ -514,13 +520,27 @@ module Zr::Kern
     f
   end
 
-  # In a forked child, the fiber that forked is the root fiber, as
-  # rb_fiber_atfork makes it: a transferred fiber that ends, there or in a
-  # fiber it makes, comes back to it, and it has no resumer of its own.
+  # In a forked child, the fiber that forked is the root fiber of its
+  # thread, as rb_fiber_atfork makes it: a transferred fiber of the thread
+  # that ends comes back to it, and it has no resumer of its own. It takes
+  # over the thread's OS thread.
   #: () -> value
   def zr_fiber_after_fork
     f = zr_fiber_current()
-    RFiber[f].home = f
+    old = RFiber[f].home
+    if old != f
+      RFiber[f].native = RFiber[old].native
+      RFiber[old].native = Machine.ptr(0)
+    end
+    l = zr_fiber_list()
+    i = 0
+    while i < FiberList[l].len
+      other = Machine.value(Machine.load64(FiberList[l].ptr + (i * 8), 0) & (0 - 2))
+      if RFiber[other].home == old
+        RFiber[other].home = f
+      end
+      i += 1
+    end
     RFiber[f].prev = Machine.value(QNIL)
     RFiber[f].transferred = 0
     Machine.store64(Machine.static(:root_fiber, 8), 0, Machine.word(f))
@@ -802,6 +822,9 @@ module Zr::Kern
       if zr_marked_p(f)
         Machine.store64(FiberList[l].ptr + (kept * 8), 0, Machine.word(f))
         kept += 1
+        if RFiber[f].task != 0
+          zr_backtrace_prune(RFiber[f].task)
+        end
       end
       i += 1
     end
@@ -816,6 +839,7 @@ module Zr::Kern
     end
     zr_xfree(RFiber[f].ctx)
     if RFiber[f].stack != 0
+      zr_grown_bufs_drop(Machine.word(RFiber[f].stack), Machine.word(RFiber[f].stack) + FIBER_STACK_BYTES)
       Libc.munmap(RFiber[f].stack, FIBER_STACK_BYTES)
       zr_xfree(RFiber[f].task)
     end

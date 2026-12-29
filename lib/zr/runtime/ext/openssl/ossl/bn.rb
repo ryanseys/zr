@@ -432,6 +432,8 @@ module OpenSSL
 
     private
 
+    Primitive.attr! :hidden
+
     # BIGNUM_2 and BIGNUM_2c: an operation of this BN and another into a
     # new BN of this one's class.
     def binary(other)

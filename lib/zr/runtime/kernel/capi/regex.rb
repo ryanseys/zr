@@ -218,7 +218,7 @@ module Zr::Kern
   def zr_capi_regex_run(re, str, text_end, start, range, region, search)
     if RRegexp[re].program == QNIL
       # Regexp.allocate's cell: `pattern` raises CRuby's TypeError.
-      zr_c_result(zr_send(re, Machine.id(:pattern), 0, Machine.ptr(0)))
+      zr_c_result(zr_core_send(re, Machine.id(:pattern), 0, Machine.ptr(0)))
     end
     prog = RString[RRegexp[re].program].ptr
     groups = OnigProg[prog].num_mem + 1
@@ -385,7 +385,7 @@ module Zr::Kern
   # The named groups of `re` in definition order: [[name, [groups]], ...].
   #: (value) -> value
   def zr_capi_regex_names(re)
-    zr_c_result(zr_send(re, Machine.id(:name_rows), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(re, Machine.id(:name_rows), 0, Machine.ptr(0)))
   end
 
   # onig_new: compiles the pattern pattern...pattern_end in the encoding
@@ -400,7 +400,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(source))
     Machine.store64(args, 8, Machine.word(zr_fix(Machine.u32(option))))
-    re = zr_c_result(zr_send(zr_core_class(Machine.id(:Regexp)), Machine.id(:c_onig_new), 2, args))
+    re = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Regexp)), Machine.id(:c_onig_new), 2, args))
     if einfo != 0
       Libc.memset(einfo, Machine.i32(0), 24)
     end

@@ -87,13 +87,17 @@ module Zr
     end
 
     # Converts the argument to a String as ruby does: a String, or an
-    # object that responds to `to_str`.
+    # object that responds to `to_str`. The result is a plain copy, so no
+    # method that the program gave its String or its subclass runs in the
+    # compiler.
     #: (untyped value) -> String
     def self.string(value)
-      return value if value.is_a?(String)
-      raise TypeError, "no implicit conversion of #{name_of(value)} into String" unless value.respond_to?(:to_str)
+      unless value.is_a?(String)
+        raise TypeError, "no implicit conversion of #{name_of(value)} into String" unless value.respond_to?(:to_str)
 
-      value.to_str
+        value = value.to_str
+      end
+      (+"").replace(value)
     end
 
     # How a conversion error names `value`: nil, true and false by

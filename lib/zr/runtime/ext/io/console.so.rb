@@ -128,16 +128,15 @@ class IO
   def noecho(&block) = ttymode(:noecho_mode, &block)
 
   # One character, read while the terminal hands each one straight over.
-  def getch(**options) = ttymode(:raw_mode, IO.send(:raw_options, options)) { getc }
+  def getch(**options) = ttymode(:raw_mode, IO.send(:raw_options, options)) { __send__(:getc) }
 
   # A line read with the echo off, and a newline written after it so the
-  # invisible line is left behind.
+  # invisible line is left behind. The prompt of $stdin goes to $stderr,
+  # which a program can replace with any object that writes.
   def getpass(prompt = nil)
-    target = self.equal?(STDIN) ? STDERR : self
-    unless prompt.nil?
-      target.write(String.try_convert(prompt) || raise(TypeError, no_implicit_conversion(prompt, "String")))
-      target.flush
-    end
+    target = equal?($stdin) ? $stderr : self
+    IO.send(:console_prompt, target, prompt)
+    target.__send__(:flush)
     begin
       answer = ttymode(:noecho_mode) { gets("\n") }
     ensure
@@ -145,8 +144,21 @@ class IO
       target.write("\n")
     end
     # str_chomp: the default separator, whatever $/ is.
-    answer&.chomp("\n")
+    answer&.chomp!("\n")
+    answer
   end
+
+  # prompt: writes the String `text`, or nothing for nil.
+  def self.console_prompt(out, text)
+    Primitive.attr! :hidden
+    return if text.nil?
+
+    text = Primitive.zr_str_operand(text)
+    raise ArgumentError, +"string contains null byte" if File.send(:nul_char?, text)
+
+    out.write(text)
+  end
+  private_class_method :console_prompt
 
   def console_mode
     mode = Console::Mode.allocate
@@ -284,22 +296,17 @@ class IO
   # its own getc and gets, and a prompt and the newline after the line go
   # to the reader itself.
   Primitive.zr_module_define_m(IO, :generic_readable).module_eval do
-    def getch(*args) = getc(*args)
+    def getch(...) = __send__(:getc, ...)
 
     def getpass(prompt = nil)
-      unless prompt.nil?
-        text = String.try_convert(prompt) or raise TypeError, no_implicit_conversion(prompt, "String")
-        raise ArgumentError, "string contains null byte" if text.include?("\0")
-
-        write(text)
-      end
-      flush if respond_to?(:flush)
+      IO.send(:console_prompt, self, prompt)
+      Primitive.zr_check_call(self, :flush)
       begin
-        line = gets("\n")
+        line = __send__(:gets, "\n")
       ensure
         write("\n")
       end
-      line&.chomp!("\n")
+      line&.__send__(:chomp!, "\n")
       line
     end
   end

@@ -71,6 +71,7 @@ t("getsockopt") { c.getsockopt(:SOCKET, :TYPE) }
 t("setsockopt") { c.setsockopt(:TCP, :NODELAY, true); c.getsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY).bool }
 t("recv_nonblock") { c.recv_nonblock(10, exception: false) }
 t("recv_nonblock raise") { c.recv_nonblock(10) }
+t("write_nonblock") { o = Object.new; def o.to_s = 1; a.write_nonblock(o); c.recv(100)[0, 9] }
 a.close_write
 t("read eof") { c.read }
 t("shutdown bad") { c.shutdown(:NOPE) }

@@ -40,7 +40,8 @@ module Etc
 
   def getpwnam(name)
     Ractor.send(:main_only!)
-    row = Primitive.zr_pw_name(Etc.send(:string_arg, name))
+    name = Etc.send(:string_arg, name)
+    row = Primitive.zr_pw_name(name)
     raise ArgumentError, "can't find user for #{name}" unless row
 
     Passwd.new(*row)
@@ -57,7 +58,8 @@ module Etc
 
   def getgrnam(name)
     Ractor.send(:main_only!)
-    row = Primitive.zr_gr_name(Etc.send(:string_arg, name))
+    name = Etc.send(:string_arg, name)
+    row = Primitive.zr_gr_name(name)
     raise ArgumentError, "can't find group for #{name}" unless row
 
     Group.new(*row)
@@ -146,6 +148,7 @@ module Etc
   # A walk of the table inside another walk of it raises, as etc.c's
   # passwd_blocking and group_blocking do.
   def each_row(reader)
+    Primitive.attr! :hidden
     table = reader == :getpwent ? "passwd" : "group"
     raise RuntimeError, "parallel #{table} iteration" if Etc.instance_variable_get(:"@#{table}_walking")
 
@@ -162,16 +165,18 @@ module Etc
     end
   end
 
-  # StringValue: a String, or an object that converts to one.
+  # StringValueCStr: a String, or what `to_str` makes one, with no NUL.
   def string_arg(name)
-    return name if name.is_a?(String)
-    raise TypeError, no_implicit_conversion(name, "String") unless name.respond_to?(:to_str)
+    Primitive.attr! :hidden
+    name = Primitive.zr_str_operand(name)
+    raise ArgumentError, "string contains null byte" if name.b.include?("\0")
 
-    name.to_str
+    name
   end
 
   # A negative Integer is the errno of a failed call.
   def checked(call, got)
+    Primitive.attr! :hidden
     raise SystemCallError.new(call, -got) if got.is_a?(Integer) && got.negative?
 
     got

@@ -71,6 +71,8 @@ class CExtObjectsAndClassesTest < Minitest::Test
       for (long i = 0; i < RARRAY_LEN(names); i++) rb_ary_push(out, RARRAY_AREF(names, i));
       return out;
     }
+    static VALUE struct_define(VALUE self) { return rb_struct_define_under(self, "Pair", "first", "last", NULL); }
+    static VALUE struct_new(VALUE self, VALUE klass, VALUE a, VALUE b) { return rb_struct_new(klass, a, b); }
 
     static VALUE id_names(VALUE self) {
       ID id = rb_intern("some_name");
@@ -172,6 +174,8 @@ class CExtObjectsAndClassesTest < Minitest::Test
       rb_define_module_function(m, "const_defined", const_defined, 2);
       rb_define_module_function(m, "alloc_func", alloc_func, 1);
       rb_define_module_function(m, "members", members, 1);
+      rb_define_module_function(m, "struct_define", struct_define, 0);
+      rb_define_module_function(m, "struct_new", struct_new, 3);
       rb_define_module_function(m, "id_names", id_names, 0);
       rb_define_module_function(m, "check_symbol", check_symbol, 1);
       rb_define_module_function(m, "arrays", arrays, 1);
@@ -263,6 +267,16 @@ class CExtObjectsAndClassesTest < Minitest::Test
     show(:const_defined) { [Objs.const_defined(Counter, "Comparable"), Objs.const_defined(Objs, "Allocated"), Objs.const_defined(Objs, "Nope")] }
     show(:alloc_func) { [Objs.alloc_func(Objs::Allocated), Objs.alloc_func(Class.new(Objs::Allocated)), Objs.alloc_func(Counter)] }
     show(:members) { Objs.members(Point) }
+    show(:members_none) { Objs.members(Counter) }
+    # rb_struct_new runs initialize, and no `new` or `members` of the class.
+    show(:struct_new) do
+      pair = Objs.struct_define
+      made = [Objs.struct_new(pair, 501, "x"), Objs.struct_new(Point, 3, 4)]
+      def pair.new(*) = raise("new")
+      def pair.members = []
+      pair.define_method(:initialize) { |a, b| super(b, a) }
+      [*made, Objs.struct_new(pair, 1, 2), Objs.members(pair)]
+    end
 
     show(:id_names) { Objs.id_names }
     show(:check_symbol) { [Objs.check_symbol("zq_never_named_" + "x"), Objs.check_symbol("café_zq_" + "y"), Objs.check_symbol("puts"), Objs.check_symbol("zq_named"), :zq_named] }

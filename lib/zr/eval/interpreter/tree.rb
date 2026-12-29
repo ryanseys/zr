@@ -30,6 +30,7 @@ module Zr
         # @rbs @jumps: Hash[untyped, Array[Symbol]]
         # @rbs @layouts: Hash[untyped, [untyped, Hash[Symbol, Integer]]]
         # @rbs @loaded: bool
+        # @rbs @internal: bool
         # @rbs @box: untyped
 
         # A form that the interpreter does not support yet, with its
@@ -210,11 +211,14 @@ module Zr
         # `loaded` marks a file that a require walks, which has an absolute
         # path, where an eval's code has none. `box` is the Ruby::Box of the
         # code (nil for main): each walk of it, and each method and block
-        # that it defines, runs in that box.
+        # that it defines, runs in that box. A file of the runtime's own
+        # libraries is internal: its sends reach the core's helpers, as they
+        # do in compiled code (Lower's `send_mode`).
         #: (String file, ?loaded: bool, ?box: untyped) -> void
         def initialize(file, loaded: false, box: nil)
           @file = file
           @loaded = loaded
+          @internal = loaded && Library::Roots.internal_library?(file)
           @box = box
           @sites = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
           @jumps = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
@@ -700,9 +704,22 @@ module Zr
           World.vm_stack_args(ctx, node.line, node.args.size) if node.args.size > MANY_ARGS
           args = elements(node.args, node.line, ctx)
           kwargs = keywords(node, ctx)
+          named = kernel_send?(node)
+          name = named ? args.shift : node.name
+          private = named ? node.name != :public_send : private_call?(node)
           with_block(node.block, node.line, ctx) do |block|
-            call(ctx, node.line, recv, node.name, args, kwargs, block, private: private_call?(node), vcall: node.vcall)
+            call(ctx, node.line, recv, name, args, kwargs, block, private: private, vcall: node.vcall, core: built_send?(node))
           end
+        end
+
+        # Whether `node` is a `recv.send(:name, ...)` of the runtime's own
+        # Ruby, which calls `name` itself (Lower's `kernel_send`).
+        #: (Hir::Send node) -> bool
+        def kernel_send?(node)
+          return false unless @internal && %i[send __send__ public_send].include?(node.name)
+
+          first = node.args.first
+          first.is_a?(Hir::Literal) && Symbol === first.value && !%i[send __send__ public_send].include?(first.value)
         end
 
         # The keywords of the call `node`, or nil for none. The call itself
@@ -718,6 +735,10 @@ module Zr
         # A call can reach a private method when it has no receiver or its
         # receiver is the literal `self`, as in ruby.
         def private_call?(node) = node.recv.nil? || node.recv.is_a?(Hir::SelfRef)
+
+        # Whether the build made the send, so the core's own method answers
+        # it (Lower's `built_send?`).
+        def built_send?(node) = node.recv.is_a?(Hir::Core) && node.name != :new
 
         def block_for(node, line, ctx)
           case node
@@ -740,7 +761,8 @@ module Zr
         end
 
         # One send. `vcall` marks a bare identifier: if no method is found,
-        # the error is a NameError, not a NoMethodError.
+        # the error is a NameError, not a NoMethodError. `core` marks one
+        # that the build made.
         # @rbs ctx: Ctx
         # @rbs line: Integer
         # @rbs recv: value
@@ -750,9 +772,11 @@ module Zr
         # @rbs block: Proc?
         # @rbs private: bool
         # @rbs vcall: bool
+        # @rbs core: bool
         # @rbs return: value
-        def call(ctx, line, recv, name, args, kwargs = nil, block = nil, private: false, vcall: false)
-          World.walk_send(ctx, line, recv, name, args, kwargs: kwargs, blk: block, private: private, vcall: vcall, new: name == :new && !@plain_new)
+        def call(ctx, line, recv, name, args, kwargs = nil, block = nil, private: false, vcall: false, core: false)
+          World.walk_send(ctx, line, recv, name, args, kwargs: kwargs, blk: block, private: private, vcall: vcall,
+                                                       core: core, internal: @internal, new: name == :new && !@plain_new)
         end
 
         # Blocks. A block is a Proc whose body the interpreter walks. `site`

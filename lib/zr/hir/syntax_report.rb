@@ -127,7 +127,7 @@ module Zr
           line = loc.start_line - @start_line
           column_end = loc.end_line == loc.start_line ? loc.end_column : @offsets[line + 1] - @offsets[line] - 1
           column_end += 1 if column_end == loc.start_column
-          at = rows.index { |r| r.error.location.start_offset >= loc.start_offset }
+          at = rows.bsearch_index { |r| r.error.location.start_offset >= loc.start_offset }
           rows.insert(at || rows.size, Row.new(e, line, loc.start_column, column_end))
         end
       end

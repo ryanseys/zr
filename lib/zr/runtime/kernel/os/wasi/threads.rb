@@ -34,6 +34,11 @@ module Zr::Kern
     Machine.value(QFALSE)
   end
 
+  #: () -> value
+  def zr_gvl_for_signal
+    Machine.value(QFALSE)
+  end
+
   #: (value) -> value
   def zr_region_unblock(root)
     Machine.value(QNIL)
@@ -60,9 +65,13 @@ module Zr::Kern
     Machine.ptr(0)
   end
 
+  #: () -> void
+  def zr_region_unwound
+  end
+
   # No region: the call runs with the GVL.
-  #: (ptr, ptr, ptr, ptr) -> ptr
-  def zr_region_call(fn, data, ubf, ubf_data)
+  #: (ptr, ptr, ptr, ptr, bool) -> ptr
+  def zr_region_call(fn, data, ubf, ubf_data, check)
     Machine.ptr(zr_gc_call(fn, data, Machine.ptr(0)))
   end
 

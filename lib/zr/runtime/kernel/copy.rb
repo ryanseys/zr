@@ -46,14 +46,10 @@ module Zr::Kern
       RHash[copy].nbins = 0
       RHash[copy].iter = 0
       RHash[copy].gen = 0
+      RHash[copy].first = 0
     elsif t == T_EXCEPTION
-      if RException[orig].rows != 0
-        rows = zr_xmalloc(RException[orig].nrows * BtRow.size)
-        zr_memcpy(rows, RException[orig].rows, RException[orig].nrows * BtRow.size)
-        RException[copy].rows = rows
-        zr_own(copy)
-        zr_write_barrier_all(copy)
-      end
+      RException[copy].frames = RException[orig].frames
+      zr_write_barrier(copy, RException[orig].frames)
     elsif t == T_FIBER
       # CRuby copies a Fiber's fields but not its machine stack. Thus the
       # copy is a fiber that was never set up: it has no context, no stack
@@ -79,7 +75,7 @@ module Zr::Kern
       RRegexp[copy].alt = Machine.value(QNIL)
     elsif t == T_PROC
       # rb_proc_dup_0: a copy of a shareable Proc is shareable too.
-      RBasic[copy].flags = RBasic[copy].flags | (RBasic[orig].flags & FL_SHAREABLE)
+      RBasic[copy].flags = RBasic[copy].flags | (RBasic[orig].flags & (FL_SHAREABLE | FL_PROC_SVARS))
     elsif t != T_METHOD
       # The cell already contains the original's words. Clear them, or the
       # collector frees the original's memory when the copy dies.
@@ -157,7 +153,7 @@ module Zr::Kern
   def zr_ary_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
     if !zr_cell_p(other, T_ARRAY)
-      return zr_send(recv, Machine.id(:replace), 1, argv)
+      return zr_core_send(recv, Machine.id(:replace), 1, argv)
     end
     if other == recv
       return zr_frozen_p(recv) ? zr_frozen_error(recv) : recv
@@ -172,7 +168,7 @@ module Zr::Kern
   def zr_str_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
     if !zr_cell_p(other, T_STRING)
-      return zr_send(recv, Machine.id(:replace), 1, argv)
+      return zr_core_send(recv, Machine.id(:replace), 1, argv)
     end
     r = zr_str_replace(recv, other)
     return r if r == QUNDEF
@@ -187,7 +183,7 @@ module Zr::Kern
   def zr_hash_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
     if !zr_cell_p(other, T_HASH) || other == recv || RHash[recv].iter != 0 || zr_frozen_p(recv)
-      return zr_send(recv, Machine.id(:replace), 1, argv)
+      return zr_core_send(recv, Machine.id(:replace), 1, argv)
     end
     zr_hash_copy_from(recv, other)
   end
@@ -213,6 +209,7 @@ module Zr::Kern
       end
     end
     RHash[recv].len = RHash[other].len
+    RHash[recv].first = 0
     RHash[recv].live = RHash[other].live
     RHash[recv].cap = RHash[other].cap
     RHash[recv].nbins = RHash[other].nbins

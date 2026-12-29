@@ -2,6 +2,8 @@ struct	#<struct Point x=1, y=2>
 struct member order	[1, 2]
 exception	#<ArgumentError: bad>
 exception message	"bad"
+no exception	NoMethodError: undefined method 'set_backtrace' for an instance of String
+no class	TypeError: wrong argument type Module (expected Class)
 class	String
 module	Comparable
 regexp	/ab+c/mi

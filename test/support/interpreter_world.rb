@@ -198,7 +198,7 @@ module Zr
                         start_with? partition rpartition last_match].freeze
         LINE_SENDS = %i[gets readline print].freeze
 
-        def walk_send(ctx, _line, recv, name, args, kwargs:, blk:, private:, vcall: false, new: false)
+        def walk_send(ctx, _line, recv, name, args, kwargs:, blk:, private:, vcall: false, core: false, internal: false, new: false)
           return frame_send(ctx, name) if private && args.empty? && blk.nil? && FRAME_SENDS.include?(name)
           return ctx.cref.klass.autoload(*args) if private && name == :autoload
           return InterpreterWorld.lexical(ctx.cref) if name == :nesting && recv.equal?(::Module)

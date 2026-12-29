@@ -39,7 +39,7 @@ module Zr::Kern
     k = klass
     while k != QNIL
       e = zr_find_method_at(k, mid)
-      if e != 0
+      if e != 0 && !zr_core_helper_p(e)
         if MEntry[e].kind == KIND_UNDEF
           return Machine.value(QNIL)
         end
@@ -87,14 +87,12 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("method '"), 8)
     end
     zr_buf_sym(b, mid)
-    if zr_type(shown) == T_MODULE
+    if zr_type(klass) == T_MODULE
       zr_buf_push(b, Machine.bytes("' for module '"), 14)
     else
       zr_buf_push(b, Machine.bytes("' for class '"), 13)
     end
-    s = zr_inspect(shown)
-    return s if s == QUNDEF
-    zr_buf_str(b, s)
+    zr_buf_str(b, zr_error_name(shown))
     zr_buf_byte(b, 39)
     if vis == VIS_PRIVATE
       zr_buf_push(b, Machine.bytes(" is private"), 11)
@@ -278,6 +276,18 @@ module Zr::Kern
   # called the core method.
   #: (value, word, word, ptr, value) -> value
   def zr_send_for_caller(recv, mid, argc, argv, blk)
+    if zr_trace_sends_p() && zr_called_by_program_p()
+      e = zr_find_method(zr_box_view(zr_class_of(recv)), mid)
+      if e != 0 && zr_trace_c_entry_p(e)
+        return zr_trace_send_invoke(e, recv, mid, argc, argv, blk, zr_kw_take(), TRACE_C_CALL)
+      end
+    end
+    zr_send_blk(recv, mid, argc, argv, blk)
+  end
+
+  # Whether a core method runs that the program called.
+  #: () -> bool
+  def zr_called_by_program_p
     top = Task[zr_task()].top
     rec = top
     # The core's frames have no file. Eval support's own code (the
@@ -285,14 +295,8 @@ module Zr::Kern
     while rec != 0 && (Frame[rec].meta == 0 || FrameMeta[Frame[rec].meta].file_len == 0)
       rec = Frame[rec].prev
     end
-    # With the program's frame on top, the send fires the events itself.
-    if zr_trace_sends_p() && rec != top && rec != 0 && zr_trace_program_frame_p(rec)
-      e = zr_find_method(zr_box_view(zr_class_of(recv)), mid)
-      if e != 0 && zr_trace_c_entry_p(e)
-        return zr_trace_send_invoke(e, recv, mid, argc, argv, blk, zr_kw_take(), TRACE_C_CALL)
-      end
-    end
-    zr_send_blk(recv, mid, argc, argv, blk)
+    # With the program's frame on top, a send fires the events itself.
+    rec != top && rec != 0 && zr_trace_program_frame_p(rec)
   end
 
   # `Primitive.zr_funcall_m(recv, name, arg)`: the core's send of one
@@ -808,7 +812,7 @@ module Zr::Kern
       # A method of the core: the def of the ones that CRuby writes in Ruby.
       arg = Machine.slot(8)
       Machine.store64(arg, 0, Machine.word(recv))
-      return zr_send(zr_core_class(Machine.id(:TracePoint)), Machine.id(:builtin_source), 1, arg)
+      return zr_core_send(zr_core_class(Machine.id(:TracePoint)), Machine.id(:builtin_source), 1, arg)
     end
     out = zr_ary_new(2)
     zr_ary_push(out, zr_meta_path(meta))
@@ -1051,11 +1055,11 @@ module Zr::Kern
       # A core method, or one that the tree walk defined: the list that
       # `parameters` gives, which knows the ones CRuby writes in Ruby and
       # the def that the walk ran.
-      params = zr_send(m, Machine.id(:parameters), 0, 0)
+      params = zr_core_send(m, Machine.id(:parameters), 0, 0)
       if params != QUNDEF
         arg = Machine.slot(8)
         Machine.store64(arg, 0, Machine.word(params))
-        shown = zr_send(zr_core_class(Machine.id(:Method)), Machine.id(:params_shown), 1, arg)
+        shown = zr_core_send(zr_core_class(Machine.id(:Method)), Machine.id(:params_shown), 1, arg)
         if shown != QUNDEF
           zr_buf_str(b, shown)
           return

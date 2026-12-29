@@ -4,3 +4,6 @@
 [[1], "s"]
 1
 :w
+[RuntimeError, "can't add a new key into hash during iteration"]
+[RuntimeError, "rehash during iteration"]
+[1, 2, 3]

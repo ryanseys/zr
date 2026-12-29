@@ -324,6 +324,6 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(tag))
     Machine.store64(args, 8, Machine.word(value))
-    zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:throw), 2, args))
+    zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:throw), 2, args))
   end
 end

@@ -45,7 +45,7 @@ module Zr::Kern
     Machine.store64(args, 0, Machine.word(zr_capi_unsigned(Machine.word(base))))
     Machine.store64(args, 8, Machine.word(zr_capi_unsigned(size)))
     Machine.store64(args, 16, Machine.word(zr_fix(Machine.sword(flags))))
-    zr_c_result(zr_send(storage, Machine.id(:c_new), 3, args))
+    zr_c_result(zr_core_send(storage, Machine.id(:c_new), 3, args))
   end
 
   # rb_io_buffer_map: `size` bytes of the file of `io` from `offset`.
@@ -59,7 +59,7 @@ module Zr::Kern
     Machine.store64(args, 8, Machine.word(zr_capi_unsigned(size)))
     Machine.store64(args, 16, Machine.word(zr_c_result(zr_int_from_word(offset))))
     Machine.store64(args, 24, Machine.word(zr_fix(Machine.sword(flags))))
-    zr_c_result(zr_send(storage, Machine.id(:map), 4, args))
+    zr_c_result(zr_core_send(storage, Machine.id(:map), 4, args))
   end
 
   # rb_io_buffer_lock, _unlock and _try_unlock: the lock count of the
@@ -268,7 +268,7 @@ module Zr::Kern
     Machine.store64(args, 24, Machine.word(b))
     Machine.store64(args, 32, Machine.word(c))
     Machine.store64(args, 40, Machine.word(d))
-    zr_c_result(zr_send(zr_capi_buffer_class(), Machine.id(:c_call), argc + 2, args))
+    zr_c_result(zr_core_send(zr_capi_buffer_class(), Machine.id(:c_call), argc + 2, args))
   end
 
   #: () -> value

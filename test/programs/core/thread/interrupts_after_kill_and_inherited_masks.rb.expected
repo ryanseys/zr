@@ -3,3 +3,10 @@
 [true, "held"]
 [:at_sleep, "blocking", 200000]
 "free"
+true
+true
+[true, false, TypeError]
+:ensure
+true
+false
+end

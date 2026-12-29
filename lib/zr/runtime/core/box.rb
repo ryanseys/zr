@@ -97,24 +97,6 @@ module Ruby
 
     def self.enabled? = Primitive.zr_hidden_get(self, :enabled)
 
-    # rb_initialize_mandatory_boxes, which each program runs after its
-    # switches (`-I`, `-W:no-experimental`): the load path that each new
-    # box copies, and the notice, under the name of the ruby that runs the
-    # program.
-    def self.boot
-      Primitive.attr! :hidden
-      return unless enabled?
-
-      Primitive.zr_hidden_set(self, :load_path, $LOAD_PATH.dup)
-      return if $VERBOSE.nil? || !Warning[:experimental]
-
-      name = Primitive.zr_hidden_get(ENV, :__zr_ruby__) || Primitive.zr_argv0_m
-      docs = RUBY_PATCHLEVEL == -1 ? "master" : RUBY_VERSION[/\A\d+\.\d+/]
-      Warning.emit("#{name}: warning: Ruby::Box is experimental, and the behavior may change in the future!\n" \
-                   "See https://docs.ruby-lang.org/en/#{docs}/Ruby/Box.html for known issues, etc.\n", :experimental)
-    end
-    private_class_method :boot
-
     # An autoload that a box registers loads its feature through that
     # box's `require`, which the box may decorate, wherever the constant
     # is first read. The last box to register a feature has it.
@@ -327,6 +309,23 @@ module Ruby
       end
       nil
     end
+  end
+
+  # rb_initialize_mandatory_boxes, which each program runs after its
+  # switches (`-I`, `-W:no-experimental`): the load path that each new
+  # box copies, and the notice, under the name of the ruby that runs the
+  # program.
+  def self.boot
+    Primitive.attr! :hidden
+    return unless Box.enabled?
+
+    Primitive.zr_hidden_set(Box, :load_path, $LOAD_PATH.dup)
+    return if $VERBOSE.nil? || !Warning[:experimental]
+
+    name = Primitive.zr_hidden_get(ENV, :__zr_ruby__) || Primitive.zr_argv0_m
+    docs = RUBY_PATCHLEVEL == -1 ? "master" : RUBY_VERSION[/\A\d+\.\d+/]
+    Warning.emit("#{name}: warning: Ruby::Box is experimental, and the behavior may change in the future!\n" \
+                 "See https://docs.ruby-lang.org/en/#{docs}/Ruby/Box.html for known issues, etc.\n", :experimental)
   end
 end
 

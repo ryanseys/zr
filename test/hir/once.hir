@@ -1,12 +1,8 @@
 (seq
-  (send __send__
-    (core GC)
-    (sym :read_tuning))
-  (send __send__
-    (send const_get
-      (core Ruby)
-      (sym :Box))
-    (sym :boot))
+  (send read_tuning
+    (core GC))
+  (send boot
+    (core Ruby))
   (seq
     (seq
       (send self p
@@ -30,7 +26,7 @@
               (core Kernel)
               (block () locals ()
                 (send interpolated
-                  (const Regexp)
+                  (core Regexp)
                   (array
                     (interp
                       (str ""))
@@ -57,7 +53,7 @@
             (core Kernel)
             (block () locals ()
               (send interpolated
-                (const Regexp)
+                (core Regexp)
                 (array
                   (interp
                     (str ""))

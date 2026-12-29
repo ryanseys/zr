@@ -1,12 +1,8 @@
 (seq
-  (send __send__
-    (core GC)
-    (sym :read_tuning))
-  (send __send__
-    (send const_get
-      (core Ruby)
-      (sym :Box))
-    (sym :boot))
+  (send read_tuning
+    (core GC))
+  (send boot
+    (core Ruby))
   (seq
     (assign h
       (hash

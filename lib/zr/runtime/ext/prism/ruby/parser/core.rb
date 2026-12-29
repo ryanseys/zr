@@ -170,6 +170,9 @@ module Prism
         while: %i[KEYWORD_END]
       }
 
+      # The tokens that end a context.
+      TERMINATORS = CONTEXT_TERMINATORS.values.flatten.to_h { |type| [type, true] }.freeze
+
       # The contexts inside a method (true) or a class body that ends the
       # search (false), for context_def_p.
       CONTEXT_DEF = { def: true, def_params: true, class: false, module: false, sclass: false }
@@ -245,7 +248,10 @@ module Prism
 
       # context_recoverable: the innermost context the token ends, or nil. The
       # context a rescue clause's owner opened again only says what it is in.
+      # Code nested too deep asks for each of its levels.
       def context_recoverable(type)
+        return unless TERMINATORS[type]
+
         (@contexts.size - 1).downto(0) do |index|
           context = @contexts[index]
           return context if context_terminator?(context, type) && !@scope_only_contexts.include?(index)

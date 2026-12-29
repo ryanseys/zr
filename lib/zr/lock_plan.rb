@@ -62,6 +62,8 @@ module Zr
           meta_classes_busy unwarned_call_from class_new_refined const_reflective direct_pending]],
       [:gvl, :per_thread, "a continuation's capture and its side context",
        %w[cont_mode cont_op cont_side_ctx cont_side_ready]],
+      [:gvl, :per_thread, "the text buffers on the stacks that grew into malloc'd bytes",
+       %w[grown_bufs]],
       [:gvl, :per_thread, "the file that loads now, its hidden flag and a walked program's require",
        %w[loading hidden_loader walking]],
       [:gvl, :per_thread, "scratch rows that one search or one message uses at a time",
@@ -72,12 +74,13 @@ module Zr
       [:gvl, :atomic, "the last shape and place of one field, for each kernel routine that reads or sets it",
        %w[match_offsets match_string range_begin range_end range_excl range_store]],
       [:gvl, :atomic, "a counter that hands out ids",
-       %w[object_id_counter box_slots]],
+       %w[object_id_counter box_slots frame_serial]],
 
       [:gvl, :stopped, "the collector's state: it runs with every other thread at a safe point",
        %w[heap size_classes mark_stack marking gc_profile alloc_trace mark_every]],
       [:gvl, :stopped, "the lists of fibers, weak references, finalizers and C roots that each collection reads and prunes",
-       %w[fiber_list weak_list finalizer_queue data_frees unprotected c_root_addresses c_root_objects finalizing_at_exit]],
+       %w[fiber_list weak_list finalizer_queue finalizers_running data_frees unprotected c_root_addresses c_root_objects
+         finalizing_at_exit]],
 
       [:gvl, :vm_lock, "the symbol table and its C names, and the table of the shared frozen Strings, which each collection prunes",
        %w[symtab capi_id_names fstrings]],

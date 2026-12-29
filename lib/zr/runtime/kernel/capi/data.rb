@@ -194,7 +194,7 @@ module Zr::Kern
       if ext != 0 && ClassExt[ext].alloc != 0
         return Machine.ptr(ClassExt[ext].alloc)
       end
-      k = zr_c_result(zr_send(k, Machine.id(:superclass), 0, Machine.ptr(0)))
+      k = zr_c_result(zr_core_send(k, Machine.id(:superclass), 0, Machine.ptr(0)))
     end
     Machine.ptr(0)
   end

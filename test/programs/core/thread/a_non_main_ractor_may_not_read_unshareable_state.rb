@@ -19,6 +19,8 @@ def u(name)
 rescue => e
   p [name, e.class, e.message.sub(/0x\h+/, "X")]
 end
+u(:name_null) { Ractor.new(name: "a\0b") {} }
+u(:name_encoding) { Ractor.new(name: "a".encode("UTF-16LE")) {} }
 u(:name_type) { Ractor.new(name: 3) {} }
 u(:proc_self) { x = 1; Ractor.make_shareable(proc { x }) }
 u(:range) { Ractor.shareable?("a".."b") }

@@ -88,4 +88,11 @@ w = Thread.new { p box.take }
 sleep 0.05
 box.put(:handoff)
 w.join
+
+# monitor.rb is Ruby, so wait_until calls the program's own wait.
+class MonitorMixin::ConditionVariable
+  def wait(*) = puts("own wait")
+end
+tries = 0
+m.synchronize { m.new_cond.wait_until { (tries += 1) > 2 } }
 # zr-test: needs fibers

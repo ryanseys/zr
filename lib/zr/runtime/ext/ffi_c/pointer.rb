@@ -197,7 +197,7 @@ module FFI
     def self.from_string(text)
       text = Primitive.zr_str_operand(text)
       pointer = new(1, text.bytesize + 1, false)
-      pointer.put_string(0, text)
+      pointer.__send__(:put_string, 0, text)
       pointer
     end
   end

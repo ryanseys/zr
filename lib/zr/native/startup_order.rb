@@ -517,7 +517,7 @@ module Zr
           zr_gvar_read zr_hash_keys zr_hash_update zr_int_gt zr_int_mod zr_io_close zr_io_open_flags zr_io_pipe zr_io_read
           zr_io_set_nonblock zr_kw_argc_lent zr_kw_rest_of_mut zr_math_call_fast zr_non_ascii_stop zr_obj_hash zr_onig_enclen_approx
           zr_onig_left_adjust zr_onig_map_search zr_onig_mbc_case_fold zr_onig_mbc_to_code zr_onig_mbclen zr_onig_newline_p
-          zr_onig_op_anychar zr_onig_op_exact zr_onig_search_backward zr_onig_slow_search zr_onig_stack_void_til zr_proc_keep_svars
+          zr_onig_op_anychar zr_onig_op_exact zr_onig_search_backward zr_onig_slow_search zr_onig_stack_void_til zr_keep_svars
           zr_ractor_gvar_check zr_range_fix_bounds zr_rb_eql zr_rb_hash zr_recursive_enter_paired zr_spread_mark zr_stat_m
           zr_str_ascii_check zr_str_bytes_are_chars zr_str_inspect zr_str_inspect_text zr_str_map_case zr_str_map_case_m zr_str_shift_front
           zr_str_unchill zr_struct_set zr_struct_to_a zr_struct_values zr_uniform_heap_down zr_uniform_heapsort zr_uniform_insertion
@@ -805,7 +805,7 @@ module Zr
           zr_kernel_method_name zr_kernel_proc zr_kernel_raise zr_key_eql_elements zr_kw_argc zr_kw_argc_lent_yield zr_kw_forward
           zr_kw_missing zr_kw_positional zr_kw_ruby2_out_yield zr_lastline_set zr_lazy_filter_map zr_lazy_stage zr_lazy_stage_block
           zr_level_method_names zr_linux_symbol_defined zr_linux_symtab zr_linux_symtab_index zr_literal_freeze zr_local_names
-          zr_main_define_method zr_make_core_exception zr_mark_backtrace_rows zr_meta_file zr_meta_parameters zr_method_arity
+          zr_main_define_method zr_make_core_exception zr_mark_backtrace zr_meta_file zr_meta_parameters zr_method_arity
           zr_method_arity_of zr_method_block zr_method_call zr_method_defined zr_method_names zr_method_parameters zr_method_removed
           zr_method_rows zr_method_super_start zr_method_to_proc zr_mod_ancestors zr_mod_attr zr_mod_autoload_p zr_mod_class_eval
           zr_mod_class_eval_block_m zr_mod_deprecate_constant zr_mod_prepend_features zr_mod_private_instance_methods

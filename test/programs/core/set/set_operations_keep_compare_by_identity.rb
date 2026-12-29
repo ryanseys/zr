@@ -65,3 +65,16 @@ m.classify(&:size).sort_by(&:first).each { |key, set| show("subclass classify #{
 show("subclass divide part", m.divide(&:size).first)
 m.map!(&:size)
 show("subclass map!", m)
+
+# A copy of a Set asks no member for its hash, and an operation asks only
+# the other one's.
+class Member
+  def initialize(name) = @name = name
+  def hash = ($asked << @name; @name.hash)
+  def eql?(other) = equal?(other)
+end
+$asked = []
+a, b = Member.new(:a), Member.new(:b)
+set = Set[a]
+$asked.clear
+[set.dup, set.clone, set | [b], set.dup.replace(set)].map(&:size).then { p _1, $asked }

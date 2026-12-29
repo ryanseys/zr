@@ -208,7 +208,10 @@ class File < IO
   # scheduler of a non-blocking fiber can run as it decides. The block
   # makes the call and returns its result. An exception from the call
   # raises after, here.
-  def self.without_gvl(&) = Fiber.send(:offloaded, &)
+  def self.without_gvl(&)
+    Primitive.attr! :hidden
+    Fiber.send(:offloaded, &)
+  end
 
   # What a path names, as rb_stat reads it: 0 nothing, 1 a directory,
   # 2 a file, and more for the other kinds. Its frame is hidden, as an
@@ -275,6 +278,7 @@ class File < IO
   # rb_stat: an IO, or an object whose `to_io` gives one, is asked with
   # fstat(2) on its descriptor, not by a path. Else nil.
   def self.stat_io(file)
+    Primitive.attr! :hidden
     return file if IO === file
     return nil if String === file
 
@@ -871,6 +875,7 @@ class File < IO
   # bytes under that encoding where they do not convert. The walk where
   # the system has no realpath (WASI) answers the same way.
   def self.in_encoding_of(result, given, wanted)
+    Primitive.attr! :hidden
     return result if result.encoding == wanted || wanted == Encoding::US_ASCII
 
     result = +result
@@ -1056,6 +1061,7 @@ class File < IO
   # the message gives only the second path, under the helper that
   # decides.
   def self.fail2(code, site, from, to)
+    Primitive.attr! :hidden
     raise SystemCallError.new(to, code, +"syserr_fail2_in") if code == Errno::EEXIST::Errno
 
     raise SystemCallError.new("(#{from}, #{to})", code, site)
@@ -1299,6 +1305,7 @@ class File < IO
 
     # The fopen mode for a Ruby mode string or open(2) flags.
     def open_mode(mode)
+      Primitive.attr! :hidden
       if mode.is_a?(Integer)
         # A singleton method's scope does not reach what the class
         # includes, so the flags are named through their module.
@@ -1321,6 +1328,7 @@ class File < IO
 
     # The open(2) flags a fopen mode names.
     def open_flags(text)
+      Primitive.attr! :hidden
       flags = if text.include?("+")
                 Constants::RDWR
               else
@@ -1519,12 +1527,12 @@ class Dir
   def tell = pos
 
   def pos=(where)
-    open_names
-    @pos = where
+    seek(where)
     where
   end
 
   def seek(where)
+    where = Primitive.zr_index_operand_m(where)
     open_names
     @pos = where
     self

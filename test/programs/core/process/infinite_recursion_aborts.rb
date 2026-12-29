@@ -55,4 +55,33 @@ rescue SystemStackError
   puts "rescued lambda"
 end
 
+# A recursion out of a rescue keeps the error of each of its calls, and
+# each error keeps the rows of the calls around it.
+def again
+  raise "again"
+rescue
+  again
+end
+begin
+  again
+rescue SystemStackError => e
+  puts "rescued a rescue"
+  p e.cause
+end
+
+# A stack here has room for many more calls than ruby's. Calls that keep
+# much memory end where ruby's stack does, and not where the memory does.
+def keep(calls)
+  $calls = calls
+  text = String.new(capacity: 100_000)
+  keep(calls + 1)
+  text
+end
+begin
+  keep(0)
+rescue SystemStackError
+  puts "rescued a full heap"
+  p $calls < 50_000
+end
+
 puts "still running"

@@ -20,7 +20,7 @@ module Zr::Kern
   #: (value) -> bool
   def zr_objspace_visible_p(v)
     t = RBasic[v].flags & T_MASK
-    if t == T_NONE || t == T_CREF || t == T_ENV || t == T_ICLASS
+    if t == T_NONE || t == T_CREF || t == T_ENV || t == T_ICLASS || t == T_BACKTRACE
       return false
     end
     klass = RBasic[v].klass
@@ -81,14 +81,14 @@ module Zr::Kern
     zr_hash_store(result, zr_sym(Machine.id(:TOTAL)), zr_fix(zr_heap_cells()))
     zr_hash_store(result, zr_sym(Machine.id(:FREE)), zr_fix(zr_heap_cells() - total))
     # This runtime gives a tag of its own to some objects that CRuby keeps
-    # as one of its types: a Proc, a Method and a Fiber count as T_DATA,
-    # a cref and an env as T_IMEMO, and a tag with no CRuby name (an
-    # exception's) as T_OBJECT.
+    # as one of its types: a Proc, a Method, a Fiber and a backtrace count
+    # as T_DATA, a cref and an env as T_IMEMO, and a tag with no CRuby name
+    # (an exception's) as T_OBJECT.
     named = 0
     t = 0
     while t < 32
       if t == T_CLASS || t == T_MODULE || t == T_FLOAT || t == T_STRING || t == T_REGEXP || t == T_ARRAY || t == T_HASH ||
-         t == T_BIGNUM || t == T_PROC || t == T_METHOD || t == T_FIBER || t == T_DATA || t == T_CREF || t == T_ENV || t == T_ICLASS ||
+         t == T_BIGNUM || t == T_PROC || t == T_METHOD || t == T_FIBER || t == T_DATA || t == T_CREF || t == T_ENV || t == T_ICLASS || t == T_BACKTRACE ||
          t == T_FILE || t == T_STRUCT || t == T_MATCH || t == T_COMPLEX || t == T_RATIONAL
         named += Machine.load64(counts + (t * 8), 0)
       end
@@ -106,7 +106,7 @@ module Zr::Kern
     zr_census_store(result, Machine.id(:T_STRUCT), Machine.load64(counts + (T_STRUCT * 8), 0))
     zr_census_store(result, Machine.id(:T_BIGNUM), Machine.load64(counts + (T_BIGNUM * 8), 0))
     zr_census_store(result, Machine.id(:T_FILE), Machine.load64(counts + (T_FILE * 8), 0))
-    zr_census_store(result, Machine.id(:T_DATA), Machine.load64(counts + (T_DATA * 8), 0) + Machine.load64(counts + (T_PROC * 8), 0) + Machine.load64(counts + (T_METHOD * 8), 0) + Machine.load64(counts + (T_FIBER * 8), 0))
+    zr_census_store(result, Machine.id(:T_DATA), Machine.load64(counts + (T_DATA * 8), 0) + Machine.load64(counts + (T_PROC * 8), 0) + Machine.load64(counts + (T_METHOD * 8), 0) + Machine.load64(counts + (T_FIBER * 8), 0) + Machine.load64(counts + (T_BACKTRACE * 8), 0))
     zr_census_store(result, Machine.id(:T_MATCH), Machine.load64(counts + (T_MATCH * 8), 0))
     zr_census_store(result, Machine.id(:T_COMPLEX), Machine.load64(counts + (T_COMPLEX * 8), 0))
     zr_census_store(result, Machine.id(:T_RATIONAL), Machine.load64(counts + (T_RATIONAL * 8), 0))

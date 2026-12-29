@@ -17,6 +17,8 @@ true
 1
 1
 2
+2
+#<TypeError: nil is not a symbol nor a string>
 Cannot get ractor local storage for non-current ractor
 10
 10
@@ -26,3 +28,7 @@ true
 "#<Ractor:#N running>"
 "#<Ractor:#N LOC terminated>"
 [5, true]
+default_port
+default_port
+join
+7

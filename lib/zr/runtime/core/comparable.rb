@@ -10,11 +10,7 @@ module Comparable
 
     begin
       c = self <=> other
-      # rb_cmpint: an Integer by its sign; anything else answers > 0, then < 0.
-      return false if c.nil?
-      return c == 0 if c.is_a?(Integer)
-
-      !(c > 0) && !(c < 0)
+      c.nil? ? false : Primitive.zr_cmpint(c, self, other) == 0
     ensure
       Primitive.zr_recursive_leave(self, :==)
     end
@@ -47,10 +43,8 @@ module Comparable
       high = low.end
       low = low.begin
     end
-    if !low.nil? && !high.nil?
-      c = low <=> high
-      Primitive.zr_cmperr(low, high) if c.nil?
-      raise ArgumentError, +"min argument must be less than or equal to max argument" if c > 0
+    if !low.nil? && !high.nil? && Comparable.cmp(low, high) > 0
+      raise ArgumentError, +"min argument must be less than or equal to max argument"
     end
     unless low.nil?
       c = Comparable.cmp(self, low)
@@ -66,18 +60,7 @@ module Comparable
   # of Comparable bound to any object reports the comparison that failed.
   def self.cmp(left, right)
     Primitive.attr! :hidden
-    plain = Primitive.zr_cmp_plain(left, right)
-    return plain if plain
-
-    c = left <=> right
-    Primitive.zr_cmperr(left, right) if c.nil?
-    return c > 0 ? 1 : (c < 0 ? -1 : 0) if c.is_a?(Integer)
-
-    # rb_cmpint: any other answer is asked > 0, then < 0.
-    return 1 if c > 0
-    return -1 if c < 0
-
-    0
+    Primitive.zr_cmp_plain(left, right) || Primitive.zr_cmpint(left <=> right, left, right)
   end
 end
 

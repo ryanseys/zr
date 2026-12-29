@@ -31,9 +31,9 @@ module Zr::Kern
   # makes the same frame as the block, with no Proc copy. Else it is 0.
   # `end_line` is the line where the scope's code ends, its `end` or its
   # `}`, or 0 for a file's or an eval's (rb_iseq_code_location).
-  # `reads_backref` is 1 on a program's block that reads `$~`, `$_` or a
-  # part of `$~`: a Proc made of it keeps the `$~` of its scope, so it
-  # sees that `$~` after its method returned or on another stack.
+  # `reads_backref` is 1 on a program's block in a scope that reads `$~`,
+  # `$_` or a part of `$~`: a Proc made of it keeps the `$~` of its scope,
+  # so it uses that `$~` after its method returned and on another stack.
   class FrameMeta < Layout
     attr_accessor :name #: word
     attr_accessor :owner #: value
@@ -119,20 +119,40 @@ module Zr::Kern
 
   # One backtrace frame. `node` is the id of the prism node that the line
   # ran, negative in code that an eval compiled (zr_frame_place_id), or 0.
+  # `frame` and `serial` tell the frame from all others of its task
+  # (zr_frame_serial).
   class BtRow < Layout
     attr_accessor :meta #: ptr
     attr_accessor :file #: ptr
     attr_accessor :file_len #: word
     attr_accessor :line #: word
     attr_accessor :node #: word
+    attr_accessor :frame #: ptr
+    attr_accessor :serial #: word
   end
-  # `bt` is a backtrace that the program set, or nil to use the captured
-  # frames. `cause` is undef until the raise sets it.
+  # The frames that a raise captured: the `own` rows at `rows`, then the
+  # rows of `outer` from `at` on, if it is not nil. An error that is raised
+  # while another one is handled has most frames in common with it, so a
+  # recursion through a `rescue` would need the square of its depth if each
+  # error had all rows for itself. `size` is the number of rows, and `held`
+  # the number that this keeps in memory: `outer` can have more in front of
+  # `at`.
+  class RBacktrace < Layout
+    attr_reader :basic #: RBasic
+    attr_accessor :rows #: ptr
+    attr_accessor :own #: word
+    attr_accessor :outer #: value
+    attr_accessor :at #: word
+    attr_accessor :size #: word
+    attr_accessor :held #: word
+  end
+  # `frames` is the RBacktrace that the raise captured, or nil. `bt` is a
+  # backtrace that the program set, or nil to use the captured frames.
+  # `cause` is undef until the raise sets it.
   class RException < Layout
     attr_reader :basic #: RBasic
     attr_accessor :message #: value
-    attr_accessor :rows #: ptr
-    attr_accessor :nrows #: word
+    attr_accessor :frames #: value
     attr_accessor :bt #: value
     attr_accessor :cause #: value
     # The Strings of the captured frames once `backtrace` made them,
@@ -140,6 +160,7 @@ module Zr::Kern
     attr_accessor :strs #: value
   end
 
+  T_BACKTRACE = 16
   T_EXCEPTION = 24
 
   G_EXCEPTION = 16
@@ -155,13 +176,25 @@ module Zr::Kern
   # frames keep those classes alive until the backtrace is printed or
   # replaced.
   #: (value) -> void
-  def zr_mark_backtrace_rows(exc)
-    rows = RException[exc].rows
+  def zr_mark_backtrace(bt)
+    zr_mark(RBacktrace[bt].outer)
+    rows = RBacktrace[bt].rows
     i = 0
-    while i < RException[exc].nrows
+    while i < RBacktrace[bt].own
       zr_mark(FrameMeta[BtRow[rows + (i * BtRow.size)].meta].owner)
       i += 1
     end
+  end
+
+  # A task does not keep its last backtrace alive. When that one dies, the
+  # next raise can share the rows of the one behind it.
+  #: (ptr) -> void
+  def zr_backtrace_prune(t)
+    bt = Task[t].backtrace
+    while bt != QNIL && !zr_marked_p(bt)
+      bt = RBacktrace[bt].outer
+    end
+    Task[t].backtrace = bt
   end
 
   # The line word of a frame contains the line in its low half and the id
@@ -287,23 +320,18 @@ end
     FrameMeta[meta].file_len > 10 && zr_bytes_eq(FrameMeta[meta].file, 10, Machine.bytes("<internal:"), 10)
   end
 
-  # Whether `rec`, a C or an internal frame, gives way to an internal frame
-  # further out before the next Ruby frame: CRuby keeps one internal frame
-  # of a run, and drops the frames that it called (backtrace_each).
-  #: (ptr) -> bool
-  def zr_frame_dropped_p(rec)
-    at = Frame[rec].prev
-    while at != 0
-      kind = FrameMeta[Frame[at].meta].kind
-      if zr_frame_internal_p(at)
-        return true
+  # The nearest frame at or outside `rec` that ends a run of C frames: an
+  # internal frame, or one that runs Ruby code.
+  #: (ptr) -> ptr
+  def zr_frame_run_end(rec)
+    while rec != 0
+      kind = FrameMeta[Frame[rec].meta].kind
+      if (kind != KIND_BUILTIN && kind != KIND_HIDDEN && FrameMeta[Frame[rec].meta].frameless == 0) || zr_frame_internal_p(rec)
+        return rec
       end
-      if kind != KIND_BUILTIN && kind != KIND_HIDDEN && FrameMeta[Frame[at].meta].frameless == 0
-        return false
-      end
-      at = Frame[at].prev
+      rec = Frame[rec].prev
     end
-    false
+    rec
   end
 
   # Whether `rec` shows in a backtrace. A private helper of the core
@@ -313,12 +341,22 @@ end
   # as the frame that rb_funcall pushes for it does.
   #: (ptr) -> bool
   def zr_frame_shown_p(rec)
+    zr_frame_shown_in_run_p(rec, rec)
+  end
+
+  # `zr_frame_shown_p`, where the run of C frames outside `rec` ends at
+  # `run_end` (`rec` itself: not looked for yet). A C or an internal frame
+  # gives way to an internal frame there: CRuby keeps one internal frame of
+  # a run, and drops the frames that it called (backtrace_each).
+  #: (ptr, ptr) -> bool
+  def zr_frame_shown_in_run_p(rec, run_end)
     kind = FrameMeta[Frame[rec].meta].kind
     if kind == KIND_HIDDEN || FrameMeta[Frame[rec].meta].frameless != 0
       return false
     end
-    if (kind == KIND_BUILTIN || zr_frame_internal_p(rec)) && zr_frame_dropped_p(rec)
-      return false
+    if kind == KIND_BUILTIN || zr_frame_internal_p(rec)
+      run_end = zr_frame_run_end(Frame[rec].prev) if run_end == rec
+      return false if run_end != 0 && zr_frame_internal_p(run_end)
     end
     helper = Frame[rec].prev
     if kind != KIND_BUILTIN || helper == 0 || !zr_frame_helper_p(helper)
@@ -345,26 +383,93 @@ end
     FrameMeta[meta].kind == KIND_HIDDEN
   end
 
-  # Captures one backtrace frame for each visible frame from `top`
-  # outward. The new buffer has space for the full frame list, so the
-  # visibility check runs once, while the frames are filled, and not also
-  # in a first counting pass.
+  # A backtrace shares the rows of another one when it has at least this
+  # number in common with it, and when at least one of BACKTRACE_HELD rows
+  # that the other one keeps in memory is in common.
+  BACKTRACE_SHARED = 2
+  BACKTRACE_HELD = 4
+
+  # Captures one backtrace row for each visible frame from `top` outward.
+  #
+  # The task's last backtrace has a row for each frame that ran then. The
+  # walk stops at the first frame that is in it: the frames outside that one
+  # wait for it since then, so their rows are still right, and the new
+  # backtrace shares them. The rows of a stack are in the order of its
+  # addresses, and a loop that the compiler put into its method can only
+  # hide a frame from this search, not make it find a wrong one.
   #: (value, ptr) -> void
   def zr_backtrace_capture(exc, top)
+    t = zr_task()
+    seen = Task[t].backtrace
+    at = 0
+    row = Machine.ptr(0)
+    found = false
     n = 0
     rec = top
-    while rec != 0
+    while rec != 0 && !found
+      while seen != QNIL && Machine.word(BtRow[RBacktrace[seen].rows + (at * BtRow.size)].frame) < Machine.word(rec)
+        at += 1
+        if at == RBacktrace[seen].own
+          at = RBacktrace[seen].at
+          seen = RBacktrace[seen].outer
+        end
+      end
+      if seen != QNIL
+        row = RBacktrace[seen].rows + (at * BtRow.size)
+        found = BtRow[row].frame == rec && BtRow[row].serial == Frame[rec].serial
+      end
       n += 1
       rec = Frame[rec].prev
     end
-    rows = zr_xmalloc(n * BtRow.size)
+    if found
+      # The line of the frame itself can be another one now.
+      at += 1
+      if at == RBacktrace[seen].own
+        at = RBacktrace[seen].at
+        seen = RBacktrace[seen].outer
+      end
+    end
+    shared = seen == QNIL ? 0 : RBacktrace[seen].size - at
+    if !found || shared < BACKTRACE_SHARED || shared * BACKTRACE_HELD < RBacktrace[seen].held
+      seen = Machine.value(QNIL)
+      while rec != 0
+        n += 1
+        rec = Frame[rec].prev
+      end
+    end
+    bt = zr_alloc_owner(T_BACKTRACE, Machine.value(QNIL), RBacktrace.size)
+    RBacktrace[bt].rows = zr_xmalloc(n * BtRow.size)
+    RBacktrace[bt].outer = seen
+    RBacktrace[bt].at = at
+    n = zr_backtrace_fill(RBacktrace[bt].rows, top, rec)
+    RBacktrace[bt].own = n
+    RBacktrace[bt].size = seen == QNIL ? n : n + shared
+    RBacktrace[bt].held = seen == QNIL ? n : n + RBacktrace[seen].held
+    RException[exc].frames = bt
+    zr_write_barrier(exc, bt)
+    Task[t].backtrace = n == 0 ? Machine.value(QNIL) : bt
+  end
+
+  # Fills `rows` with the visible frames from `top` up to `stop`, which is
+  # outside them, and returns their number.
+  #: (ptr, ptr, ptr) -> word
+  def zr_backtrace_fill(rows, top, stop)
     i = 0
     rec = top
-    while rec != 0
-      if zr_frame_shown_p(rec)
+    # Both are the same for each frame up to the one that they name. So a
+    # core method that calls itself until the stack is full, with no Ruby
+    # frame between, is walked once.
+    run_end = top
+    source = Machine.ptr(0)
+    inner = Machine.ptr(0)
+    while rec != stop
+      if run_end == rec && FrameMeta[Frame[rec].meta].kind == KIND_BUILTIN
+        run_end = zr_frame_run_end(Frame[rec].prev)
+      end
+      source = zr_frame_shown_source(rec) if source == inner
+      if zr_frame_shown_in_run_p(rec, run_end)
         row = rows + (i * BtRow.size)
         BtRow[row].meta = zr_frame_label_meta(rec)
-        source = zr_frame_shown_source(rec)
         if source == 0
           BtRow[row].file = 0
           BtRow[row].file_len = 0
@@ -376,22 +481,22 @@ end
           BtRow[row].line = zr_frame_line(source)
           BtRow[row].node = zr_frame_place_id(source)
         end
+        BtRow[row].frame = rec
+        BtRow[row].serial = zr_frame_serial(rec)
         i += 1
       end
+      inner = rec
       rec = Frame[rec].prev
+      run_end = rec if run_end == inner
     end
-    RException[exc].rows = rows
-    zr_own(exc)
-    RException[exc].nrows = i
-    zr_write_barrier_all(exc)
+    i
   end
 
   #: (value, value) -> value
   def zr_exc_new(klass, message)
     e = zr_alloc(T_EXCEPTION, klass, RException.size)
     RException[e].message = message
-    RException[e].rows = 0
-    RException[e].nrows = 0
+    RException[e].frames = Machine.value(QNIL)
     RException[e].bt = Machine.value(QNIL)
     RException[e].cause = Machine.value(QUNDEF)
     RException[e].strs = Machine.value(QNIL)
@@ -425,10 +530,10 @@ end
       # setup_exception raises a copy of a frozen exception that has a
       # backtrace or keeps its cause. Another goes as it is, as the
       # writes of its cause and backtrace fail.
-      if RException[exc].rows == 0 && RException[exc].bt == QNIL && cause != QUNDEF
+      if RException[exc].frames == QNIL && RException[exc].bt == QNIL && cause != QUNDEF
         return zr_raise_as_is(exc, top)
       end
-      exc = zr_send(exc, Machine.id(:dup), 0, 0)
+      exc = zr_core_send(exc, Machine.id(:dup), 0, 0)
       return exc if exc == QUNDEF
     end
     if cause != QNIL && cause != QUNDEF && cause != exc
@@ -438,9 +543,7 @@ end
       end
     end
     if RException[exc].bt == QFALSE
-      zr_xfree(RException[exc].rows)
-      RException[exc].rows = 0
-      RException[exc].nrows = 0
+      RException[exc].frames = Machine.value(QNIL)
       RException[exc].bt = Machine.value(QNIL)
       RException[exc].strs = Machine.value(QNIL)
     end
@@ -448,15 +551,12 @@ end
     # exception has one already; nil lets the raise capture it.
     custom = zr_exc_backtrace_custom(exc)
     hooked = Machine.value(QNIL)
-    if RException[exc].rows == 0 && RException[exc].bt == QNIL && (custom == QUNDEF || custom == QNIL)
+    if RException[exc].frames == QNIL && RException[exc].bt == QNIL && (custom == QUNDEF || custom == QNIL)
       zr_backtrace_capture(exc, top)
       hooked = zr_exc_set_backtrace_hook(exc)
-      return hooked if hooked == QUNDEF
     end
-    if hooked != QTRUE && RException[exc].bt != QNIL && RException[exc].rows != 0
-      zr_xfree(RException[exc].rows)
-      RException[exc].rows = 0
-      RException[exc].nrows = 0
+    if hooked != QTRUE && RException[exc].bt != QNIL && RException[exc].frames != QNIL
+      RException[exc].frames = Machine.value(QNIL)
       RException[exc].strs = Machine.value(QNIL)
     end
     zr_raise_as_is(exc, top)
@@ -502,8 +602,9 @@ end
   # set_backtrace of the program's own, as Strings. The exception keeps
   # its locations (idBt_locations) whatever that method stores, and
   # `backtrace` gives what it stored: nil when it stored nothing. Under a
-  # raise inside the call, the call is not made again. True when the call
-  # was made.
+  # raise inside the call, the call is not made again. An error in the
+  # call is dropped, as setup_exception's own tag drops it. True when the
+  # call was made.
   #: (value) -> value
   def zr_exc_set_backtrace_hook(exc)
     if !zr_exc_set_backtrace_own_p(exc)
@@ -521,7 +622,10 @@ end
     Machine.store64(setting, 0, Machine.word(t))
     r = zr_send(exc, Machine.id(:set_backtrace), 1, arg)
     Machine.store64(setting, 0, was)
-    return r if r == QUNDEF
+    if r == QUNDEF
+      Task[t].pending_kind = PENDING_RAISE
+      Task[t].pending = Machine.value(QNIL)
+    end
     if RException[exc].bt == strs
       RException[exc].bt = Machine.value(QNIL)
       RException[exc].strs = strs
@@ -536,28 +640,60 @@ end
   # exception in the pending slot of the task.
   #: (value, ptr) -> value
   def zr_raise_as_is(exc, top)
-    t = zr_task()
     debug = zr_gvar_get(Machine.id(:$DEBUG))
     if debug != QNIL && debug != QFALSE && !zr_is_a(exc, zr_core_class(Machine.id(:SystemExit)))
-      # The report names where this raise is, as rb_source_location does,
-      # not the exception's own backtrace: one raised again elsewhere, or
-      # one sent from another thread, has one from before.
-      at = zr_exc_new(zr_core_class(Machine.id(:Exception)), Machine.value(QNIL))
-      zr_backtrace_capture(at, top)
-      arg = Machine.slot(8)
-      Machine.store64(arg, 0, Machine.word(at))
-      r = zr_send(exc, Machine.id(:debug_report), 1, arg)
-      return r if r == QUNDEF
+      return Machine.value(QUNDEF) if zr_debug_report(exc, top) == QUNDEF
     end
     fired = zr_trace_raise(exc, top)
     return fired if fired == QUNDEF
+    zr_raise_quietly(exc)
+  end
+  slow :zr_raise_as_is
+
+  # Tells $stderr of a raise of `exc` (setup_exception under $DEBUG). It
+  # names where this raise is, as rb_source_location does, not the
+  # exception's own backtrace: one raised again elsewhere, or one sent from
+  # another thread, has one from before. `$!` is nil while the exception's
+  # `to_s` runs, and the exception while $stderr's `write` does.
+  #: (value, ptr) -> value
+  def zr_debug_report(exc, top)
+    t = zr_task()
+    was = Task[t].errinfo
+    at = Machine.value(QNIL)
+    source = zr_frame_shown_source(top)
+    if source != 0
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      meta = Frame[source].meta
+      zr_buf_push(b, FrameMeta[meta].file, FrameMeta[meta].file_len)
+      zr_buf_byte(b, 58)
+      zr_buf_long(b, zr_frame_line(source))
+      at = zr_buf_take(b)
+    end
+    arg = Machine.slot(8)
+    Machine.store64(arg, 0, Machine.word(at))
+    Task[t].errinfo = Machine.value(QNIL)
+    r = zr_core_send(exc, Machine.id(:debug_report), 1, arg)
+    if r != QUNDEF
+      Task[t].errinfo = exc
+      r = zr_write_error_m(r)
+    end
+    Task[t].errinfo = was
+    r
+  end
+
+  # Puts `exc` in the pending slot of the task. ruby raises the errors that
+  # it made at its start like this (rb_ec_stack_overflow, rb_memerror): with
+  # no report, no event and no cause.
+  #: (value) -> value
+  def zr_raise_quietly(exc)
+    t = zr_task()
     # The keywords of a call that this error ended go with the call.
     Task[t].kw = 0
     Task[t].pending_kind = PENDING_RAISE
     Task[t].pending = exc
     Machine.value(QUNDEF)
   end
-  slow :zr_raise_as_is
 
   #: (value) -> value
   def zr_raise(exc)
@@ -915,7 +1051,7 @@ end
     # The third argument goes to a set_backtrace of the program's own, as
     # rb_make_exception calls it, else the core's.
     if argc == 3
-      r = zr_send(e, zr_exc_set_backtrace_own_p(e) ? Machine.id(:set_backtrace) : Machine.id(:assign_backtrace), 1, argv + 16)
+      r = zr_exc_set_backtrace_own_p(e) ? zr_send(e, Machine.id(:set_backtrace), 1, argv + 16) : zr_core_send(e, Machine.id(:assign_backtrace), 1, argv + 16)
       return r if r == QUNDEF
     end
     e
@@ -950,7 +1086,7 @@ end
       return r if r == QUNDEF
     end
     if zr_frozen_p(e)
-      e = zr_send(e, Machine.id(:dup), 0, 0)
+      e = zr_core_send(e, Machine.id(:dup), 0, 0)
       return e if e == QUNDEF
     end
     RException[e].cause = cause == e ? Machine.value(QNIL) : cause
@@ -958,10 +1094,12 @@ end
   end
 
   # Raises `circular causes` when `e` is in the cause list of `cause`.
-  # An exception that is its own cause gets no cause.
+  # An exception that is its own cause gets no cause. One that was no cause
+  # yet, as its unset `cause` tells unless it is frozen (zr_raise_caused),
+  # is in no list: in a deep recursion through a `rescue`, the list is long.
   #: (value, value) -> value
   def zr_exc_check_cause(e, cause)
-    if cause == e
+    if cause == e || (RException[e].cause == QUNDEF && !zr_frozen_p(e))
       return Machine.value(QNIL)
     end
     c = cause
@@ -1192,17 +1330,16 @@ end
   # them, so `backtrace_locations` returns them.
   #: (value) -> value
   def zr_exc_raise_rows(recv)
-    rows = RException[recv].rows
-    if rows == 0
-      return Machine.value(QNIL)
+    bt = RException[recv].frames
+    if bt == QNIL
+      return bt
     end
-    n = RException[recv].nrows
-    out = zr_ary_new(n)
+    out = zr_ary_new(RBacktrace[bt].size)
     i = 0
-    while i < n
+    while bt != QNIL && i < RBacktrace[bt].own
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
-      row = rows + (i * BtRow.size)
+      row = RBacktrace[bt].rows + (i * BtRow.size)
       zr_buf_row(b, row)
       line = zr_buf_take(b)
       if zr_main_file_p(BtRow[row].file, BtRow[row].file_len)
@@ -1210,6 +1347,10 @@ end
       end
       zr_ary_push(out, line)
       i += 1
+      if i == RBacktrace[bt].own
+        i = RBacktrace[bt].at
+        bt = RBacktrace[bt].outer
+      end
     end
     out
   end
@@ -1219,18 +1360,21 @@ end
   # or nil before a raise. The line is false for a frame with no file.
   #: (value) -> value
   def zr_exc_raise_places(recv)
-    rows = RException[recv].rows
-    if rows == 0
-      return Machine.value(QNIL)
+    bt = RException[recv].frames
+    if bt == QNIL
+      return bt
     end
-    n = RException[recv].nrows
-    out = zr_ary_new(n * 2)
+    out = zr_ary_new(RBacktrace[bt].size * 2)
     i = 0
-    while i < n
-      row = rows + (i * BtRow.size)
+    while bt != QNIL && i < RBacktrace[bt].own
+      row = RBacktrace[bt].rows + (i * BtRow.size)
       zr_ary_push(out, zr_fix(BtRow[row].node))
       zr_ary_push(out, BtRow[row].file == 0 ? Machine.value(QFALSE) : zr_fix(BtRow[row].line))
       i += 1
+      if i == RBacktrace[bt].own
+        i = RBacktrace[bt].at
+        bt = RBacktrace[bt].outer
+      end
     end
     out
   end
@@ -1336,7 +1480,7 @@ end
     # below are for a runtime that cannot run it yet.
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(stop == QUNDEF ? Machine.value(QNIL) : stop))
-    text = zr_send(exc, Machine.id(:uncaught_report), 1, arg)
+    text = zr_core_send(exc, Machine.id(:uncaught_report), 1, arg)
     if text != QUNDEF && zr_cell_p(text, T_STRING)
       zr_write_stderr(text)
       return
@@ -1377,8 +1521,8 @@ end
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
-    rows = RException[exc].rows
-    n = RException[exc].nrows
+    bt = RException[exc].frames
+    n = bt == QNIL ? 0 : RBacktrace[bt].size
     if n == 0
       zr_buf_str(b, detail)
       zr_buf_byte(b, 10)
@@ -1395,28 +1539,29 @@ end
       skip = n - 13
     end
     i = 0
+    at = 0
     while i < n
+      row = RBacktrace[bt].rows + (at * BtRow.size)
       if i == skip_at
         zr_buf_push(b, Machine.bytes("\t ... "), 6)
         zr_buf_long(b, skip)
         zr_buf_push(b, Machine.bytes(" levels...\n"), 11)
-        i += skip
-        if i >= n
-          break
-        end
-      end
-      row = rows + (i * BtRow.size)
-      if i == 0
+      elsif i == 0
         zr_buf_row(b, row)
         zr_buf_push(b, Machine.bytes(": "), 2)
         zr_buf_str(b, detail)
         zr_buf_byte(b, 10)
-      else
+      elsif skip_at < 0 || i < skip_at || i >= skip_at + skip
         zr_buf_push(b, Machine.bytes("\tfrom "), 6)
         zr_buf_row(b, row)
         zr_buf_byte(b, 10)
       end
       i += 1
+      at += 1
+      if at == RBacktrace[bt].own
+        at = RBacktrace[bt].at
+        bt = RBacktrace[bt].outer
+      end
     end
     zr_write_stderr(zr_buf_take(b))
   end
@@ -1474,15 +1619,19 @@ end
   # it made at start, so an uncaught one prints no line.
   #: () -> value
   def zr_no_memory
-    e = zr_exc_new(zr_core_class(Machine.id(:NoMemoryError)), zr_str_new(Machine.bytes("failed to allocate memory"), 25))
-    zr_raise_as_is(e, Task[zr_task()].top)
+    zr_raise_quietly(zr_exc_new(zr_core_class(Machine.id(:NoMemoryError)), zr_str_new(Machine.bytes("failed to allocate memory"), 25)))
   end
 
+  # rb_ec_stack_overflow. No method of the program runs, such as an
+  # `initialize`: the stack has no room for it.
   #: () -> value
   def zr_stack_overflow
-    # No `initialize` runs: the stack has no room for it, and CRuby raises
-    # an error it made at start.
-    zr_raise(zr_exc_new(zr_global(G_SYSTEM_STACK_ERROR), zr_str_new(Machine.bytes("stack level too deep"), 20)))
+    e = zr_exc_new(zr_global(G_SYSTEM_STACK_ERROR), zr_str_new(Machine.bytes("stack level too deep"), 20))
+    t = zr_task()
+    zr_backtrace_capture(e, Task[t].top)
+    # An end that zr_stack_bound set is for this error alone.
+    Task[t].stack_limit = Task[t].stack_low
+    zr_raise_quietly(e)
   end
 
   # `set_backtrace`: an Array of Strings, one String, or nil.
@@ -1492,7 +1641,7 @@ end
     # stay for `backtrace_locations`; false marks this. The next raise
     # captures new frames.
     if bt == QNIL
-      RException[exc].bt = RException[exc].rows != 0 ? Machine.value(QFALSE) : bt
+      RException[exc].bt = RException[exc].frames != QNIL ? Machine.value(QFALSE) : bt
       return bt
     end
     if zr_cell_p(bt, T_STRING)
@@ -1659,30 +1808,33 @@ end
       Machine.store64(level, 0, Machine.word(zr_fix(0)))
       all = zr_kernel_caller(recv, 1, level, cref, blk)
       return all if all == QUNDEF
-      return zr_send(all, Machine.id(:[]), 1, argv)
+      return zr_core_send(all, Machine.id(:[]), 1, argv)
     end
     start = 1
     limit = 0 - 1
     # The level and the size are C longs (NUM2LONG): a Float is cut, and
-    # any other value converts with to_int.
+    # any other value converts with to_int. Both convert before the checks.
     n = Machine.slot(8)
     if argc > 0
       r = zr_index_operand(Machine.value(Machine.load64(argv, 0)), n)
       return r if r == QUNDEF
       start = Machine.load64(n, 0)
-      if start < 0
-        b = Machine.slot(Buf.size)
-        zr_buf_init(b)
-        zr_buf_push(b, Machine.bytes("negative level ("), 16)
-        zr_buf_long(b, start)
-        zr_buf_byte(b, 41)
-        return zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
-      end
     end
-    if argc > 1 && Machine.value(Machine.load64(argv, 8)) != QNIL
+    sized = argc > 1 && Machine.value(Machine.load64(argv, 8)) != QNIL
+    if sized
       r = zr_index_operand(Machine.value(Machine.load64(argv, 8)), n)
       return r if r == QUNDEF
       limit = Machine.load64(n, 0)
+    end
+    if start < 0
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      zr_buf_push(b, Machine.bytes("negative level ("), 16)
+      zr_buf_long(b, start)
+      zr_buf_byte(b, 41)
+      return zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
+    end
+    if sized
       if limit < 0
         b = Machine.slot(Buf.size)
         zr_buf_init(b)

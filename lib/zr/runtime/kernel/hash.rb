@@ -5,7 +5,8 @@ module Zr::Kern
   # maps a hash code to an entry. A String key is kept as a frozen copy, as
   # in CRuby. `gen` counts the rebuilds of the entries or the bins. Thus a
   # probe that ran a key's own `eql?` can see that the table changed
-  # (CRuby's st "rebuilt" check).
+  # (CRuby's st "rebuilt" check). No entry before `first` is live
+  # (zr_hash_first).
   class RHash < Layout
     attr_reader :basic #: RBasic
     attr_accessor :entries #: ptr
@@ -18,6 +19,7 @@ module Zr::Kern
     attr_accessor :nbins #: word
     attr_accessor :iter #: word
     attr_accessor :gen #: word
+    attr_accessor :first #: word
   end
 
   class HEntry < Layout
@@ -54,6 +56,7 @@ module Zr::Kern
     RHash[h].nbins = 0
     RHash[h].iter = 0
     RHash[h].gen = 0
+    RHash[h].first = 0
     h
   end
 
@@ -81,8 +84,9 @@ module Zr::Kern
 
   # Whether two keys are the same key. It uses `eql?` for the builtin types
   # here, the object's own `eql?` for an object with an ivar table (Struct,
-  # Data and the program's classes), and identity for all others. An
-  # `eql?` that raises gives KEY_RAISED, with the exception pending.
+  # Data and the program's classes) and for any key whose class has one,
+  # and identity for all others. An `eql?` that raises gives KEY_RAISED,
+  # with the exception pending.
   #: (value, value) -> word
   def zr_key_eql(a, b)
     if a == b
@@ -98,12 +102,45 @@ module Zr::Kern
     if zr_special_p(a)
       return KEY_DIFFERENT
     end
+    # rb_any_cmp: a plain String never sends it.
+    if RBasic[a].klass == zr_global(G_STRING)
+      return zr_key_eql_str(a, b)
+    end
     t = zr_type(a)
-    if (t == T_STRING || t == T_ARRAY || t == T_REGEXP) && (zr_special_p(b) || t != zr_type(b))
+    if (t == T_STRING || t == T_ARRAY || t == T_REGEXP) && zr_basic_method_p(a, Machine.id(:eql?))
+      return zr_key_eql_type(a, b, t)
+    end
+    # Kernel#eql? is identity, which the first check already did. Any
+    # other eql? belongs to the key, for all types of object.
+    if zr_key_builtin_p(a, Machine.id(:eql?), Machine.addr(:zr_obj_eql_p))
       return KEY_DIFFERENT
     end
+    slot = Machine.slot(8)
+    Machine.store64(slot, 0, Machine.word(b))
+    r = zr_send(a, Machine.id(:eql?), 1, slot)
+    if r == QUNDEF
+      return KEY_RAISED
+    end
+    r != QNIL && r != QFALSE ? KEY_SAME : KEY_DIFFERENT
+  end
+
+  # The builtin eql? of the String `a`.
+  #: (value, value) -> word
+  def zr_key_eql_str(a, b)
+    if zr_special_p(b) || zr_type(b) != T_STRING
+      return KEY_DIFFERENT
+    end
+    zr_bytes_eq(RString[a].ptr, RString[a].len, RString[b].ptr, RString[b].len) && zr_str_comparable(a, b) ? KEY_SAME : KEY_DIFFERENT
+  end
+
+  # The builtin eql? of the String, Array or Regexp `a`, of type `t`.
+  #: (value, value, word) -> word
+  def zr_key_eql_type(a, b, t)
     if t == T_STRING
-      return zr_bytes_eq(RString[a].ptr, RString[a].len, RString[b].ptr, RString[b].len) && zr_str_comparable(a, b) ? KEY_SAME : KEY_DIFFERENT
+      return zr_key_eql_str(a, b)
+    end
+    if zr_special_p(b) || t != zr_type(b)
+      return KEY_DIFFERENT
     end
     if t == T_ARRAY
       if RArray[a].len != RArray[b].len
@@ -118,21 +155,7 @@ module Zr::Kern
       zr_guard_leave(a, Machine.id(:eql?))
       return same
     end
-    if t == T_REGEXP
-      return RRegexp[a].options == RRegexp[b].options ? zr_key_eql(RRegexp[a].source, RRegexp[b].source) : KEY_DIFFERENT
-    end
-    # Kernel#eql? is identity, which the first check already did. Any
-    # other eql? belongs to the key, for all types of object.
-    if zr_key_builtin_p(a, Machine.id(:eql?), Machine.addr(:zr_obj_eql_p))
-      return KEY_DIFFERENT
-    end
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(b))
-    r = zr_send(a, Machine.id(:eql?), 1, slot)
-    if r == QUNDEF
-      return KEY_RAISED
-    end
-    r != QNIL && r != QFALSE ? KEY_SAME : KEY_DIFFERENT
+    RRegexp[a].options == RRegexp[b].options ? zr_key_eql(RRegexp[a].source, RRegexp[b].source) : KEY_DIFFERENT
   end
 
   # Whether two Arrays of the same length contain the same keys, element
@@ -173,8 +196,9 @@ module Zr::Kern
     if (RBasic[h].flags & FL_IDENTITY) != 0 || zr_special_p(key)
       return true
     end
+    # any_hash: a String hashes with no send, whatever its class.
     t = zr_type(key)
-    if t == T_STRING || t == T_REGEXP
+    if t == T_STRING || (t == T_REGEXP && zr_basic_method_p(key, Machine.id(:hash)))
       return true
     end
     # Kernel#hash returns the code of the object's id, or a bignum's own
@@ -586,39 +610,28 @@ module Zr::Kern
     zr_own(h)
     RHash[h].entries = entries
     RHash[h].len = j
+    RHash[h].first = 0
     RHash[h].cap = cap
     zr_hash_rebins(h)
   end
 
   # Computes the code of each key again and rebuilds the bins, after
-  # compare_by_identity or `rehash`. A key's own `hash` can change the
-  # table, and then the loop starts again. Returns false when a `hash`
-  # raised.
-  #: (value) -> bool
+  # compare_by_identity. No key runs a method of its own for that code.
+  #: (value) -> void
   def zr_hash_recode(h)
     code = Machine.slot(8)
-    gen = RHash[h].gen
     i = 0
     while i < RHash[h].len
-      if HEntry[RHash[h].entries + (i * HEntry.size)].live != 0
-        unless zr_key_hash(h, HEntry[RHash[h].entries + (i * HEntry.size)].key, code)
-          return false
-        end
-        if RHash[h].gen != gen
-          gen = RHash[h].gen
-          i = 0
-        else
-          HEntry[RHash[h].entries + (i * HEntry.size)].hash = Machine.load64(code, 0)
-          i += 1
-        end
-      else
-        i += 1
+      e = RHash[h].entries + (i * HEntry.size)
+      if HEntry[e].live != 0
+        zr_key_hash(h, HEntry[e].key, code)
+        HEntry[e].hash = Machine.load64(code, 0)
       end
+      i += 1
     end
     if RHash[h].cap > 0
       zr_hash_rebins(h)
     end
-    true
   end
 
   # `h[key] = value` for the runtime. Returns the value, or undef when the
@@ -819,10 +832,39 @@ module Zr::Kern
     zr_sized_xfree(RHash[h].bins, RHash[h].nbins * 8)
     RHash[h].entries = 0
     RHash[h].len = 0
+    RHash[h].first = 0
     RHash[h].cap = 0
     RHash[h].bins = 0
     RHash[h].nbins = 0
     RHash[h].gen = RHash[h].gen + 1
+  end
+
+  # The index of the first live entry of `h`, or `len`. Deleted entries
+  # stay in their places until the table grows, so a program that takes
+  # its pairs from the front would go over all of them each time. `first`
+  # keeps how far the last search came, as st's entries_start does.
+  #: (value) -> word
+  def zr_hash_first(h)
+    i = RHash[h].first
+    while i < RHash[h].len && HEntry[RHash[h].entries + (i * HEntry.size)].live == 0
+      i += 1
+    end
+    RHash[h].first = i
+    i
+  end
+
+  # rb_hash_shift: takes the first pair out and returns it, or nil. The
+  # entry goes without a lookup, so also when its key changed after it was
+  # stored.
+  #: (value) -> value
+  def zr_hash_shift(h)
+    i = zr_hash_first(h)
+    if i == RHash[h].len
+      return Machine.value(QNIL)
+    end
+    pair = zr_hash_assoc(RHash[h].entries + (i * HEntry.size))
+    zr_hash_remove(h, RHash[h].entries + (i * HEntry.size))
+    pair
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -905,20 +947,19 @@ module Zr::Kern
     end
     pairless = zr_block_takes_pair(blk)
     RHash[recv].iter = RHash[recv].iter + 1
-    i = 0
+    i = zr_hash_first(recv)
     while i < RHash[recv].len
       e = RHash[recv].entries + (i * HEntry.size)
       if HEntry[e].live != 0
         r = pairless ? zr_yield2(blk, HEntry[e].key, HEntry[e].value) : zr_yield1(blk, zr_hash_assoc(e))
         if r == QUNDEF
-          RHash[recv].iter = RHash[recv].iter - 1
+          zr_hash_iter_leave(recv)
           return r
         end
       end
       i += 1
     end
-    RHash[recv].iter = RHash[recv].iter - 1
-    recv
+    zr_hash_iter_leave(recv)
   end
 
   # rb_hash_foreach: yields each pair of `h`'s own table to `blk`, as
@@ -926,6 +967,65 @@ module Zr::Kern
   #: (value, value) -> value
   def zr_hash_foreach(h, blk)
     zr_hash_each(h, 0, 0, Machine.value(QNIL), blk)
+  end
+
+  # rb_hash_foreach with a callback that gives ST_DELETE: yields the key
+  # and the value of each pair, and takes the pair out when the block's
+  # value is true.
+  #: (value, value) -> value
+  def zr_hash_delete_where(h, blk)
+    zr_hash_walk(h, blk, false)
+  end
+
+  # transform_values_foreach_replace: yields the key and the value of each
+  # pair, and puts the block's value in the place of the pair's.
+  #: (value, value) -> value
+  def zr_hash_replace_values(h, blk)
+    zr_hash_walk(h, blk, true)
+  end
+
+  # Both change the entry in its place, with no lookup: a key's own `hash`
+  # and `eql?` do not run, and a key that changed after it was stored is
+  # found too.
+  #: (value, value, bool) -> value
+  def zr_hash_walk(h, blk, replace)
+    RHash[h].iter = RHash[h].iter + 1
+    r = h
+    i = zr_hash_first(h)
+    while r != QUNDEF && i < RHash[h].len
+      e = RHash[h].entries + (i * HEntry.size)
+      if HEntry[e].live != 0
+        r = zr_yield2(blk, HEntry[e].key, HEntry[e].value)
+        if r != QUNDEF && (replace || (r != QFALSE && r != QNIL))
+          r = zr_hash_walk_change(h, i, r, replace)
+        end
+      end
+      i += 1
+    end
+    left = zr_hash_iter_leave(h)
+    if RHash[h].live == 0 && RHash[h].iter == 0
+      zr_hash_release(h)
+    end
+    r == QUNDEF ? r : left
+  end
+
+  # Changes the entry `i` of `h` after the block gave `v` for it. The block
+  # may have frozen `h`, or changed its table.
+  #: (value, word, value, bool) -> value
+  def zr_hash_walk_change(h, i, v, replace)
+    if zr_modify_frozen_p(h)
+      return zr_frozen_error(h)
+    end
+    e = RHash[h].entries + (i * HEntry.size)
+    if i < RHash[h].len && HEntry[e].live != 0
+      if replace
+        HEntry[e].value = v
+        zr_write_barrier(h, v)
+      else
+        zr_hash_remove(h, e)
+      end
+    end
+    h
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -981,6 +1081,8 @@ module Zr::Kern
     if zr_guard_enter(recv, Machine.id(:inspect))
       return zr_usascii_str_new(Machine.bytes("{...}"), 5)
     end
+    # The walk is an iteration, so an `inspect` cannot add a pair.
+    zr_hash_iter_enter(recv)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     zr_buf_byte(b, 123)
@@ -1001,10 +1103,10 @@ module Zr::Kern
         # A name outside ASCII is plain only in inspect's encoding, by its
         # characters; that check is in Ruby.
         if zr_symbol_p(key) && !zr_bytes_ascii_only_p(zr_symbol_name_ptr(id), zr_symbol_name_len(id))
-          s = zr_send(key, Machine.id(:key_inspect), 0, 0)
+          s = zr_core_send(key, Machine.id(:key_inspect), 0, 0)
           if s == QUNDEF
             zr_buf_free(b)
-            zr_guard_leave(recv, Machine.id(:inspect))
+            zr_hash_inspected(recv)
             return s
           end
           index = first ? zr_str_encoding_index(s) : zr_enc_append_str(index, ascii, Buf[b].len, s)
@@ -1027,7 +1129,7 @@ module Zr::Kern
           s = zr_inspect(key)
           if s == QUNDEF
             zr_buf_free(b)
-            zr_guard_leave(recv, Machine.id(:inspect))
+            zr_hash_inspected(recv)
             return s
           end
           index = first ? zr_str_encoding_index(s) : zr_enc_append_str(index, ascii, Buf[b].len, s)
@@ -1039,7 +1141,7 @@ module Zr::Kern
         s = zr_inspect(HEntry[e].value)
         if s == QUNDEF
           zr_buf_free(b)
-          zr_guard_leave(recv, Machine.id(:inspect))
+          zr_hash_inspected(recv)
           return s
         end
         index = zr_enc_append_str(index, ascii, Buf[b].len, s)
@@ -1050,8 +1152,19 @@ module Zr::Kern
       i += 1
     end
     zr_buf_byte(b, 125)
-    zr_guard_leave(recv, Machine.id(:inspect))
+    r = zr_hash_inspected(recv)
+    if r == QUNDEF
+      zr_buf_free(b)
+      return r
+    end
     zr_str_set_index(zr_buf_take(b), index)
+  end
+
+  # Ends the walk of `inspect`.
+  #: (value) -> value
+  def zr_hash_inspected(h)
+    zr_guard_leave(h, Machine.id(:inspect))
+    zr_hash_iter_leave(h)
   end
 
   # `==`: the same keys, and each value is `==` to the other.
@@ -1077,8 +1190,12 @@ module Zr::Kern
     if recv == other || zr_guard_enter_paired(recv, other, Machine.id(:==))
       return Machine.value(QTRUE)
     end
+    zr_hash_iter_enter(recv)
     r = zr_hash_eq_entries(recv, other)
     zr_guard_leave(recv, Machine.id(:==))
+    if zr_hash_iter_leave(recv) == QUNDEF
+      return Machine.value(QUNDEF)
+    end
     r
   end
 
@@ -1622,6 +1739,7 @@ module Zr::Kern
       i += 1
     end
     RHash[h].len = 0
+    RHash[h].first = 0
     RHash[h].live = 0
     RHash[h].gen = RHash[h].gen + 1
     i = 0
@@ -1657,8 +1775,13 @@ module Zr::Kern
     h
   end
 
+  # hash_iter_lev_dec: ends an iteration of `h`, and returns `h`. An
+  # iteration that a continuation went back into can have ended already.
   #: (value) -> value
   def zr_hash_iter_leave(h)
+    if RHash[h].iter == 0
+      return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("iteration level underflow"), 25)
+    end
     RHash[h].iter = RHash[h].iter - 1
     h
   end
@@ -1668,42 +1791,79 @@ module Zr::Kern
     zr_bool(RHash[h].iter != 0)
   end
 
-  # `rehash`: computes the codes again after keys changed in the table.
+  # `rehash`: computes the codes again after keys changed in the table. As
+  # rb_hash_rehash does, it adds each pair to a new table while `h` counts as
+  # iterated, so a key's own `hash` and `eql?` cannot add to `h`. Keys that
+  # came to be eql? fold into the first one, which takes the last value.
   #: (value) -> value
   def zr_hash_rehash(h)
-    if zr_modify_frozen_p(h)
-      return zr_frozen_error(h)
-    end
     if RHash[h].iter != 0
       return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("rehash during iteration"), 23)
     end
-    unless zr_hash_recode(h)
-      return Machine.value(QUNDEF)
+    if zr_modify_frozen_p(h)
+      return zr_frozen_error(h)
     end
-    # Keys that came to be eql? fold into the first one, which takes the
-    # last value, as rb_hash_rehash builds the table again. The bins are in
-    # entry order, so a key's probe meets its first equal entry first.
-    if (RBasic[h].flags & FL_IDENTITY) != 0
-      return h
-    end
+    fresh = zr_hash_new()
+    RBasic[fresh].flags = RBasic[fresh].flags | (RBasic[h].flags & (FL_IDENTITY | FL_HASH_ST))
+    RHash[h].iter = RHash[h].iter + 1
     i = 0
-    while i < RHash[h].len
+    ok = true
+    while ok && i < RHash[h].len
       e = RHash[h].entries + (i * HEntry.size)
-      if HEntry[e].live != 0
-        found = zr_hash_find(h, HEntry[e].key, HEntry[e].hash)
-        if found == HASH_RAISED
-          return Machine.value(QUNDEF)
-        end
-        if found != 0 && found != e && found < e
-          HEntry[found].value = HEntry[e].value
-          HEntry[e].live = 0
-          HEntry[e].key = Machine.value(QNIL)
-          HEntry[e].value = Machine.value(QNIL)
-          RHash[h].live = RHash[h].live - 1
-        end
-      end
+      ok = HEntry[e].live == 0 || zr_hash_put(fresh, HEntry[e].key, HEntry[e].value)
       i += 1
     end
+    if zr_hash_iter_leave(h) == QUNDEF || !ok
+      return Machine.value(QUNDEF)
+    end
+    zr_hash_take_table(h, fresh)
+  end
+
+  # Adds a pair to `h`, or gives the entry of a key that is there the new
+  # value. The key goes in as it is, also a String. Returns false when a
+  # key's own `hash` or `eql?` raised.
+  #: (value, value, value) -> bool
+  def zr_hash_put(h, key, value)
+    code = Machine.slot(8)
+    unless zr_key_hash(h, key, code)
+      return false
+    end
+    e = zr_hash_find(h, key, Machine.load64(code, 0))
+    if e == HASH_RAISED
+      return false
+    end
+    if e == 0
+      zr_hash_append(h, key, Machine.load64(code, 0), value)
+    else
+      HEntry[e].value = value
+      zr_write_barrier(h, value)
+    end
+    true
+  end
+
+  # Moves the table of `from` to `h`, in place of its own. `from` is empty
+  # after that.
+  #: (value, value) -> value
+  def zr_hash_take_table(h, from)
+    zr_sized_xfree(RHash[h].entries, RHash[h].cap * HEntry.size)
+    zr_sized_xfree(RHash[h].bins, RHash[h].nbins * 8)
+    zr_own(h)
+    RHash[h].entries = RHash[from].entries
+    RHash[h].bins = RHash[from].bins
+    RHash[h].len = RHash[from].len
+    RHash[h].first = 0
+    RHash[h].live = RHash[from].live
+    RHash[h].cap = RHash[from].cap
+    RHash[h].nbins = RHash[from].nbins
+    RHash[h].gen = RHash[h].gen + 1
+    RHash[from].entries = 0
+    RHash[from].bins = 0
+    RHash[from].len = 0
+    RHash[from].first = 0
+    RHash[from].live = 0
+    RHash[from].cap = 0
+    RHash[from].nbins = 0
+    zr_write_barrier_all(h)
     h
   end
 

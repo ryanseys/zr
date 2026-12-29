@@ -12,8 +12,7 @@ class Data
 
     def define(*members, &body)
       members = members.map do |m|
-        name = m.is_a?(String) ? m.to_sym : m
-        raise TypeError, "#{m.inspect} is not a symbol nor a string" unless name.is_a?(Symbol)
+        name = Symbol.named(m)
         # rb_is_attrset_sym: a setter's name (`x=`), not an operator (`==`).
         raise ArgumentError, "invalid data member: #{name}" if name.end_with?("=") && Struct.send(:plain_member?, name.name.delete_suffix("="))
 
@@ -47,7 +46,6 @@ class Data
   # built only when the call was wrong and the message needs them.
   def initialize_members(**kwargs)
     Primitive.attr! :hidden
-    Primitive.zr_frozen_error(self) if Primitive.zr_frozen_p_m(self)
     members = member_names
     count = Primitive.zr_ary_len_m(members)
     seen = Array.new(count, false)
@@ -58,12 +56,8 @@ class Data
     # does, and so does a key that converts with to_str; any other key is
     # a TypeError. Missing members raise before unknown keys.
     kwargs.each do |key, value|
-      name = case key
-             when Symbol then key
-             when String then key.to_sym
-             else (key = String.try_convert(key) || raise(TypeError, "#{key.inspect} is not a symbol nor a string")).to_sym
-             end
-      i = members.index(name)
+      key = String.try_convert(key) || key unless key.is_a?(Symbol)
+      i = members.index(Symbol.named(key))
       if i
         named += 1 unless seen[i]
         Primitive.zr_struct_put_m(self, i, value)
@@ -103,18 +97,25 @@ class Data
   end
   private :member_names
 
+  # rb_struct_to_h without a block, which a member named to_h does not
+  # reach.
+  def fields_hash
+    Primitive.attr! :hidden
+    names = member_names
+    out = {}
+    names.each_index { |i| out[names[i]] = Primitive.zr_struct_get_m(self, i) }
+    out
+  end
+  private :fields_hash
+
   def to_h
+    return fields_hash unless block_given?
+
     names = member_names
     out = {}
     names.each_index do |i|
-      name = names[i]
-      value = Primitive.zr_struct_get_m(self, i)
-      unless block_given?
-        out[name] = value
-        next
-      end
       # rb_hash_set_pair names a bad pair without its index.
-      pair = yield(name, value)
+      pair = yield(names[i], Primitive.zr_struct_get_m(self, i))
       a = Array.try_convert(pair) or raise TypeError, "wrong element type #{conversion_name(pair)} (expected array)"
       raise ArgumentError, "element has wrong array length (expected 2, was #{a.size})" unless a.size == 2
 
@@ -124,7 +125,7 @@ class Data
   end
 
   def deconstruct_keys(keys)
-    return to_h if keys.nil?
+    return fields_hash if keys.nil?
     raise TypeError, "wrong argument type #{keys.class} (expected Array or nil)" unless keys.is_a?(Array)
     names = member_names
     return {} if keys.size > names.size
@@ -150,7 +151,7 @@ class Data
     # rb_data_with: a new object of the class gets `initialize`, and the
     # class's own `new` is not called.
     copy = Primitive.zr_class_allocate(Primitive.zr_real_class(self))
-    copy.send(:initialize, **to_h.merge(kwargs))
+    copy.send(:initialize, **fields_hash.merge(kwargs))
     copy
   end
 

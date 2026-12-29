@@ -7,6 +7,7 @@
 warn "#{__FILE__}: warning: callcc is obsolete; use Fiber instead"
 
 class Continuation
+  Primitive.zr_undef_alloc(self)
   class << self
     undef_method :new
   end
@@ -24,9 +25,11 @@ class Continuation
 end
 
 module Kernel
-  private
+  module_function
 
   def callcc
+    raise LocalJumpError, "no block given" unless block_given?
+
     continuation = Primitive.zr_class_build(Continuation)
     Primitive.zr_hidden_set(continuation, :__thread__, Thread.current)
     return Primitive.zr_hidden_get(continuation, :__value__) if Primitive.zr_cont_capture(continuation)

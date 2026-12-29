@@ -190,60 +190,99 @@ module Zr::Kern
     zr_finalizers()
   end
 
-  # Runs the queued finalizers. It calls each proc with its object's id.
-  # If a proc raises, it prints the error and continues. It runs after a
-  # collection that the program requests, and at the next poll after
-  # other collections. It never runs inside an allocation.
-  # The queue runs in the order the objects were found, first in first
-  # out, as ruby runs its finalizers.
+  # Runs the queued finalizers after a collection that the program
+  # requests, and at the next poll after other collections. It never runs
+  # inside an allocation, and never inside a finalizer: one that comes up
+  # while another runs waits for its turn, as ruby's `finalizing` flag
+  # makes it wait. So the finalizers of a long list do not nest.
   #: () -> value
   def zr_finalizers_run
-    q = zr_finalizer_queue()
-    while WeakList[q].len > 0
-      row = Machine.value(Machine.load64(WeakList[q].ptr, 0))
-      n = WeakList[q].len - 1
-      i = 0
-      while i < n
-        Machine.store64(WeakList[q].ptr + (i * 8), 0, Machine.load64(WeakList[q].ptr + ((i + 1) * 8), 0))
-        i += 1
-      end
-      WeakList[q].len = n
-      r = zr_finalizer_row_run(row)
-      return r if r == QUNDEF
+    busy = Machine.static(:finalizers_running, 8)
+    if Machine.load64(busy, 0) != 0 || WeakList[zr_finalizer_queue()].len == 0
+      return Machine.value(QNIL)
     end
+    Machine.store64(busy, 0, 1)
+    if zr_threaded() == QFALSE
+      r = zr_finalizers_drain_m()
+    else
+      r = zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:run_finalizers), 0, 0)
+    end
+    Machine.store64(busy, 0, 0)
+    r
+  end
+
+  #: () -> value
+  def zr_finalizers_drain_m
+    zr_finalizers_drain()
     Machine.value(QNIL)
   end
 
-  # A proc that raises gets ruby's warning, `prog: warning: Exception in
-  # finalizer #<Proc...>`, then its error. Under a nil $VERBOSE it gets
-  # neither.
-  #: (value) -> value
+  # The queue runs in the order the objects were found, first in first
+  # out, as ruby runs its finalizers. A finalizer can make a collection
+  # add to it. The slot of a row that was taken is nil, and once these are
+  # half of the list, the rest moves down.
+  #: () -> void
+  def zr_finalizers_drain
+    q = zr_finalizer_queue()
+    i = 0
+    while i < WeakList[q].len
+      row = Machine.value(Machine.load64(WeakList[q].ptr + (i * 8), 0))
+      Machine.store64(WeakList[q].ptr + (i * 8), 0, QNIL)
+      i += 1
+      if i >= 64 && i * 2 >= WeakList[q].len
+        n = WeakList[q].len - i
+        zr_memcpy(WeakList[q].ptr, WeakList[q].ptr + (i * 8), n * 8)
+        WeakList[q].len = n
+        i = 0
+      end
+      zr_finalizer_row_run(row)
+    end
+    WeakList[q].len = 0
+  end
+
+  # Calls each proc of a row with its object's id. A proc that raises gets
+  # ruby's warning, `prog:3: warning: Exception in finalizer #<Proc...>`
+  # (with no line at the end of the program), then its error, and the next
+  # one runs. Under a nil $VERBOSE it gets neither.
+  #: (value) -> void
   def zr_finalizer_row_run(row)
+    if zr_special_p(row)
+      return
+    end
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(zr_ary_at(row, 0)))
     i = 1
     while i < RArray[row].len
-      r = zr_send(zr_ary_at(row, i), Machine.id(:call), 1, slot)
+      # The `call` of a finalizer that the core made is a helper.
+      r = zr_dispatch(0, zr_ary_at(row, i), Machine.id(:call), 1, slot, SEND_INTERNAL, Machine.value(QNIL))
       if r == QUNDEF
         raised = Task[zr_task()].pending
         Task[zr_task()].pending = Machine.value(QNIL)
         if zr_gvar_get(Machine.id(:$VERBOSE)) != QNIL
           b = Machine.slot(Buf.size)
           zr_buf_init(b)
-          zr_buf_str(b, zr_gvar_get(Machine.id(:$0)))
-          zr_buf_push(b, Machine.bytes(": warning: Exception in finalizer "), 34)
+          if zr_frame_with_file(Task[zr_task()].top) == 0
+            zr_buf_str(b, zr_global(G_ARGV0))
+            zr_buf_push(b, Machine.bytes(": "), 2)
+          else
+            zr_buf_str(b, zr_warn_position())
+          end
+          zr_buf_push(b, Machine.bytes("warning: Exception in finalizer "), 32)
           shown = zr_inspect(zr_ary_at(row, i))
-          if shown != QUNDEF
+          if shown == QUNDEF
+            Task[zr_task()].pending = Machine.value(QNIL)
+          else
             zr_buf_str(b, shown)
           end
           zr_buf_byte(b, 10)
-          zr_warning_write(zr_buf_take(b))
+          if zr_warning_write(zr_buf_take(b)) == QUNDEF
+            Task[zr_task()].pending = Machine.value(QNIL)
+          end
           zr_error_print(raised)
         end
       end
       i += 1
     end
-    Machine.value(QNIL)
   end
 
   # Whether the end of the program runs the finalizers now. A stream does
@@ -253,12 +292,13 @@ module Zr::Kern
     zr_bool(Machine.load64(Machine.static(:finalizing_at_exit, 8), 0) != 0)
   end
 
-  # At the end of the program, each finalizer that is still registered
-  # runs, in registration order. One that a finalizer registers on the
-  # way runs too.
+  # At the end of the program, the finalizers that are still queued run,
+  # then each one that is still registered, in registration order. One
+  # that a finalizer registers on the way runs too.
   #: () -> void
   def zr_finalizers_at_exit
     Machine.store64(Machine.static(:finalizing_at_exit, 8), 0, 1)
+    Machine.store64(Machine.static(:finalizers_running, 8), 0, 1)
     t = zr_global(G_FINALIZERS)
     if zr_special_p(t)
       return
@@ -266,16 +306,12 @@ module Zr::Kern
     # The error that ends the program is not `$!` in a finalizer, so an
     # error that one raises has no cause.
     Task[zr_task()].errinfo = Machine.value(QNIL)
-    i = 0
-    while i < RHash[t].len
-      e = RHash[t].entries + (i * HEntry.size)
-      if HEntry[e].live != 0
-        row = HEntry[e].value
-        HEntry[e].live = 0
-        RHash[t].live = RHash[t].live - 1
-        zr_finalizer_row_run(row)
+    zr_finalizers_drain()
+    while zr_hash_first(t) < RHash[t].len
+      zr_finalizer_row_run(zr_hash_remove(t, RHash[t].entries + (RHash[t].first * HEntry.size)))
+      if zr_hash_first(t) == RHash[t].len
+        zr_finalizers_drain()
       end
-      i += 1
     end
   end
 end

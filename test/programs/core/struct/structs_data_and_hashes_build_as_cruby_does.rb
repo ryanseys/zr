@@ -42,3 +42,5 @@ show(14) { {a: 1}.to_h { pr } }
 show(16) { ENV.to_h { pr } }
 show(17) { e = ENV.select; e.class }
 show(18) { ENV.filter.each { |k, v| k == "HOME" }.keys }
+show(19) { m::D.new(x: 1).send(:initialize, 1, 2) }
+show(20) { S.new(1).freeze.send(:initialize, 1, 2) }

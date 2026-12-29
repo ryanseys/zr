@@ -14,3 +14,17 @@ nil
 ["a.rb:1:in 'm'"]
 1
 ["b.rb:2"]
+in 5: 32 Object#nest, 40 <main>
+true
+in 4: 32 Object#nest, 34 Object#nest, 40 <main>
+true
+in 1: 32 Object#nest, 34 Object#nest, 34 Object#nest, 34 Object#nest, 34 Object#nest, 40 <main>
+true
+end 0: 37 Object#nest, 34 Object#nest, 34 Object#nest, 34 Object#nest, 34 Object#nest, 34 Object#nest, 40 <main>
+true
+out 1: 35 block in Object#nest, 35 Array#each, 35 Object#nest, 34 Object#nest, 34 Object#nest, 34 Object#nest, 34 Object#nest, 40 <main>
+true
+out 2: 35 block in Object#nest, 35 Array#each, 35 Object#nest, 34 Object#nest, 34 Object#nest, 34 Object#nest, 40 <main>
+true
+end 5: 37 Object#nest, 40 <main>
+true

@@ -55,6 +55,7 @@ class Random < random_base
     raise ArgumentError, +"wrong dump data" unless dump.size.between?(1, 3)
 
     words, rest, seed = dump
+    words = to_integer(words)
     rest = 1 if dump.size < 2
     seed = 0 if dump.size < 3
     mask = 0xffff_ffff
@@ -63,7 +64,7 @@ class Random < random_base
     raise ArgumentError, +"wrong value" unless rest.between?(1, N)
 
     set_mti(N - rest + 1)
-    Primitive.zr_hidden_set(self, :__seed__, Integer(seed))
+    Primitive.zr_hidden_set(self, :__seed__, to_integer(seed))
     self
   end
 

@@ -250,7 +250,7 @@ module Zr::Kern
     zr_capi_mirror(7, Machine.id(:$DEBUG), Machine.global(:zr_capi_debug))
     zr_capi_mirror(8, Machine.id(:$VERBOSE), Machine.global(:zr_capi_verbose))
     # rb_default_rs is "\n" whatever $/ says, kept as C's own roots are.
-    rs = zr_c_result(zr_send(zr_str_new(Machine.bytes("\n"), 1), Machine.id(:-@), 0, Machine.ptr(0)))
+    rs = zr_c_result(zr_core_send(zr_str_new(Machine.bytes("\n"), 1), Machine.id(:-@), 0, Machine.ptr(0)))
     zr_weak_list_push(zr_c_root_objects(), rs)
     zr_capi_set(Machine.global(:rb_default_rs), rs)
   end

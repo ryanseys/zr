@@ -8,7 +8,7 @@ module Zr::Kern
   def rb_io_write(io, str)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_call1(io, Machine.id(:write), str)
+    zr_capi_funcall1(io, Machine.id(:write), str)
   end
 
   # rb_io_addstr: `io.write(str)`, then `io`. An extension may define its
@@ -18,7 +18,7 @@ module Zr::Kern
   def rb_io_addstr(io, str)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_call1(io, Machine.id(:write), str)
+    zr_capi_funcall1(io, Machine.id(:write), str)
     io
   end
 
@@ -30,20 +30,20 @@ module Zr::Kern
     zr_c_entered()
     n = Machine.sword(argc)
     if n == 0
-      zr_capi_call1(out, Machine.id(:write), zr_gvar_get(Machine.id(:$_)))
+      zr_capi_funcall1(out, Machine.id(:write), zr_gvar_get(Machine.id(:$_)))
     end
     sep = zr_gvar_get(Machine.id(:$,))
     i = 0
     while i < n
       if i > 0 && sep != QNIL
-        zr_capi_call1(out, Machine.id(:write), sep)
+        zr_capi_funcall1(out, Machine.id(:write), sep)
       end
-      zr_capi_call1(out, Machine.id(:write), Machine.value(Machine.load64(argv + (i * 8), 0)))
+      zr_capi_funcall1(out, Machine.id(:write), Machine.value(Machine.load64(argv + (i * 8), 0)))
       i += 1
     end
     tail = zr_gvar_get(Machine.id(:$\))
     if tail != QNIL
-      zr_capi_call1(out, Machine.id(:write), tail)
+      zr_capi_funcall1(out, Machine.id(:write), tail)
     end
     Machine.value(QNIL)
   end
@@ -53,8 +53,8 @@ module Zr::Kern
   def rb_io_printf(argc, argv, out)
     Machine.gates_enter
     zr_c_entered()
-    text = zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:format), Machine.sword(argc), argv))
-    zr_capi_call1(out, Machine.id(:write), text)
+    text = zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:format), Machine.sword(argc), argv))
+    zr_capi_funcall1(out, Machine.id(:write), text)
     Machine.value(QNIL)
   end
 
@@ -76,7 +76,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(out))
     Machine.store64(args, 8, Machine.word(objects))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:IO)), Machine.id(:c_puts), 2, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:IO)), Machine.id(:c_puts), 2, args))
   end
 
   # rb_eof_error: raises EOFError, `end of file reached`.
@@ -143,7 +143,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(message))
     Machine.store64(args, 8, Machine.word(zr_fix(errno)))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:SystemCallError)), Machine.id(:new), 2, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:SystemCallError)), Machine.id(:new), 2, args))
   end
 
   # A C string as a String, or nil for NULL.

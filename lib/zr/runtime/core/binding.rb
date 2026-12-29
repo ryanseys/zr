@@ -25,7 +25,7 @@ class Binding
 
   def local_variable_get(name)
     name = local_name(name)
-    at = place(name) or raise NameError.new("local variable '#{name}' is not defined for #{inspect}", name, receiver: self)
+    at = place(name) or raise NameError.new("local variable '#{name}' is not defined for #{Primitive.zr_error_name(self)}", name, receiver: self)
     Primitive.zr_binding_get(self, at[0], at[1])
   end
 
@@ -53,7 +53,7 @@ class Binding
 
   def implicit_parameter_get(name)
     at = implicit_place(name)
-    raise NameError.new("implicit parameter '#{name}' is not defined for #{inspect}", name.to_sym, receiver: self) unless at
+    raise NameError.new("implicit parameter '#{name}' is not defined for #{Primitive.zr_error_name(self)}", name.to_sym, receiver: self) unless at
 
     Primitive.zr_binding_get(self, 0, at)
   end
@@ -117,7 +117,7 @@ class Binding
   # The slot of an implicit parameter in the innermost scope, or nil.
   def implicit_place(name)
     Primitive.attr! :hidden
-    name = symbol_name(name)
+    name = Symbol.named(name)
     raise NameError.new("'#{name}' is not an implicit parameter", name, receiver: self) unless name == :it || numbered?(name)
 
     Primitive.zr_binding_scopes(self).first.index(name == :it ? IT : name)
@@ -133,22 +133,11 @@ class Binding
   # is no local variable, and a name that is no identifier is a wrong one.
   def local_name(name)
     Primitive.attr! :hidden
-    name = symbol_name(name)
+    name = Symbol.named(name)
     raise NameError.new("numbered parameter '#{name}' is not a local variable", name, receiver: self) if numbered?(name)
-    raise NameError.new("wrong local variable name '#{name}' for #{inspect}", name, receiver: self) unless local_name?(name)
+    raise NameError.new("wrong local variable name '#{name}' for #{Primitive.zr_error_name(self)}", name, receiver: self) unless local_name?(name)
 
     name
-  end
-
-  # The name of a local, as ruby takes one: a Symbol or a String.
-  def symbol_name(name)
-    Primitive.attr! :hidden
-    return name if name.is_a?(Symbol)
-    return name.to_sym if name.is_a?(String)
-    # rb_check_id: what to_str gives.
-    return String.try_convert(name).to_sym if String.try_convert(name)
-
-    raise TypeError, "#{name.inspect} is not a symbol nor a string"
   end
 
   # `[depth, index]` of `name`, or nil when no scope contains it. A hidden

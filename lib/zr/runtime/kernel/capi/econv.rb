@@ -13,7 +13,7 @@ module Zr::Kern
   # `Encoding::Converter.name(*args)` of the `argc` values at `args`.
   #: (word, word, ptr) -> value
   def zr_capi_converter_call(name, argc, args)
-    zr_c_result(zr_send(zr_capi_converter_class(), name, argc, args))
+    zr_c_result(zr_core_send(zr_capi_converter_class(), name, argc, args))
   end
 
   # rb_econv_prepare_opts: the flag word that `opthash` gives, and into

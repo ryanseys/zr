@@ -67,7 +67,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
         yield
       end
     rescue StopIteration => e
-      e.result
+      e.send(:result)
     end
   end
 
@@ -128,10 +128,8 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
       raise SystemExit.new(1, +"exit")
     end
 
-    message = Primitive.zr_str_operand(args[0])
-
-    Primitive.zr_warn_line(message)
-    raise SystemExit.new(1, message)
+    IO.c_puts($stderr, [Primitive.zr_str_operand(args[0])])
+    raise SystemExit.new(1, args[0])
   end
 
   # A literal name is resolved when the program is compiled. A computed
@@ -891,6 +889,9 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     Primitive.attr! :hidden
     return Primitive.zr_unimplemented(+"require of a file the program was not compiled with") unless defined?(::Zr::Eval)
 
+    # The kernel knows the port of an extension by this directory
+    # (zr_loading_internal), as it knows one compiled in by the build's.
+    Primitive.zr_hidden_get(self, :ext_dir) || Primitive.zr_state_set(self, :ext_dir, "#{load_dir(Primitive.zr_load_names(3))}/")
     ::Zr::Eval.current.compile_file(path)
   end
 
@@ -1069,7 +1070,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
       unless category.is_a?(Symbol)
         raise TypeError, "no implicit conversion of #{conversion_name(category)} into Symbol" unless category.respond_to?(:to_sym)
 
-        symbol = category.to_sym
+        symbol = category.send(:to_sym)
         unless symbol.is_a?(Symbol)
           raise TypeError, cant_convert_gives(category, "Symbol", :to_sym, symbol)
         end
@@ -1115,6 +1116,16 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     return converted if converted.is_a?(Integer)
 
     raise TypeError, cant_convert_gives(value, "Integer", :to_int, converted)
+  end
+
+  # rb_num2dbl: a number as a Float, or what `to_f` makes one. A String,
+  # or a special constant that is no number, does not convert.
+  def implicit_float(value)
+    Primitive.attr! :hidden
+    return value.to_f if value.is_a?(Integer) || value.is_a?(Rational)
+    raise TypeError, no_implicit_conversion(value, "Float") if value.nil? || value.is_a?(String) || value.is_a?(Symbol) || true.equal?(value) || false.equal?(value)
+
+    Primitive.zr_convert_type(value, Float, :to_f)
   end
 
   # rb_to_int: an Integer, or what `to_int` makes one, where nil is a
@@ -1201,7 +1212,7 @@ module Kernel
     name, command = args.size == 1 ? [args[0], block] : args
     return untrace_var(*args) if command.nil?
 
-    name = Primitive.zr_gvar_resolve_m(Kernel.send(:global_name, name))
+    name = Primitive.zr_gvar_resolve_m(Symbol.named(name))
     Kernel.send(:gvar_commands)[name].unshift(command)
     Primitive.zr_gvar_traced
     nil
@@ -1211,7 +1222,7 @@ module Kernel
     raise ArgumentError, wrong_arity(args.size, 1..2) unless args.size.between?(1, 2)
 
     name, command = args
-    name = Primitive.zr_gvar_resolve_m(Kernel.send(:global_name, name))
+    name = Primitive.zr_gvar_resolve_m(Symbol.named(name))
     commands = Kernel.send(:gvar_commands)
     unless commands.key?(name) || Primitive.zr_gvar_defined_m(name)
       raise NameError.new("undefined global variable #{name}", name)
@@ -1244,17 +1255,6 @@ module Kernel
 
   class << self
     private
-
-    # rb_to_id: a Symbol, or a String that is its name.
-    def global_name(name)
-      Primitive.attr! :hidden
-      return name if name.is_a?(Symbol)
-
-      text = String.try_convert(name)
-      raise TypeError, "#{name.inspect} is not a symbol nor a string" if text.nil?
-
-      text.to_sym
-    end
 
     def gvar_commands
       Primitive.attr! :hidden
@@ -1292,7 +1292,7 @@ module Kernel
       when :$@
         raise ArgumentError, +"$! not set" if $!.nil?
 
-        $!.set_backtrace(value)
+        $!.send(:set_backtrace, value)
       when :$~
         raise TypeError, "wrong argument type #{conversion_name(value)} (expected MatchData)" unless value.nil? || value.is_a?(MatchData)
       when :$;
@@ -1383,12 +1383,10 @@ module Kernel
 end
 
 # A `ruby2_keywords` method keeps the keywords it took into its rest
-# flagged, so a `*rest` call passes them on as keywords.
+# flagged, so a `*rest` call passes them on as keywords. On main it is
+# Object's (top_ruby2_keywords).
 class << self
-  def ruby2_keywords(*names)
-    names.each { |name| Primitive.zr_ruby2_mark_m(Object, name) }
-    nil
-  end
+  def ruby2_keywords(*names) = Object.send(:ruby2_keywords, *names)
   private :ruby2_keywords
 end
 
@@ -1396,6 +1394,8 @@ class Module
   # rb_mod_ruby2_keywords: only a method that takes a rest and no post
   # arguments or keywords is flagged; any other one warns.
   def ruby2_keywords(*names)
+    raise ArgumentError, wrong_arity(0, 1..) if names.empty?
+
     names.each do |name|
       kinds = instance_method(name).parameters.map(&:first)
       rest = kinds.index(:rest)
@@ -1411,8 +1411,12 @@ class Module
 end
 
 module Kernel
-  # rb_f_putc: $stdout's own putc, which adds no `$\`.
-  def putc(char) = $stdout.putc(char)
+  # rb_f_putc: a call of $stdout's own putc, which a program may define;
+  # when $stdout is the receiver, its write takes the character.
+  def putc(char)
+    out = $stdout
+    out.equal?(self) ? IO.put_char(out, char) : out.__send__(:putc, char)
+  end
 
   PRETTY_PRINTER = []
   private_constant :PRETTY_PRINTER
@@ -1491,7 +1495,7 @@ module Kernel
   end
 
   def display(port = $>)
-    port.write(to_s)
+    port.write(self)
     nil
   end
 
@@ -1515,7 +1519,7 @@ module Kernel
     end
     return found if found && names.include?(name)
 
-    raise NameError.new("undefined singleton method '#{name}' for '#{inspect}'", name, receiver: self)
+    raise NameError.new("undefined singleton method '#{name}' for '#{Primitive.zr_error_name(self)}'", name, receiver: self)
   end
 
   def exit!(status = false)
@@ -1539,7 +1543,7 @@ class Module
       Primitive.zr_mod_set_temporary_name(self, nil)
       return self
     end
-    name = name.to_str
+    name = Primitive.zr_str_operand(name)
     raise ArgumentError, +"empty class/module name" if name.empty?
     # is_constant_path: constant names joined by `::`, maybe with a
     # leading `::`; an empty part or a trailing `::` is not one.
@@ -1592,6 +1596,7 @@ module Kernel
 
     # uscore_get: `$_`, which must be a String.
     def self.uscore
+      Primitive.attr! :hidden
       line = Primitive.zr_lastline_get
       raise TypeError, "$_ value need to be String (#{line.nil? ? "nil" : line.class} given)" unless line.is_a?(String)
 

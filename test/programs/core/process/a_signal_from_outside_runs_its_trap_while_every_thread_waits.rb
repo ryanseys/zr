@@ -50,6 +50,32 @@ rescue RuntimeError => e
   [r, w].each(&:close)
 end)
 
+# A signal that comes right before the system call of a wait ends that wait
+# too. The child answers each byte with a signal, a little later each time.
+ask, told = IO.pipe
+child = fork do
+  told.close
+  while (spins = ask.read(1)&.ord)
+    (spins * 40).times { nil }
+    Process.kill(:USR1, Process.ppid)
+  end
+end
+r, = IO.pipe
+quiet = IO.popen(%w[sleep 100])
+waits = [-> { sleep 100 }, -> { IO.select([r]) }, -> { r.read(1) }, -> { quiet.gets }, -> { Queue.new.pop(timeout: 100) }]
+p(timed do
+  500.times do |n|
+    told.syswrite((n / 5).chr)
+    waits[n % 5].call
+  rescue RuntimeError => e
+    p e.message unless e.message == "usr1"
+  end
+end)
+told.close
+Process.wait(child)
+Process.kill(:KILL, quiet.pid)
+quiet.close
+
 # A trap that only records lets the sleep go on until its end.
 got = []
 trap(:USR2) { got << :usr2 }

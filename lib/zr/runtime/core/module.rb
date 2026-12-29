@@ -243,13 +243,11 @@ class Module
   end
 
   # What a constant lookup reaches when no scope has the name. A
-  # program overrides it to supply a value. The message names the scope
-  # by its `name`, or by its `inspect` when that is nil, as ruby's
-  # name_err_mesg_receiver_name does; a program's override counts.
+  # program overrides it to supply a value.
   def const_missing(name)
     return raise(NameError.new("uninitialized constant #{name}", name, receiver: self)) if equal?(Object)
 
-    raise NameError.new("uninitialized constant #{Module.const_scope_shown(self)}::#{name}", name, receiver: self)
+    raise NameError.new("uninitialized constant #{Primitive.zr_error_name(self)}::#{name}", name, receiver: self)
   end
 
   # `refine C do ... end`: the methods go in a holder module, never on
@@ -316,14 +314,14 @@ module Kernel
     path = File.path(feature)
     raise ArgumentError, +"empty feature name" if path.empty?
     file = Kernel.feature_file(path)
-    Primitive.zr_autoload_computed(Kernel, Module.instance_method(:autoload_name).bind_call(Kernel, name), path,
+    Primitive.zr_autoload_computed(Kernel, Kernel.send(:autoload_name, name), path,
                                    cref, Kernel.loaded_feature?(path, file), file)
   end
   # rb_f_autoload_relative (ruby 4.1): `autoload` of a feature taken from
   # the directory of the caller's file.
   def autoload_relative(name, feature)
     cref = Primitive.zr_eval_cref
-    name = Module.instance_method(:autoload_name).bind_call(Kernel, name)
+    name = Kernel.send(:autoload_name, name)
     path = Kernel.relative_feature(feature)
     file = Kernel.feature_file(path)
     Primitive.zr_autoload_computed(Kernel, name, path, cref, Kernel.loaded_feature?(path, file), file)
@@ -457,7 +455,7 @@ class << Module
   # past ASCII. A character that has no Unicode form is no letter.
   def const_name?(name)
     Primitive.attr! :hidden
-    return false unless name.valid_encoding?
+    return false if name.empty? || !name.valid_encoding?
 
     lead, *rest = name.chars
     return false unless lead.ascii_only? ? lead.match?(/\A[A-Z]\z/) : capital?(lead)
@@ -471,14 +469,6 @@ class << Module
     char.match?(/\A[\p{Lu}\p{Lt}]\z/)
   rescue EncodingError
     false
-  end
-
-  # How an `uninitialized constant` message names the scope `mod`: its
-  # `name`, or its `inspect` when that is nil, as a String.
-  def const_scope_shown(mod)
-    Primitive.attr! :hidden
-    shown = mod.__send__(:name)
-    (shown.nil? ? mod.__send__(:inspect) : shown).to_s
   end
 end
 

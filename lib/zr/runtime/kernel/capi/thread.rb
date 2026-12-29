@@ -53,6 +53,9 @@ module Zr::Kern
   PTHREAD_OBJECT_BYTES = 128
   # RUBY_UBF_IO and RUBY_UBF_PROCESS: no function that unblocks the C.
   UBF_NONE = 0 - 1
+  # rb_nogvl's flags RB_NOGVL_INTR_FAIL and RB_NOGVL_PENDING_INTR_FAIL.
+  NOGVL_INTR_FAIL = 1
+  NOGVL_PENDING_INTR_FAIL = 8
 
   # rb_thread_call_without_gvl: `fn(data)` on a worker, while the other
   # threads run. An interrupt (Thread#raise, #kill, a signal) calls
@@ -61,22 +64,40 @@ module Zr::Kern
   def rb_thread_call_without_gvl(fn, data, ubf, ubf_data)
     Machine.gates_enter
     zr_c_entered()
-    zr_offload_call(fn, data, ubf, ubf_data)
+    zr_offload_call(fn, data, ubf, ubf_data, true)
   end
 
   #: (ptr, ptr, ptr, ptr) -> ptr
   def rb_thread_call_without_gvl2(fn, data, ubf, ubf_data)
     Machine.gates_enter
     zr_c_entered()
-    zr_offload_call(fn, data, ubf, ubf_data)
+    zr_nogvl(fn, data, ubf, ubf_data, NOGVL_INTR_FAIL)
   end
 
-  # rb_nogvl: the same; zr takes no flag into account.
   #: (ptr, ptr, ptr, ptr, i32) -> ptr
   def rb_nogvl(fn, data, ubf, ubf_data, flags)
     Machine.gates_enter
     zr_c_entered()
-    zr_offload_call(fn, data, ubf, ubf_data)
+    zr_nogvl(fn, data, ubf, ubf_data, Machine.u32(flags))
+  end
+
+  # rb_nogvl: with NOGVL_INTR_FAIL an interrupt that waits keeps `fn` from
+  # running, and one that comes meanwhile does not arrive here but at the
+  # next safe point. With NOGVL_PENDING_INTR_FAIL one that a mask holds
+  # back keeps `fn` from running too.
+  #: (ptr, ptr, ptr, ptr, word) -> ptr
+  def zr_nogvl(fn, data, ubf, ubf_data, flags)
+    if (flags & (NOGVL_INTR_FAIL | NOGVL_PENDING_INTR_FAIL)) != 0
+      args = Machine.slot(16)
+      Machine.store64(args, 0, Machine.word(zr_bool((flags & NOGVL_INTR_FAIL) != 0)))
+      Machine.store64(args, 8, Machine.word(zr_bool((flags & NOGVL_PENDING_INTR_FAIL) != 0)))
+      waits = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:interrupt_waits?), 2, args))
+      if waits != QFALSE && waits != QNIL
+        zr_os_set_errno(0)
+        return Machine.ptr(0)
+      end
+    end
+    zr_offload_call(fn, data, ubf, ubf_data, (flags & NOGVL_INTR_FAIL) == 0)
   end
 
   # rb_thread_call_with_gvl: `fn(data)` with the GVL, from C that runs
@@ -163,7 +184,7 @@ module Zr::Kern
   def rb_thread_current
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Thread)), Machine.id(:current), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:current), 0, Machine.ptr(0)))
   end
 
   # rb_thread_schedule: Thread.pass.
@@ -171,28 +192,30 @@ module Zr::Kern
   def rb_thread_schedule
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Thread)), Machine.id(:pass), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:pass), 0, Machine.ptr(0)))
   end
 
   # `fn(data)` without the GVL, as rb_thread_call_without_gvl runs it.
-  #: (ptr, ptr, ptr, ptr) -> ptr
-  def zr_offload_call(fn, data, ubf, ubf_data)
+  # Without `check`, no interrupt arrives before or after it (native
+  # threads).
+  #: (ptr, ptr, ptr, ptr, bool) -> ptr
+  def zr_offload_call(fn, data, ubf, ubf_data, check)
+    if zr_threads_native()
+      return zr_region_call(fn, data, ubf, ubf_data, check)
+    end
     if zr_threaded() == QFALSE
       return zr_c_call_result(fn, data)
-    end
-    if zr_threads_native()
-      return zr_region_call(fn, data, ubf, ubf_data)
     end
     pool = zr_offload_pool()
     job = zr_offload_submit(pool, fn, data, ubf, ubf_data)
     args = Machine.slot(8)
     Machine.store64(args, 0, Machine.word(zr_fix(OffloadJob[job].read_fd)))
-    thread = zr_send(zr_core_class(Machine.id(:Thread)), Machine.id(:current), 0, Machine.ptr(0))
+    thread = zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:current), 0, Machine.ptr(0))
     # What the C's calls into Ruby return lives on the worker's stack,
     # which the collector does not read: it stays here until the job ends.
     kept = zr_ary_new(0)
     while true
-      if zr_send(thread, Machine.id(:offload_wait), 1, args) == QUNDEF
+      if zr_core_send(thread, Machine.id(:offload_wait), 1, args) == QUNDEF
         # An interrupt: the C stops and returns first, then the interrupt
         # goes on.
         zr_capi_park()
@@ -293,7 +316,7 @@ module Zr::Kern
       args = Machine.roots(2)
       Machine.store64(args, 0, Machine.word(zr_str_new(Machine.bytes("pipe"), 4)))
       Machine.store64(args, 8, Machine.word(zr_fix(zr_errno())))
-      zr_c_result(zr_raise(zr_c_result(zr_send(zr_core_class(Machine.id(:SystemCallError)), Machine.id(:new), 2, args))))
+      zr_c_result(zr_raise(zr_c_result(zr_core_send(zr_core_class(Machine.id(:SystemCallError)), Machine.id(:new), 2, args))))
     end
     job = zr_xmalloc(OffloadJob.size)
     # Zeroed, the job is JOB_QUEUED.
@@ -433,7 +456,7 @@ module Zr::Kern
     i = 0
     while i < n
       if Machine.load64(at + (i * 8), 0) == Machine.word(meta)
-        return zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:main_only!), 0, Machine.ptr(0))
+        return zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:main_only!), 0, Machine.ptr(0))
       end
       i += 1
     end
@@ -506,7 +529,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.load64(key, 0))
     Machine.store64(args, 8, Machine.word(v))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:[]=), 2, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:[]=), 2, args))
   end
 
   # rb_ractor_local_storage_ptr_newkey, rb_ractor_local_storage_ptr and
@@ -533,7 +556,7 @@ module Zr::Kern
     args = Machine.roots(2)
     Machine.store64(args, 0, Machine.load64(key, 0))
     Machine.store64(args, 8, Machine.word(zr_int_from_word(Machine.word(ptr))))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:[]=), 2, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:[]=), 2, args))
   end
 
   # rb_nativethread_lock_*: rb_nativethread_lock_t is a pthread mutex.
@@ -577,7 +600,7 @@ module Zr::Kern
   def rb_thread_io_blocking_region(fptr, fn, data)
     Machine.gates_enter
     zr_c_entered()
-    Machine.value(zr_offload_call(fn, data, Machine.ptr(UBF_NONE), Machine.ptr(0)))
+    Machine.value(zr_offload_call(fn, data, Machine.ptr(UBF_NONE), Machine.ptr(0), true))
   end
 
   # --- Thread objects ------------------------------------------------------
@@ -589,7 +612,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     body = zr_capi_native_proc(Machine.addr(:zr_capi_thread_body), fn, arg)
-    zr_c_result(zr_send_blk(zr_capi_thread_class(), Machine.id(:new), 0, Machine.ptr(0), body))
+    zr_c_result(zr_core_send_blk(zr_capi_thread_class(), Machine.id(:new), 0, Machine.ptr(0), body))
   end
 
   # The block of a Thread that C made: `fn(arg)`.
@@ -672,7 +695,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(zr_sym(zr_capi_mid(id))))
     Machine.store64(args, 8, Machine.word(v))
-    zr_c_result(zr_send(thread, Machine.id(:[]=), 2, args))
+    zr_c_result(zr_core_send(thread, Machine.id(:[]=), 2, args))
   end
 
   # rb_thread_sleep_forever, rb_thread_sleep and rb_thread_wait_for: sleep
@@ -718,7 +741,7 @@ module Zr::Kern
 
   #: (value, word) -> value
   def zr_capi_thread_send(recv, mid)
-    zr_c_result(zr_send(recv, mid, 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(recv, mid, 0, Machine.ptr(0)))
   end
 
   # --- Mutexes -------------------------------------------------------------

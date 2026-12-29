@@ -34,14 +34,22 @@ module Zr::Kern
     zr_bool(zr_real_class(obj) == klass)
   end
 
-  # rb_respond_to: whether `obj` responds to the public method `mid`.
+  # rb_respond_to: whether `obj` responds to the public method `mid`. An
+  # object with no respond_to?, such as a BasicObject's, answers by its
+  # methods (vm_respond_to).
   #: (value, word) -> i32
   def rb_respond_to(obj, mid)
     Machine.gates_enter
     zr_c_entered()
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(zr_sym(zr_capi_mid(mid))))
-    r = zr_c_result(zr_send(obj, Machine.id(:respond_to?), 1, arg))
+    asks = zr_find_method(zr_class_of(obj), Machine.id(:respond_to?))
+    none = Machine.value(QNIL)
+    if asks == 0 || MEntry[asks].core != 0
+      r = zr_c_result(zr_obj_respond_to(obj, 1, arg, none, none))
+    else
+      r = zr_c_result(zr_dispatch(0, obj, Machine.id(:respond_to?), 1, arg, SEND_FUNCALL, none))
+    end
     r == QNIL || r == QFALSE ? Machine.i32(0) : Machine.i32(1)
   end
 
@@ -113,7 +121,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(zr_sym(zr_capi_mid(mid))))
     Machine.store64(args, 8, Machine.word(zr_bool(inherit)))
-    zr_c_result(zr_send(klass, Machine.id(:const_get), 2, args))
+    zr_c_result(zr_core_send(klass, Machine.id(:const_get), 2, args))
   end
 
   # rb_class_inherited_p: `mod <= arg`: true, false, or nil when the two
@@ -300,12 +308,29 @@ module Zr::Kern
     end
   end
 
-  # `recv.mid(arg)`, private methods too; a raise unwinds out of C.
+  # `recv.mid(arg)` where CRuby's C calls its own function, so the core's
+  # own method answers (zr_core_send); a raise unwinds out of C.
   #: (value, word, value) -> value
   def zr_capi_call1(recv, mid, arg)
     args = Machine.slot(8)
     Machine.store64(args, 0, Machine.word(arg))
+    zr_c_result(zr_core_send(recv, mid, 1, args))
+  end
+
+  # The same where CRuby's C sends the name (rb_funcall): any method of
+  # the receiver answers, private ones too.
+  #: (value, word, value) -> value
+  def zr_capi_funcall1(recv, mid, arg)
+    args = Machine.slot(8)
+    Machine.store64(args, 0, Machine.word(arg))
     zr_c_result(zr_send(recv, mid, 1, args))
+  end
+
+  # Whether what zr_capi_funcall1 gives is true (RTEST).
+  #: (value, word, value) -> bool
+  def zr_capi_funcall1_p(recv, mid, arg)
+    r = zr_capi_funcall1(recv, mid, arg)
+    r != QFALSE && r != QNIL
   end
 
   # rb_range_beg_len: the start and length in a sequence of `len` that
@@ -319,9 +344,9 @@ module Zr::Kern
     if zr_special_p(range) || !zr_is_a(range, zr_global(G_RANGE))
       return Machine.value(QFALSE)
     end
-    first = zr_c_result(zr_send(range, Machine.id(:begin), 0, Machine.ptr(0)))
-    last = zr_c_result(zr_send(range, Machine.id(:end), 0, Machine.ptr(0)))
-    excl = zr_c_result(zr_send(range, Machine.id(:exclude_end?), 0, Machine.ptr(0))) == QTRUE
+    first = zr_c_result(zr_core_send(range, Machine.id(:begin), 0, Machine.ptr(0)))
+    last = zr_c_result(zr_core_send(range, Machine.id(:end), 0, Machine.ptr(0)))
+    excl = zr_c_result(zr_core_send(range, Machine.id(:exclude_end?), 0, Machine.ptr(0))) == QTRUE
     mode = Machine.sword(err)
     beg = first == QNIL ? 0 : zr_capi_long(first)
     stop = last == QNIL ? 0 - 1 : zr_capi_long(last)
@@ -579,7 +604,7 @@ module Zr::Kern
     zr_buf_push(b, Machine.bytes(" ("), 2)
     zr_buf_str(b, shown)
     zr_buf_byte(b, 35)
-    zr_buf_str(b, zr_c_result(zr_send(zr_sym(mid), Machine.id(:to_s), 0, Machine.ptr(0))))
+    zr_buf_str(b, zr_c_result(zr_core_send(zr_sym(mid), Machine.id(:to_s), 0, Machine.ptr(0))))
     zr_buf_push(b, Machine.bytes(" gives "), 7)
     zr_buf_cname(b, v)
     zr_buf_byte(b, 41)
@@ -608,7 +633,7 @@ module Zr::Kern
   def rb_obj_dup(obj)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(obj, Machine.id(:dup), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(obj, Machine.id(:dup), 0, Machine.ptr(0)))
   end
 
   # rb_obj_alloc: a new `klass` from its allocator, not initialized.
@@ -753,7 +778,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     m = zr_capi_call1(obj, Machine.id(:method), zr_sym(zr_capi_mid(mid)))
-    Machine.i32(zr_fix2long(zr_c_result(zr_send(m, Machine.id(:arity), 0, Machine.ptr(0)))))
+    Machine.i32(zr_fix2long(zr_c_result(zr_core_send(m, Machine.id(:arity), 0, Machine.ptr(0)))))
   end
 
   # rb_apply: `recv.mid(*args)`, private methods too.
@@ -762,7 +787,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     # A copy: the call may change `args`.
-    copy = zr_c_result(zr_send(args, Machine.id(:dup), 0, Machine.ptr(0)))
+    copy = zr_c_result(zr_core_send(args, Machine.id(:dup), 0, Machine.ptr(0)))
     zr_c_result(zr_send(recv, zr_capi_mid(mid), RArray[copy].len, RArray[copy].ptr))
   end
 
@@ -783,14 +808,15 @@ module Zr::Kern
   def rb_gv_get(name)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_gvar_get(zr_capi_gvar_id(name)))
+    zr_c_result(zr_gvar_get(zr_gvar_resolve(zr_capi_gvar_id(name))))
   end
 
   #: (ptr, value) -> value
   def rb_gv_set(name, v)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_gvar_set(zr_capi_gvar_id(name), v))
+    id = zr_capi_gvar_id(name)
+    zr_c_result(zr_gvar_hooked(id, id, v))
   end
 
   # The id of the global variable `name`, `$` first.
@@ -818,7 +844,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(obj))
     Machine.store64(args, 8, Machine.word(port))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Marshal)), Machine.id(:dump), port == QNIL ? 1 : 2, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Marshal)), Machine.id(:dump), port == QNIL ? 1 : 2, args))
   end
 
   # rb_marshal_load: `Marshal.load(port)`.
@@ -842,10 +868,10 @@ module Zr::Kern
       n = zr_fix2long(val)
       return Machine.i32(n > 0 ? 1 : n < 0 ? 0 - 1 : 0)
     end
-    if zr_capi_call1(val, Machine.id(:>), zr_fix(0)) == QTRUE
+    if zr_capi_funcall1_p(val, Machine.id(:>), zr_fix(0))
       return Machine.i32(1)
     end
-    Machine.i32(zr_capi_call1(val, Machine.id(:<), zr_fix(0)) == QTRUE ? 0 - 1 : 0)
+    Machine.i32(zr_capi_funcall1_p(val, Machine.id(:<), zr_fix(0)) ? 0 - 1 : 0)
   end
 
   # rb_any_to_s: `#<Name:0x...>`, as Kernel#to_s writes any object.
@@ -861,7 +887,7 @@ module Zr::Kern
   def rb_obj_id(obj)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(obj, Machine.id(:__id__), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(obj, Machine.id(:__id__), 0, Machine.ptr(0)))
   end
 
   # rb_class_attached_object: the object of the singleton class `klass`
@@ -870,7 +896,7 @@ module Zr::Kern
   def rb_class_attached_object(klass)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(klass, Machine.id(:attached_object), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(klass, Machine.id(:attached_object), 0, Machine.ptr(0)))
   end
 
   # rb_obj_clone: `obj.clone`.
@@ -878,7 +904,7 @@ module Zr::Kern
   def rb_obj_clone(obj)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(obj, Machine.id(:clone), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(obj, Machine.id(:clone), 0, Machine.ptr(0)))
   end
 
   # rb_obj_init_copy: Object#initialize_copy, which a C `initialize_copy`
@@ -918,7 +944,7 @@ module Zr::Kern
   def rb_eql(a, b)
     Machine.gates_enter
     zr_c_entered()
-    if a == b || zr_capi_call1(a, Machine.id(:eql?), b) == QTRUE
+    if a == b || zr_capi_funcall1_p(a, Machine.id(:eql?), b)
       return Machine.i32(1)
     end
     Machine.i32(0)
@@ -986,7 +1012,7 @@ module Zr::Kern
   def rb_obj_instance_variables(obj)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(obj, Machine.id(:instance_variables), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(obj, Machine.id(:instance_variables), 0, Machine.ptr(0)))
   end
 
   # rb_objspace_internal_object_p: no object that C sees is internal to
@@ -1003,7 +1029,7 @@ module Zr::Kern
   def rb_get_argv
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_global(G_OBJECT), Machine.id(:const_get), 1, zr_capi_one(zr_sym(Machine.id(:ARGV)))))
+    zr_c_result(zr_core_send(zr_global(G_OBJECT), Machine.id(:const_get), 1, zr_capi_one(zr_sym(Machine.id(:ARGV)))))
   end
 
   # A one-word argv holding `v`.

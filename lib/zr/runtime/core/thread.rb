@@ -28,6 +28,10 @@ class Thread
   # pairs; a Hash keyed by Object would hash the class, which gives it an
   # object id before the program asks for one.
   UNINTERRUPTIBLE = [[Object, :never]].freeze
+  # A kill as a mask sees it: ruby queues an Integer for it, so a mask
+  # that names Integer or Object holds it back.
+  KILL = 0
+  UNSET = Object.new.freeze
   # The changes of a thread's state that C's thread event hooks see
   # (ruby/thread.h's numbers; kernel/thread_hooks.rb): it started, is
   # ready to run, runs, stopped running, or ended.
@@ -36,7 +40,14 @@ class Thread
   EVENT_RESUMED = 4
   EVENT_SUSPENDED = 8
   EVENT_EXITED = 16
-  private_constant :UNINTERRUPTIBLE, :EVENT_STARTED, :EVENT_READY, :EVENT_RESUMED, :EVENT_SUSPENDED, :EVENT_EXITED
+  # The nanoseconds that a wait stays in one system call while no thread
+  # can run. A signal that comes right before the call does not end it, so
+  # the waiter looks for one after FIRST_NAP, and then each time after
+  # twice as long, up to LONGEST_NAP.
+  FIRST_NAP = 10_000_000
+  LONGEST_NAP = 1_000_000_000
+  private_constant :UNINTERRUPTIBLE, :KILL, :UNSET, :EVENT_STARTED, :EVENT_READY, :EVENT_RESUMED, :EVENT_SUSPENDED, :EVENT_EXITED,
+                   :FIRST_NAP, :LONGEST_NAP
 
   # The scheduler's state is Thread's own: a subclass that reads it
   # reads Thread's.
@@ -147,7 +158,23 @@ class Thread
       end
     end
 
-    def pending_interrupt?(error = nil) = current.pending_interrupt?(error)
+    def pending_interrupt?(error = UNSET) = current.pending_interrupt?(error)
+
+    # gc_finalize_deferred: the queued finalizers run with every interrupt
+    # of this fiber held back, or the rescue around each of them would drop
+    # an exception or a kill that another thread sent. That is no mask,
+    # which a thread that a finalizer makes would inherit.
+    def run_finalizers
+      Primitive.attr! :hidden
+      thread = current
+      Primitive.zr_hidden_set(thread, :finalizing, Fiber.current)
+      begin
+        Primitive.zr_finalizers_drain_m
+      ensure
+        Primitive.zr_hidden_set(thread, :finalizing, nil)
+      end
+      thread.send(:interrupted)
+    end
 
     # rb_uninterruptible: the block runs with every interrupt held back,
     # and after it only those that need no blocking call arrive.
@@ -164,12 +191,12 @@ class Thread
       end
     end
 
-    # Where a call that can block starts, as blocking_region_begin: an
-    # exception that waits for a blocking call (:on_blocking) arrives.
+    # Where a call that can block starts or ends, as in rb_nogvl: a
+    # signal's command runs, and an exception that waits for a blocking
+    # call (:on_blocking) arrives.
     def blocking_point
       Primitive.attr! :hidden
-      return unless Primitive.zr_threaded
-
+      Primitive.zr_trap_check
       thread = current
       thread.send(:at_blocking) if thread.pending_interrupt?
     end
@@ -220,20 +247,9 @@ class Thread
     # number that no conversion reads.
     def seconds(limit)
       Primitive.attr! :hidden
-      # rb_num2dbl: a special constant that is no number, or a String.
-      raise TypeError, no_implicit_conversion(limit, "Float") if limit.nil? || limit.is_a?(String) || limit.is_a?(Symbol) || true.equal?(limit) || false.equal?(limit)
-
-      # rb_num2dbl: an object that is no Numeric converts with to_f.
-      unless limit.is_a?(Numeric)
-        converted = Primitive.zr_check_call(limit, :to_f)
-        raise TypeError, cant_convert(limit, "Float") if converted.nil?
-        raise TypeError, cant_convert_gives(limit, "Float", :to_f, converted) unless converted.is_a?(Float)
-
-        limit = converted
-      end
+      limit = implicit_float(limit)
       # A NaN limit waits for nothing, as Queue#pop and Thread#join take it,
       # and so does a limit of minus infinity.
-      limit = limit.to_f
       limit.nan? || limit == -Float::INFINITY ? 0.0 : limit
     end
 
@@ -252,11 +268,11 @@ class Thread
           break if woken >= count
           next unless waiter.send(:sleeping?)
 
-          if waiter.respond_to?(:claim)
+          if waiter.is_a?(Thread)
+            waiter.wakeup
+          else
             waiter.claim
             (fibers ||= []) << waiter
-          else
-            waiter.wakeup
           end
           woken += 1
         end
@@ -280,7 +296,7 @@ class Thread
       others = @threads.reject { |thread| thread.equal?(@current) || !thread.alive? }
       # The main thread is done, as the others' ensure clauses see it.
       Primitive.zr_hidden_set(@main, :ended, true) if @current.equal?(@main)
-      others.each(&:kill)
+      others.each { |thread| thread.send(:end_with_program) }
       others.each do |thread|
         thread.join
       rescue Exception
@@ -297,12 +313,20 @@ class Thread
       nil
     end
 
-    # rb_thread_interrupted: whether `thread` has an interrupt waiting:
-    # an exception that Thread#raise or #kill sent, or, for the main
-    # thread, a signal whose handler has not run.
+    # rb_thread_interrupted: whether an interrupt would arrive at the next
+    # safe point of `thread`: an exception that Thread#raise or #kill sent,
+    # or, for the main thread, a signal whose handler has not run.
     def interrupted?(thread)
       Primitive.attr! :hidden
-      thread.pending_interrupt? || (thread.equal?(@main) && Primitive.zr_trap_pending(Signal.send(:quiet_signal)))
+      thread.send(:interrupt_due?) || (thread.equal?(@main) && Primitive.zr_trap_pending(Signal.send(:quiet_signal)))
+    end
+
+    # Whether rb_nogvl's flags keep the C from running: `due`, an interrupt
+    # that would arrive at the next safe point, or `pending`, also one that
+    # a mask holds back.
+    def interrupt_waits?(due, pending)
+      Primitive.attr! :hidden
+      (due && interrupted?(@current)) || (pending && @current.pending_interrupt?)
     end
 
     # A forked child has only the thread that forked, which is its main
@@ -320,6 +344,7 @@ class Thread
       # rb_thread_atfork: the scheduler no longer runs, and is cleared with
       # no close; rb_fiber_atfork: the current fiber, now the root, blocks.
       @current.send(:scheduler=, nil)
+      Primitive.zr_hidden_set(@current, :root, Fiber.current)
       Primitive.zr_hidden_set(Fiber.current, :__blocking__, true)
       Primitive.zr_fiber_after_fork
       Primitive.zr_gvl_after_fork
@@ -336,6 +361,7 @@ class Thread
     end
 
     def boot
+      Primitive.attr! :hidden
       @main = Primitive.zr_class_build(self)
       @main.send(:main!)
       @current = @main
@@ -356,6 +382,7 @@ class Thread
     # past these checks, since one may wait for another thread; one that
     # finds a check failing waits for the timer's next tick.
     def preempt
+      Primitive.attr! :hidden
       return nil if @switching || @atomic || Primitive.zr_hidden_get(@current, :status) != :run
 
       came_back
@@ -363,7 +390,10 @@ class Thread
       wake_due
       # A thread parked on a descriptor wakes when it is ready even while
       # others keep the run queue full, as ruby's timer thread checks.
-      atomically { poll_waiters(wait: false) } unless @io_waiters.empty?
+      atomically { poll_waiters(0) } unless @io_waiters.empty?
+      # An interrupt that came while the thread ran C without the GVL and
+      # did not arrive there (region_leave) arrives here.
+      @current.send(:interrupted)
       return nil if @queue.empty? || !@current.send(:quantum_spent?)
 
       @queue << @current
@@ -375,6 +405,7 @@ class Thread
     # `switch` reaches a sleeper only when the run queue empties, which
     # a thread that only computes never lets happen.
     def wake_due
+      Primitive.attr! :hidden
       return nil if @sleepers.empty?
 
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
@@ -389,7 +420,7 @@ class Thread
 
     # Runs the next thread that can run: the run queue's head, else the
     # sleeper whose deadline comes first once it passes. With neither,
-    # a deadly wait is a deadlock, and a plain sleep waits forever.
+    # a deadly wait can be a deadlock, and a plain sleep waits forever.
     def switch(deadly = false)
       # The scheduler's own frame is the runtime's, not the program's, so
       # a thread parked here shows the line that waited, as CRuby shows.
@@ -404,10 +435,11 @@ class Thread
         unless to.equal?(from)
           handover(from, to)
           to.send(:take_over, from)
+          signal_turn?(from)
         end
-        # Handed the GVL while still asleep (region_enter): this thread
-        # waits for the others' deadlines and descriptors until its own
-        # wait ends.
+        # Handed the GVL while still asleep (region_enter, signal_turn?):
+        # this thread waits for the others' deadlines and descriptors until
+        # its own wait ends.
         break unless from.send(:sleeping?) && Primitive.zr_hidden_get(Thread, :current).equal?(from)
 
         @switching = true
@@ -417,22 +449,24 @@ class Thread
 
     # The thread that runs next: the run queue's head, else the sleeper
     # whose deadline comes first once it passes. With neither, a deadly
-    # wait is a deadlock, and a plain sleep waits forever. :returned when
+    # wait can be a deadlock, and a plain sleep waits forever. :returned when
     # the switch is over (a deadlock raised, or the GVL went free and came
     # back to `from`).
     def next_to_run(from, deadly)
       Primitive.attr! :hidden
+      nap = FIRST_NAP
       while (to = @queue.shift).nil?
-        next if came_back
+        next if came_back || signal_wakes_main
         if !@io_waiters.empty?
-          poll_waiters
+          poll_waiters(nap)
           wake_due
         elsif @sleepers.empty?
+          stuck = deadly && deadlocked?
           @switching = false
           # Threads that run C without the GVL may come back to wake this
           # one: the GVL goes free until one does.
           unless @regions.empty?
-            if Primitive.zr_gvl_release_idle(Primitive.zr_hidden_get(from, :status) == :dead)
+            if Primitive.zr_gvl_release_idle(Primitive.zr_hidden_get(from, :status) == :dead) && !signal_turn?(from)
               switched(from)
               return :returned
             end
@@ -440,19 +474,52 @@ class Thread
             @switching = true
             next
           end
-          if deadly && !@ignore_deadlock
+          if stuck
             deadlock
             return :returned
           end
 
           @switching = true
-          Primitive.zr_nanosleep(1_000_000_000)
-        elsif (to = next_sleeper)
+          Primitive.zr_nanosleep(nap)
+        elsif (to = next_sleeper(nap))
           break
         end
-        signal_wakes_main
+        nap = longer_nap(nap)
       end
       to
+    end
+
+    # Whether `from`, the main thread, has the GVL for a signal that came
+    # while it was free, and not from a switch: it is the running thread
+    # then, asleep until signal_wakes_main.
+    def signal_turn?(from)
+      Primitive.attr! :hidden
+      return false unless Primitive.zr_gvl_for_signal
+
+      Primitive.zr_hidden_set(Thread, :current, from)
+      true
+    end
+
+    # How long the next nap of a wait is, after one of `nap` nanoseconds.
+    def longer_nap(nap)
+      Primitive.attr! :hidden
+      [nap * 2, LONGEST_NAP].min
+    end
+
+    # The milliseconds for one poll(2) of a wait that ends at `deadline`,
+    # if at all (nil), and naps for `nap` nanoseconds.
+    def nap_time(deadline, nap)
+      Primitive.attr! :hidden
+      nap = [nap, deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)].min if deadline
+      nap > 0 ? (nap + 999_999) / 1_000_000 : 0
+    end
+
+    # rb_check_deadlock: whether every live thread waits for another one to
+    # wake it. A signal can end a plain `sleep`, so the program goes on
+    # with a thread in one.
+    def deadlocked?
+      Primitive.attr! :hidden
+      !@ignore_deadlock && @threads.all? { |thread| !thread.alive? || thread.send(:stuck?) }
     end
 
     # Back in `from` after a switch.
@@ -468,10 +535,10 @@ class Thread
     # the run queue takes the GVL while this thread runs the C on its own
     # OS thread. Returns the fiber to hand it to, false when it goes free
     # (no thread to run and nothing to watch), or nil when this thread
-    # keeps it (the scheduler is busy).
+    # keeps it: it is the only one, or the scheduler is busy.
     def region_enter
       Primitive.attr! :hidden
-      return nil if @switching || @atomic
+      return nil if @threads.size == 1 || @switching || @atomic
 
       from = @current
       to = @queue.shift
@@ -494,8 +561,8 @@ class Thread
 
     # The C returned and this thread, of root fiber `root`, holds the GVL
     # again: handed back by a switch, or taken while it was free (`took`).
-    # With `check`, an interrupt that came meanwhile arrives now, as
-    # blocking_region_end lets it.
+    # A signal or an interrupt that came meanwhile arrives now with `check`,
+    # as at the end of rb_nogvl, else at the next safe point.
     def region_leave(root, took, check)
       Primitive.attr! :hidden
       thread = @regions.find { |t| Primitive.zr_hidden_get(t, :root).equal?(root) }
@@ -504,7 +571,12 @@ class Thread
         Primitive.zr_thread_event(EVENT_RESUMED, thread)
         thread.send(:take_turn)
       end
-      thread.send(:at_blocking) if check
+      if check
+        Primitive.zr_trap_check
+        thread.send(:at_blocking)
+      elsif interrupted?(thread)
+        Primitive.zr_poll_soon
+      end
       nil
     end
 
@@ -540,37 +612,35 @@ class Thread
       Primitive.zr_thread_event(EVENT_RESUMED, to)
     end
 
-    # A signal that came while every thread waited cut the wait short, and
-    # no safe point ran its command: the main thread wakes to run it.
+    # A signal whose command no safe point ran wakes the main thread to run
+    # it, unless that one waits inside the command of another signal.
+    # Whether it did.
     def signal_wakes_main
       Primitive.attr! :hidden
-      Thread.main.send(:signalled) if Primitive.zr_trap_pending(0)
+      Primitive.zr_trap_pending(0) && !Primitive.zr_hidden_get(Signal, :__delivering__) && Thread.main.send(:signalled)
     end
 
-    # The sleeper whose deadline comes first, once it passes; nil when a
-    # signal cut the wait short, since its handler may have woken
-    # another thread.
-    def next_sleeper
+    # The sleeper whose deadline comes first, once it passes; nil when the
+    # wait ended before, for a signal, or after `nap` nanoseconds.
+    def next_sleeper(nap)
+      Primitive.attr! :hidden
       @sleepers.sort! { |a, b| a[0] <=> b[0] }
       deadline, thread = @sleepers.first
       left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
-      return nil if left > 0 && !Primitive.zr_idle_sleep(left)
+      return nil if left > 0 && (!Primitive.zr_idle_sleep([left, nap].min) || nap < left)
 
       @sleepers.shift
       thread.send(:timed_out)
       thread
     end
 
-    # One wait on every descriptor that a thread parks on, for as long as
-    # the first sleeper allows, or no wait at all without `wait`: each
+    # One wait on every descriptor that a thread parks on, for at most
+    # `nap` nanoseconds, or as long as the first sleeper allows: each
     # thread whose descriptor became ready wakes. A wait that a signal cut
     # short wakes no thread, and the calling loop looks at the run queue
     # again.
-    def poll_waiters(wait: true)
+    def poll_waiters(nap)
       Primitive.attr! :hidden
-      deadline = @sleepers.map(&:first).min
-      left = deadline && [((deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)) / 1_000_000.0).ceil, 0].max
-      left = 0 unless wait
       waiters = @io_waiters.dup
       fds = waiters.map { |fd, _, _| fd }
       events = waiters.map { |_, wanted, _| wanted }
@@ -579,7 +649,7 @@ class Thread
         fds << wake
         events << IO::READABLE
       end
-      ready = Primitive.zr_io_wait_fds(fds, events, left || -1)
+      ready = Primitive.zr_io_wait_fds(fds, events, nap_time(@sleepers.map(&:first).min, nap))
       if ready.is_a?(Integer)
         # A descriptor closed under its waiter: every waiter looks again.
         waiters.each { |_, _, thread| thread.wakeup if thread.send(:sleeping?) }
@@ -634,6 +704,7 @@ class Thread
     end
 
     def deadlock
+      Primitive.attr! :hidden
       error = Primitive.zr_fatal_class.new(+"No live threads left. Deadlock?" << deadlock_report)
       raise error if @current.equal?(@main)
 
@@ -664,7 +735,10 @@ class Thread
       out
     end
 
-    def address(thread) = Primitive.zr_obj_head(thread)[/0x\h+/]
+    def address(thread)
+      Primitive.attr! :hidden
+      Primitive.zr_obj_head(thread)[/0x\h+/]
+    end
 
     # Whether a thread other than the current one waits for its turn.
     def others_ready?
@@ -673,6 +747,7 @@ class Thread
     end
 
     def enqueue(thread)
+      Primitive.attr! :hidden
       atomically do
         unless @queue.include?(thread)
           @queue << thread
@@ -682,19 +757,23 @@ class Thread
     end
 
     def dequeue(thread)
+      Primitive.attr! :hidden
       atomically { @queue.delete(thread) }
     end
 
     def sleep_until(thread, deadline)
+      Primitive.attr! :hidden
       @sleepers << [deadline, thread]
     end
 
     def awake(thread)
+      Primitive.attr! :hidden
       atomically { @sleepers.reject! { |_, sleeper| sleeper.equal?(thread) } }
     end
 
     # A thread that ends leaves every list that could wake it.
     def forget(thread)
+      Primitive.attr! :hidden
       atomically { @threads.delete(thread) }
       awake(thread)
       unwatch(thread)
@@ -704,8 +783,9 @@ class Thread
     # thread of the ractor is killed, and its ensure clauses run, before
     # the ractor's end is known. No error of theirs is raised here.
     def terminate_others
+      Primitive.attr! :hidden
       others = list.reject { |thread| thread.equal?(@current) }
-      others.each(&:kill)
+      others.each { |thread| thread.send(:end_with_program) }
       others.each do |thread|
         @current.send(:wait_on, Primitive.zr_hidden_get(thread, :waiters), nil, true, thread) while thread.alive?
       end
@@ -764,18 +844,23 @@ class Thread
   end
   attr_reader :name
 
-  # rb_thread_setname: StringValueCStr allows no NUL character, then the
-  # name must be ASCII compatible.
   def name=(name)
-    unless name.nil?
-      text = Primitive.zr_str_operand(name)
-      compatible = text.encoding.ascii_compatible?
-      Kernel.raise ArgumentError, +"string contains null byte" if compatible ? text.include?("\0") : text.codepoints.include?(0)
-      Kernel.raise ArgumentError, "ASCII incompatible encoding (#{text.encoding})" unless compatible
-    end
-    @name = name.nil? ? nil : text
+    @name = name.nil? ? nil : Thread.send(:name_text, name)
     name
   end
+
+  # The name of a thread or a ractor: StringValueCStr allows no NUL
+  # character, then the name must be ASCII compatible.
+  def self.name_text(name)
+    Primitive.attr! :hidden
+    text = Primitive.zr_str_operand(name)
+    compatible = text.encoding.ascii_compatible?
+    raise ArgumentError, +"string contains null byte" if compatible ? text.include?("\0") : text.codepoints.include?(0)
+    raise ArgumentError, "ASCII incompatible encoding (#{text.encoding})" unless compatible
+
+    text
+  end
+  private_class_method :name_text
 
   # The main thread that has ended its program reads as dead, though it
   # still waits for the other threads to end (`terminate_all`).
@@ -853,15 +938,23 @@ class Thread
     elsif equal?(Thread.current)
       Kernel.exit if equal?(Thread.main)
       kill_here
-    else
+    elsif !@aborting
       @killed = true
-      interrupt
+      interrupt(KILL)
     end
     self
   end
 
   alias exit kill
   alias terminate kill
+
+  # The end of the program kills a thread also where its ensure clauses
+  # already run after a kill (RUBY_FATAL_THREAD_TERMINATED).
+  private def end_with_program
+    Primitive.attr! :hidden
+    @aborting = false
+    kill
+  end
 
   # The exception is made here, with its cause from this thread's `$!`
   # (rb_exception_setup), and raised in the thread. A dead thread ignores
@@ -875,7 +968,7 @@ class Thread
     Kernel.raise(exception) if equal?(Thread.current) && !masked?(exception)
     @raised_first = !@killed
     @pending = exception
-    interrupt
+    interrupt(exception)
     nil
   end
 
@@ -900,9 +993,12 @@ class Thread
   end
 
   # Wakes this thread for a kill or an exception that another thread
-  # sent. Until it runs, it still shows the status it had.
-  private def interrupt
+  # sent. Until it runs, it still shows the status it had. A sleep goes on
+  # when a mask holds back what was sent, as sleep_hrtime goes on.
+  private def interrupt(sent)
     Primitive.attr! :hidden
+    return if @status == :sleep && @sleeping && masked?(sent)
+
     @interrupted_asleep = true if @status == :sleep
     # A new interrupt sets ruby's flag again, so a kill that waited goes.
     @kill_waits = false
@@ -917,7 +1013,7 @@ class Thread
   # The current fiber's `:__recursive_key__` is the recursion guards'
   # Hash (threadptr_local_aref), which keys and key? do not list.
   def [](key)
-    key = local_key(key)
+    key = Symbol.named(key)
     return Primitive.zr_recursive_hash if key == :__recursive_key__ && local_fiber.equal?(Fiber.current)
 
     @locals[local_fiber]&.[](key)
@@ -925,7 +1021,7 @@ class Thread
 
   # A nil value removes the key, as rb_thread_local_aset does.
   def []=(key, value)
-    key = local_key(key)
+    key = Symbol.named(key)
     Kernel.raise FrozenError.new("can't modify frozen thread locals", receiver: self) if frozen?
     return Primitive.zr_recursive_hash_set(value) if key == :__recursive_key__ && local_fiber.equal?(Fiber.current)
     return @locals[local_fiber]&.delete(key) && nil if value.nil?
@@ -934,7 +1030,7 @@ class Thread
   end
 
   def key?(key)
-    key = local_key(key)
+    key = Symbol.named(key)
     locals = @locals[local_fiber]
     locals ? locals.key?(key) : false
   end
@@ -946,7 +1042,7 @@ class Thread
   def fetch(*args)
     raise ArgumentError, wrong_arity(args.size, 1..2) unless args.size.between?(1, 2)
 
-    key = local_key(args.first)
+    key = Symbol.named(args.first)
     default = args.drop(1)
     locals = @locals[local_fiber] || {}
     # rb_thread_fetch: the KeyError's receiver is the thread.
@@ -957,14 +1053,14 @@ class Thread
     locals.fetch(key) { |k| yield k }
   end
 
-  def thread_variable_get(key) = @variables[local_key(key)]
+  def thread_variable_get(key) = @variables[Symbol.named(key)]
 
   # rb_thread_variable_set: the frozen check comes before the key's. A nil
   # value deletes the key, so thread_variables no longer lists it.
   def thread_variable_set(key, value)
     Kernel.raise FrozenError.new("can't modify frozen thread locals", receiver: self) if frozen?
 
-    key = local_key(key)
+    key = Symbol.named(key)
     if value.nil?
       @variables.delete(key)
       return nil
@@ -974,20 +1070,7 @@ class Thread
   end
 
   # True for a key whose value is not nil.
-  def thread_variable?(key) = !@variables[local_key(key)].nil?
-
-  # rb_check_id: a Symbol, a String or what to_str gives, as its Symbol;
-  # any other key is a TypeError.
-  def local_key(key)
-    Primitive.attr! :hidden
-    return key if key.is_a?(Symbol)
-
-    text = key.is_a?(String) ? key : String.try_convert(key)
-    Kernel.raise TypeError, "#{key.inspect} is not a symbol nor a string" if text.nil?
-
-    text.to_sym
-  end
-  private :local_key
+  def thread_variable?(key) = !@variables[Symbol.named(key)].nil?
 
   # Whether initialize set the thread up (Thread.new checks).
   def initialized?
@@ -1020,7 +1103,14 @@ class Thread
     head = "#{head}@#{@name}" if @name
     place = @block&.source_location
     head = "#{head} #{place.join(":")}" if place
-    "#{head} #{@forever && sleeping? && !@ended ? 'sleep_forever' : status || 'dead'}>"
+    "#{head} #{stuck? && !@ended ? 'sleep_forever' : status || 'dead'}>"
+  end
+
+  # THREAD_STOPPED_FOREVER: whether only another thread can end this one's
+  # wait.
+  def stuck?
+    Primitive.attr! :hidden
+    @forever && sleeping?
   end
 
   # The threads that wait in a join of this one.
@@ -1057,10 +1147,8 @@ class Thread
   # do. A Range selects from all of them.
   def backtrace(start = 0, length = nil)
     return length.nil? ? caller(start) : caller(start, length) if equal?(Thread.current)
-    return nil unless alive?
-    return Primitive.zr_fiber_backtrace_m(local_fiber, 0, -1)&.[](start) if Range === start
 
-    Primitive.zr_fiber_backtrace_m(local_fiber, start, length.nil? ? -1 : length)
+    Thread::Backtrace::Location.send(:of_fiber, local_fiber, start, length, true) if alive?
   end
 
   def set_trace_func(hook) = TracePoint.send(:trace_func, hook, self, false, caller_locations(1, 1).first)
@@ -1074,10 +1162,7 @@ class Thread
   def backtrace_locations(start = 0, length = nil)
     return length.nil? ? caller_locations(start) : caller_locations(start, length) if equal?(Thread.current)
 
-    return nil unless alive?
-    return Thread::Backtrace::Location.send(:of_fiber, local_fiber, 0, -1)&.[](start) if Range === start
-
-    Thread::Backtrace::Location.send(:of_fiber, local_fiber, start, length.nil? ? -1 : length)
+    Thread::Backtrace::Location.send(:of_fiber, local_fiber, start, length, false) if alive?
   end
 
   # The id of the thread's OS thread for as long as the thread lives.
@@ -1089,11 +1174,15 @@ class Thread
     Primitive.zr_thread_native_id(@root) || (@native_thread_id ||= Thread.send(:next_native_id))
   end
 
-  # Whether an exception another thread sent waits for this one.
-  def pending_interrupt?(error = nil)
-    return false if @pending.nil?
+  # Whether an exception or a kill that another thread sent waits for this
+  # one.
+  def pending_interrupt?(error = UNSET)
+    killed = @killed && !@aborting
+    return false if @pending.nil? && !killed
+    return true if UNSET.equal?(error)
+    Kernel.raise TypeError, +"class or module required for rescue clause" unless Module === error
 
-    error.nil? || @pending.is_a?(error)
+    error === @pending || (killed && error === KILL)
   end
 
   private
@@ -1157,6 +1246,7 @@ class Thread
   # the thread waits in a blocking call.
   def masked?(exception)
     Primitive.attr! :hidden
+    return true if @finalizing && @finalizing.equal?(local_fiber)
     return false if @masks.nil?
 
     @masks.reverse_each do |mask|
@@ -1333,11 +1423,7 @@ class Thread
     Primitive.attr! :hidden
     return unless @armed && !@relocking
 
-    # The interrupts arrive in the order they were sent: an exception
-    # sent before a kill ends the thread as that exception. One sent while
-    # the kill unwinds replaces it, as an exception raised in an ensure
-    # replaces the error that ran it.
-    if @pending && !masked?(@pending) && (!@killed || @raised_first || @aborting)
+    if raise_due?
       e = @pending
       @pending = nil
       # ruby clears the thread's interrupt flag as the error arrives, so a
@@ -1347,7 +1433,28 @@ class Thread
       # rb_threadptr_execute_interrupts calls it.
       Kernel.raise e.exception
     end
-    kill_here if @killed && !@aborting && (@blocking || !@kill_waits)
+    kill_here if kill_due?
+  end
+
+  # Whether a kill or an exception that another thread sent would take
+  # effect now.
+  def interrupt_due?
+    Primitive.attr! :hidden
+    @armed && !@relocking && (raise_due? || kill_due?)
+  end
+
+  # The interrupts arrive in the order they were sent: an exception sent
+  # before a kill ends the thread as that exception. One sent while the
+  # kill unwinds replaces it, as an exception raised in an ensure replaces
+  # the error that ran it.
+  def raise_due?
+    Primitive.attr! :hidden
+    @pending && !masked?(@pending) && (!@killed || @raised_first || @aborting)
+  end
+
+  def kill_due?
+    Primitive.attr! :hidden
+    @killed && !@aborting && (@blocking || !@kill_waits) && !masked?(KILL)
   end
 
   # Sleep until `wakeup`, or until `deadline` nanoseconds on the
@@ -1359,6 +1466,7 @@ class Thread
     @forever = deadly && deadline.nil?
     @timed_out = false
     @woken = false
+    @sleeping = resume
     Thread.send(:sleep_until, self, deadline) if deadline
     begin
       @blocking = true
@@ -1396,14 +1504,16 @@ class Thread
   end
 
   # A signal came while another thread ran: the main thread runs its
-  # commands, so it wakes if it sleeps.
+  # commands, so it wakes if it sleeps, and C that it runs without the GVL
+  # stops. Whether it woke.
   def signalled
     Primitive.attr! :hidden
-    return nil unless @status == :sleep
+    Primitive.zr_region_unblock(@root) if Thread.send(:in_region?, self)
+    return false unless @status == :sleep
 
     @signalled = true
     wakeup
-    nil
+    true
   end
 
   # rb_thread_call_without_gvl's wait: the C runs on a worker OS thread,
@@ -1427,22 +1537,28 @@ class Thread
 
   # The events each descriptor of `fds` came ready for, from its row of
   # `events`; all zero once `deadline` passes; or the negated errno. A
-  # thread alone waits in the system call itself; among others it parks,
-  # and the scheduler polls for it while no thread can run. A wakeup
-  # does not end the wait; a raise or a kill does. A wait that the
-  # program asks for by name (IO.select, IO#wait) is a blocking region,
-  # which `gives_way`; the check before a read or a write is not.
+  # thread alone waits in the system call itself, for one nap after the
+  # other; among others it parks, and the scheduler polls for it while no
+  # thread can run. A wakeup does not end the wait; a raise or a kill does.
+  # A wait that the program asks for by name (IO.select, IO#wait) is a
+  # blocking region, which `gives_way`; the check before a read or a write
+  # is not.
   def wait_fds(fds, events, deadline, gives_way: false)
     Primitive.attr! :hidden
     give_way(fds, events) if gives_way && Primitive.zr_threaded
+    nap = FIRST_NAP
     loop do
-      left = deadline && [((deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)) / 1_000_000.0).ceil, 0].max
+      over = deadline && deadline <= Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
       alone = !Primitive.zr_threaded || Thread.send(:alone?)
-      ready = Primitive.zr_io_wait_fds(fds, events, alone ? (left || -1) : 0)
-      return ready if ready.is_a?(Integer) || ready.any?(&:positive?) || left&.zero?
-      next if alone
+      Primitive.zr_trap_check if alone
+      ready = Primitive.zr_io_wait_fds(fds, events, alone ? Thread.send(:nap_time, deadline, nap) : 0)
+      return ready if ready.is_a?(Integer) || ready.any?(&:positive?) || over
 
-      watching(fds, events) { wait(deadline, false) }
+      if alone
+        nap = Thread.send(:longer_nap, nap)
+      else
+        watching(fds, events) { wait(deadline, false) }
+      end
     end
   end
 
@@ -1780,13 +1896,13 @@ class Fiber
 
     # A read makes no storage.
     def [](key)
-      key = storage_key(key)
+      key = Symbol.named(key)
       Primitive.zr_hidden_get(current, :__storage__)&.[](key)
     end
 
     # A nil value removes the key, as fiber_storage_set does.
     def []=(key, value)
-      key = storage_key(key)
+      key = Symbol.named(key)
       return Primitive.zr_hidden_get(current, :__storage__)&.delete(key) && nil if value.nil?
 
       current.send(:storage_table)[key] = value
@@ -1828,16 +1944,6 @@ class Fiber
     def finalize_scheduler
       Primitive.attr! :hidden
       Thread.main.send(:close_scheduler)
-    end
-
-    def storage_key(key)
-      return key.to_sym if key.is_a?(String)
-      # rb_check_id: what to_str gives.
-      text = String.try_convert(key) unless key.is_a?(Symbol)
-      return text.to_sym if text
-      raise TypeError, "#{key.inspect} is not a symbol nor a string" unless key.is_a?(Symbol)
-
-      key
     end
 
     # Back in the current fiber after it yielded or transferred away:
@@ -1900,19 +2006,15 @@ class Fiber
   # The frame records where the fiber is: none before it starts or after
   # it ends.
   def backtrace(start = 0, length = nil)
-    return caller(start, length) if equal?(Fiber.current)
-    return [] if !alive? || Primitive.zr_fiber_unborn_p(self)
-    return Primitive.zr_fiber_backtrace_m(self, 0, -1)&.[](start) if Range === start
+    return length.nil? ? caller(start) : caller(start, length) if equal?(Fiber.current)
 
-    Primitive.zr_fiber_backtrace_m(self, start, length.nil? ? -1 : length)
+    Thread::Backtrace::Location.send(:of_fiber, self, start, length, true)
   end
 
   def backtrace_locations(start = 0, length = nil)
     return caller_locations(start, length) if equal?(Fiber.current)
-    return [] if !alive? || Primitive.zr_fiber_unborn_p(self)
-    return Thread::Backtrace::Location.send(:of_fiber, self, 0, -1)&.[](start) if Range === start
 
-    Thread::Backtrace::Location.send(:of_fiber, self, start, length.nil? ? -1 : length)
+    Thread::Backtrace::Location.send(:of_fiber, self, start, length, false)
   end
 
   def inspect = Primitive.zr_fiber_inspect_m(self, Primitive.zr_hidden_get(self, :__block__))
@@ -2285,7 +2387,7 @@ class Thread::Queue
   # neither: ruby refuses to freeze one at all. A SizedQueue is a queue,
   # and the refusal names whichever class it is.
   def freeze
-    raise TypeError, "cannot freeze #{Primitive.zr_any_to_s(self)}"
+    raise TypeError, "cannot freeze #{self}"
   end
 
   private
@@ -2311,14 +2413,14 @@ class Thread::Queue
   # A queue's waiters belong to the queue, so ruby takes copying away.
   undef_method :initialize_copy
 
-  def marshal_dump = raise(TypeError, "can't dump #{self.class}")
+  def marshal_dump = raise(TypeError, "can't dump #{send(:class)}")
 end
 
 class Thread::ConditionVariable
   # Its waiters belong to it too, so ruby takes copying away.
   undef_method :initialize_copy
 
-  def marshal_dump = raise(TypeError, "can't dump #{self.class}")
+  def marshal_dump = raise(TypeError, "can't dump #{send(:class)}")
 end
 
 class Thread::SizedQueue < Thread::Queue

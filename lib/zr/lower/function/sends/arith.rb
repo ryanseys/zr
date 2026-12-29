@@ -14,10 +14,11 @@ module Zr
 
         # Whether the site of `node` does an operator itself: one of OPS or
         # UNARY with plain operands. A traced program sends each operator, so
-        # a :c_call sees it.
+        # a :c_call sees it. An operator that the core calls by name has no
+        # fast path (`funcall?`).
         #: (Hir::Send node) -> bool
         def operator_site?(node)
-          return false if node.block || node.kwargs || node.write || node.vcall || node.safe || owner_using?(node) || traced?
+          return false if node.block || node.kwargs || node.write || node.vcall || node.safe || owner_using?(node) || traced? || funcall?(node)
           return false if one_time? && !native_operators?
 
           case node.args.size

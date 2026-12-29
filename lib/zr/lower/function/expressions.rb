@@ -581,8 +581,10 @@ module Zr
           at_node(node)
           return checked(kernel("zr_backref_assign", v)) if name == :$~
 
-          checked(kernel("zr_ractor_gvar_check", sym_word(name))) unless @l.internal?
-          return checked(kernel("zr_gvar_assign", sym_word(name), v)) if @l.internal? || !HOOKED_GVARS.include?(name)
+          return checked(kernel("zr_gvar_store", sym_word(name), v)) if @l.internal?
+
+          checked(kernel("zr_ractor_gvar_check", sym_word(name)))
+          return checked(kernel("zr_gvar_assign", sym_word(name), v)) unless HOOKED_GVARS.include?(name)
 
           checked(kernel("zr_gvar_hooked", sym_word(node.shown || name), sym_word(name), v))
         end

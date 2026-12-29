@@ -229,6 +229,132 @@ can change the command line or the environment variables.
   it ends in ruby, and no `rescue` sees it. Backtraces, `caller`, `super`,
   `block_given?`, `$~`, `parameters`, `arity` and `source_location` are
   those of the string's code.
+- A program's class can have a method with the name of a core one, such as
+  a subclass of Array with a `size` or an object with its own `is_a?`. The
+  core library calls its own methods, as ruby's C does, and calls the
+  program's only where C sends the name: `to_s`, `==`, `<=>`, an
+  Enumerable's `each` and their like. Such a class changed the result of
+  other core methods, or crashed them.
+- A program no longer meets the helper methods of zr's core library:
+  `respond_to?`, `methods`, `method` and `send` find none of them, and
+  `method_missing` gets the call.
+- These gave a crash, and now give what ruby gives: `Array#[]=` with a
+  `to_ary` that returns no Array, a negative or a Float level for the
+  `backtrace` of a fiber or a thread, `Module#autoload?` with no argument,
+  `Etc.getpwnam` and `Etc.getgrnam` with a `to_str` that returns no String,
+  `write_nonblock` with a `to_s` that returns none, `YAML.unsafe_load` of
+  an exception whose class is not one, `Marshal.load` of a record that
+  does not fit its class, and `inspect` of an exception whose `to_s` gives
+  an object that has no String for itself either.
+  `OpenSSL::Cipher#ccm_data_len=` raises for a cipher that is not CCM,
+  where ruby crashes.
+- A garbage collection after `find` could crash. The `find` of a Hash, a
+  Range or any other Enumerable but Array left an old object that points at
+  a stack frame which has ended.
+- `Array#pop(n)`, `Array#shift(n)` and `Hash#rehash` no longer read freed
+  memory when the conversion of `n`, or a key's own `hash` or `eql?`, changes
+  the Array or the Hash.
+- With a key that changed after it was stored, `Hash#transform_values!`
+  could run forever, `Hash#shift` gave the same pair again each time, and
+  `delete_if`, `select!`, `reject!`, `compact!` and those of a Set kept the
+  pair. They change the pair in its place now, as ruby does. `Hash#shift`,
+  and `first` or `each` after deletes, no longer go over the deleted pairs:
+  50,000 shifts took 0.8 s, and take 3 ms.
+- A finalizer never runs inside another one, as in ruby. Finalizers that
+  make objects with finalizers ran inside each other without a limit, and
+  such a program could run for minutes. What `Thread#kill`, `Thread#raise`
+  or `Timeout` sends to a thread while a collection runs finalizers there
+  arrives after them. It got lost.
+- A `Timeout`, `Thread#raise` or signal that ended a `map` or `select` of
+  an Array left two frames of it on the stack. When the program then ran
+  the same line again, the next garbage collection or backtrace could run
+  forever.
+- A signal that comes just as the program starts to wait (`sleep`, `gets`,
+  `IO.select`, `accept`, `Queue#pop`) runs its trap at once, or ends the
+  program. zr noticed it only when the wait ended, so now and then a
+  server ignored a SIGTERM until its next client came.
+- Ctrl-C and other signals work while a program runs C without the GVL (an
+  ffi function with `blocking: true`, `rb_thread_call_without_gvl`). zr
+  noticed them only when the C returned. A signal stops the C of the main
+  thread, as in ruby, and `Thread#raise` no longer misses C that is only on
+  the way to its system call.
+- `rb_nogvl` follows its flags `RB_NOGVL_INTR_FAIL` and
+  `RB_NOGVL_PENDING_INTR_FAIL`, and `rb_thread_call_without_gvl2` does not
+  run its function while an interrupt waits.
+- In the child of a `fork` inside a fiber, the other fibers of the thread
+  can go on, and a thread can run C without the GVL. These raised "fiber
+  called across threads" and a NoMethodError.
+- A program whose main thread sleeps while its other threads wait for work
+  runs on until a signal ends the `sleep`, as in ruby. zr ended it with
+  "No live threads left. Deadlock?". A deadlock is now only what ruby calls
+  one: each thread waits for another thread.
+- A thread that sleeps in its `ensure` clause no longer keeps the program
+  from its end. `Thread.handle_interrupt` with Object or Integer holds a kill
+  back too, and a `sleep` under a mask goes on to its end.
+- A recursion out of a `rescue` that never ends raises SystemStackError
+  after a fraction of a second. Each of its errors kept a backtrace of the
+  whole stack, so the program took more than 12 GB and ended. An error now
+  shares the backtrace of the calls that go on since the last one. So a
+  `raise` deep in nested calls takes as long as one at the top.
+- An endless recursion whose calls keep more and more memory (arguments
+  that grow, a longer and longer String) raises SystemStackError too. With
+  more than 1 GB in use, a stack ends at the depth that ruby's has room for.
+- `$DEBUG` with a `$stderr` whose `write` raises ends in a SystemStackError,
+  as in ruby, and the report of a `raise` reads `$!` as ruby's does.
+- A Proc from a fiber or a thread that ended raises LocalJumpError at its
+  `return` or `break`. When another fiber had taken over the stack, it could
+  leave a method there.
+- A message that names a class or a module whose `inspect` raises, is
+  undefined, or sends the missing method again has ruby's plain name for it,
+  such as `#<Class:0x...>`. It called `inspect` until the stack was full, or
+  the program stopped with a bug report. So did the `inspect` of a refinement
+  of a class whose `to_s` gives no String.
+- `KeyError.new("x", key: 1)`, `NoMethodError.new`, `Interrupt.new` and
+  `Module#dup` work while a TracePoint for C calls is on. They crashed.
+- `alias $stdout $log` gives the name to the program's variable for the
+  program's code alone, and so for the other variables of ruby. The core
+  library read the program's variable too, and `puts` never returned.
+- `inspect`, `==`, `hash` and `Marshal.dump` of data that is nested very
+  deep end soon: with 20,000 levels in 0.1 s, where the time grew with the
+  square of the depth.
+- `eval` of code that is nested too deep raises its SyntaxError soon. The
+  error for 12,000 open brackets took 10 s, and takes 0.3 s.
+- `$~` and `$_` belong to one call of a method. In a method that calls
+  itself, a match in a block of the outer call set the `$~` of the inner
+  one. A Binding shows the `$~` of its own call too, also after that
+  returned, and so do the blocks that a string of code makes. A `gsub` or a
+  `scan` deep in nested calls no longer searches the whole stack.
+- `CGI.unescapeHTML` leaves the program's `$~` as it was.
+- A continuation (`callcc`) that goes back into a core method that ended,
+  such as `inspect`, `join`, `==`, `hash` or `catch`, or into the arguments
+  of a call, finds what the method had then. The program crashed or never
+  ended. A method's locals keep their newest values in every method, also
+  in one without a block. `Enumerable#sort_by`, `min(2)`, `Marshal.dump`,
+  `Marshal.load` and the methods that walk a Hash raise ruby's error for
+  such a call, for example "sort_by reentered".
+- The `inspect` and the `==` of a Hash are iterations of it, so a member's
+  own `inspect` or `==` cannot add a pair: ruby's RuntimeError. A Hash whose
+  members made it longer grew until the memory was full.
+- A copy of a Set (`dup`, `|`, `-`, `replace`) and `Hash#except` do not ask
+  the members for their `hash` again, and `Hash#delete` asks its key once.
+- A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
+  that ruby makes of it. So ARGF sends such a `$stdin` the method that the
+  program called, for example `readline`, `tell` or `binmode`.
+- `methods`, `instance_methods`, `constants`, `class_variables` and their
+  like take one argument at most. `Dir#seek`, `Random#marshal_load`,
+  `IO#initialize_copy`, `IO#close_read` of a file that is open for both, and
+  `initialize` of a frozen Struct or Data make ruby's checks.
+- A Hash finds a key by the key's own `eql?` also when its class is a
+  subclass of String, Array or Regexp, and hashes the last two by their own
+  `hash`. An object whose own `respond_to?` denies `to_str`, `to_ary` or
+  another conversion is not converted.
+- C API: `rb_num_coerce_relop` and `rb_num_coerce_cmp` crashed when `coerce`
+  returned no pair, and so did a call of `Array#[]` with no argument.
+  `rb_respond_to`, `rb_eql`, `rb_cmpint`, `NUM2DBL`, `rb_enc_get_index` and
+  `rb_io_descriptor` send an object what ruby's send it. `rb_struct_new`
+  runs `initialize`, and not a `new` that the class defines.
+- A core method that calls itself until the stack is full raises its
+  SystemStackError in 0.1 s. An exception whose message is itself took 35 s.
 
 ## [0.1.0] - 2026-10-20
 

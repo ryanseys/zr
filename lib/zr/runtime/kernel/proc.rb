@@ -65,6 +65,9 @@ module Zr::Kern
     # list of its refinements, as Task#refine takes it. Other Procs do
     # not set it.
     attr_accessor :refined #: value
+    # On a Proc or a Binding that keeps the `$~` and `$_` of its scope
+    # (FL_PROC_SVARS): their cell (zr_scope_svars). Others do not set it.
+    attr_accessor :svars #: value
   end
 
   module Block
@@ -84,6 +87,8 @@ module Zr::Kern
   # The Proc copy that runs one call of a `define_method` method, whose
   # `found` is set (zr_bmethod_fn). A bit of the Proc type only.
   FL_BMETHOD_RUN = 1 << 16
+  # A Proc or a Binding whose `svars` is set. A bit of the Proc type only.
+  FL_PROC_SVARS = 1 << 17
   G_PROC = 28
   G_LOCAL_JUMP_ERROR = 29
   PENDING_RAISE = 0
@@ -234,7 +239,8 @@ module Zr::Kern
   end
 
   # Called as a thread or a fiber starts its block: the task keeps the
-  # outermost Env of the block's scope, and has no flip-flop states yet.
+  # outermost Env of the block's scope, and has no flip-flop states yet,
+  # and no `$~` and `$_` of its own for that scope (zr_stack_svars).
   #: (value) -> value
   def zr_task_root(blk)
     env = Machine.value(QNIL)
@@ -247,6 +253,8 @@ module Zr::Kern
     t = zr_task()
     Task[t].root_env = env
     Task[t].flip_flops = Machine.value(QNIL)
+    Task[t].root_from = zr_cell_p(blk, T_PROC) ? zr_proc_svars(blk) : Machine.value(QNIL)
+    Task[t].root_svars = Machine.value(QNIL)
     blk
   end
 
@@ -277,6 +285,7 @@ module Zr::Kern
     if RProc[p].fn == Machine.addr(:zr_refined_block)
       zr_mark(RProc[p].refined)
     end
+    zr_mark(zr_proc_svars(p))
   end
 
   # Returns the self of a block.
@@ -398,6 +407,7 @@ module Zr::Kern
     bytes = zr_cell_bytes(p)
     copy = zr_alloc(T_PROC, zr_real_class(p), bytes)
     zr_memcpy(Machine.ptr(copy) + RBasic.size, Machine.ptr(p) + RBasic.size, bytes - RBasic.size)
+    RBasic[copy].flags = RBasic[copy].flags | (RBasic[p].flags & FL_PROC_SVARS)
     if lambda == QTRUE && RProc[p].passed == 0
       RProc[copy].lambda = 1
     end
@@ -409,10 +419,11 @@ module Zr::Kern
   end
 
   # RB_OBJ_SET_FROZEN_SHAREABLE and is_isolated: from now on any ractor
-  # can call `p`, and no Binding reaches its scope.
+  # can call `p`, and no Binding reaches its scope. It does not reach the
+  # `$~` of its scope either: each call has its own.
   #: (value) -> value
   def zr_proc_isolate_m(p)
-    flags = RBasic[p].flags | FL_FREEZE | FL_SHAREABLE
+    flags = (RBasic[p].flags & (0 - FL_PROC_SVARS - 1)) | FL_FREEZE | FL_SHAREABLE
     if RProc[p].meta != 0 || RProc[p].fn == Machine.addr(:zr_method_block)
       flags |= FL_ISOLATED
     end
@@ -441,12 +452,11 @@ module Zr::Kern
     end
     blk = zr_block_proc(RProc[b].blk)
     env = zr_env_escape(RProc[b].env)
-    # An adapter keeps a block as its self: the each adapter its block
-    # (zr_enum_each), and the values adapter its inner block
-    # (zr_enum_each_values). The block can be a stack image, so it goes to
-    # the heap with the adapter.
+    # An adapter keeps a block as its self (zr_enum_adapter). That can be
+    # a stack image, so it goes to the heap with the adapter.
     self_ = RProc[b].self
-    if RProc[b].fn == Machine.addr(:zr_enum_each_block) || RProc[b].fn == Machine.addr(:zr_enum_values_block)
+    fn = RProc[b].fn
+    if fn == Machine.addr(:zr_enum_each_block) || fn == Machine.addr(:zr_enum_values_block) || fn == Machine.addr(:zr_enum_asked_block)
       self_ = zr_block_proc(self_)
     end
     p = zr_alloc(T_PROC, zr_global(G_PROC), RProc.size)
@@ -454,8 +464,13 @@ module Zr::Kern
     RProc[p].blk = blk
     RProc[p].env = env
     RProc[p].self = self_
-    if RProc[p].meta != 0 && FrameMeta[RProc[p].meta].reads_backref != 0 && RProc[p].home != 0
-      zr_proc_keep_svars(p)
+    # A Proc of a block whose scope reads `$~` keeps the `$~` and `$_` of
+    # the scope, as CRuby keeps them in the scope's env: the block uses
+    # them after its method returned, and on another stack.
+    if (RBasic[b].flags & FL_PROC_SVARS) != 0
+      zr_keep_svars(p, RProc[b].svars)
+    elsif RProc[p].meta != 0 && FrameMeta[RProc[p].meta].reads_backref != 0 && RProc[p].home != 0
+      zr_keep_svars(p, zr_scope_svars(RProc[p].home))
     end
     # A block that the body of a refined Proc wrote keeps its refinements
     # after the body returns, as CRuby's copied iseq does.
@@ -572,6 +587,7 @@ module Zr::Kern
     end
     q = zr_alloc(T_PROC, zr_real_class(p), RProc.size)
     zr_memcpy(Machine.ptr(q) + RBasic.size, Machine.ptr(p) + RBasic.size, RProc.size - RBasic.size)
+    RBasic[q].flags = RBasic[q].flags | (RBasic[p].flags & FL_PROC_SVARS)
     RProc[q].refined = list
     zr_write_barrier(q, list)
     RProc[q].fn = Machine.addr(:zr_refined_block)
@@ -582,28 +598,36 @@ module Zr::Kern
     q
   end
 
-  # A Proc of a block that reads `$~` keeps the `$~` and `$_` of its
-  # scope, as CRuby keeps them in the scope's env: the block sees them
-  # after its method returned, and on another stack (zr_backref_home_from).
-  # The Array is the one that the scope's frame uses, made now.
-  #: (value) -> void
-  def zr_proc_keep_svars(p)
-    home = zr_backref_home_from(RProc[p].home)
-    if home != 0
-      zr_state_set(p, zr_sym(Machine.id(:__svars__)), zr_svars(home))
-    end
+  # Makes the Proc or the Binding `p` keep `cell`, a scope's `$~` and `$_`
+  # (zr_scope_svars).
+  #: (value, value) -> void
+  def zr_keep_svars(p, cell)
+    RProc[p].svars = cell
+    RBasic[p].flags = RBasic[p].flags | FL_PROC_SVARS
   end
+
+  # The cell that `p` keeps, or nil.
+  #: (value) -> value
+  def zr_proc_svars(p)
+    (RBasic[p].flags & FL_PROC_SVARS) != 0 ? RProc[p].svars : Machine.value(QNIL)
+  end
+
+  inline :zr_proc_svars
 
   # `&:name`: a Proc that sends `name` to its first argument, as a call
   # with a receiver and as public_send, so it calls neither a private nor
   # a protected method (the public call of rb_sym_proc_call). The block
   # function reads the Symbol from the self of the Proc. A Proc made where refinements are active keeps their list in
   # its cref. Its send looks up the name under them wherever the Proc is
-  # called, as ruby's refined Symbol#to_proc does.
+  # called, as ruby's refined Symbol#to_proc does. A Proc that the core
+  # library wrote keeps the mode of the core's send there.
   #: (value, word, ptr, value) -> value
   def zr_symbol_block(p, argc, argv, blk)
     if argc == 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("no receiver given"), 17)
+    end
+    if zr_fixnum_p(RProc[p].cref)
+      return zr_dispatch(0, Machine.value(Machine.load64(argv, 0)), zr_sym2id(RProc[p].self), argc - 1, argv + 8, zr_fix2long(RProc[p].cref), blk)
     end
     if RProc[p].cref != QNIL
       t = zr_task()
@@ -632,59 +656,82 @@ module Zr::Kern
     p
   end
 
+  # One lambda for each Symbol for the life of the program, as ruby's
+  # rb_sym_to_proc returns.
   #: (value) -> value
   def zr_sym_to_proc(sym)
-    # One lambda for each Symbol for the life of the program, as ruby's
-    # rb_sym_to_proc returns. A table that the collector roots keeps them.
+    zr_kept_sym_proc(sym, sym, Machine.value(QNIL))
+  end
+
+  # `&:name` in the code of the core library or of eval support: `x.name`
+  # as that code sends it, with `mode` (the lowering's `send_mode`).
+  #: (value, word) -> value
+  def zr_core_sym_to_proc(sym, mode)
+    zr_kept_sym_proc(zr_fix((zr_sym2id(sym) * 1024) + mode), sym, zr_fix(mode))
+  end
+
+  # A table that the collector roots keeps these Procs.
+  #: (value, value, value) -> value
+  def zr_kept_sym_proc(key, sym, cref)
     table = zr_global(G_SYM_PROCS)
     if zr_special_p(table)
       table = zr_hash_new()
       zr_set_global(G_SYM_PROCS, table)
     end
-    found = zr_hash_lookup(table, sym)
+    found = zr_hash_lookup(table, key)
     if found != QUNDEF
       return found
     end
     p = zr_native_proc(Machine.addr(:zr_symbol_block), sym)
-    zr_hash_store(table, sym, p)
+    RProc[p].cref = cref
+    zr_hash_store(table, key, p)
     p
   end
 
   G_SYM_PROCS = 61
 
-  # How the core sends a name that ruby's C sends by name too: 0, or
-  # SEND_CORE when eval support asked the core method that sends it. CRuby's
+  # How the core sends a name that ruby's C sends by name too: 0, or as
+  # eval support sends when it asked the core method that sends it. CRuby's
   # compiler is C, which walks its own Arrays and Hashes directly. zr's is
   # Ruby: its Enumerable methods send `each`, an Enumerator its method, and
   # `&:name` the name. What the program did to a class of the core must not
   # reach it there. The frames tell only in a program that did something.
   #: () -> word
   def zr_core_send_mode
-    if Machine.load64(Machine.static(:core_touched, 8), 0) == 0
+    if Machine.load64(Machine.static(:core_touched, 8), 0) == 0 || !zr_hidden_ran_p()
       return 0
     end
     rec = zr_asking_frame()
-    rec != 0 && FrameMeta[Frame[rec].meta].hidden != 0 ? SEND_CORE : 0
+    rec != 0 && FrameMeta[Frame[rec].meta].hidden != 0 ? SEND_CORE | SEND_REOPENED : 0
   end
 
   # Calls `each` on `recv` and gives `blk` one value for each element: the
   # yielded value, or an Array of them when there are several (nil for
   # none), packed as rb_enum_values_pack packs them. Thus a core method
   # reads each element without a splat Array of its own. `args` go to
-  # `each`, or nil. The adapter is a stack image of a Proc whose self is
-  # `blk`. An `each` that keeps its block gets a cell (zr_block_proc).
+  # `each`, or nil. The adapter's self is `blk`.
   #: (value, value, value) -> value
   def zr_enum_each(recv, args, blk)
-    d = Machine.slot(RProc.size)
+    p = zr_enum_adapter(Machine.slot(RProc.size), Machine.addr(:zr_enum_each_block), Machine.value(QNIL), blk)
+    zr_enum_adapted_each(recv, args, p)
+  end
+
+  # Writes an each adapter into the slot `d` of the caller: the image of a
+  # Proc that runs `fn`, with a block in its block slot and another as its
+  # self. Both can be images of blocks that callers have on their stacks,
+  # so they may be in no cell: an `each` that keeps the adapter gets cells
+  # of all three (zr_block_proc). A step allocates nothing.
+  #: (ptr, ptr, value, value) -> value
+  def zr_enum_adapter(d, fn, user, inner)
     p = Machine.value(d)
     RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
     RBasic[p].klass = zr_global(G_PROC)
-    RProc[p].fn = Machine.addr(:zr_enum_each_block)
+    RProc[p].fn = fn
     RProc[p].meta = 0
     RProc[p].env = Machine.value(QNIL)
-    RProc[p].self = blk
+    RProc[p].self = inner
     RProc[p].cref = Machine.value(QNIL)
-    RProc[p].blk = Machine.value(QNIL)
+    RProc[p].blk = user
     RProc[p].home = 0
     RProc[p].serial = 0
     RProc[p].site = 0
@@ -693,6 +740,12 @@ module Zr::Kern
     RProc[p].spread = 0
     RProc[p].lambda = 0
     RProc[p].passed = 1
+    p
+  end
+
+  # `recv.each(*args, &p)`, with no arguments when `args` is nil.
+  #: (value, value, value) -> value
+  def zr_enum_adapted_each(recv, args, p)
     if args == QNIL
       return zr_enum_send_each(recv, 0, 0, p)
     end
@@ -727,32 +780,11 @@ module Zr::Kern
   # program's block `user`, as enum.c's count_iter_i, flat_map_i and the
   # other rb_yield_values2 iterators do: a block of one parameter sees the
   # first of several. Then `inner` gets the step as one value and the
-  # block's result. The adapter is on the stack, with `user` in its block
-  # slot and `inner` as its self, so a step allocates nothing.
+  # block's result.
   #: (value, value, value, value) -> value
   def zr_enum_each_values(recv, args, user, inner)
-    d = Machine.slot(RProc.size)
-    p = Machine.value(d)
-    RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
-    RBasic[p].klass = zr_global(G_PROC)
-    RProc[p].fn = Machine.addr(:zr_enum_values_block)
-    RProc[p].meta = 0
-    RProc[p].env = Machine.value(QNIL)
-    RProc[p].self = inner
-    RProc[p].cref = Machine.value(QNIL)
-    RProc[p].blk = user
-    RProc[p].home = 0
-    RProc[p].serial = 0
-    RProc[p].site = 0
-    RProc[p].ret_home = 0
-    RProc[p].ret_serial = 0
-    RProc[p].spread = 0
-    RProc[p].lambda = 0
-    RProc[p].passed = 1
-    if args == QNIL
-      return zr_enum_send_each(recv, 0, 0, p)
-    end
-    zr_enum_send_each(recv, RArray[args].len, RArray[args].ptr, p)
+    p = zr_enum_adapter(Machine.slot(RProc.size), Machine.addr(:zr_enum_values_block), user, inner)
+    zr_enum_adapted_each(recv, args, p)
   end
 
   #: (value, word, ptr, value) -> value
@@ -818,11 +850,7 @@ module Zr::Kern
     # rb_lambda_call gives `each` the arity of the block, so a Hash yields
     # its key and value as two values to a block that takes two or more.
     zr_block_asks_pair(p, blk)
-    if args == QNIL
-      r = zr_enum_send_each(recv, 0, 0, p)
-    else
-      r = zr_enum_send_each(recv, RArray[args].len, RArray[args].ptr, p)
-    end
+    r = zr_enum_adapted_each(recv, args, p)
     return r if r == QUNDEF
     zr_ary_at(kept, 0)
   end
@@ -862,22 +890,14 @@ module Zr::Kern
   # at a time, as rb_block_call2 with RB_BLOCK_NO_USE_PACKED_ARGS makes it do.
   #: (value, value, value, value) -> value
   def zr_enum_each_asked(recv, args, blk, ask)
-    kept = zr_ary_new(2)
-    zr_ary_push(kept, blk)
-    zr_ary_push(kept, ask)
-    p = zr_native_proc(Machine.addr(:zr_enum_asked_block), kept)
+    p = zr_enum_adapter(Machine.slot(RProc.size), Machine.addr(:zr_enum_asked_block), blk, ask)
     RProc[p].spread = 1
-    RProc[p].lambda = 0
-    if args == QNIL
-      return zr_enum_send_each(recv, 0, 0, p)
-    end
-    zr_enum_send_each(recv, RArray[args].len, RArray[args].ptr, p)
+    zr_enum_adapted_each(recv, args, p)
   end
 
   #: (value, word, ptr, value) -> value
   def zr_enum_asked_block(p, argc, argv, blk)
-    kept = RProc[p].self
-    user = zr_ary_at(kept, 0)
+    user = RProc[p].blk
     if argc == 0
       x = Machine.value(QNIL)
       r = zr_yield(user, 0, argv)
@@ -895,7 +915,7 @@ module Zr::Kern
       end
     end
     return r if r == QUNDEF
-    zr_yield2(zr_ary_at(kept, 1), x, r)
+    zr_yield2(RProc[p].self, x, r)
   end
 
   #: (value, word, ptr, value) -> value
@@ -1318,9 +1338,10 @@ module Zr::Kern
   end
 
   # Returns the serial that makes the frame at `rec` different from all
-  # other frames at that address. A frame gets its serial the first time
-  # code asks for it, because most frames are never a home. A frame with
-  # no serial has 0, which no home has.
+  # other frames at that address, also from those of another fiber that had
+  # the stack before this one. A frame gets its serial the first time code
+  # asks for it, because most frames are never a home. A frame with no
+  # serial has 0, which no home has.
   #: (ptr) -> word
   def zr_frame_serial(rec)
     if rec == 0
@@ -1328,9 +1349,9 @@ module Zr::Kern
     end
     s = Frame[rec].serial
     if s == 0
-      t = zr_task()
-      s = Task[t].serial + 1
-      Task[t].serial = s
+      last = Machine.static(:frame_serial, 8)
+      s = Machine.load64(last, 0) + 1
+      Machine.store64(last, 0, s)
       Frame[rec].serial = s
     end
     s
@@ -1746,7 +1767,7 @@ module Zr::Kern
       slot = Machine.slot(16)
       Machine.store64(slot, 0, Machine.word(zr_sym(mid)))
       Machine.store64(slot, 8, Machine.word(stop))
-      return zr_send(recv, Machine.id(:interval_enum), 2, slot)
+      return zr_core_send(recv, Machine.id(:interval_enum), 2, slot)
     end
     i = recv
     if counted && zr_fixnum_p(recv)
@@ -1881,7 +1902,7 @@ module Zr::Kern
       i += 1
     end
     zr_ary_push(args, size)
-    zr_send(recv, Machine.id(:enum_with_size), RArray[args].len, RArray[args].ptr)
+    zr_core_send(recv, Machine.id(:enum_with_size), RArray[args].len, RArray[args].ptr)
   end
 
   # The loop reads the length of the Array again at each step, because the
