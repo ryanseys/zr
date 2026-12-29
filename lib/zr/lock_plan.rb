@@ -75,7 +75,8 @@ module Zr
       [:gvl, :stopped, "the collector's state: it runs with every other thread at a safe point",
        %w[heap size_classes mark_stack marking full_word gc_profile alloc_trace mark_every]],
       [:gvl, :stopped, "the lists of fibers, weak references, finalizers and C roots that each collection reads and prunes",
-       %w[fiber_list weak_list finalizer_queue data_frees unprotected c_root_addresses c_root_objects finalizing_at_exit]],
+       %w[fiber_list weak_list finalizer_queue finalizers_running data_frees unprotected c_root_addresses c_root_objects
+         finalizing_at_exit]],
 
       [:gvl, :vm_lock, "the symbol table and its C names",
        %w[symtab capi_id_names]],

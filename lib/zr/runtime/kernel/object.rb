@@ -2124,12 +2124,8 @@ module Zr::Kern
   # message with a newline is shown inspected.
   #: (value, word, ptr, value, value) -> value
   def zr_exc_inspect(recv, argc, argv, cref, blk)
-    m = zr_send(recv, Machine.id(:to_s), 0, 0)
+    m = zr_obj_as_string(recv)
     return m if m == QUNDEF
-    if zr_special_p(m) || zr_type(m) != T_STRING
-      m = zr_send(m, Machine.id(:to_s), 0, 0)
-      return m if m == QUNDEF
-    end
     if RString[m].len == 0
       return zr_class_name_of(recv)
     end

@@ -77,3 +77,36 @@ p(begin
 rescue RuntimeError => e
   e.message
 end)
+
+# A mask for Object or Integer holds a kill back too, and a sleep under
+# it goes on to its end.
+clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+ready = Thread::Queue.new
+th = Thread.new do
+  Thread.handle_interrupt(Object => :never) do
+    start = clock.call
+    ready << 1
+    sleep 0.1
+    p clock.call - start >= 0.1, Thread.pending_interrupt?
+    p([Integer, Exception, nil].map { |sent| Thread.pending_interrupt?(sent) rescue $!.class })
+  end
+  p :not_reached
+ensure
+  p :ensure
+end
+ready.pop
+stopped(th)
+th.kill
+p th.join(5) == th, th.status
+
+# The end of the program ends a thread also inside its ensure clause.
+th = Thread.new do
+  sleep
+ensure
+  ready << 1
+  loop { sleep 0.01 }
+end
+stopped(th)
+th.kill
+ready.pop
+puts "end"

@@ -119,14 +119,16 @@ can change the command line or the environment variables.
 - A program no longer meets the helper methods of zr's core library:
   `respond_to?`, `methods`, `method` and `send` find none of them, and
   `method_missing` gets the call.
-- These gave a crash, and now give ruby's error: `Array#[]=` with a
+- These gave a crash, and now give what ruby gives: `Array#[]=` with a
   `to_ary` that returns no Array, a negative or a Float level for the
   `backtrace` of a fiber or a thread, `Module#autoload?` with no argument,
   `Etc.getpwnam` and `Etc.getgrnam` with a `to_str` that returns no String,
   `write_nonblock` with a `to_s` that returns none, `YAML.unsafe_load` of
-  an exception whose class is not one, and `Marshal.load` of a record that
-  does not fit its class. `OpenSSL::Cipher#ccm_data_len=` raises for a
-  cipher that is not CCM, where ruby crashes.
+  an exception whose class is not one, `Marshal.load` of a record that
+  does not fit its class, and `inspect` of an exception whose `to_s` gives
+  an object that has no String for itself either.
+  `OpenSSL::Cipher#ccm_data_len=` raises for a cipher that is not CCM,
+  where ruby crashes.
 - A garbage collection after `find` could crash. The `find` of a Hash, a
   Range or any other Enumerable but Array left an old object that points at
   a stack frame which has ended. `instance_eval`, `class_eval` and
@@ -141,6 +143,14 @@ can change the command line or the environment variables.
   pair. They change the pair in its place now, as ruby does. `Hash#shift`,
   and `first` or `each` after deletes, no longer go over the deleted pairs:
   50,000 shifts took 0.8 s, and take 3 ms.
+- A finalizer never runs inside another one, as in ruby. Finalizers that
+  make objects with finalizers ran inside each other without a limit, and
+  such a program could run for minutes. What `Thread#kill`, `Thread#raise`
+  or `Timeout` sends to a thread while a collection runs finalizers there
+  arrives after them. It got lost.
+- A thread that sleeps in its `ensure` clause no longer keeps the program
+  from its end. `Thread.handle_interrupt` with Object or Integer holds a kill
+  back too, and a `sleep` under a mask goes on to its end.
 - A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
   that ruby makes of it. So ARGF sends such a `$stdin` the method that the
   program called, for example `readline`, `tell` or `binmode`.

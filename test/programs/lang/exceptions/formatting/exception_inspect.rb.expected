@@ -5,3 +5,7 @@
 "#<SubIns: SubIns>"
 "#<SubIns: z>"
 "#<RuntimeError: boxed>"
+#<Odd: #<Odd:0x>>
+#<Odd: #<Odd:0x>>
+#<Odd: #<Odd:0x>>
+#<Odd: #<Odd:0x>>

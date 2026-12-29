@@ -28,6 +28,10 @@ class Thread
   # pairs; a Hash keyed by Object would hash the class, which gives it an
   # object id before the program asks for one.
   UNINTERRUPTIBLE = [[Object, :never]].freeze
+  # A kill as a mask sees it: ruby queues an Integer for it, so a mask
+  # that names Integer or Object holds it back.
+  KILL = 0
+  UNSET = Object.new.freeze
   # The changes of a thread's state that C's thread event hooks see
   # (ruby/thread.h's numbers; kernel/thread_hooks.rb): it started, is
   # ready to run, runs, stopped running, or ended.
@@ -36,7 +40,7 @@ class Thread
   EVENT_RESUMED = 4
   EVENT_SUSPENDED = 8
   EVENT_EXITED = 16
-  private_constant :UNINTERRUPTIBLE, :EVENT_STARTED, :EVENT_READY, :EVENT_RESUMED, :EVENT_SUSPENDED, :EVENT_EXITED
+  private_constant :UNINTERRUPTIBLE, :KILL, :UNSET, :EVENT_STARTED, :EVENT_READY, :EVENT_RESUMED, :EVENT_SUSPENDED, :EVENT_EXITED
 
   # The scheduler's state is Thread's own: a subclass that reads it
   # reads Thread's.
@@ -147,7 +151,23 @@ class Thread
       end
     end
 
-    def pending_interrupt?(error = nil) = current.pending_interrupt?(error)
+    def pending_interrupt?(error = UNSET) = current.pending_interrupt?(error)
+
+    # gc_finalize_deferred: the queued finalizers run with every interrupt
+    # of this fiber held back, or the rescue around each of them would drop
+    # an exception or a kill that another thread sent. That is no mask,
+    # which a thread that a finalizer makes would inherit.
+    def run_finalizers
+      Primitive.attr! :hidden
+      thread = current
+      Primitive.zr_hidden_set(thread, :finalizing, Fiber.current)
+      begin
+        Primitive.zr_finalizers_drain_m
+      ensure
+        Primitive.zr_hidden_set(thread, :finalizing, nil)
+      end
+      thread.send(:interrupted)
+    end
 
     # rb_uninterruptible: the block runs with every interrupt held back,
     # and after it only those that need no blocking call arrive.
@@ -269,7 +289,7 @@ class Thread
       others = @threads.reject { |thread| thread.equal?(@current) || !thread.alive? }
       # The main thread is done, as the others' ensure clauses see it.
       Primitive.zr_hidden_set(@main, :ended, true) if @current.equal?(@main)
-      others.each(&:kill)
+      others.each { |thread| thread.send(:end_with_program) }
       others.each do |thread|
         thread.join
       rescue Exception
@@ -708,7 +728,7 @@ class Thread
     def terminate_others
       Primitive.attr! :hidden
       others = list.reject { |thread| thread.equal?(@current) }
-      others.each(&:kill)
+      others.each { |thread| thread.send(:end_with_program) }
       others.each do |thread|
         @current.send(:wait_on, Primitive.zr_hidden_get(thread, :waiters), nil, true, thread) while thread.alive?
       end
@@ -861,15 +881,23 @@ class Thread
     elsif equal?(Thread.current)
       Kernel.exit if equal?(Thread.main)
       kill_here
-    else
+    elsif !@aborting
       @killed = true
-      interrupt
+      interrupt(KILL)
     end
     self
   end
 
   alias exit kill
   alias terminate kill
+
+  # The end of the program kills a thread also where its ensure clauses
+  # already run after a kill (RUBY_FATAL_THREAD_TERMINATED).
+  private def end_with_program
+    Primitive.attr! :hidden
+    @aborting = false
+    kill
+  end
 
   # The exception is made here, with its cause from this thread's `$!`
   # (rb_exception_setup), and raised in the thread. A dead thread ignores
@@ -883,7 +911,7 @@ class Thread
     Kernel.raise(exception) if equal?(Thread.current) && !masked?(exception)
     @raised_first = !@killed
     @pending = exception
-    interrupt
+    interrupt(exception)
     nil
   end
 
@@ -908,9 +936,12 @@ class Thread
   end
 
   # Wakes this thread for a kill or an exception that another thread
-  # sent. Until it runs, it still shows the status it had.
-  private def interrupt
+  # sent. Until it runs, it still shows the status it had. A sleep goes on
+  # when a mask holds back what was sent, as sleep_hrtime goes on.
+  private def interrupt(sent)
     Primitive.attr! :hidden
+    return if @status == :sleep && @sleeping && masked?(sent)
+
     @interrupted_asleep = true if @status == :sleep
     # A new interrupt sets ruby's flag again, so a kill that waited goes.
     @kill_waits = false
@@ -1079,11 +1110,15 @@ class Thread
     Primitive.zr_thread_native_id(@root) || (@native_thread_id ||= Thread.send(:next_native_id))
   end
 
-  # Whether an exception another thread sent waits for this one.
-  def pending_interrupt?(error = nil)
-    return false if @pending.nil?
+  # Whether an exception or a kill that another thread sent waits for this
+  # one.
+  def pending_interrupt?(error = UNSET)
+    killed = @killed && !@aborting
+    return false if @pending.nil? && !killed
+    return true if UNSET.equal?(error)
+    Kernel.raise TypeError, +"class or module required for rescue clause" unless Module === error
 
-    error.nil? || @pending.is_a?(error)
+    error === @pending || (killed && error === KILL)
   end
 
   private
@@ -1144,6 +1179,7 @@ class Thread
   # the thread waits in a blocking call.
   def masked?(exception)
     Primitive.attr! :hidden
+    return true if @finalizing && @finalizing.equal?(local_fiber)
     return false if @masks.nil?
 
     @masks.reverse_each do |mask|
@@ -1334,7 +1370,7 @@ class Thread
       # rb_threadptr_execute_interrupts calls it.
       Kernel.raise e.exception
     end
-    kill_here if @killed && !@aborting && (@blocking || !@kill_waits)
+    kill_here if @killed && !@aborting && (@blocking || !@kill_waits) && !masked?(KILL)
   end
 
   # Sleep until `wakeup`, or until `deadline` nanoseconds on the
@@ -1346,6 +1382,7 @@ class Thread
     @forever = deadly && deadline.nil?
     @timed_out = false
     @woken = false
+    @sleeping = resume
     Thread.send(:sleep_until, self, deadline) if deadline
     begin
       @blocking = true
