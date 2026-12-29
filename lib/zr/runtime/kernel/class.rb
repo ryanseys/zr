@@ -1015,9 +1015,9 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("class variable "), 15)
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" of "), 4)
-      zr_buf_class(b, near)
+      zr_buf_str(b, zr_real_class_path(near))
       zr_buf_push(b, Machine.bytes(" is overtaken by "), 17)
-      zr_buf_class(b, far)
+      zr_buf_str(b, zr_real_class_path(far))
       return zr_raise_buf(zr_global(G_RUNTIME_ERROR), b)
     end
     if zr_type(front) == T_CLASS
@@ -1046,7 +1046,7 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("uninitialized class variable "), 29)
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" in "), 4)
-      zr_buf_class(b, base)
+      zr_buf_str(b, zr_error_name(base))
       exc = zr_exc_new(zr_global(G_NAME_ERROR), zr_buf_take_at(b, ENC_USASCII))
       zr_exc_detail(exc, Machine.id(:name), zr_sym(id))
       zr_exc_detail(exc, Machine.id(:receiver), base)

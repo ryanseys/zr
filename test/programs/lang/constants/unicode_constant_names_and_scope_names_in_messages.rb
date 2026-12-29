@@ -13,3 +13,18 @@ begin; m3::DOES_NOT_EXIST; rescue NameError => e; p e.message; end
 begin; m3.const_get(:NOPE); rescue NameError => e; p e.message; end
 p Module.new.const_set("ǅx", 2)
 begin; Module.new.const_set("ⅰx", 1); rescue NameError => e; p e.message; end
+
+# An `inspect` that raises, that is undefined, or that sends the missing
+# method again gives no name. The message then has the class's address.
+raises = Class.new { def self.inspect = raise("no name") }
+undefined = Class.new { singleton_class.undef_method(:inspect) }
+again = Class.new { def self.inspect = nope }
+[raises, undefined, again].each do |mod|
+  calls = [-> { mod.nope }, -> { mod::NOPE }, -> { mod.inspect }, -> { mod.instance_method(:nope) },
+           -> { mod.singleton_class.send(:remove_const, :NOPE) }]
+  calls.each do |call|
+    call.call
+  rescue => e
+    puts "#{e.class}: #{e.message.gsub(/0x\h+/, "0x")}"
+  end
+end

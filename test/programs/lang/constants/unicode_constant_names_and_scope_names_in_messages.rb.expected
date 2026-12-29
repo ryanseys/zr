@@ -10,3 +10,18 @@ true
 "uninitialized constant <unusable info>::NOPE"
 2
 "wrong constant name ⅰx"
+NoMethodError: undefined method 'nope' for class #<Class:0x>
+NameError: uninitialized constant #<Class:0x>::NOPE
+RuntimeError: no name
+NameError: undefined method 'nope' for class '#<Class:0x>'
+NameError: constant #<Class:0x>::NOPE not defined
+NoMethodError: undefined method 'nope' for class #<Class:0x>
+NameError: uninitialized constant #<Class:0x>::NOPE
+NoMethodError: undefined method 'inspect' for class #<Class:0x>
+NameError: undefined method 'nope' for class '#<Class:0x>'
+NameError: constant #<Class:0x>::NOPE not defined
+NoMethodError: undefined method 'nope' for class #<Class:0x>
+NameError: uninitialized constant #<Class:0x>::NOPE
+NameError: undefined local variable or method 'nope' for class #<Class:0x>
+NameError: undefined method 'nope' for class '#<Class:0x>'
+NameError: constant #<Class:0x>::NOPE not defined

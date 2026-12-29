@@ -243,13 +243,11 @@ class Module
   end
 
   # What a constant lookup reaches when no scope has the name. A
-  # program overrides it to supply a value. The message names the scope
-  # by its `name`, or by its `inspect` when that is nil, as ruby's
-  # name_err_mesg_receiver_name does; a program's override counts.
+  # program overrides it to supply a value.
   def const_missing(name)
     return raise(NameError.new("uninitialized constant #{name}", name, receiver: self)) if equal?(Object)
 
-    raise NameError.new("uninitialized constant #{Module.const_scope_shown(self)}::#{name}", name, receiver: self)
+    raise NameError.new("uninitialized constant #{Primitive.zr_error_name(self)}::#{name}", name, receiver: self)
   end
 
   # `refine C do ... end`: the methods go in a holder module, never on
@@ -471,14 +469,6 @@ class << Module
     char.match?(/\A[\p{Lu}\p{Lt}]\z/)
   rescue EncodingError
     false
-  end
-
-  # How an `uninitialized constant` message names the scope `mod`: its
-  # `name`, or its `inspect` when that is nil, as a String.
-  def const_scope_shown(mod)
-    Primitive.attr! :hidden
-    shown = mod.__send__(:name)
-    (shown.nil? ? mod.__send__(:inspect) : shown).to_s
   end
 end
 

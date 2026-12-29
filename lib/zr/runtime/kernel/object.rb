@@ -757,7 +757,7 @@ module Zr::Kern
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("undefined method 'new' for class "), 33)
-      zr_buf_class(b, recv)
+      zr_buf_str(b, zr_error_name(recv))
       return zr_raise_buf(zr_global(G_NO_METHOD_ERROR), b)
     end
     zr_class_allocate(recv)
@@ -1125,6 +1125,16 @@ module Zr::Kern
       return RClass[klass].name
     end
     zr_any_to_s(klass)
+  end
+
+  # rb_class_name: the path of `klass`, or of the first class above a
+  # singleton class. It runs no Ruby either.
+  #: (value) -> value
+  def zr_real_class_path(klass)
+    while zr_singleton_p(klass)
+      klass = zr_real_superclass(klass)
+    end
+    zr_class_path(klass)
   end
 
   # Writes the path of `v`'s class into `b`, as a message shows it.
@@ -1806,9 +1816,9 @@ module Zr::Kern
   def zr_class_to_s(recv, argc, argv, cref, blk)
     refined = ClassExt[RClass[recv].ext].refined
     if refined != QNIL
-      inner = zr_send(refined, Machine.id(:to_s), 0, 0)
+      inner = zr_inspect(refined)
       return inner if inner == QUNDEF
-      origin = zr_send(zr_ivar_get(recv, Machine.id(:__origin__)), Machine.id(:to_s), 0, 0)
+      origin = zr_inspect(zr_ivar_get(recv, Machine.id(:__origin__)))
       return origin if origin == QUNDEF
       b = Machine.slot(Buf.size)
       zr_buf_init(b)

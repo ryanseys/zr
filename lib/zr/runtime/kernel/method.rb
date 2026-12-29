@@ -87,14 +87,12 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("method '"), 8)
     end
     zr_buf_sym(b, mid)
-    if zr_type(shown) == T_MODULE
+    if zr_type(klass) == T_MODULE
       zr_buf_push(b, Machine.bytes("' for module '"), 14)
     else
       zr_buf_push(b, Machine.bytes("' for class '"), 13)
     end
-    s = zr_inspect(shown)
-    return s if s == QUNDEF
-    zr_buf_str(b, s)
+    zr_buf_str(b, zr_error_name(shown))
     zr_buf_byte(b, 39)
     if vis == VIS_PRIVATE
       zr_buf_push(b, Machine.bytes(" is private"), 11)

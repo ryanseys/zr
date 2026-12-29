@@ -1519,13 +1519,7 @@ module Kernel
     end
     return found if found && names.include?(name)
 
-    # name_err_mesg_to_str: rb_inspect, or the plain form when it raises.
-    shown = begin
-      Primitive.zr_obj_as_string(inspect)
-    rescue Exception
-      Primitive.zr_any_to_s(self)
-    end
-    raise NameError.new("undefined singleton method '#{name}' for '#{shown}'", name, receiver: self)
+    raise NameError.new("undefined singleton method '#{name}' for '#{Primitive.zr_error_name(self)}'", name, receiver: self)
   end
 
   def exit!(status = false)

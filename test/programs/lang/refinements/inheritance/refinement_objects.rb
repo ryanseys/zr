@@ -69,3 +69,12 @@ using Several
 p [1, 2, 3].second
 p({ a: 1 }.only)
 p :ab.twice
+
+# It names its target with the target's `inspect`, and asks for no `to_s`.
+class Odd
+  def self.to_s = 5
+  def self.inspect = "Odd!"
+end
+module Oddly
+  refine(Odd) { p to_s, self }
+end

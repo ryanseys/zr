@@ -493,7 +493,7 @@ module Zr::Kern
     zr_buf_init(b)
     zr_buf_push(b, Machine.bytes("already initialized constant "), 29)
     if klass != zr_global(G_OBJECT)
-      zr_buf_str(b, zr_class_to_s(klass, 0, 0, Machine.value(QNIL), Machine.value(QNIL)))
+      zr_buf_str(b, zr_real_class_path(klass))
       zr_buf_push(b, Machine.bytes("::"), 2)
     end
     zr_buf_sym(b, id)
@@ -742,17 +742,7 @@ module Zr::Kern
     zr_buf_init(b)
     zr_buf_push(b, Machine.bytes("uninitialized constant "), 23)
     if scope != QNIL && scope != zr_global(G_OBJECT) && zr_class_of(scope) != zr_global(G_BOX)
-      # A program's own `name` or `inspect` names the scope, as ruby's
-      # name_err_mesg_receiver_name calls them.
-      if zr_program_method_p(scope, Machine.id(:name)) || zr_program_method_p(scope, Machine.id(:inspect))
-        slot = Machine.slot(8)
-        Machine.store64(slot, 0, Machine.word(scope))
-        shown = zr_core_send(zr_global(G_MODULE), Machine.id(:const_scope_shown), 1, slot)
-        return shown if shown == QUNDEF
-        zr_buf_str(b, shown)
-      else
-        zr_buf_class(b, scope)
-      end
+      zr_buf_str(b, zr_error_name(scope))
       zr_buf_push(b, Machine.bytes("::"), 2)
     end
     zr_buf_sym(b, id)
@@ -911,7 +901,7 @@ module Zr::Kern
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     zr_buf_push(b, Machine.bytes("private constant "), 17)
-    zr_buf_str(b, zr_class_to_s(scope, 0, 0, Machine.value(QNIL), Machine.value(QNIL)))
+    zr_buf_str(b, zr_error_name(scope))
     zr_buf_push(b, Machine.bytes("::"), 2)
     zr_buf_sym(b, id)
     zr_buf_push(b, Machine.bytes(" referenced"), 11)
@@ -935,7 +925,7 @@ module Zr::Kern
     # names it.
     owner = CEntry[e].owner
     if owner != zr_global(G_OBJECT)
-      zr_buf_str(b, zr_class_to_s(owner, 0, 0, Machine.value(QNIL), Machine.value(QNIL)))
+      zr_buf_str(b, zr_real_class_path(owner))
     end
     zr_buf_push(b, Machine.bytes("::"), 2)
     zr_buf_sym(b, id)
@@ -973,7 +963,7 @@ module Zr::Kern
         b = Machine.slot(Buf.size)
         zr_buf_init(b)
         zr_buf_push(b, Machine.bytes("constant "), 9)
-        zr_buf_str(b, zr_class_to_s(recv, 0, 0, Machine.value(QNIL), Machine.value(QNIL)))
+        zr_buf_str(b, zr_error_name(recv))
         zr_buf_push(b, Machine.bytes("::"), 2)
         zr_buf_sym(b, id)
         zr_buf_push(b, Machine.bytes(" not defined"), 12)
@@ -1515,7 +1505,7 @@ module Zr::Kern
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("constant "), 9)
-      zr_buf_str(b, zr_class_to_s(recv, 0, 0, Machine.value(QNIL), Machine.value(QNIL)))
+      zr_buf_str(b, zr_error_name(recv))
       zr_buf_push(b, Machine.bytes("::"), 2)
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" not defined"), 12)
@@ -2286,7 +2276,7 @@ module Zr::Kern
     zr_buf_str(b, feature)
     zr_buf_push(b, Machine.bytes(" to define "), 11)
     if mod != zr_global(G_OBJECT)
-      zr_buf_str(b, zr_class_to_s(mod, 0, 0, Machine.value(QNIL), Machine.value(QNIL)))
+      zr_buf_str(b, zr_real_class_path(mod))
       zr_buf_push(b, Machine.bytes("::"), 2)
     end
     zr_buf_sym(b, id)

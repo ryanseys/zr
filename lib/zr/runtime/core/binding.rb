@@ -25,7 +25,7 @@ class Binding
 
   def local_variable_get(name)
     name = local_name(name)
-    at = place(name) or raise NameError.new("local variable '#{name}' is not defined for #{inspect}", name, receiver: self)
+    at = place(name) or raise NameError.new("local variable '#{name}' is not defined for #{Primitive.zr_error_name(self)}", name, receiver: self)
     Primitive.zr_binding_get(self, at[0], at[1])
   end
 
@@ -53,7 +53,7 @@ class Binding
 
   def implicit_parameter_get(name)
     at = implicit_place(name)
-    raise NameError.new("implicit parameter '#{name}' is not defined for #{inspect}", name.to_sym, receiver: self) unless at
+    raise NameError.new("implicit parameter '#{name}' is not defined for #{Primitive.zr_error_name(self)}", name.to_sym, receiver: self) unless at
 
     Primitive.zr_binding_get(self, 0, at)
   end
@@ -135,7 +135,7 @@ class Binding
     Primitive.attr! :hidden
     name = Symbol.named(name)
     raise NameError.new("numbered parameter '#{name}' is not a local variable", name, receiver: self) if numbered?(name)
-    raise NameError.new("wrong local variable name '#{name}' for #{inspect}", name, receiver: self) unless local_name?(name)
+    raise NameError.new("wrong local variable name '#{name}' for #{Primitive.zr_error_name(self)}", name, receiver: self) unless local_name?(name)
 
     name
   end

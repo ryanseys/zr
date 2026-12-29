@@ -19,8 +19,7 @@ module Zr::Kern
     end
     zr_buf_sym(b, mid)
     zr_buf_push(b, Machine.bytes("' for "), 6)
-    r = zr_buf_receiver(b, recv)
-    return r if r == QUNDEF
+    zr_buf_receiver(b, recv)
     e = zr_exc_new(zr_global(vcall ? G_NAME_ERROR : G_NO_METHOD_ERROR), zr_buf_take_at(b, ENC_USASCII))
     zr_exc_detail(e, Machine.id(:name), zr_sym(mid))
     zr_exc_detail(e, Machine.id(:receiver), recv)
@@ -594,8 +593,7 @@ module Zr::Kern
     zr_buf_push(b, vis == VIS_PRIVATE ? Machine.bytes("private method '") : Machine.bytes("protected method '"), vis == VIS_PRIVATE ? 16 : 18)
     zr_buf_sym(b, mid)
     zr_buf_push(b, Machine.bytes("' called for "), 13)
-    r = zr_buf_receiver(b, recv)
-    return r if r == QUNDEF
+    zr_buf_receiver(b, recv)
     e = zr_exc_new(zr_global(G_NO_METHOD_ERROR), zr_buf_take_at(b, ENC_USASCII))
     zr_exc_detail(e, Machine.id(:name), zr_sym(mid))
     zr_exc_detail(e, Machine.id(:receiver), recv)
@@ -610,7 +608,7 @@ module Zr::Kern
 
   # Writes how a message shows the receiver: main, a special constant,
   # `#<Foo:0x...>` when it has a singleton class, else `an instance of Foo`.
-  #: (ptr, value) -> value
+  #: (ptr, value) -> void
   def zr_buf_receiver(b, recv)
     if recv == zr_global(G_MAIN)
       zr_buf_push(b, Machine.bytes("main"), 4)
@@ -622,45 +620,69 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("false"), 5)
     elsif !zr_special_p(recv) && (zr_type(recv) == T_CLASS || zr_type(recv) == T_MODULE)
       zr_buf_push(b, zr_type(recv) == T_CLASS ? Machine.bytes("class ") : Machine.bytes("module "), zr_type(recv) == T_CLASS ? 6 : 7)
-      s = zr_own_module_name(recv)
-      if s == QNIL
-        s = zr_inspect(recv)
-      end
-      return s if s == QUNDEF
-      zr_buf_str(b, s)
+      zr_buf_str(b, zr_error_name(recv))
     elsif !zr_special_p(recv) && zr_singleton_p(RBasic[recv].klass)
       zr_buf_obj_head(b, recv)
       zr_buf_byte(b, 62)
     else
       zr_buf_push(b, Machine.bytes("an instance of "), 15)
-      s = zr_own_module_name(zr_real_class(recv))
-      if s == QNIL
-        zr_buf_class_of(b, recv)
-      else
-        zr_buf_str(b, s)
-      end
+      zr_buf_str(b, zr_error_name(zr_real_class(recv)))
     end
-    Machine.value(QNIL)
   end
 
-  # name_err_mesg_receiver_name: the String a program's own `name` gives
-  # for a class or a module, or nil where the core's `name` answers, the
-  # call raises, or it gives no String.
+  # name_err_mesg_to_str: the String by which a NameError's message names
+  # `v`. It is what `name` gives for a class or a module, and `inspect`
+  # where that is nil or raises. A program's own methods count. The plain
+  # `#<Class:0x...>` takes their place when `inspect` raises too, or when
+  # they give no String.
+  #
+  # ruby makes the text when something reads the message, zr when the error
+  # comes up. So an `inspect` that raises such an error itself would run
+  # again for it, without end: while the text of `v` is being made, `v` has
+  # the plain form.
   #: (value) -> value
-  def zr_own_module_name(mod)
-    e = zr_find_method(zr_class_of(mod), Machine.id(:name))
-    if e == 0 || MEntry[e].core != 0
-      return Machine.value(QNIL)
+  def zr_error_name(v)
+    mod = !zr_special_p(v) && (zr_type(v) == T_CLASS || zr_type(v) == T_MODULE)
+    named = mod && !zr_program_method_p(v, Machine.id(:name))
+    if named && RClass[v].name != QNIL
+      return RClass[v].name
     end
-    s = zr_send(mod, Machine.id(:name), 0, 0)
+    t = zr_task()
+    outer = Task[t].naming
+    at = outer
+    while at != 0
+      if Machine.load64(at, 8) == Machine.word(v)
+        return zr_any_to_s(v)
+      end
+      at = Machine.ptr(Machine.load64(at, 0))
+    end
+    record = Machine.slot(16)
+    Machine.store64(record, 0, Machine.word(outer))
+    Machine.store64(record, 8, Machine.word(v))
+    Task[t].naming = record
+    s = mod && !named ? zr_module_name_sent(v) : Machine.value(QNIL)
+    if s == QNIL
+      s = zr_inspect(v)
+    end
+    Task[t].naming = outer
+    if s == QUNDEF
+      Task[t].pending = Machine.value(QNIL)
+    end
+    zr_cell_p(s, T_STRING) ? s : zr_any_to_s(v)
+  end
+
+  # name_err_mesg_receiver_name: what a program's own `name` gives for the
+  # module `mod`, or nil when there is no such method or it raises.
+  #: (value) -> value
+  def zr_module_name_sent(mod)
+    s = zr_check_funcall(mod, Machine.id(:name))
+    if s == QTRUE
+      s = zr_send(mod, Machine.id(:name), 0, 0)
+    end
     if s == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
-      return Machine.value(QNIL)
     end
-    if !zr_cell_p(s, T_STRING)
-      return Machine.value(QNIL)
-    end
-    s
+    s == QUNDEF || s == QFALSE ? Machine.value(QNIL) : s
   end
 
   # Whether a call from the top frame can call `e` with `mode`. `mode` is 0

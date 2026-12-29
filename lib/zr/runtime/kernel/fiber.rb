@@ -198,6 +198,7 @@ module Zr::Kern
     Task[t].parked = Machine.value(QNIL)
     Task[t].c_unwind = Machine.value(QNIL)
     Task[t].c_keywords = 0
+    Task[t].naming = 0
   end
 
   # Whether the current task belongs to a ractor that is not the main one.

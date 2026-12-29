@@ -1371,6 +1371,9 @@ module Zr::Kern
     # The Ruby::Box of the code that the eval walker runs now, or nil for
     # main (zr_walk_enter): the box of the walker's World calls.
     attr_accessor :walk_box #: value
+    # The objects whose texts zr_error_name makes now, the innermost first:
+    # records on the stack of (outer record, object), or 0.
+    attr_accessor :naming #: ptr
   end
 
   # The runtime's own roots: the core classes and the main object.
