@@ -12,7 +12,8 @@ module Zr
   module Test
     # Keeps the binaries that the program tests build, for the next run.
     #
-    # On a warm cache, the build is more than half the time of a test.
+    # On macOS and a warm cache, the build is more than half the time of a
+    # test.
     # A build is a function of its inputs (`zr-dev stage 1` checks this). So
     # each binary is kept in the cache under a key made from all its
     # inputs. A later run with the same key uses the kept binary and does
@@ -26,8 +27,13 @@ module Zr
     # and deflates the rest. `take` writes the holes back from the prelinked
     # image in memory. A full program tier is then 5 GB, not 200 GB. The
     # binaries are entries of the store (kind `binary`), and `trim` keeps
-    # them under `ZR_TEST_BINARIES_GB`, the least recently used first. An ELF binary has no prelinked image, so it
-    # is kept whole and deflated. A WASI module is kept as it is, and only with `ZR_TEST_BINARIES=1`.
+    # them under `ZR_TEST_BINARIES_GB`, the least recently used first. A
+    # WASI module is kept as it is, and only with `ZR_TEST_BINARIES=1`.
+    #
+    # An ELF binary is not kept. It has no prelinked image to leave out, so
+    # it was kept whole: to deflate its 40 MB took 0.6 s, and to inflate
+    # them as long as the build of a small program, 0.2 s.
+    #
     # `ZR_TEST_BINARIES=0` keeps nothing.
     #
     # The key fails closed. It contains the runtime digest for the target
@@ -47,18 +53,17 @@ module Zr
       # longest ago past it (`ZR_TEST_BINARIES_GB`).
       GIGABYTES = Float(ENV.fetch("ZR_TEST_BINARIES_GB", "8"))
       Zr::Cache::Store.register(Zr::Cache::Store::Kind.new(:binary, :raw, "", GIGABYTES))
-      # The start of a kept binary that is whole: an ELF binary, which has
-      # no prelinked image to leave out.
-      WHOLE = "zr-whole".b
       PAGE = Obj::MachO::Prelink::PAGE
 
       module_function
 
-      def wanted?(target)
-        case ENV["ZR_TEST_BINARIES"]
-        when "1" then true
-        when "0" then false
-        else target.link
+      # Whether a run keeps the binaries of `target`; `setting` is
+      # ZR_TEST_BINARIES.
+      def wanted?(target, setting = ENV["ZR_TEST_BINARIES"])
+        case target.object_format
+        when :macho then setting != "0"
+        when :wasm then setting == "1"
+        else false
         end
       end
 
@@ -98,7 +103,6 @@ module Zr
         now = Time.now
         File.utime(now, now, kept)
         if kept.end_with?(".wasm") then copy(kept, bin)
-        elsif File.binread(kept, WHOLE.bytesize) == WHOLE then unwhole(kept, bin)
         else restore(kept, bin)
         end
         true
@@ -108,8 +112,7 @@ module Zr
       end
 
       # Keeps `bin`, the binary of `program` built in `work`. It keeps the
-      # sparse form when the binary was linked with the cached objects,
-      # and the whole binary otherwise.
+      # sparse form of a native binary, when zr's linker linked it.
       #
       # It does not keep a binary that contains the path of `work`. The
       # compiler resolves the path of a required file at compile time. At
@@ -125,12 +128,8 @@ module Zr
         # two versions of the tree, but the key identifies only one. So
         # do not keep it: `check!` stops the tier and gives the file name.
         SourceGuard.check!
-        objects = objects_of(program)
-        form = if kept.end_with?(".wasm") then bytes
-               elsif program.runtime.target.object_format == :macho && Native::Build.prelink_path(objects) then sparse(bytes, objects) || whole(bytes)
-               else whole(bytes)
-               end
-        Zr::Paths.write_atomic(kept, form)
+        form = kept.end_with?(".wasm") ? bytes : sparse(bytes, objects_of(program))
+        Zr::Paths.write_atomic(kept, form) if form
       end
 
       # Removes the least recently used binaries beyond their quota. Call
@@ -148,23 +147,6 @@ module Zr
       # A clone where the filesystem clones, else a copy.
       def copy(from, to)
         Obj::MachO::Skeleton.clone(from, to, File.size(from)) || FileUtils.cp(from, to)
-      end
-
-      # --- the whole form ----------------------------------------------
-
-      # Returns the whole form of `bytes`: WHOLE, the size, and the
-      # deflated bytes. A torn file fails the inflate or the size.
-      def whole(bytes) = WHOLE + [bytes.bytesize].pack("Q<") + Zlib::Deflate.deflate(bytes, Zlib::BEST_SPEED)
-
-      # Writes the binary to `bin` from its whole form in `kept`.
-      def unwhole(kept, bin)
-        form = File.binread(kept)
-        bytes = Zlib::Inflate.inflate(form.byteslice((WHOLE.bytesize + 8)..))
-        size = form.unpack1("Q<", offset: WHOLE.bytesize)
-        raise ArgumentError, "the binary came back #{bytes.bytesize} bytes, not #{size}" unless bytes.bytesize == size
-
-        File.binwrite(bin, bytes)
-        File.chmod(0o755, bin)
       end
 
       # --- the sparse form ---------------------------------------------

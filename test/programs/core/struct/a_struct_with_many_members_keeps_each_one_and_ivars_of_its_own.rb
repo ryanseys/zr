@@ -1,4 +1,3 @@
-# zr-test: runtime
 # A struct can have more members than fit in the cell of an object. Each
 # member reads and writes the same by its method, its name and its index,
 # before and after the object gets instance variables, and through copies,

@@ -68,6 +68,12 @@ class ProgramTestsTest < Minitest::Test
     end
   end
 
+  # A program with a wrong setting stops every program test, and a pull
+  # request does not run every program.
+  def test_each_program_has_settings_that_exist
+    Case.under(Selection::ROOT, Selection::ROOT, every: true).each(&:needs)
+  end
+
   # `zr-dev expect` writes the status of a program, and leaves the rest.
   def test_a_status_is_written_before_the_data_of_a_program
     with_test("area/foo.rb" => "p DATA.read\n# zr-test: exit 2\n__END__\nx\n") do |_, test|

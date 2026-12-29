@@ -43,6 +43,10 @@ class BinaryCacheTest < Minitest::Test
     refute_equal a, b
   end
 
+  def needs_macho
+    skip "only a Mach-O binary is kept" unless Zr::Target.default.object_format == :macho
+  end
+
   # Runs the block where the binary cache keeps binaries: not in a run that
   # checks the IR (ZR_VERIFY), as the nightly one does.
   def kept(**settings, &) = Zr::Config.with(ZR_VERIFY: "0", **settings, &)
@@ -73,6 +77,7 @@ class BinaryCacheTest < Minitest::Test
   end
 
   def test_a_kept_binary_comes_back_byte_for_byte
+    needs_macho
     kept = File.join(@work, "kept")
     Binaries.keep(kept, @bin, @program, @work)
     back = File.join(@work, "back")
@@ -84,7 +89,7 @@ class BinaryCacheTest < Minitest::Test
   end
 
   def test_kept_binary_contains_only_program_bytes
-    skip "only a Mach-O binary has a prelinked image to leave out" unless Zr::Target.default.object_format == :macho
+    needs_macho
     kept = File.join(@work, "kept")
     Binaries.keep(kept, @bin, @program, @work)
 
@@ -94,16 +99,15 @@ class BinaryCacheTest < Minitest::Test
     assert_operator holes.sum { |_, size, _| size }, :>, File.size(@bin) - (1 << 20)
   end
 
-  def test_an_elf_binary_is_kept_whole_and_deflated
-    skip "an ELF host only" unless Zr::Target.default.object_format == :elf
-    kept = File.join(@work, "kept")
-    Binaries.keep(kept, @bin, @program, @work)
-
-    assert_equal Binaries::WHOLE, File.binread(kept, Binaries::WHOLE.bytesize)
-    assert_operator File.size(kept), :<, File.size(@bin) / 2
+  # To deflate an ELF binary takes longer than to build it again.
+  def test_only_a_mach_o_binary_is_kept
+    targets = %w[aarch64-apple-darwin x86_64-linux-gnu aarch64-linux-musl wasm32-wasi].map { |triple| Zr::Target.fetch(triple) }
+    wanted = { nil => [true, false, false, false], "1" => [true, false, false, true], "0" => [false] * 4 }
+    wanted.each { |value, kept| assert_equal kept, targets.map { |target| Binaries.wanted?(target, value) } }
   end
 
   def test_a_torn_kept_file_is_a_miss
+    needs_macho
     kept = File.join(@work, "kept")
     Binaries.keep(kept, @bin, @program, @work)
     File.binwrite(kept, File.binread(kept)[0, File.size(kept) / 2])

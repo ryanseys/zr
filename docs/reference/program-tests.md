@@ -302,5 +302,5 @@ library files that the others share. A worker
 that runs one test longer than `ZR_TEST_TIMEOUT` stops, and its test
 has an error.
 
-A test that builds in the worker process uses a kept binary when its
+On macOS, a test that builds in the worker process uses a kept binary when its
 inputs did not change (`test/support/binaries.rb`, `ZR_TEST_BINARIES`).
