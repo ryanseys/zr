@@ -81,4 +81,19 @@ class HostBootTest < Minitest::Test
   ensure
     @k.zr_gc_set_stress(@k::QFALSE)
   end
+
+  # The record of a walked frame tells the collector which slots hold its
+  # locals, so they live as long as the frame.
+  def test_a_collection_keeps_the_locals_of_a_walked_frame
+    require_relative "../../lib/zr/machine/host/walk"
+    walk = Zr::Machine::Host::Walk.new(@boot)
+    source = "def rows\n  a = [1]\n  b = [2]\n  [a, b]\nend\nrows\n"
+    hir = Zr::Hir.build(source, "rows.rb", Zr::BuildOptions.new(target: Zr::Target.default), program: false)
+    @k.zr_gc_set_stress(@k::QTRUE)
+    rows = walk.send(:toplevel, hir, Zr::Machine::Host::Walk::Unit.new("rows.rb", false, hir.units, hir.node_ids), @k::KIND_TOP)
+
+    assert_equal [1, 2], (0..1).map { |i| @k.zr_fix2long(@k.zr_ary_at(@k.zr_ary_at(rows, i), 0)) }
+  ensure
+    @k.zr_gc_set_stress(@k::QFALSE)
+  end
 end
