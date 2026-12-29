@@ -6,6 +6,7 @@
 [:universal_newline, "j"]
 [:date_parse, "l"]
 [:complex_parse, "n"]
+[:unescape_html, "p"]
 [:sub_sets, "x"]
 [:gsub_sets, "r"]
 [:match_p_leaves, "r"]

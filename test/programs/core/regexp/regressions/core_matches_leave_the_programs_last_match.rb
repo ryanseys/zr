@@ -32,6 +32,10 @@ show :date_parse, $~
 "mn" =~ /n/
 Complex("1+2i")
 show :complex_parse, $~
+"op" =~ /p/
+require "cgi/escape"
+CGI.unescapeHTML("&lt;")
+show :unescape_html, $~
 
 "x".sub("x", "y")
 show :sub_sets, $~

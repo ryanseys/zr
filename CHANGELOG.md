@@ -304,6 +304,7 @@ can change the command line or the environment variables.
   one. A Binding shows the `$~` of its own call too, also after that
   returned, and so do the blocks that a string of code makes. A `gsub` or a
   `scan` deep in nested calls no longer searches the whole stack.
+- `CGI.unescapeHTML` leaves the program's `$~` as it was.
 - A continuation (`callcc`) that goes back into a core method that ended,
   such as `inspect`, `join`, `==`, `hash` or `catch`, or into the arguments
   of a call, finds what the method had then. The program crashed or never
