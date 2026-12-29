@@ -10,6 +10,7 @@ require_relative "function/loop"
 require_relative "function/sends"
 require_relative "function/sends/refinements"
 require_relative "function/sends/in_place"
+require_relative "function/sends/elements"
 require_relative "function/sends/arith"
 require_relative "function/control"
 require_relative "function/regions"
@@ -91,6 +92,8 @@ module Zr
       # @rbs @cref: String
       # @rbs @blk: String
       # @rbs @env: String
+      # @rbs @entry: String
+      # @rbs @found: String
       # @rbs @body_label: String?
       # @rbs @attributes: Array[Symbol]?
       # @rbs @bindings: Hash[Symbol, Integer]?
@@ -127,7 +130,7 @@ module Zr
       ABI = { main: [], #: Array[String]
               top: [], #: Array[String]
               def: %w[i64 i64 i64 i64 i64 i64], class: %w[i64 i64], module: %w[i64 i64], sclass: %w[i64 i64], block: %w[i64 i64 i64 i64], eval: %w[i64 i64 i64 i64],
-              **(0..DIRECT_ARGS).to_h { |n| [:"direct#{n}", Array.new(4 + n, "i64")] } }.freeze #: Hash[Symbol, Array[String]]
+              **(0..DIRECT_ARGS).to_h { |n| [:"direct#{n}", Array.new(3 + n, "i64")] } }.freeze #: Hash[Symbol, Array[String]]
       #: (Integer n) -> Symbol
       def self.direct_abi(n) = :"direct#{n}"
 
@@ -246,6 +249,8 @@ module Zr
         @cref = ""
         @blk = ""
         @env = ""
+        @entry = ""
+        @found = ""
         # `lower`, only for a block: the label its body jumps to, so a
         # `redo` (Control) can jump back to it.
         @body_label = nil
@@ -336,13 +341,17 @@ module Zr
         scope_at(node.depth).slot_index(node)
       end
 
-      # A def's entry, block and found node, at their ABI positions.
+      # The method entry that a method was called through, the block that
+      # it was given, and the node where it was found. A direct entry gets
+      # the call's cache entry, and reads the first and the last from it at
+      # its start (`link_record`): a later call through the same site can
+      # put another method there.
       #: () -> String
-      def arg_entry = @f.args[@direct ? 1 : 3]
+      def arg_entry = @direct ? @entry : @f.args[3]
       #: () -> String
       def arg_blk = @f.args[@direct ? 2 : 4]
       #: () -> String
-      def arg_found = @f.args[@direct ? 3 : 5]
+      def arg_found = @direct ? @found : @f.args[5]
 
       # The function `depth` block scopes out from this one.
       #: (Integer depth) -> (Function | Iterators::InlineScope | Outer)
@@ -552,6 +561,7 @@ module Zr
       #: () -> void
       def link_record
         if @kind == :def
+          @entry, @found = %w[entry found].map { |field| cell_word(@f.args[1], field) } if @direct
           @f.store(arg_entry, @rec, off(@frame, "entry"))
           @f.store(arg_found, @rec, off(@frame, "defined"))
           @cref = entry_field("cref")

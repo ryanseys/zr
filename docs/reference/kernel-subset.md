@@ -98,6 +98,7 @@ keeps it.
 | `collects :name` | a def that can run the collector; each caller then can run it too |
 | `inline :name` | a def that lowering copies into its callers |
 | `slow :name` | a def that is called on slow paths only, such as one that raises |
+| `framed :name` | a def that keeps its Values alive in a call record (`Frame`) that it links itself, so it gets no root frame |
 | `#: (types) -> type` then `def name(a, b) = Machine.raw` | a function that the backend gives as machine code; the only one is `zr_switch`, `(ptr, ptr) -> void` |
 
 Each layer of the kernel has its imports in one file: `kernel/imports.rb`
@@ -173,6 +174,7 @@ view costs nothing.
 | `Machine.sqrt(f)`, `floor`, `ceil`, `trunc`, `nearest`, `fabs` | the `f64` operation |
 | `Machine.ctz(x)`, `clz`, `popcnt`, `bswap` | the trailing or leading zeros of the `word` `x` (64, for zero), its set bits, or its bytes in reverse order |
 | `Machine.slot(n)` | the address of `n` bytes of the frame |
+| `Machine.roots(n)` | the address of `n` words of the def's root frame, each 0 at first: the argument words of a call, which must stay alive during it |
 | `Machine.static(:name, n)` | the address of `n` zeroed bytes that every def that uses `:name` shares |
 | `Machine.gates` | the gate word, from its register (`x28`; a global on wasm) |
 | `Machine.gates_set(w)` | sets the gate word to `w`: stores its static and sets its register, for all functions |

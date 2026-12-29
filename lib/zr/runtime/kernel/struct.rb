@@ -12,7 +12,7 @@ module Zr::Kern
   # `__members__`, and their number in `ClassExt.nmembers`. The header that
   # its instances get (`ClassExt.obj_flags`) has the shape of the members.
   # Thus a member has the same place in all instances of a class, and a site
-  # that knows the class needs no other check (FORM_STRUCT_READER).
+  # that knows the class finds it where the last one was (FORM_READER).
   #
   # A cell has room for 30 values. The other members of a larger struct are
   # in the table of the object, the first ones there (zr_struct_at).
@@ -255,7 +255,7 @@ module Zr::Kern
   end
 
   # Runs a reader entry that a site finds and does not read in place
-  # (FORM_STRUCT_READER).
+  # (FORM_READER).
   #: (value, word, ptr, ptr, value, value) -> value
   def zr_struct_aref_fn(recv, argc, argv, e, blk, found)
     if argc != 0

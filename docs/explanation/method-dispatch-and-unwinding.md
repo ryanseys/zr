@@ -11,8 +11,27 @@ cache, in `.bss`: one `CallCache` entry of 64 bytes.
 
 A cache entry has one key: the receiver's class. The site itself tests
 its entry. When the class matches, the site calls the method's code
-directly, with `(recv, argc, argv, entry, blk, found)`. The callee
-checks its own arity.
+directly.
+
+Most sites give a fixed number of arguments, four at most. They pass
+them in registers, as `(recv, cc, blk, a1, ..., an)`, where `cc` is the
+address of the cache entry. The entry has the function that takes them
+(`zr_entry_call`), and the kernel chose it when it filled the entry, so
+nothing is left to check at the call:
+
+- For a def that takes exactly that many required parameters, it is the
+  def's own body, its *direct entry*. The body reads the method entry
+  and the node where the method was found from `cc` at its start.
+- For a method of the core, it is `zr_builtin_call0` to
+  `zr_builtin_call4`, which make the builtin's frame with the arguments
+  in it.
+- For any other method, and for a wrong count, it is `zr_method_call0`
+  to `zr_method_call4`, which put the arguments in memory and call the
+  method's generic function.
+
+A site with a splat, with keywords or with more arguments calls the
+generic function itself, with `(recv, argc, argv, entry, blk, found)`,
+and that function checks the count.
 
 When the entry misses, the kernel tests up to three more entries of the
 site, then a global cache, and then walks the ancestors. It makes those
@@ -72,7 +91,11 @@ Some operations do not send while nobody changed them:
 - A cache entry for an attribute reader or writer, a struct member,
   `nil?`, `frozen?`, `Array#size`, BasicObject's `==`/`!=` or one of the
   type checks has a *form*. The site then does the body in place, with
-  the entry's own guards.
+  the entry's own guards. The compiler knows from the names of the file
+  which form a site will most likely find, and tells the kernel. An entry
+  with that form keeps the class in place of the form's number, so one
+  compare tells the site both that the entry is for the receiver's class
+  and that it can do the body in place.
 - `Klass.new(...)` with no block has a cache entry for `new` and one for
   `initialize`. While `new` is Class#new, the site makes the object and
   sends `initialize` itself, with no frame between them, as ruby's

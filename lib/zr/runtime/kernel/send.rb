@@ -712,6 +712,16 @@ module Zr::Kern
   # reach any object, as the C that it stands in for asks them with no
   # send (zr_object_question_p).
   SEND_INTERNAL = 64
+  # A site that gives the same number of arguments each time, four at most,
+  # with no keywords. It passes them in registers, so its cache entry has
+  # a function that takes them there (zr_entry_call).
+  SEND_COUNTED = 128
+  # A site that reads or writes an accessor's instance variable itself. Its
+  # cache entry then has the variable's place, and no function to call.
+  SEND_PLACE = 256
+  # The first bit of the form that the site tests before all others
+  # (FORM_NONE is the call): zr_call_cache_fill marks an entry that has it.
+  SEND_FIRST = 9
 
   # Whether `mid` is a question that CRuby's C answers for any object
   # with no send (zr_dispatch): rb_obj_is_kind_of, NIL_P, CLASS_OF, and

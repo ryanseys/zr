@@ -65,7 +65,7 @@ module Zr
 
       #: () -> IR::Function
       def lower
-        enter_roots if @unit.collects?(@d.name) && !@unit.any_thread?(@d.name)
+        enter_roots if @unit.collects?(@d.name) && !@unit.any_thread?(@d.name) && !@unit.framed?(@d.name)
         @d.params.each_with_index do |(name, type), i|
           local = declare_local(@d.node, name, type)
           @f.store(@f.args[i], local[:addr])
@@ -123,6 +123,19 @@ module Zr
         at = 16 + (8 * @roots.n)
         @roots.n += 1
         at
+      end
+
+      # The address of `n` root slots in a row (`Machine.roots`): the
+      # argument words of a call, which the callee reads, and where it can
+      # put a new object that then stays alive.
+      #: (Prism::node node, Integer n) -> String
+      def root_slots(node, n)
+        # @type ivar @roots: Roots
+        refuse(node, "#{@d.name} has no root frame for Machine.roots") unless @roots
+
+        at = 16 + (8 * @roots.n)
+        @roots.n += n
+        @f.iadd(@roots.addr, @f.iconst("i64", at))
       end
 
       # `return`: first unlinks the root frame. In an inlined body, a

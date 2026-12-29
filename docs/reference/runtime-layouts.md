@@ -251,9 +251,12 @@ class IvarStore < Layout
 end
 ```
 
-A compiled method takes `(recv, argc, argv, entry, blk, found)`. A
-builtin takes `(recv, argc, argv, cref, blk)`. Each send site owns one
-`CallCache` entry: its inline cache. `more` points to three more, which
+A compiled method takes `(recv, argc, argv, entry, blk, found)`, and its
+direct entry `(recv, cc, blk, a1, ..., an)`. A builtin takes
+`(recv, argc, argv, cref, blk)`. Each send site owns one `CallCache`
+entry: its inline cache. `place` has the function that a site with a
+fixed number of arguments calls, or for an accessor's form the shape and
+the place of the value in the object. `more` points to three more, which
 the kernel makes when a second class comes to the site. `link` puts the
 entry in the list of the filled ones, which a change to any method
 empties.

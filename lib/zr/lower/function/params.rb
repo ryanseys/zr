@@ -48,7 +48,7 @@ module Zr
         # def declares. The site or zr_direct_fn has proved the count.
         #: (Hir::Params p) -> void
         def bind_direct(p)
-          p.required.each_with_index { |name, i| bind(name, @f.args[4 + i]) }
+          p.required.each_with_index { |name, i| bind(name, @f.args[3 + i]) }
           bind_block_param(p, @blk)
         end
 

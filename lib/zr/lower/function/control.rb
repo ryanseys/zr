@@ -203,7 +203,7 @@ module Zr
             match = Hir::Send.of(value, :===, [subject], value.line, using: node.using)
             activate(match)
             mode = eqq_mode(value) | (match.using ? Sends::SEND_USING : 0)
-            truthy(checked(cached_send(match, @f.fetch("i64", slots), imm(1), @f.iadd(slots, imm(8)), @qnil, mode: mode)).tap { deactivate(match) })
+            truthy(cached_send(match, @f.fetch("i64", slots), imm(1), @f.iadd(slots, imm(8)), @qnil, mode: mode).tap { deactivate(match) })
           end
         end
 
@@ -371,7 +371,7 @@ module Zr
               cond = staged([value, Hir::Slot.new(base, value.line)], evaluate: read) do |slots|
                 at_node(value)
                 match = Hir::Send.of(value, :===, [tested_node], value.line)
-                truthy(checked(cached_send(match, @f.fetch("i64", slots), imm(1), @f.iadd(slots, imm(8)), @qnil, mode: eqq_mode(value))))
+                truthy(cached_send(match, @f.fetch("i64", slots), imm(1), @f.iadd(slots, imm(8)), @qnil, mode: eqq_mode(value)))
               end
               @f.brif(cond, chosen, miss)
               switch(chosen)

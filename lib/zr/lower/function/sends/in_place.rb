@@ -33,8 +33,8 @@ module Zr
           node.args.size <= DIRECT_ARGS && node.kwargs.nil? && node.args.none?(Hir::Splat)
         end
 
-        # The forms that a site can have, in test order. The site's arguments
-        # permit them. At run time, the cell tells whether its entry has
+        # The forms that a site can have. The site's arguments permit
+        # them. At run time, the cell tells whether its entry has
         # the form (lib/zr/runtime/kernel/cache.rb, `zr_entry_form`). Each form
         # needs a call with no block, no keywords and no splat, and the
         # exact argument count of the body (none for a reader or a check,
@@ -61,23 +61,40 @@ module Zr
         #: (Symbol name, Symbol form) -> Array[Symbol]
         def accessor_form(name, form) = @l.hints.callee(name) == :def ? [] : [form]
 
-        # What a site does if the cell's form is `form`, a check (the
-        # accessors are `Sends#accessor_hits`). A check that the fast path
-        # cannot decide goes to `call`, the cell's own function, which the
-        # cell already found to be valid.
+        # The form that the site tests first: the one that a cell of the
+        # site has most of the time, or nil for the call. The names of the
+        # unit tell it of an accessor. A name with an `=` that the unit does
+        # not define is one of another unit's.
+        #: (Hir::Send node, Array[Symbol] forms) -> Symbol?
+        def first_form(node, forms)
+          forms.find do |form|
+            case form
+            when :reader then @l.hints.callee(node.name) == :accessor
+            when :writer, :nil_p, :frozen_p, :ary_length then true
+            when :eq then node.name == :equal?
+            when :mod_eqq then literal_class(node.recv).nil?
+            when :eqq then literal_class(node.recv)
+            end
+          end
+        end
+
+        # What a site does if the cell has the form `form`. A check that the
+        # fast path cannot decide goes to `call`, the call of the cell's
+        # method, which the cell already found to be valid.
         #: (Symbol form, CallSite site, String klass, String call) -> void
         def in_place(form, site, klass, call)
           recv = site.recv
-          merge = site.merge
+          done = site.done
           case form
-          when :nil_p then @f.jump(merge, [ruby_bool(@f.icmp("eq", recv, @qnil))])
-          when :frozen_p then frozen_in_place(recv, merge)
-          when :ary_length then @f.jump(merge, [@f.bor(@f.ishl(array_len(recv), imm(1)), imm(1))])
-          when :is_a then answered(kernel("zr_is_a_fast", klass, @f.fetch("i64", site.argv, 0)), merge, call)
-          when :instance_of then answered(kernel("zr_instance_of_fast", klass, @f.fetch("i64", site.argv, 0)), merge, call)
-          when :mod_eqq then mod_eqq_in_place(recv, @f.fetch("i64", site.argv, 0), merge, call)
-          when :eq, :eqq then @f.jump(merge, [ruby_bool(@f.icmp("eq", recv, @f.fetch("i64", site.argv, 0)))])
-          when :ne then @f.jump(merge, [ruby_bool(@f.icmp("ne", recv, @f.fetch("i64", site.argv, 0)))])
+          when :reader, :writer then accessor_in_place(form, site)
+          when :nil_p then @f.jump(done, [ruby_bool(@f.icmp("eq", recv, @qnil))])
+          when :frozen_p then frozen_in_place(recv, done)
+          when :ary_length then @f.jump(done, [@f.bor(@f.ishl(array_len(recv), imm(1)), imm(1))])
+          when :is_a then answered(kernel("zr_is_a_fast", klass, @f.fetch("i64", site.argv, 0)), done, call)
+          when :instance_of then answered(kernel("zr_instance_of_fast", klass, @f.fetch("i64", site.argv, 0)), done, call)
+          when :mod_eqq then mod_eqq_in_place(recv, @f.fetch("i64", site.argv, 0), done, call)
+          when :eq, :eqq then @f.jump(done, [ruby_bool(@f.icmp("eq", recv, @f.fetch("i64", site.argv, 0)))])
+          when :ne then @f.jump(done, [ruby_bool(@f.icmp("ne", recv, @f.fetch("i64", site.argv, 0)))])
           end
         end
 
@@ -176,53 +193,34 @@ module Zr
         def ruby_bool(cond) = @f.csel(cond, imm(@l.const("QTRUE")), imm(@l.const("QFALSE")))
 
         # An accessor's full body at the site. The cell's entry is an
-        # accessor, and the receiver is a cell of the class in the cell, so
-        # what is left is one instance variable of the receiver
-        # (`Ivars`). The site keeps its place in the call cell, and the
-        # kernel finds it for a new shape. For an inlined copy, a new shape
-        # goes to `bail`, because the def's own site finds the place.
-        #
-        # Clear the keyword word as the accessor call would.
+        # accessor or a struct member's method, and the receiver is a cell
+        # of the class in the cell, so what is left is one value of the
+        # receiver (`Ivars`). The site keeps its place in the call cell, and
+        # the kernel finds it for a new shape. For an inlined copy, a new
+        # shape goes to `bail`, because the def's own site finds the place.
+        # Only the kernel's write can raise, for a frozen receiver.
         #: (Symbol form, CallSite site, ?String? bail) -> void
         def accessor_in_place(form, site, bail = nil)
           recv = site.recv
-          merge = site.merge
           slow = bail || @f.cold(@f.label)
-          @f.store(imm(0), @task_addr, off(@task, "kw"), region: :task)
           # The slow path uses the value too, so it is read before the first
           # branch there.
           v = form == :writer ? @f.fetch("i64", site.argv, 0) : nil
           place = place_of(site, recv, slow)
           if v
             field_write(recv, place, v, slow)
-            @f.jump(merge, [v])
+            @f.jump(site.done, [v])
           else
-            @f.jump(merge, [field_value(recv, place, slow)])
+            @f.jump(site.done, [field_value(recv, place, slow)])
           end
           return if bail
 
           switch(slow)
-          @f.jump(merge, [v ? kernel("zr_site_writer", site.cc, recv, v) : kernel("zr_site_reader", site.cc, recv)])
-        end
-
-        # The same for a struct member. All instances of a struct class have
-        # it at the same offset, which the call cell has, so only a write has
-        # a slow path: the kernel raises for a frozen struct.
-        #: (Symbol form, CallSite site) -> void
-        def member_in_place(form, site)
-          recv = site.recv
-          @f.store(imm(0), @task_addr, off(@task, "kw"), region: :task)
-          at = @f.iadd(recv, @f.fetch("i64", site.cc, off(@l.layout("CallCache"), "place"), region: :sites))
-          return @f.jump(site.merge, [@f.fetch("i64", at, 0, region: :fields)]) if form == :reader
-
-          v = @f.fetch("i64", site.argv, 0)
-          slow = @f.cold(@f.label)
-          flags = writable(recv, slow)
-          @f.store(v, at, 0, region: :fields)
-          cell_barrier(recv, v, flags)
-          @f.jump(site.merge, [v])
-          switch(slow)
-          @f.jump(site.merge, [kernel("zr_site_member_set", site.cc, recv, v)])
+          if v
+            @f.jump(site.merge, [kernel("zr_site_writer", site.cc, recv, v)])
+          else
+            @f.jump(site.done, [kernel("zr_site_reader", site.cc, recv)])
+          end
         end
 
         # The place that the call cell of `site` has for an instance
@@ -232,13 +230,6 @@ module Zr
           at = @f.iadd(site.cc, imm(off(@l.layout("CallCache"), "place")))
           same_shape(recv, at, slow)
           @f.fetch("i32", at, off(@l.layout("IvarCache"), "offset"), region: :sites)
-        end
-
-        # Whether the cell's form `held` is a struct member's reader or
-        # writer, for an accessor `form`.
-        #: (Symbol form, String held) -> String
-        def struct_member?(form, held)
-          @f.icmp("eq", held, imm(@l.const(form == :writer ? "FORM_STRUCT_WRITER" : "FORM_STRUCT_READER")))
         end
       end
     end

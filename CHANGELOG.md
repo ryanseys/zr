@@ -61,8 +61,13 @@ can change the command line or the environment variables.
   arena, an Array that must grow) out of the way of the common path.
 - A method call takes less time. A call site compares one word to know
   that its method is still the right one, because a change of a method
-  empties the caches. A method that calls nothing writes no frame record,
-  and any other one writes only what the path that runs needs.
+  empties the caches. A call with up to four arguments passes them in
+  registers, whatever kind of method it finds. A method that calls nothing
+  writes no frame record, and any other one writes only what the path that
+  runs needs.
+- `<<`, `push`, `pop`, `shift`, `empty?`, `[]` and `[]=` of an Array, and
+  `getbyte` and `setbyte` of a String, run at the call site, with no call
+  in the common case.
 - A long String or Array that grows can stay at its place in memory, so
   its bytes are not copied each time. `<<` onto a String scans only the
   bytes that it adds.

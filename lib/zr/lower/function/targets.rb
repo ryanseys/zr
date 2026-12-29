@@ -258,10 +258,10 @@ module Zr
           # element `a[0]`.
           site = target.dup
           site.args = target.args + [Hir::Literal.new(nil, target.line)]
-          return checked(opt_send(site, recv, argc, argv)) if target.opt
+          return opt_send(site, recv, argc, argv) if target.opt
 
           # An explicit receiver cannot call a private writer. `self` can.
-          checked(cached_send(site, recv, argc, argv, @qnil))
+          cached_send(site, recv, argc, argv, @qnil)
         end
       end
     end

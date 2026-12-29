@@ -91,16 +91,18 @@ module Zr::Kern
   # entry misses, so a site with receivers from a few classes gets a hit
   # for each.
   # `form` tells what a site can do in place of the call. FORM_READER and
-  # FORM_WRITER: the site reads or writes an accessor's ivar itself
-  # (`Zr::Lower::Function::Sends#accessor_in_place`), and so for a struct
-  # member with FORM_STRUCT_READER and FORM_STRUCT_WRITER. FORM_DIRECT: the
-  # site calls the def's direct entry. The other forms: the site does one
-  # of the core's type checks itself (`#in_place`). FORM_NONE is for all
-  # other kinds, and for a cache entry not yet filled.
-  # `place` belongs to the form: for an accessor the cache entry of its
-  # instance variable, for a struct member its offset in the object, for
-  # FORM_DIRECT the address of the direct entry, and for FORM_MADE the
-  # address of the maker.
+  # FORM_WRITER: the site reads or writes the ivar of an accessor or the
+  # member of a struct itself (`Zr::Lower::Function::Sends#accessor_in_place`).
+  # The other forms: the site does one of the core's type checks itself
+  # (`#in_place`). FORM_NONE is for all other kinds: the site calls. Each
+  # site has one form that it tests first (SEND_FIRST): the common one, as
+  # far as the compiler can tell. For that one, `form` is the class's key in
+  # place of the number, so one compare of the class tells both that the
+  # entry is for it, and that it has the form.
+  # `place` belongs to the form: for FORM_READER and FORM_WRITER the cache
+  # entry of the instance variable, for FORM_MADE the address of the maker,
+  # and for any other the function that a site with a fixed number of
+  # arguments calls (zr_entry_call).
   # `klass` is 0 while the entry is empty. `link` is the next entry in the
   # list of the filled ones (zr_cells_clear), and 0 for an entry that is
   # not in it.
@@ -135,17 +137,9 @@ module Zr::Kern
   # The builtin Class#new. A `new` site allocates the object and sends
   # `initialize` itself (`Zr::Lower::Function::Sends#new_send`).
   FORM_NEW = 12
-  # A struct member's reader and writer (lib/zr/runtime/kernel/struct.rb). All
-  # instances of the class have the member at the same place in their cell,
-  # and the site reads or writes it there.
-  FORM_STRUCT_READER = 13
-  FORM_STRUCT_WRITER = 14
-  # A def with a direct entry (MEntry.direct) and the number of parameters
-  # that the site gives.
-  FORM_DIRECT = 15
   # A `new` that has only to make the object: the class's `initialize` is
   # the core's. The site calls the class's maker (zr_maker).
-  FORM_MADE = 16
+  FORM_MADE = 13
   class ConstCache < Layout
     attr_accessor :key #: value
     attr_accessor :stamp #: word
@@ -221,6 +215,7 @@ module Zr::Kern
     while cc > CELLS_END
       onward = Machine.word(CallCache[Machine.ptr(cc)].link)
       CallCache[Machine.ptr(cc)].klass = Machine.value(0)
+      CallCache[Machine.ptr(cc)].form = FORM_NONE
       CallCache[Machine.ptr(cc)].link = 0
       cc = onward
     end
@@ -263,6 +258,7 @@ module Zr::Kern
 
   # Writes the method entry that `zr_dispatch` found for `klass` into the
   # cache entry, when the class and the stamp alone decided the result.
+  # `argc` is below 0 for a `new` site (zr_new_cached).
   #: (ptr, value, ptr, word, word, word) -> void
   def zr_call_cache_fill(cc, klass, e, mid, mode, argc)
     if Machine.load64(Machine.static(:mcache_mode, 8), 0) == MCACHE_OFF
@@ -297,24 +293,205 @@ module Zr::Kern
     CallCache[cc].entry = e
     CallCache[cc].found = zr_entry_found(e)
     CallCache[cc].fn = zr_entry_fn(e)
-    # The direct entry is for a site that gives the def exactly the
-    # arguments that it declares. This does the checks of zr_direct_fn
-    # one time, here.
+    # The first access finds the place of an accessor's variable
+    # (zr_site_reader).
     place = 0
     form = zr_entry_form(klass, e)
-    if MEntry[e].kind == KIND_DEF && MEntry[e].arity == argc && MEntry[e].direct != 0
-      place = Machine.word(MEntry[e].direct)
-      form = FORM_DIRECT
-    elsif form == FORM_STRUCT_READER || form == FORM_STRUCT_WRITER
-      place = RObject.size + (Machine.word(MEntry[e].fn) * 8)
-    elsif mid == Machine.id(:new) && (form == FORM_NEW || MEntry[e].fn == Machine.addr(:zr_data_new))
-      place = Machine.word(zr_maker(klass, e))
-      if place != 0
-        form = FORM_MADE
+    if argc < 0
+      if form == FORM_NEW || MEntry[e].fn == Machine.addr(:zr_data_new)
+        place = Machine.word(zr_maker(klass, e))
+        if place != 0
+          form = FORM_MADE
+        end
+      end
+    elsif (mode & SEND_PLACE) == 0 || form != (argc == 0 ? FORM_READER : FORM_WRITER)
+      # The call, also of an accessor that this number of arguments is wrong
+      # for (an alias can give a writer any name).
+      if (mode & SEND_COUNTED) != 0
+        place = Machine.word(zr_entry_call(e, argc))
+      end
+      if form <= FORM_WRITER || form == FORM_NEW
+        form = FORM_NONE
       end
     end
-    CallCache[cc].form = form
+    CallCache[cc].form = form == mode >> SEND_FIRST ? Machine.word(zr_cell_key(klass)) : form
     Machine.store64(Machine.ptr(CallCache[cc].place), 0, place)
+  end
+
+  # The function that a site with `argc` arguments, four at most, calls for
+  # the method entry `e` with the arguments in registers (Direct0 to
+  # Direct4): the def's direct entry when it takes that many, a function
+  # that makes the frame of a builtin, or one that puts the arguments in
+  # memory for any other method. The last is also for a wrong count, which
+  # the method itself raises for.
+  #: (ptr, word) -> ptr
+  def zr_entry_call(e, argc)
+    kind = MEntry[e].kind
+    arity = MEntry[e].arity
+    if kind == KIND_DEF && arity == argc && MEntry[e].direct != 0
+      return MEntry[e].direct
+    end
+    builtin = kind == KIND_BUILTIN && (arity < 0 || arity == argc)
+    if argc == 0
+      return builtin ? Machine.addr(:zr_builtin_call0) : Machine.addr(:zr_method_call0)
+    end
+    if argc == 1
+      return builtin ? Machine.addr(:zr_builtin_call1) : Machine.addr(:zr_method_call1)
+    end
+    if argc == 2
+      return builtin ? Machine.addr(:zr_builtin_call2) : Machine.addr(:zr_method_call2)
+    end
+    if argc == 3
+      return builtin ? Machine.addr(:zr_builtin_call3) : Machine.addr(:zr_method_call3)
+    end
+    builtin ? Machine.addr(:zr_builtin_call4) : Machine.addr(:zr_method_call4)
+  end
+
+  # Links the frame `rec` of a builtin that a site calls with its arguments
+  # in registers, as zr_builtin_fn does for arguments in memory. The `n`
+  # arguments are already in the frame's slots. The site gives no
+  # keywords, and its cache entry `cc` has a builtin that takes `n`.
+  #: (ptr, ptr, value, ptr, value, word) -> void
+  def zr_builtin_enter(t, rec, recv, cc, blk, n)
+    e = CallCache[cc].entry
+    Task[t].found = CallCache[cc].found
+    Frame[rec].prev = Task[t].top
+    Frame[rec].meta = MEntry[e].meta
+    Frame[rec].line = 0
+    Frame[rec].serial = 0
+    Frame[rec].self = recv
+    Frame[rec].cref = Machine.value(QNIL)
+    Frame[rec].blk = blk
+    # The mask of the first `n` slots (`IR::Passes::Records`).
+    Frame[rec].live = (2 << n) - 1
+    Frame[rec].entry = e
+    Frame[rec].svars = Machine.value(QNIL)
+    Frame[rec].defined = Machine.value(QNIL)
+    Task[t].top = rec
+  end
+  inline :zr_builtin_enter
+
+  # Unlinks it, after the builtin returned `r`.
+  #: (ptr, ptr, value) -> value
+  def zr_builtin_leave(t, rec, r)
+    Task[t].kw = 0
+    Task[t].top = Frame[rec].prev
+    r
+  end
+  inline :zr_builtin_leave
+
+  # Calls the builtin in the cache entry `cc`, with no argument to four.
+  #: (value, ptr, value) -> value
+  def zr_builtin_call0(recv, cc, blk)
+    t = zr_task()
+    rec = Machine.slot(Frame.size)
+    if Machine.word(rec) < Machine.word(Task[t].stack_limit)
+      return zr_stack_overflow()
+    end
+    zr_builtin_enter(t, rec, recv, cc, blk, 0)
+    zr_builtin_leave(t, rec, Builtin.call(MEntry[CallCache[cc].entry].fn, recv, 0, rec + Frame.size, Machine.value(QNIL), blk))
+  end
+
+  #: (value, ptr, value, value) -> value
+  def zr_builtin_call1(recv, cc, blk, a)
+    t = zr_task()
+    rec = Machine.slot(Frame.size + 8)
+    if Machine.word(rec) < Machine.word(Task[t].stack_limit)
+      return zr_stack_overflow()
+    end
+    Machine.store64(rec, Frame.size, Machine.word(a))
+    zr_builtin_enter(t, rec, recv, cc, blk, 1)
+    zr_builtin_leave(t, rec, Builtin.call(MEntry[CallCache[cc].entry].fn, recv, 1, rec + Frame.size, Machine.value(QNIL), blk))
+  end
+
+  #: (value, ptr, value, value, value) -> value
+  def zr_builtin_call2(recv, cc, blk, a, b)
+    t = zr_task()
+    rec = Machine.slot(Frame.size + 16)
+    if Machine.word(rec) < Machine.word(Task[t].stack_limit)
+      return zr_stack_overflow()
+    end
+    Machine.store64(rec, Frame.size, Machine.word(a))
+    Machine.store64(rec, Frame.size + 8, Machine.word(b))
+    zr_builtin_enter(t, rec, recv, cc, blk, 2)
+    zr_builtin_leave(t, rec, Builtin.call(MEntry[CallCache[cc].entry].fn, recv, 2, rec + Frame.size, Machine.value(QNIL), blk))
+  end
+
+  #: (value, ptr, value, value, value, value) -> value
+  def zr_builtin_call3(recv, cc, blk, a, b, c)
+    t = zr_task()
+    rec = Machine.slot(Frame.size + 24)
+    if Machine.word(rec) < Machine.word(Task[t].stack_limit)
+      return zr_stack_overflow()
+    end
+    Machine.store64(rec, Frame.size, Machine.word(a))
+    Machine.store64(rec, Frame.size + 8, Machine.word(b))
+    Machine.store64(rec, Frame.size + 16, Machine.word(c))
+    zr_builtin_enter(t, rec, recv, cc, blk, 3)
+    zr_builtin_leave(t, rec, Builtin.call(MEntry[CallCache[cc].entry].fn, recv, 3, rec + Frame.size, Machine.value(QNIL), blk))
+  end
+
+  #: (value, ptr, value, value, value, value, value) -> value
+  def zr_builtin_call4(recv, cc, blk, a, b, c, d)
+    t = zr_task()
+    rec = Machine.slot(Frame.size + 32)
+    if Machine.word(rec) < Machine.word(Task[t].stack_limit)
+      return zr_stack_overflow()
+    end
+    Machine.store64(rec, Frame.size, Machine.word(a))
+    Machine.store64(rec, Frame.size + 8, Machine.word(b))
+    Machine.store64(rec, Frame.size + 16, Machine.word(c))
+    Machine.store64(rec, Frame.size + 24, Machine.word(d))
+    zr_builtin_enter(t, rec, recv, cc, blk, 4)
+    zr_builtin_leave(t, rec, Builtin.call(MEntry[CallCache[cc].entry].fn, recv, 4, rec + Frame.size, Machine.value(QNIL), blk))
+  end
+
+  # The builtin's frame has all that these hold.
+  framed :zr_builtin_call0
+  framed :zr_builtin_call1
+  framed :zr_builtin_call2
+  framed :zr_builtin_call3
+  framed :zr_builtin_call4
+
+  # Calls the method in the cache entry `cc`, of any kind, with no argument
+  # to four, which it takes in memory.
+  #: (value, ptr, value) -> value
+  def zr_method_call0(recv, cc, blk)
+    Method.call(CallCache[cc].fn, recv, 0, Machine.roots(1), CallCache[cc].entry, blk, CallCache[cc].found)
+  end
+
+  #: (value, ptr, value, value) -> value
+  def zr_method_call1(recv, cc, blk, a)
+    argv = Machine.roots(1)
+    Machine.store64(argv, 0, Machine.word(a))
+    Method.call(CallCache[cc].fn, recv, 1, argv, CallCache[cc].entry, blk, CallCache[cc].found)
+  end
+
+  #: (value, ptr, value, value, value) -> value
+  def zr_method_call2(recv, cc, blk, a, b)
+    argv = Machine.roots(2)
+    Machine.store64(argv, 0, Machine.word(a))
+    Machine.store64(argv, 8, Machine.word(b))
+    Method.call(CallCache[cc].fn, recv, 2, argv, CallCache[cc].entry, blk, CallCache[cc].found)
+  end
+
+  #: (value, ptr, value, value, value, value) -> value
+  def zr_method_call3(recv, cc, blk, a, b, c)
+    argv = Machine.roots(3)
+    Machine.store64(argv, 0, Machine.word(a))
+    Machine.store64(argv, 8, Machine.word(b))
+    Machine.store64(argv, 16, Machine.word(c))
+    Method.call(CallCache[cc].fn, recv, 3, argv, CallCache[cc].entry, blk, CallCache[cc].found)
+  end
+
+  #: (value, ptr, value, value, value, value, value) -> value
+  def zr_method_call4(recv, cc, blk, a, b, c, d)
+    argv = Machine.roots(4)
+    Machine.store64(argv, 0, Machine.word(a))
+    Machine.store64(argv, 8, Machine.word(b))
+    Machine.store64(argv, 16, Machine.word(c))
+    Machine.store64(argv, 24, Machine.word(d))
+    Method.call(CallCache[cc].fn, recv, 4, argv, CallCache[cc].entry, blk, CallCache[cc].found)
   end
 
   # The generic entry of a def that has a direct entry. It checks the
@@ -333,24 +510,36 @@ module Zr::Kern
     if argc != MEntry[e].arity
       return zr_direct_arity(recv, argc, e, blk, found)
     end
-    direct = MEntry[e].direct
-    if argc == 0
-      return Direct0.call(direct, recv, e, blk, found)
-    end
-    a = Machine.value(Machine.load64(argv, 0))
-    if argc == 1
-      return Direct1.call(direct, recv, e, blk, found, a)
-    end
-    b = Machine.value(Machine.load64(argv, 8))
-    if argc == 2
-      return Direct2.call(direct, recv, e, blk, found, a, b)
-    end
-    c = Machine.value(Machine.load64(argv, 16))
-    if argc == 3
-      return Direct3.call(direct, recv, e, blk, found, a, b, c)
-    end
-    Direct4.call(direct, recv, e, blk, found, a, b, c, Machine.value(Machine.load64(argv, 24)))
+    # The def reads its entry and its node from a cache entry.
+    cc = Machine.slot(CallCache.size)
+    CallCache[cc].entry = e
+    CallCache[cc].found = found
+    zr_call_with(MEntry[e].direct, recv, cc, blk, argc, argv)
   end
+
+  # The argument `i` of the ones at `argv`.
+  #: (ptr, word) -> value
+  def zr_arg_at(argv, i)
+    Machine.value(Machine.load64(argv + (i * 8), 0))
+  end
+
+  # Calls `fn`, which takes `argc` arguments in registers, with the ones at
+  # `argv`.
+  #: (ptr, value, ptr, value, word, ptr) -> value
+  def zr_call_with(fn, recv, cc, blk, argc, argv)
+    if argc == 0
+      Direct0.call(fn, recv, cc, blk)
+    elsif argc == 1
+      Direct1.call(fn, recv, cc, blk, zr_arg_at(argv, 0))
+    elsif argc == 2
+      Direct2.call(fn, recv, cc, blk, zr_arg_at(argv, 0), zr_arg_at(argv, 1))
+    elsif argc == 3
+      Direct3.call(fn, recv, cc, blk, zr_arg_at(argv, 0), zr_arg_at(argv, 1), zr_arg_at(argv, 2))
+    else
+      Direct4.call(fn, recv, cc, blk, zr_arg_at(argv, 0), zr_arg_at(argv, 1), zr_arg_at(argv, 2), zr_arg_at(argv, 3))
+    end
+  end
+  inline :zr_call_with
 
   # Raises the arity error of a def with a direct entry, under a frame of
   # the def: its meta, its line, its self and its block.
@@ -380,9 +569,9 @@ module Zr::Kern
   end
 
   # Returns what a site can do in place of the call to `e`. For an
-  # accessor, the site does the full body: one ivar read or write at the
-  # cached index, which is all that `zr_attr_reader_fn` and
-  # `zr_attr_writer_fn` do. For some core type checks, the builtin function
+  # accessor, and for a struct's member, the site does the full body: one
+  # read or write at the cached place, which is all that `zr_attr_reader_fn`
+  # and `zr_attr_writer_fn` do. For some core type checks, the builtin function
   # identifies the form. The check is on the builtin, not the name: a
   # class that defines its own `is_a?` finds a different entry, and gets
   # FORM_NONE. `!=` is an identity check only when `klass` also uses
@@ -403,7 +592,7 @@ module Zr::Kern
       if zr_alloc_kind(klass) != ALLOC_STRUCT || Machine.word(MEntry[e].fn) >= zr_shape_len(ClassExt[RClass[klass].ext].obj_flags)
         return FORM_NONE
       end
-      return kind == KIND_STRUCT_AREF ? FORM_STRUCT_READER : FORM_STRUCT_WRITER
+      return kind == KIND_STRUCT_AREF ? FORM_READER : FORM_WRITER
     end
     if kind != KIND_BUILTIN
       return FORM_NONE
@@ -845,7 +1034,7 @@ module Zr::Kern
           if verify && e != zr_fresh_method(klass, mid)
             zr_bug(Machine.bytes("a call cache answered what the chain does not\n"), 46)
           end
-          r = Method.call(CallCache[way].fn, recv, argc, argv, e, blk, CallCache[way].found)
+          r = zr_way_call(way, recv, argc, argv, blk, mode)
           # The site activated the refinements for this send only, so clear
           # them, as zr_dispatch does.
           if using
@@ -857,6 +1046,27 @@ module Zr::Kern
       end
     end
     zr_dispatch(zr_call_cache_slot(cc), recv, mid, argc, argv, mode, blk)
+  end
+
+  # Does a send with the method in the way `way` of the site, as the site
+  # does when its own entry has it.
+  #: (ptr, value, word, ptr, value, word) -> value
+  def zr_way_call(way, recv, argc, argv, blk, mode)
+    if (mode & SEND_COUNTED) == 0
+      return Method.call(CallCache[way].fn, recv, argc, argv, CallCache[way].entry, blk, CallCache[way].found)
+    end
+    form = CallCache[way].form
+    # The key of the class is for the form that the site tests first.
+    if form > FORM_MADE
+      form = mode >> SEND_FIRST
+    end
+    if form == FORM_READER
+      return zr_site_reader(way, recv)
+    end
+    if form == FORM_WRITER
+      return zr_site_writer(way, recv, Machine.value(Machine.load64(argv, 0)))
+    end
+    zr_call_with(Machine.ptr(Machine.load64(Machine.ptr(CallCache[way].place), 0)), recv, way, blk, argc, argv)
   end
 
   # The way of the site `cc` after `way`, or 0 after the last.
@@ -1264,25 +1474,39 @@ module Zr::Kern
     end
   end
 
-  # Reads an accessor's instance variable of `recv` at a site that does it
-  # itself (FORM_READER). The site's entry `cc` has the accessor, but not
-  # the shape of `recv`.
+  # Reads an accessor's instance variable of `recv`, or a struct's member,
+  # at a site that does it itself (FORM_READER). The site's entry `cc` has
+  # the method, but not the shape of `recv`.
   #: (ptr, value) -> value
   def zr_site_reader(cc, recv)
-    zr_site_ivar(cc, recv, Machine.word(MEntry[CallCache[cc].entry].fn))
+    e = CallCache[cc].entry
+    if MEntry[e].kind == KIND_STRUCT_AREF
+      zr_site_member(cc, recv, Machine.word(MEntry[e].fn))
+      return zr_struct_get(recv, Machine.word(MEntry[e].fn))
+    end
+    zr_site_ivar(cc, recv, Machine.word(MEntry[e].fn))
   end
 
-  # The same for an accessor's write (FORM_WRITER).
+  # The same for a write (FORM_WRITER). The site leaves a frozen object to
+  # this too, which raises.
   #: (ptr, value, value) -> value
   def zr_site_writer(cc, recv, v)
-    zr_ivar_set_cached(recv, Machine.word(MEntry[CallCache[cc].entry].fn), v, Machine.ptr(CallCache[cc].place))
+    e = CallCache[cc].entry
+    if MEntry[e].kind == KIND_STRUCT_ASET
+      zr_site_member(cc, recv, Machine.word(MEntry[e].fn))
+      return zr_struct_set(recv, Machine.word(MEntry[e].fn), v)
+    end
+    zr_ivar_set_cached(recv, Machine.word(MEntry[e].fn), v, Machine.ptr(CallCache[cc].place))
   end
 
-  # The same for a struct member's write (FORM_STRUCT_WRITER) that the site
-  # does not do itself: `recv` is frozen.
-  #: (ptr, value, value) -> value
-  def zr_site_member_set(cc, recv, v)
-    zr_struct_set(recv, Machine.word(MEntry[CallCache[cc].entry].fn), v)
+  # Gives the site's entry the place of the member `i` in an object with the
+  # shape of the struct `s`. Each instance of the class has it in its cell
+  # (zr_entry_form).
+  #: (ptr, value, word) -> void
+  def zr_site_member(cc, s, i)
+    ic = Machine.ptr(CallCache[cc].place)
+    IvarCache[ic].shape = Machine.i32(RBasic[s].flags >> SHAPE_ROW_SHIFT)
+    IvarCache[ic].offset = Machine.i32(RObject.size + (i * 8))
   end
 
   # Reads the instance variable `id` of `recv`. The site's entry `cc` gets

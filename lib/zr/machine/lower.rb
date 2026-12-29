@@ -79,6 +79,7 @@ module Zr
       # @rbs @inline: Hash[String, bool?]
       # @rbs @inlined: Array[String]
       # @rbs @any_thread: Array[String]
+      # @rbs @framed: Array[String]
       # @rbs @seen: Hash[String, Integer]
       # @rbs @file: String
 
@@ -117,6 +118,7 @@ module Zr
         @inline = {}
         @inlined = []
         @any_thread = []
+        @framed = []
         @seen = {}
       end
 
@@ -333,6 +335,12 @@ module Zr
       #: (String name) -> bool
       def any_thread?(name) = @any_thread.include?(name)
 
+      # Whether `name` is declared `framed`: it links a call record of its
+      # own (a Frame), which keeps its Values alive. A root frame too would
+      # keep the same Values, at the cost of a store for each.
+      #: (String name) -> bool
+      def framed?(name) = @framed.include?(name)
+
       # Whether a call to `callee` lowers the callee's body in place of a
       # call. The kernel has many defs of one expression (a tag test, the
       # address of a static, a load from it). A call costs a frame, saved
@@ -482,6 +490,7 @@ module Zr
       #   inline :name, collects :name         as `Machine.inline` and `Machine.collects`
       #   slow :name                           a def on a slow path (`SlowPaths`)
       #   any_thread :name                     a def that C may call on any thread (`any_thread?`)
+      #   framed :name                         a def that keeps its Values in its own call record (`framed?`)
       #   #: (types) -> type, then a def       a def (`def_type`); `= Machine.raw` is one the backend delivers
       #: (Array[Prism::node] statements, Hash[Integer, String] annotations) -> void
       def declare(statements, annotations)
@@ -499,9 +508,10 @@ module Zr
           when Prism::CallNode
             # The guards below check the class of each argument.
             args = node.arguments&.arguments || [] #: Array[untyped]
-            if node.receiver.nil? && %i[inline collects slow any_thread].include?(node.name)
+            if node.receiver.nil? && %i[inline collects slow any_thread framed].include?(node.name)
               refuse(node, "`#{node.name}` takes the symbol of a def") unless args.one? && args.first.is_a?(Prism::SymbolNode)
-              { inline: @inlined, collects: @collectors, slow: @slow, any_thread: @any_thread }.fetch(node.name) << args.first.unescaped
+              { inline: @inlined, collects: @collectors, slow: @slow, any_thread: @any_thread, framed: @framed }
+                .fetch(node.name) << args.first.unescaped
             else
               refuse(node, "a statement that is not a declaration or a def")
             end

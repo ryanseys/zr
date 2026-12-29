@@ -52,6 +52,7 @@ module Zr
           nil_p: "FORM_NIL_P", frozen_p: "FORM_FROZEN_P", ary_length: "FORM_ARY_LENGTH", mod_eqq: "FORM_MOD_EQQ",
           eq: "FORM_EQ", ne: "FORM_NE", eqq: "FORM_EQQ"
         }.freeze #: Hash[Symbol, String]
+        # The forms that read or write one value of the receiver.
         ACCESSOR_FORMS = %i[reader writer].freeze #: Array[Symbol]
         # The zero-argument checks that a site handles by name. `nil?` and
         # `frozen?` cannot be attribute names, so the site does not test for
@@ -127,6 +128,13 @@ module Zr
         # The flag bit of any send from the core library's stand-ins for C
         # (SEND_INTERNAL).
         SEND_INTERNAL = 64
+        # The flag bits of a site: with a fixed number of arguments, which it
+        # gives in registers (SEND_COUNTED), and with an accessor's body
+        # (SEND_PLACE). From bit SEND_FIRST on, the mode has the number of
+        # the form that the site tests first, or 0 for the call.
+        SEND_COUNTED = 128
+        SEND_PLACE = 256
+        SEND_FIRST = 9
         # The names that numeric code sends to a Float. Their sites find a
         # flonum's class inline. All other sites let the kernel read a
         # flonum's class, to keep the code small.
@@ -604,16 +612,6 @@ module Zr
           @f.fetch("i64", @rec, value_offset(slot))
         end
 
-        #: (String ary) -> String
-        def array_ptr(ary)
-          @f.fetch("i64", ary, off(@l.layout("RArray"), "ptr"), region: :heap)
-        end
-
-        #: (String ary) -> String
-        def array_len(ary)
-          @f.fetch("i64", ary, off(@l.layout("RArray"), "len"), region: :heap)
-        end
-
         # A call's keywords as arguments. `k: v` pairs with plain Symbol
         # keys go as trailing values, with a static table of the keys that
         # the task gets just before the send. All other keywords go as one
@@ -710,15 +708,15 @@ module Zr
           argc = keyword_argc(node, argc, argv)
           activate(node)
           if node.opt && !owner_using?(node) && !traced?
-            checked(opt_send(node, recv, argc, argv))
+            opt_send(node, recv, argc, argv)
           elsif Hir::Escape::BLOCK_CALLS.include?(node.name) && node.block.nil? && !owner_using?(node) && raw_block_recv?(node.recv)
             checked(kernel("zr_opt_block_call", recv, sym_word(node.name), argc, argv, imm(send_mode(node))))
           elsif math_call?(node)
-            checked(math_send(node, recv, argc, argv))
+            math_send(node, recv, argc, argv)
           elsif node.name == :new && !@l.plain_new?
             checked(new_send(node, recv, argc, argv, @qnil))
           else
-            checked(cached_send(node, recv, argc, argv, @qnil))
+            cached_send(node, recv, argc, argv, @qnil)
           end
         end
 
@@ -740,9 +738,8 @@ module Zr
           fast = @f.label
           heap = @f.label
           slow = @f.cold(@f.label)
-          merge, (result,) = @f.block(["i64"]) #: [String, [String]]
-          pointer = @f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil))
-          @f.brif(pointer, heap, slow)
+          done, (result,) = @f.block(["i64"]) #: [String, [String]]
+          @f.brif(cellp(recv), heap, slow)
           switch(heap)
           klass = class_word(recv)
           @f.brif(@f.band(@f.icmp("eq", klass, global("G_MATH_META")), gates_clear("GATE_MATH")), fast, slow)
@@ -750,13 +747,10 @@ module Zr
           x = @f.fetch("i64", argv)
           which = MATH_CALLS.fetch(node.name)
           r = which.zero? ? kernel("zr_math_sqrt_fast", x) : kernel("zr_math_call_fast", imm((which * 2) + 1), x)
-          done = @f.label
-          @f.brif(@f.icmp("eq", r, @qnil), slow, done)
-          switch(done)
-          @f.jump(merge, [r])
+          answered(r, done, slow)
           switch(slow)
-          @f.jump(merge, [cached_send(node, recv, argc, argv, @qnil)])
-          switch(merge)
+          @f.jump(done, [cached_send(node, recv, argc, argv, @qnil)])
+          switch(done)
           result
         end
 
@@ -767,10 +761,11 @@ module Zr
           recv.is_a?(Hir::Local) && scope_at(recv.depth).raw_block == recv.name
         end
 
-        # `recv[i]`, `recv[i] = v` and `recv << v`. A receiver of a core
-        # class with a fast path goes to the kernel's entry, which tests the
-        # method's gate and calls it. All other receivers use the site's
-        # cell.
+        # The calls of OPT_ENTRIES, such as `recv[i]` and `recv << v`. The
+        # site does most of them itself for one core class (`element`). A
+        # receiver of a core class with a fast path goes to the kernel's
+        # entry, which tests the method's gate and calls it. All other
+        # receivers use the site's cell.
         #: (Hir::Send node, String recv, String argc, String argv) -> String
         def opt_send(node, recv, argc, argv)
           entry, classes = OPT_ENTRIES.fetch(node.name)
@@ -778,19 +773,19 @@ module Zr
           heap = @f.label
           core = @f.label
           other = @f.aside(@f.label)
-          merge, (result,) = @f.block(["i64"]) #: [String, [String]]
+          done, (result,) = @f.block(["i64"]) #: [String, [String]]
           pointer = @f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil))
           @f.brif(pointer, heap, other)
           switch(heap)
           klass = class_word(recv)
           if owner
             here = @f.label
-            rest = @f.aside(@f.label)
-            @f.aside(core)
+            rest = @f.label
+            # A `<<` is for a String as often as for an Array.
+            [rest, core].each { |way| @f.aside(way) } unless node.name == :<<
             @f.brif(@f.icmp("eq", klass, global(owner)), here, rest)
             switch(here)
-            site = CallSite.new(node: node, recv: recv, argv: argv, merge: merge)
-            owner == "G_ARRAY" ? array_element(site, core) : string_byte(node, recv, argv, merge, core)
+            element(CallSite.new(node: node, recv: recv, argv: argv, done: done), core)
             switch(rest)
             classes -= [owner]
           end
@@ -800,145 +795,164 @@ module Zr
             @f.brif(classes.map { |g| @f.icmp("eq", klass, global(g)) }.reduce { |a, b| @f.bor(a, b) }, core, other)
           end
           switch(core)
-          @f.jump(merge, [kernel(entry, recv, sym_word(node.name), argc, argv, imm(send_mode(node)))])
+          @f.jump(done, [checked(kernel(entry, recv, sym_word(node.name), argc, argv, imm(send_mode(node))))])
           switch(other)
-          @f.jump(merge, [cached_send(node, recv, argc, argv, @qnil)])
-          switch(merge)
+          @f.jump(done, [cached_send(node, recv, argc, argv, @qnil)])
+          switch(done)
           result
-        end
-
-        # The core class whose elements the site reads or writes inline, or
-        # nil: an Array's by `[]` and `[]=`, a String's bytes by `getbyte`
-        # and `setbyte`.
-        #: (Hir::Send node) -> String?
-        def in_place_class(node)
-          if array_element?(node) then "G_ARRAY"
-          elsif %i[getbyte setbyte].include?(node.name) then "G_STRING"
-          end
-        end
-
-        # `recv[i]` and `recv[i] = v` with one plain index: for an Array
-        # receiver, read or write the element inline.
-        #: (Hir::Send node) -> bool
-        def array_element?(node)
-          return false unless %i[[] []=].include?(node.name)
-
-          plain = node.kwargs.nil? && node.block.nil? && node.args.none?(Hir::Splat)
-          plain && node.args.size == (node.name == :[] ? 1 : 2)
-        end
-
-        # The element of an Array `recv` at a fixnum index in range, while
-        # Array's `[]` or `[]=` is not redefined (the gate) and, for a
-        # write, the Array is not frozen. The value goes to `merge`. A
-        # negative index, one past the end, and all other cases go to
-        # `slow`, the kernel's entry.
-        #: (CallSite site, String slow) -> void
-        def array_element(site, slow)
-          fast = @f.label
-          index = @f.fetch("i64", site.argv)
-          i = @f.sshr(index, imm(1))
-          ok = @f.band(@f.icmp("ne", @f.band(index, imm(1)), imm(0)), @f.icmp("ult", i, array_len(site.recv)))
-          ok = @f.band(ok, gate_clear(site.node.name == :[] ? "GATE_AREF" : "GATE_ASET"))
-          if site.node.name == :[]=
-            ok = @f.band(ok, @f.icmp("eq", @f.band(header(site.recv), imm(@l.const("FL_FREEZE"))), imm(0)))
-          end
-          @f.brif(ok, fast, slow)
-          switch(fast)
-          at = @f.iadd(array_ptr(site.recv), @f.ishl(i, imm(3)))
-          if site.node.name == :[]
-            @f.jump(site.merge, [@f.fetch("i64", at, region: :malloc)])
-          else
-            value = @f.fetch("i64", site.argv, 8)
-            @f.store(value, at, region: :malloc)
-            cell_barrier(site.recv, value)
-            @f.jump(site.merge, [value])
-          end
-        end
-
-        # `s.getbyte(i)` and `s.setbyte(i, b)` on a String at a fixnum
-        # index in range, with a fixnum byte, while String's method is not
-        # redefined (the gate). Reads or writes the byte inline, as
-        # zr_str_byte_at and zr_str_setbyte do. A write also needs a String
-        # that is not frozen or chilled, and clears the cached scan data of
-        # its bytes (zr_str_modified). A negative index, one past the end,
-        # and all other cases go to `slow`, the kernel's entry, which raises
-        # or returns nil as the method does. Without this, `bm_ruby_xor`
-        # spends three fifths of its time in the entries.
-        #: (Hir::Send node, String recv, String argv, String merge, String slow) -> void
-        def string_byte(node, recv, argv, merge, slow)
-          string = @l.layout("RString")
-          fast = @f.label
-          index = @f.fetch("i64", argv)
-          i = @f.sshr(index, imm(1))
-          ok = @f.band(@f.icmp("ne", @f.band(index, imm(1)), imm(0)), @f.icmp("ult", i, @f.fetch("i64", recv, off(string, "len"), region: :heap)))
-          if node.name == :getbyte
-            @f.brif(@f.band(ok, gate_clear("GATE_GETBYTE")), fast, slow)
-            switch(fast)
-            byte = @f.uextend("i64", @f.fetch("i8", @f.iadd(@f.fetch("i64", recv, off(string, "ptr"), region: :heap), i), region: :malloc))
-            @f.jump(merge, [@f.bor(@f.ishl(byte, imm(1)), imm(1))])
-          else
-            byte = @f.fetch("i64", argv, 8)
-            flags = header(recv)
-            sealed = @l.const("FL_FREEZE") | @l.const("FL_CHILLED")
-            ok = @f.band(ok, @f.icmp("ne", @f.band(byte, imm(1)), imm(0)))
-            ok = @f.band(ok, @f.icmp("eq", @f.band(flags, imm(sealed)), imm(0)))
-            @f.brif(@f.band(ok, gate_clear("GATE_SETBYTE")), fast, slow)
-            switch(fast)
-            at = @f.iadd(@f.fetch("i64", recv, off(string, "ptr"), region: :heap), i)
-            @f.store(@f.ireduce("i8", @f.sshr(byte, imm(1))), at, region: :malloc)
-            @f.store(@f.band(flags, imm(@l.const("FL_SCANS_CLEAR"))), recv, off(@l.layout("RBasic"), "flags"), region: :heap)
-            @f.jump(merge, [byte])
-          end
         end
 
         # A send through the site's own cell (lib/zr/runtime/kernel/cache.rb). The
         # cell keeps the method of the first receiver class at this site.
         # The site tests the cell inline: a fixnum's class is Integer, a
         # flonum's is Float, and a heap object's class is in its header.
-        # If that class is the cell's, the site calls the cell's function
-        # with the method signature. All other cases (a different special
-        # constant, an empty cell) go to the kernel's send, which tests the
-        # site's other cells and fills one. A site under `using` tests its
-        # cell in the same way (the cell has the result of the lookup with
-        # its refinements, and the task has the refinements for the
-        # callee). A site in a `refine` block always calls the kernel.
-        #: (Hir::Send node, String recv, String argc, String argv, String blk, ?mode: Integer, ?cc: String) -> String
-        def cached_send(node, recv, argc, argv, blk, mode: send_mode(node), cc: site_cache(node, "ic", "CallCache"))
-          slow = -> { kernel("zr_send_cached", cc, recv, sym_word(node.name), argc, argv, blk, imm(mode)) }
-          return slow.call if owner_using?(node)
-
-          cell = @l.layout("CallCache")
+        # If that class is the cell's, the site runs the form that the cell
+        # has (`cell_ways`) or calls its function (`call_entry`). All other
+        # cases (a different special constant, an empty cell) go to the
+        # kernel's send, which tests the site's other cells and fills one.
+        # A site under `using` tests its cell in the same way (the cell has
+        # the result of the lookup with its refinements, and the task has
+        # the refinements for the callee). A site in a `refine` block always
+        # calls the kernel.
+        #
+        # The result is checked: an unwind goes to the landing block, and
+        # only the calls have a test for it. With `raw`, the caller does
+        # that, and gets the result as the call gave it.
+        # @rbs node: Hir::Send
+        # @rbs recv: String
+        # @rbs argc: String
+        # @rbs argv: String
+        # @rbs blk: String
+        # @rbs mode: Integer
+        # @rbs cc: String
+        # @rbs raw: bool
+        # @rbs return: String
+        def cached_send(node, recv, argc, argv, blk, mode: send_mode(node), cc: site_cache(node, "ic", "CallCache"), raw: false)
           forms = site_forms(node)
-          # The labels are made in this order, before any code, so that a
-          # build numbers them as it always has.
-          fixnum = @f.label
-          other = @f.label
-          heap = @f.label
-          have, (klass,) = @f.block(["i64"]) #: [String, [String]]
-          reach = ->(k) { @f.jump(have, [k]) }
-          direct = @f.label
+          first = first_form(node, forms)
+          slow = -> { kernel("zr_send_cached", cc, recv, sym_word(node.name), argc, argv, blk, imm(mode | site_mode(node, forms, first))) }
+          return raw ? slow.call : checked(slow.call) if owner_using?(node)
+
+          hit = @f.label
           miss = @f.cold(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
+          done, (value,) = raw ? [merge, [result]] : @f.block(["i64"]) #: [String, [String]]
           nil_p = node.name == :nil? && node.args.empty? && node.block.nil? && node.kwargs.nil? && !traced?
-          nil_before_class(recv, merge) if nil_p
-          receiver_class(node, recv, reach, fixnum, other, heap)
-          switch(have)
-          nil_after_class(klass, merge) if nil_p
-          question_gate(node, klass, argv, merge)
-          @f.brif(cell_hit(cc, klass), direct, miss)
-          switch(direct)
-          entry = @f.fetch("i64", cc, off(cell, "entry"))
-          site = CallSite.new(node: node, cc: cc, recv: recv, entry: entry, argv: argv, merge: merge)
-          form_hits(forms, site, klass) unless forms.empty?
-          found = @f.fetch("i64", cc, off(cell, "found"))
-          direct_entry(site, blk, found) if direct_site?(node)
-          fn = @f.fetch("i64", cc, off(cell, "fn"))
-          args = [recv, argc, argv, entry, blk, found]
-          @f.jump(merge, [@f.call_indirect_val(@f.sig(ABI.fetch(:def), "i64"), fn, args)])
+          nil_before_class(recv, done) if nil_p
+          klass = receiver_class(node, recv)
+          nil_after_class(klass, done) if nil_p
+          question_gate(node, klass, argv, done)
+          site = CallSite.new(node: node, cc: cc, recv: recv, argv: argv, merge: merge, done: done)
+          cell_ways(site, klass, forms, first, hit, miss)
+          switch(hit)
+          @f.jump(merge, [call_entry(site, argc, blk)])
           switch(miss)
           @f.jump(merge, [slow.call])
           switch(merge)
-          result
+          return result if raw
+
+          @f.jump(done, [checked(result)])
+          switch(done)
+          value
+        end
+
+        # The bits of the mode that tell the kernel what the site does
+        # itself, so that it fills the site's cells for that.
+        #: (Hir::Send node, Array[Symbol] forms, Symbol? first) -> Integer
+        def site_mode(node, forms, first)
+          mode = 0
+          mode |= SEND_COUNTED if direct_site?(node)
+          mode |= SEND_PLACE if forms.intersect?(ACCESSOR_FORMS)
+          mode |= @l.const(FORMS.fetch(first)) << SEND_FIRST if first
+          mode
+        end
+
+        # The way from the receiver's class `klass` to what the site's cell
+        # has for it: one of the site's forms, which runs in place, or the
+        # call, at `hit`. A class that the cell does not have goes to `miss`.
+        #
+        # A site with forms tests the common one first (`first_form`, or
+        # else the call). A cell with that form has the class in place of the
+        # form's number, so the one compare is also the test of the class.
+        #: (CallSite site, String klass, Array[Symbol] forms, Symbol? first, String hit, String miss) -> void
+        def cell_ways(site, klass, forms, first, hit, miss)
+          return @f.brif(cell_hit(site.cc, klass), hit, miss) if forms.empty?
+
+          here = first ? @f.label : hit
+          rest = first ? @f.aside(@f.label) : @f.label
+          other = @f.label
+          form = cell_word(site.cc, "form")
+          @f.brif(@f.icmp("eq", klass, form), here, rest)
+          switch(rest)
+          @f.brif(cell_hit(site.cc, klass), other, miss)
+          switch(other)
+          (forms - [first]).each do |name|
+            inside = @f.label
+            onward = @f.label
+            @f.brif(@f.icmp("eq", form, imm(@l.const(FORMS.fetch(name)))), inside, onward)
+            switch(inside)
+            in_place(name, site, klass, hit)
+            switch(onward)
+          end
+          @f.jump(hit)
+          return unless first
+
+          switch(here)
+          in_place(first, site, klass, hit)
+        end
+
+        # A word of the call cell `cc`.
+        #: (String cc, String field) -> String
+        def cell_word(cc, field) = @f.fetch("i64", cc, off(@l.layout("CallCache"), field), region: :sites)
+
+        # The call of the method that the site's cell has. A site with a
+        # fixed number of arguments, four at most, gives them in registers
+        # to the function that the cell has for that number (`place`,
+        # `zr_entry_call`): there is no count and no keyword word for the
+        # callee to check, and it finds the entry and the node in the cell.
+        # Any other site gives an address and a count to the method's
+        # generic function.
+        #: (CallSite site, String argc, String blk) -> String
+        def call_entry(site, argc, blk)
+          unless direct_site?(site.node)
+            args = [site.recv, argc, site.argv, cell_word(site.cc, "entry"), blk, cell_word(site.cc, "found")]
+            return @f.call_indirect_val(@f.sig(ABI.fetch(:def), "i64"), cell_word(site.cc, "fn"), args)
+          end
+
+          fn = cell_word(site.cc, "place")
+          given = site.node.args.each_index.map { |i| @f.fetch("i64", site.argv, 8 * i) }
+          run_copy(site, fn, given)
+          free_staged(site)
+          @f.call_indirect_val(@f.sig(ABI.fetch(Function.direct_abi(given.size)), "i64"), fn, [site.recv, site.cc, blk, *given])
+        end
+
+        # An inline copy of the unit's def with the site's name (`Inline`),
+        # if the cell's function `fn` is that def. The copy leaves an
+        # uncommon value to the call, which comes next.
+        #: (CallSite site, String fn, Array[String] given) -> void
+        def run_copy(site, fn, given)
+          d = inline_candidate(site.node)
+          return unless d
+
+          copy = @f.label
+          plain = @f.label
+          # A whole body needs the call for uncommon values only. A copy
+          # that only starts the body leaves the rest to the call.
+          @f.aside(plain) if Inline.pure?(d.body, [given.size + 1])
+          @f.brif(@f.icmp("eq", fn, @f.func_addr(@f.callee(@l.def_name(d), ABI.fetch(Function.direct_abi(given.size)), "i64"))), copy, plain)
+          switch(copy)
+          @f.jump(site.done, [inline_body(d, site.recv, given, plain)])
+          switch(plain)
+        end
+
+        # The slots of the site's receiver and arguments are free before a
+        # call that gives them in registers: the callee keeps them alive. A
+        # write keeps its value, which is the value of the site too.
+        #: (CallSite site) -> void
+        def free_staged(site)
+          kept = site.node.write ? 1 : 0
+          slots = @f.iadd(site.argv, imm(-8))
+          (0..(site.node.args.size - kept)).each { |i| @f.store(@qnil, slots, 8 * i, mark: IR::Inst::CLEAR) }
         end
 
         # `x.nil?` while no class has defined the name (GATE_NIL_P): true
@@ -965,19 +979,21 @@ module Zr
           switch(cell_path)
         end
 
-        # Reaches the join with the receiver's class. The compiler knows the
-        # class of a literal symbol, nil, true or false receiver. For
-        # example, a `case` branch on a symbol sends `:sym === x` to the
-        # literal.
-        #: (Hir::Send node, String recv, ^(String) -> void reach, String fixnum, String other, String heap) -> void
-        def receiver_class(node, recv, reach, fixnum, other, heap)
+        # The receiver's class. The compiler knows the class of a literal
+        # symbol, nil, true or false receiver. For example, a `case` branch
+        # on a symbol sends `:sym === x` to the literal.
+        #: (Hir::Send node, String recv) -> String
+        def receiver_class(node, recv)
           known = literal_class(node.recv)
-          return reach.call(global(known)) if known
+          return global(known) if known
 
+          have, (klass,) = @f.block(["i64"]) #: [String, [String]]
           if INTEGER_NAMES.include?(node.name) || @l.hints.numeric?(node.name)
+            fixnum = @f.label
+            other = @f.label
             @f.brif(@f.icmp("ne", @f.band(recv, imm(1)), imm(0)), fixnum, other)
             switch(fixnum)
-            reach.call(global("G_INTEGER"))
+            @f.jump(have, [global("G_INTEGER")])
             switch(other)
           end
           if FLONUM_NAMES.include?(node.name)
@@ -985,14 +1001,14 @@ module Zr
             rest = @f.label
             @f.brif(@f.icmp("eq", @f.band(recv, imm(3)), imm(2)), flonum, rest)
             switch(flonum)
-            reach.call(global("G_FLOAT"))
+            @f.jump(have, [global("G_FLOAT")])
             switch(rest)
           end
+          heap = @f.label
           special = @f.cold(@f.label)
-          pointer = @f.band(@f.icmp("eq", @f.band(recv, imm(7)), imm(0)), @f.icmp("ugt", recv, @qnil))
-          @f.brif(pointer, heap, special)
+          @f.brif(cellp(recv), heap, special)
           switch(heap)
-          reach.call(class_word(recv))
+          @f.jump(have, [class_word(recv)])
           # nil, true, false, a symbol and a flonum each have a class, as a
           # fixnum does. A site that sends to one (`x.nil?` on nil, a
           # symbol's `to_proc`, `respond_to?` on a flag) hits its cell as
@@ -1000,7 +1016,9 @@ module Zr
           # slow path. Inline tests at every site would add a tenth to the
           # runtime's code.
           switch(special)
-          reach.call(kernel("zr_class_of", recv))
+          @f.jump(have, [kernel("zr_class_of", recv)])
+          switch(have)
+          klass
         end
 
         # `recv.is_a?(K)` uses only the receiver's class while no class
@@ -1023,100 +1041,6 @@ module Zr
           switch(cell_path)
         end
 
-        # A hit whose cell holds one of the site's forms (an accessor, a
-        # struct member, ...) runs the form in place.
-        #: (Array[Symbol] forms, CallSite site, String klass) -> void
-        def form_hits(forms, site, klass)
-          call = @f.label
-          held = @f.fetch("i64", site.cc, off(@l.layout("CallCache"), "form"))
-          forms.each_with_index do |form, i|
-            onward = i == forms.size - 1 ? call : @f.label
-            @f.aside(onward) if likely_form?(form, site.node.name)
-            wanted = @f.icmp("eq", held, imm(@l.const(FORMS.fetch(form))))
-            if ACCESSOR_FORMS.include?(form)
-              accessor_hits(form, site, wanted, held, onward)
-            else
-              here = @f.label
-              @f.brif(wanted, here, onward)
-              switch(here)
-              in_place(form, site, klass, call)
-            end
-            switch(onward)
-          end
-        end
-
-        # Whether a site finds `form` most of the time. The names of the
-        # unit tell it of an accessor.
-        #: (Symbol form, Symbol name) -> bool
-        def likely_form?(form, name)
-          case form
-          when :reader, :writer then @l.hints.callee(name) == :accessor
-          when :nil_p, :frozen_p, :ary_length then true
-          else false
-          end
-        end
-
-        # An accessor's two forms, each with its own body at the site: an
-        # attr_reader's or attr_writer's first, then a struct member's. Only
-        # a class whose instances are cells has one.
-        #: (Symbol form, CallSite site, String wanted, String held, String onward) -> void
-        def accessor_hits(form, site, wanted, held, onward)
-          plain = @f.label
-          member = @f.label
-          struct = @f.label
-          @f.brif(wanted, plain, member)
-          switch(plain)
-          accessor_in_place(form, site)
-          switch(member)
-          @f.brif(struct_member?(form, held), struct, onward)
-          switch(struct)
-          member_in_place(form, site)
-        end
-
-        # The def's direct entry, if the cell has one for this site's
-        # count. The staged arguments go in registers, with no count and
-        # no keyword word for the def to check.
-        #: (CallSite site, String blk, String found) -> void
-        def direct_entry(site, blk, found)
-          cell = @l.layout("CallCache")
-          fast = @f.label
-          generic = @f.label
-          held = @f.fetch("i64", site.cc, off(cell, "form"))
-          @f.brif(@f.icmp("eq", held, imm(@l.const("FORM_DIRECT"))), fast, generic)
-          switch(fast)
-          direct = @f.fetch("i64", site.cc, off(cell, "place"))
-          n = site.node.args.size
-          given = Array.new(n) { |i| @f.fetch("i64", site.argv, 8 * i) }
-          # The unit's def with this name, if the direct entry is its body:
-          # an inline copy of the body, which bails to the call (`Inline`).
-          if (d = inline_candidate(site.node))
-            copy = @f.label
-            plain = @f.label
-            # A whole body needs the call for uncommon values only. A copy
-            # that only starts the body leaves the rest to the call.
-            @f.aside(plain) if Inline.pure?(d.body, [n + 1])
-            @f.brif(@f.icmp("eq", direct, @f.func_addr(@f.callee(@l.def_name(d), ABI.fetch(Function.direct_abi(n)), "i64"))), copy, plain)
-            switch(copy)
-            @f.jump(site.merge, [inline_body(d, site.recv, given, plain)])
-            switch(plain)
-          end
-          free_staged(site)
-          sig = @f.sig(ABI.fetch(Function.direct_abi(n)), "i64")
-          @f.jump(site.merge, [@f.call_indirect_val(sig, direct, [site.recv, site.entry, blk, found, *given])])
-          switch(generic)
-        end
-
-        # The slots of the site's receiver and arguments are free before a
-        # call of a direct entry: the def gets the values in registers, and
-        # its own record keeps them alive. A write keeps its value, which
-        # is the value of the site too.
-        #: (CallSite site) -> void
-        def free_staged(site)
-          kept = site.node.write ? 1 : 0
-          slots = @f.iadd(site.argv, imm(-8))
-          (0..(site.node.args.size - kept)).each { |i| @f.store(@qnil, slots, 8 * i, mark: IR::Inst::CLEAR) }
-        end
-
         # The send with a block: a descriptor for a block literal (the
         # site catches its own `break` on return), or the `&value`.
         #: (Hir::Send node, String recv, String argv, String argc) -> String
@@ -1132,7 +1056,9 @@ module Zr
             # A program's `new(&blk)` is a send of Class#new with a frame,
             # also for `&nil`, as ruby compiles any block argument. The
             # core's `new` has no frame, as in C.
-            return checked(node.name == :new && @l.internal? ? new_send(node, recv, argc, argv, proc) : cached_send(node, recv, argc, argv, proc))
+            return checked(new_send(node, recv, argc, argv, proc)) if node.name == :new && @l.internal?
+
+            return cached_send(node, recv, argc, argv, proc)
           end
 
           # Not a `&value`, so a block literal.
@@ -1144,7 +1070,7 @@ module Zr
           # ruby's opt_new takes no block: a traced program sends `new` with
           # one, so a :c_call sees Class#new.
           inline_new = node.name == :new && !traced? && !@l.plain_new?
-          catching_break(site) { inline_new ? new_send(node, recv, argc, argv, block) : cached_send(node, recv, argc, argv, block) }
+          catching_break(site) { inline_new ? new_send(node, recv, argc, argv, block) : cached_send(node, recv, argc, argv, block, raw: true) }
         end
 
         # `recv.new(...)`, with its block if it has one: the kernel's
@@ -1165,7 +1091,6 @@ module Zr
           slow = -> { kernel("zr_new_cached", cc, recv, argc, argv, blk, imm(send_mode(node))) }
           return slow.call unless new_in_place?(node)
 
-          cell = @l.layout("CallCache")
           heap = @f.label
           same = @f.label
           hit = @f.label
@@ -1178,19 +1103,18 @@ module Zr
           switch(heap)
           @f.brif(cell_hit(cc, class_word(recv)), same, miss)
           switch(same)
-          form = @f.fetch("i64", cc, off(cell, "form"))
+          form = cell_word(cc, "form")
           @f.brif(@f.icmp("eq", form, imm(@l.const("FORM_NEW"))), hit, other)
           switch(hit)
           made = staged([checked(kernel("zr_class_new_object", recv))], evaluate: ->(value) { value }) do |slot|
-            checked(cached_send(initializer(node), @f.fetch("i64", slot), argc, argv, @qnil,
-                                cc: site_cache(node, "init", "CallCache")))
+            cached_send(initializer(node), @f.fetch("i64", slot), argc, argv, @qnil, cc: site_cache(node, "init", "CallCache"))
             @f.fetch("i64", slot)
           end
           @f.jump(merge, [made])
           switch(other)
           @f.brif(@f.icmp("eq", form, imm(@l.const("FORM_MADE"))), whole, miss)
           switch(whole)
-          maker = @f.fetch("i64", cc, off(cell, "place"))
+          maker = cell_word(cc, "place")
           # A maker raises nothing. False means that it left the call to
           # Class#new.
           v = @f.call_indirect_val(@f.sig(%w[i64 i64 i64], "i64"), maker, [recv, argc, argv])

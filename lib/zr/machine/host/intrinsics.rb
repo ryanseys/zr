@@ -52,6 +52,8 @@ module Zr
         def global(name, size = 8) = static(:"global #{name}", size)
         #: (Integer size) -> Integer
         def slot(size) = @host.slot(size)
+        #: (Integer count) -> Integer
+        def roots(count) = @host.slot(8 * count)
         #: (Symbol name) -> Integer
         def addr(name) = @addrs[name] ||= @host.addr(name.to_s)
 

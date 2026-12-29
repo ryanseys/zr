@@ -402,32 +402,35 @@ module Zr
         end
 
         # A reader through the def's own cell. If the receiver is an object
-        # whose class the cell has, with the form of a reader or of a struct
-        # member's reader, read the ivar or the member inline. All other
-        # cases bail.
+        # whose class the cell has, with the form of a reader, read the ivar
+        # or the struct's member inline. All other cases bail.
         #: (Hir::Send node, String recv, String merge) -> void
         def spec_reader(node, recv, merge)
-          cc = site_cache(node, "ic", "CallCache")
-          cell = @l.layout("CallCache")
           heap = @f.label
-          hit = @f.label
-          formed = @f.label
           @f.brif(cellp(recv), heap, inline_site.bail)
           switch(heap)
-          klass = class_word(recv)
-          @f.brif(cell_hit(cc, klass), hit, inline_site.bail)
-          switch(hit)
-          held = @f.fetch("i64", cc, off(cell, "form"))
-          member = @f.label
-          struct = @f.label
-          site = CallSite.new(node: node, cc: cc, recv: recv, entry: @f.fetch("i64", cc, off(cell, "entry")), argv: nil, merge: merge)
-          @f.brif(@f.icmp("eq", held, imm(@l.const("FORM_READER"))), formed, member)
-          switch(formed)
-          accessor_in_place(:reader, site, inline_site.bail)
-          switch(member)
-          @f.brif(struct_member?(:reader, held), struct, inline_site.bail)
-          switch(struct)
-          member_in_place(:reader, site)
+          cc = formed(node, class_word(recv), :reader)
+          accessor_in_place(:reader, CallSite.new(node: node, cc: cc, recv: recv, done: merge), inline_site.bail)
+        end
+
+        # Goes on only if the def's own cell for `node` has the method of
+        # the class `klass`, with the form `form` (`Sends#cell_ways`), and
+        # returns the cell. All other cases bail.
+        #: (Hir::Send node, String klass, Symbol form) -> String
+        def formed(node, klass, form)
+          cc = site_cache(node, "ic", "CallCache")
+          here = @f.label
+          held = cell_word(cc, "form")
+          if first_form(node, site_forms(node)) == form
+            @f.brif(@f.icmp("eq", klass, held), here, inline_site.bail)
+          else
+            hit = @f.label
+            @f.brif(cell_hit(cc, klass), hit, inline_site.bail)
+            switch(hit)
+            @f.brif(@f.icmp("eq", held, imm(@l.const(Sends::FORMS.fetch(form)))), here, inline_site.bail)
+          end
+          switch(here)
+          cc
         end
 
         # An operator on two fixnums under its gate. `==` and `!=` by
@@ -461,40 +464,28 @@ module Zr
         # Module#=== and the receiver is a ranked class.
         #: (Hir::Send node, String recv, String arg, String merge) -> void
         def spec_mod_eqq(node, recv, arg, merge)
-          cc = site_cache(node, "ic", "CallCache")
-          cell = @l.layout("CallCache")
           heap = @f.label
-          hit = @f.label
-          formed = @f.label
+          ranked = @f.label
           @f.brif(cellp(recv), heap, inline_site.bail)
           switch(heap)
-          @f.brif(cell_hit(cc, class_word(recv)), hit, inline_site.bail)
-          switch(hit)
-          held = @f.icmp("eq", @f.fetch("i64", cc, off(cell, "form")), imm(@l.const("FORM_MOD_EQQ")))
-          @f.brif(@f.band(held, ranked?(recv)), formed, inline_site.bail)
-          switch(formed)
+          formed(node, class_word(recv), :mod_eqq)
+          @f.brif(ranked?(recv), ranked, inline_site.bail)
+          switch(ranked)
           is_a_in_place(class_of(arg), recv, merge, inline_site.bail)
         end
 
         #: (Hir::Send node, String recv, String arg, String merge) -> void
         def spec_identity(node, recv, arg, merge)
-          cc = site_cache(node, "ic", "CallCache")
-          cell = @l.layout("CallCache")
-          hit = @f.label
-          formed = @f.label
-          @f.brif(cell_hit(cc, class_of(recv)), hit, inline_site.bail)
-          switch(hit)
-          form = node.name == :== ? "FORM_EQ" : "FORM_NE"
-          @f.brif(@f.icmp("eq", @f.fetch("i64", cc, off(cell, "form")), imm(@l.const(form))), formed, inline_site.bail)
-          switch(formed)
-          @f.jump(merge, [ruby_bool(@f.icmp(node.name == :== ? "eq" : "ne", recv, arg))])
+          equal = node.name == :==
+          formed(node, class_of(recv), equal ? :eq : :ne)
+          @f.jump(merge, [ruby_bool(@f.icmp(equal ? "eq" : "ne", recv, arg))])
         end
 
         # Whether the cell `cc` has the method for `klass`. The kernel
         # empties the cell when that method can be another one.
         #: (String cc, String klass) -> String
         def cell_hit(cc, klass)
-          @f.icmp("eq", klass, @f.fetch("i64", cc, off(@l.layout("CallCache"), "klass")))
+          @f.icmp("eq", klass, cell_word(cc, "klass"))
         end
 
         # Whether `v` is a cell: a pointer past the special constants.

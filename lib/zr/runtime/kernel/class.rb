@@ -95,7 +95,7 @@ module Zr::Kern
   # required positional parameters (Zr::Lower::Function). It is the same
   # body, but takes its arguments in registers with no count to check. A
   # call site that gives exactly that many arguments calls it through its
-  # cache entry (CallCache.direct). The `fn` of such a def is
+  # cache entry (CallCache.place). The `fn` of such a def is
   # `zr_direct_fn`, which takes the generic arguments and checks what the
   # site proved.
   class MEntry < Layout
@@ -141,9 +141,8 @@ module Zr::Kern
   # A compiled method takes `(recv, argc, argv, entry, blk, found)`: its
   # own entry, whose name and cref its frame records, and the ancestor list
   # node where the lookup found it. A builtin takes
-  # `(recv, argc, argv, cref, blk)`. A direct entry takes
-  # `(recv, entry, blk, found, ...)` plus up to four arguments in
-  # registers, with one signature for each count.
+  # `(recv, argc, argv, cref, blk)`. A direct entry takes its arguments in
+  # registers (Direct0 to Direct4).
   module Method
     #: (ptr, value, word, ptr, ptr, value, value) -> value
     def self.call(fn, v1, n, p1, p2, v2, v3) = Machine.indirect
@@ -154,29 +153,33 @@ module Zr::Kern
     def self.call(fn, v1, n, p, v2, v3) = Machine.indirect
   end
 
+  # A function that takes its arguments in registers, one signature for
+  # each count (`Zr::Lower::Function::DIRECT_ARGS`): the receiver, the
+  # cache entry that has the method (CallCache; its `entry` and `found`
+  # are the method's), the block, then the arguments.
   module Direct0
+    #: (ptr, value, ptr, value) -> value
+    def self.call(fn, v1, p, v2) = Machine.indirect
+  end
+
+  module Direct1
     #: (ptr, value, ptr, value, value) -> value
     def self.call(fn, v1, p, v2, v3) = Machine.indirect
   end
 
-  module Direct1
+  module Direct2
     #: (ptr, value, ptr, value, value, value) -> value
     def self.call(fn, v1, p, v2, v3, v4) = Machine.indirect
   end
 
-  module Direct2
+  module Direct3
     #: (ptr, value, ptr, value, value, value, value) -> value
     def self.call(fn, v1, p, v2, v3, v4, v5) = Machine.indirect
   end
 
-  module Direct3
+  module Direct4
     #: (ptr, value, ptr, value, value, value, value, value) -> value
     def self.call(fn, v1, p, v2, v3, v4, v5, v6) = Machine.indirect
-  end
-
-  module Direct4
-    #: (ptr, value, ptr, value, value, value, value, value, value) -> value
-    def self.call(fn, v1, p, v2, v3, v4, v5, v6, v7) = Machine.indirect
   end
   # Method kinds other than a compiled def and a builtin. Accessors keep
   # the ivar's id in `fn`.

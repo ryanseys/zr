@@ -192,7 +192,7 @@ module Zr
           switch(take)
           @f.store(@f.iadd(i, imm(2)), @rec, index_at, mark: IR::Inst::PLAIN)
           if param
-            v = kind == :array ? @f.fetch("i64", @f.iadd(array_ptr(recv), @f.ishl(@f.sshr(i, imm(1)), imm(3))), region: :malloc) : i
+            v = kind == :array ? @f.fetch("i64", element_address(array_ptr(recv), @f.sshr(i, imm(1))), region: :malloc) : i
             @f.store(v, @rec, value_offset(slots.fetch(param)), mark: kind == :array ? IR::Inst::ACCESS : IR::Inst::PLAIN)
           end
           slots.each { |name, slot| clear(slot, slot + 1) unless name == param }
