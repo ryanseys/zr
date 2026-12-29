@@ -154,9 +154,13 @@ module Zr::Kern
     if capa < n || capa > ARY_MAX_SIZE
       capa = n
     end
-    p = zr_xmalloc(capa * 8)
-    zr_memcpy(p, RArray[a].ptr, len * 8)
-    zr_ary_buf_free(a)
+    if gap != 0 || zr_ary_embedded_p(a)
+      p = zr_xmalloc(capa * 8)
+      zr_memcpy(p, RArray[a].ptr, len * 8)
+      zr_ary_buf_free(a)
+    else
+      p = zr_sized_xrealloc(RArray[a].base, zr_ary_buf_bytes(a), capa * 8)
+    end
     RArray[a].ptr = p
     RArray[a].base = p
     RArray[a].capa = capa

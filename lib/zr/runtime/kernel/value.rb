@@ -56,6 +56,24 @@ module Zr::Kern
     end
   end
 
+  # Gives the block `p` of `old` bytes room for `n`, and returns where it
+  # is now. The bytes keep their values. libc makes a long block longer in
+  # place, or maps its pages at another address, so a buffer that grows is
+  # not copied, and is not in memory two times.
+  #: (ptr, word, word) -> ptr
+  def zr_sized_xrealloc(p, old, n)
+    q = Libc.realloc(p, n)
+    if q == 0
+      zr_memory_exhausted()
+    end
+    h = zr_heap()
+    Heap[h].malloced = (old > Heap[h].malloced ? 0 : Heap[h].malloced - old) + n
+    if Heap[h].malloced > Heap[h].malloc_limit
+      zr_heap_slow()
+    end
+    q
+  end
+
   # Whether the machine can allocate a buffer of `n` bytes. CRuby finds
   # this out when it allocates the buffer for a read. A read calls this
   # first, so that a length too large for the allocator raises

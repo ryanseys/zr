@@ -2062,7 +2062,17 @@ class String
     raise RangeError, "#{point} out of char range" if point < 0
     raise RangeError, "invalid codepoint 0x#{format('%X', point)} in #{Encoding.at(Primitive.zr_str_encoding_index_m(self))}" if point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF)
 
-    self << [point].pack("U").encode(Encoding.at(Primitive.zr_str_encoding_index_m(self)))
+    append_point([point].pack("U").encode(Encoding.at(Primitive.zr_str_encoding_index_m(self))))
+  end
+
+  # Appends `char`, the text of a code point. As in rb_str_concat, a String
+  # with bytes that nothing scanned stays so. The `<<` of a String would take
+  # an empty one for known ASCII.
+  def append_point(char)
+    Primitive.attr! :hidden
+    unknown = Primitive.zr_str_coderange_m(self) == 0
+    self << char
+    unknown ? Primitive.zr_str_forget_m(self) : self
   end
 
   # The text that `dump` wrote, read back; a trailing
@@ -2375,7 +2385,7 @@ class String
   # that spell it, which the encoding must hold as one character.
   def append_mb_point(point)
     Primitive.attr! :hidden
-    self << point.chr(Encoding.at(Primitive.zr_str_encoding_index_m(self)))
+    append_point(point.chr(Encoding.at(Primitive.zr_str_encoding_index_m(self))))
   end
 
   # A String in a multibyte encoding, as CRuby's rb_str_inspect writes
@@ -2503,7 +2513,13 @@ class String
       Primitive.zr_str_initialize_m(self, string)
     end
     Primitive.zr_str_reserve_m(self, capacity) if capacity > 0
-    OWN[:force_encoding].bind_call(self, encoding) unless same
+    return self if same
+
+    # A copy with a capacity and in the encoding of its source has the
+    # source's coderange. Any other String with an encoding has none.
+    OWN[:force_encoding].bind_call(self, encoding)
+    copied = !none && capacity > 0 && Primitive.zr_str_encoding_index_m(string) == Primitive.zr_str_encoding_index_m(self)
+    Primitive.zr_str_forget_m(self) unless copied
     self
   end
   private :zr_init, :zr_fill

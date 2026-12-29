@@ -63,6 +63,9 @@ can change the command line or the environment variables.
   that its method is still the right one, because a change of a method
   empties the caches. A method that calls nothing writes no frame record,
   and any other one writes only what the path that runs needs.
+- A long String or Array that grows can stay at its place in memory, so
+  its bytes are not copied each time. `<<` onto a String scans only the
+  bytes that it adds.
 - Loops and arithmetic take less time. zr makes a copy of the fast paths
   through a method in which a test that passed is not done again: whether
   a value is a small Integer, whether an operator is redefined, which
@@ -126,8 +129,11 @@ can change the command line or the environment variables.
   ruby does, and its error for other broken text has the encoding's name.
 - `Integer#upto` and `Integer#downto` go on past the last 62-bit number,
   and their enumerators have ruby's sizes, also for a Float stop.
-- An interpolated String and the name of a Symbol know as much of their
-  bytes as in ruby, so `ObjectSpace.dump` shows the same `coderange`.
+- An interpolated String, the name of a Symbol, a String after `<<`, and
+  one that `String.new` makes with an encoding know as much of their bytes
+  as in ruby, so `ObjectSpace.dump` shows the same `coderange`. A byte
+  above ASCII that `<<` adds to a broken US-ASCII String leaves it
+  US-ASCII.
 - Under wasm, a search for a byte in a String with a character past 0x7f
   could give a wrong result.
 

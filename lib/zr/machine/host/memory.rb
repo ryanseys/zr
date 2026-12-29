@@ -19,10 +19,10 @@ module Zr
         # allocates such a String zeroed (calloc), so the system gives a
         # page only when it is first written, and a fork gets its own copy.
         #
-        # It answers the kernel's malloc and free: a block has a header
-        # with its size class before it, and a freed block waits in the
-        # list of its class for the next request of that class. A request
-        # that the region cannot hold goes to C.
+        # It answers the kernel's malloc, realloc and free: a block has a
+        # header with its size class before it, and a freed block waits in
+        # the list of its class for the next request of that class. A
+        # request that the region cannot hold goes to C.
         class Region
           # @rbs @bytes: String
           # @rbs @holder: Fiber
@@ -74,6 +74,19 @@ module Zr
             size = usable(addr)
             release(addr, size) if size >= RELEASE
             @free[size] << addr
+          end
+
+          # The block at `addr`, or a new one with its bytes, that has room
+          # for `bytes`; or nil when the region is full.
+          #: (Integer addr, Integer bytes) -> Integer?
+          def realloc(addr, bytes)
+            size = usable(addr)
+            return addr if bytes <= size
+
+            to = malloc(bytes) or return
+            @buffer.copy(@buffer, to - @base, size, addr - @base)
+            free(addr)
+            to
           end
 
           # The bytes that the block at `addr` holds.
@@ -343,6 +356,13 @@ module Zr
           when "memset" then ->(p, byte, n) { Memory.fill(p, byte, n) }
           when "memchr" then ->(p, byte, n) { Memory.find(p, byte, n) }
           when "malloc" then ->(n) { region.malloc(n) || c.call(n) }
+          when "realloc"
+            lambda do |p, n|
+              next c.call(p, n) unless region.include?(p)
+
+              to = region.realloc(p, n)
+              to || Memory.copy(c.call(0, n), p, region.usable(p)).tap { region.free(p) }
+            end
           when "free"
             lambda do |p|
               region.include?(p) ? region.free(p) : c.call(p)

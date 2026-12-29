@@ -101,9 +101,13 @@ module Zr::Kern
     if capa < n
       capa = n
     end
-    p = zr_xmalloc(capa + 1)
-    zr_memcpy(p, RString[s].ptr, RString[s].len)
-    zr_str_buf_free(s)
+    if zr_str_embedded_p(s) || zr_str_gap(s) != 0
+      p = zr_xmalloc(capa + 1)
+      zr_memcpy(p, RString[s].ptr, RString[s].len)
+      zr_str_buf_free(s)
+    else
+      p = zr_sized_xrealloc(RString[s].ptr, RString[s].capa + 1, capa + 1)
+    end
     RString[s].ptr = p
     RString[s].capa = capa
     RBasic[s].flags = RBasic[s].flags & FL_EMBED_CLEAR & FL_GAP_CLEAR
@@ -180,6 +184,13 @@ module Zr::Kern
   #: (value) -> void
   def zr_str_modified(s)
     RBasic[s].flags = RBasic[s].flags & FL_SCANS_CLEAR
+  end
+
+  # ENC_CODERANGE_CLEAR: nothing is known of the bytes of `s`.
+  #: (value) -> value
+  def zr_str_forget_m(s)
+    zr_str_modified(s)
+    s
   end
 
   # Whether a scan already found every byte of `s` below 0x80. It scans
@@ -852,6 +863,26 @@ module Zr::Kern
     zr_send(klass, Machine.id(:incompatible), 2, slot)
   end
 
+  # The coderange of `s`, as rb_enc_str_coderange gives it: FL_CR_7BIT,
+  # FL_CR_VALID or FL_CR_BROKEN. The first caller scans the bytes, and `s`
+  # keeps what the scan found.
+  #: (value) -> word
+  def zr_str_coderange(s)
+    cr = RBasic[s].flags & FL_CR_MASK
+    cr == 0 ? zr_str_coderange_scan(s) : cr
+  end
+  inline :zr_str_coderange
+
+  #: (value) -> word
+  def zr_str_coderange_scan(s)
+    # The ASCII scan finds the whole coderange of a String in an encoding
+    # that holds ASCII text. Only the others need a scan here.
+    if !zr_str_ascii_bytes_p(s) && (RBasic[s].flags & FL_CR_MASK) == 0
+      zr_str_set_coderange(s, zr_str_valid_scan(s) == QTRUE ? FL_CR_VALID : FL_CR_BROKEN)
+    end
+    RBasic[s].flags & FL_CR_MASK
+  end
+
   # Whether each byte of `s` is below 0x80. It scans once and keeps the
   # coderange: 7BIT, or for a String with a byte at or above 0x80, VALID or
   # BROKEN, as CRuby's coderange scan does. So a text with one such byte is
@@ -1023,32 +1054,14 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    # A non-ASCII byte makes a US-ASCII String binary, as in rb_str_concat.
-    # A frozen String raises before its encoding changes.
-    if c > 127 && zr_str_encoding_index(recv) == ENC_USASCII
-      if zr_modify_frozen_p(recv)
-        return zr_frozen_error(recv)
-      end
-      zr_str_set_binary(recv)
-    end
+    zr_str_forget_broken(recv)
     # Writes one byte directly onto a String whose characters are bytes. A
     # separate String for the one byte costs a cell, a malloc and a copy, and
     # `out << byte` is how a program writes bytes: `Array#pack` writes each
     # byte of each integer that way, which is four cells for an `L<` and
-    # eight for a `Q<`. The flags follow the rule of zr_str_concat: plain
-    # ASCII onto plain ASCII stays plain ASCII. The encoding cannot change,
-    # because zr_str_join_index returns the receiver's own encoding for a
-    # piece in that encoding.
+    # eight for a `Q<`.
     if c < 128 || !zr_str_wide_p(recv)
-      n = RString[recv].len + 1
-      zr_str_reserve(recv, n)
-      Machine.store8(RString[recv].ptr + n - 1, 0, Machine.i8(c))
-      RString[recv].len = n
-      Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
-      if c >= 128 || !zr_str_known_ascii_p(recv)
-        zr_str_modified(recv)
-      end
-      return recv
+      return zr_str_append_byte(recv, c)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -1065,23 +1078,120 @@ module Zr::Kern
       zr_buf_byte(b, 128 | ((c >> 6) & 63))
       zr_buf_byte(b, 128 | (c & 63))
     end
-    s = zr_str_copy_encoding(zr_buf_take(b), recv)
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(s))
-    zr_str_concat(recv, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
+    zr_str_append(recv, zr_str_copy_encoding(zr_buf_take(b), recv))
+  end
+
+  # Appends one byte. What `s` knows of its bytes is then as
+  # rb_str_buf_cat_byte and rb_str_concat have it: a byte above ASCII makes
+  # an ASCII String binary if it was US-ASCII.
+  #: (value, word) -> value
+  def zr_str_append_byte(s, c)
+    index = zr_str_encoding_index(s)
+    cr = RBasic[s].flags & FL_CR_MASK
+    n = RString[s].len + 1
+    if n == 1 && (index == ENC_BINARY || index == ENC_USASCII)
+      cr = FL_CR_7BIT
+    end
+    zr_str_reserve(s, n)
+    Machine.store8(RString[s].ptr + n - 1, 0, Machine.i8(c))
+    RString[s].len = n
+    Machine.store8(RString[s].ptr + n, 0, Machine.i8(0))
+    if cr == FL_CR_7BIT
+      zr_str_set_coderange(s, c < 128 ? FL_CR_7BIT : FL_CR_VALID)
+      if c >= 128 && index == ENC_USASCII
+        zr_str_set_binary(s)
+      end
+    end
+    s
+  end
+
+  # str_modify_keep_cr: `s` changes, and keeps what it knows of its bytes,
+  # unless it is broken text. More bytes can complete a character of that.
+  #: (value) -> void
+  def zr_str_forget_broken(s)
+    if (RBasic[s].flags & FL_CR_MASK) == FL_CR_BROKEN
+      zr_str_modified(s)
+    end
+  end
+  inline :zr_str_forget_broken
+
+  # Writes the bytes of `other` after the bytes of `s`, and changes nothing
+  # else that `s` knows of itself. The two can be one String.
+  #: (value, value) -> void
+  def zr_str_extend(s, other)
+    len = RString[s].len
+    more = RString[other].len
+    zr_str_reserve(s, len + more)
+    zr_copy_bytes(RString[s].ptr + len, RString[other].ptr, more)
+    RString[s].len = len + more
+    Machine.store8(RString[s].ptr + len + more, 0, Machine.i8(0))
   end
 
   # Appends the bytes of `other` to `recv`, whatever the encoding of each.
   # The write buffer of an IO takes text as bytes.
   #: (value, value) -> value
   def zr_str_cat_bytes(recv, other)
-    n = RString[recv].len + RString[other].len
-    zr_str_reserve(recv, n)
-    zr_memcpy(RString[recv].ptr + RString[recv].len, RString[other].ptr, RString[other].len)
-    RString[recv].len = n
-    Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
+    zr_str_extend(recv, other)
     zr_str_modified(recv)
     recv
+  end
+
+  # Appends the String `other` to `s`, as rb_str_buf_append does. ASCII
+  # onto text in one of the three common encodings changes nothing that `s`
+  # knows of its bytes, so a text that grows piece by piece is never
+  # scanned as a whole: only each piece is, and it keeps the answer.
+  #: (value, value) -> value
+  def zr_str_append(s, other)
+    if zr_modify_frozen_p(s)
+      return zr_frozen_error(s)
+    end
+    zr_str_forget_broken(s)
+    if zr_str_coderange(other) == FL_CR_7BIT && zr_str_encoding_index(s) <= ENC_USASCII
+      zr_str_extend(s, other)
+      s
+    else
+      zr_str_append_text(s, other)
+    end
+  end
+
+  # The other cases of zr_str_append, which rb_enc_cr_str_buf_cat decides.
+  # The coderange of `other` is known.
+  #: (value, value) -> value
+  def zr_str_append_text(s, other)
+    index = zr_str_encoding_index(s)
+    own = zr_str_encoding_index(other)
+    cr = RBasic[s].flags & FL_CR_MASK
+    piece = RBasic[other].flags & FL_CR_MASK
+    # An empty String is ASCII, scanned or not, except to the short way that
+    # ruby has for valid text in one of the three common encodings.
+    if RString[s].len == 0 && !(piece == FL_CR_VALID && index == own && index <= ENC_USASCII)
+      cr = FL_CR_7BIT
+    end
+    if index != own
+      if !zr_enc_ascii_compat_p(index) || !zr_enc_ascii_compat_p(own)
+        if RString[other].len == 0
+          return s
+        end
+        if RString[s].len != 0
+          return zr_str_join_incompatible(s, other)
+        end
+        index = own
+      else
+        if cr == 0 && (index == ENC_BINARY || piece != FL_CR_7BIT)
+          cr = zr_str_coderange(s)
+        end
+        if piece != FL_CR_7BIT
+          if cr != FL_CR_7BIT
+            return zr_str_join_incompatible(s, other)
+          end
+          index = own
+        end
+      end
+    end
+    zr_str_extend(s, other)
+    zr_str_set_index(s, index)
+    zr_str_set_coderange(s, zr_str_coderange_and(cr, piece))
+    s
   end
 
   # Appends `len` bytes of `other` from byte `from` to `recv`, another
@@ -1185,8 +1295,8 @@ module Zr::Kern
     out
   end
 
-  # `<<` appends in place. A frozen receiver raises, after a code point
-  # that is no character, as rb_str_concat checks the code first.
+  # `<<` appends in place. A frozen receiver raises before the operand is
+  # looked at.
   #: (value, word, ptr, value, value) -> value
   def zr_str_concat(recv, argc, argv, cref, blk)
     if zr_modify_frozen_p(recv)
@@ -1200,29 +1310,9 @@ module Zr::Kern
       # rb_str_concat: no code point is that wide.
       return zr_raise_msg(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum out of char range"), 24)
     end
-    if zr_special_p(other) || zr_type(other) != T_STRING
-      other = zr_str_operand(other)
-      return other if other == QUNDEF
-    end
-    if zr_str_join_incompatible_p(recv, other)
-      return zr_str_join_incompatible(recv, other)
-    end
-    index = zr_str_join_index(recv, other)
-    # Plain ASCII onto plain ASCII stays plain ASCII. The code scans the
-    # piece when the receiver is known ASCII: a scan of the piece costs the
-    # same as its copy, and without the flag the next join scans all of the
-    # receiver.
-    ascii = zr_str_known_ascii_p(recv) && zr_str_ascii_bytes_p(other)
-    n = RString[recv].len + RString[other].len
-    zr_str_reserve(recv, n)
-    zr_memcpy(RString[recv].ptr + RString[recv].len, RString[other].ptr, RString[other].len)
-    RString[recv].len = n
-    Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
-    if !ascii
-      zr_str_modified(recv)
-    end
-    zr_str_set_index(recv, index)
-    recv
+    other = zr_str_operand(other)
+    return other if other == QUNDEF
+    zr_str_append(recv, other)
   end
 
   # `concat`: appends the arguments in order, as `<<` appends one. It joins
@@ -1244,9 +1334,7 @@ module Zr::Kern
       return r if r == QUNDEF
       i += 1
     end
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(joined))
-    zr_str_concat(recv, 1, slot, cref, blk)
+    zr_str_append(recv, joined)
   end
 
   # Compares two byte strings bytewise; on a shared prefix, the shorter is
@@ -1723,12 +1811,7 @@ module Zr::Kern
   # encoding of this runtime accepts any byte.
   #: (value) -> value
   def zr_str_valid_p(s)
-    # The ASCII scan finds the whole coderange of a String in an encoding
-    # that holds ASCII text. Only UTF-16 and UTF-32 need a scan here.
-    if !zr_str_ascii_bytes_p(s) && (RBasic[s].flags & FL_CR_MASK) == 0
-      zr_str_set_coderange(s, zr_str_valid_scan(s) == QTRUE ? FL_CR_VALID : FL_CR_BROKEN)
-    end
-    zr_bool((RBasic[s].flags & FL_CR_MASK) != FL_CR_BROKEN)
+    zr_bool(zr_str_coderange(s) != FL_CR_BROKEN)
   end
 
   #: (value) -> value
@@ -2364,7 +2447,7 @@ module Zr::Kern
       k = RBasic[recv].klass
       other = Machine.value(Machine.load64(argv, 0))
       if k == zr_global(G_STRING) && !zr_special_p(other) && RBasic[other].klass == zr_global(G_STRING)
-        return zr_str_concat(recv, argc, argv, Machine.value(QNIL), Machine.value(QNIL))
+        return zr_str_append(recv, other)
       end
       # An ASCII codepoint to append: only a frozen receiver can raise, and
       # that does not need the frame of the builtin.
