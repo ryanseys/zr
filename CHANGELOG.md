@@ -280,6 +280,9 @@ can change the command line or the environment variables.
   noticed them only when the C returned. A signal stops the C of the main
   thread, as in ruby, and `Thread#raise` no longer misses C that is only on
   the way to its system call.
+- On macOS, a signal that comes just as one thread takes over from another
+  reaches the program within 100 ms. It waited until the main thread ran,
+  so a program whose main thread waits for the others could miss a Ctrl-C.
 - `rb_nogvl` follows its flags `RB_NOGVL_INTR_FAIL` and
   `RB_NOGVL_PENDING_INTR_FAIL`, and `rb_thread_call_without_gvl2` does not
   run its function while an interrupt waits.

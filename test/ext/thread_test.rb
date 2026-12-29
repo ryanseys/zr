@@ -15,6 +15,7 @@ class CExtThreadTest < Minitest::Test
     #include <ruby.h>
     #include <ruby/thread.h>
     #include <errno.h>
+    #include <pthread.h>
     #include <signal.h>
     #include <stdint.h>
     #include <time.h>
@@ -24,6 +25,10 @@ class CExtThreadTest < Minitest::Test
     static VALUE sleep_without_gvl(VALUE self, VALUE ms) {
       void *r = rb_thread_call_without_gvl(nap, (void *)(intptr_t)NUM2INT(ms), RUBY_UBF_IO, NULL);
       return INT2FIX((intptr_t)r);
+    }
+    static VALUE sleep_deaf(VALUE self, VALUE ms) {
+      rb_thread_call_without_gvl(nap, (void *)(intptr_t)NUM2INT(ms), NULL, NULL);
+      return Qnil;
     }
 
     static volatile int stop_flag;
@@ -56,6 +61,25 @@ class CExtThreadTest < Minitest::Test
       return (VALUE)rb_thread_call_without_gvl(reenter, (void *)blk, RUBY_UBF_IO, NULL);
     }
 
+    /* C that holds a lock while it waits for the GVL, and C whose unblocking
+       function waits for that lock. */
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static void *reenter_locked(void *blk) {
+      pthread_mutex_lock(&lock);
+      usleep(300000);
+      void *r = rb_thread_call_with_gvl(in_gvl, blk);
+      pthread_mutex_unlock(&lock);
+      return r;
+    }
+    static VALUE call_back_locked(VALUE self, VALUE blk) {
+      return (VALUE)rb_thread_call_without_gvl(reenter_locked, (void *)blk, RUBY_UBF_IO, NULL);
+    }
+    static void unblock_locked(void *arg) { pthread_mutex_lock(&lock); stop_flag = 1; pthread_mutex_unlock(&lock); }
+    static VALUE wait_for_locked_unblock(VALUE self) {
+      stop_flag = 0;
+      return INT2FIX((intptr_t)rb_thread_call_without_gvl(spin, NULL, unblock_locked, NULL));
+    }
+
     int ruby_thread_has_gvl_p(void);
     static void *ask(void *arg) { return (void *)(intptr_t)(ruby_native_thread_p() * 2 + ruby_thread_has_gvl_p()); }
     static VALUE asked_inside(VALUE self) { return INT2FIX((intptr_t)rb_thread_call_without_gvl(ask, NULL, RUBY_UBF_IO, NULL)); }
@@ -77,6 +101,11 @@ class CExtThreadTest < Minitest::Test
     }
     static VALUE alarm_in(VALUE self, VALUE ms) { ualarm(NUM2INT(ms) * 1000, 0); return Qnil; }
 
+    /* A signal for the main thread alone, which macOS makes of any signal
+       that no thread takes. */
+    static pthread_t main_thread;
+    static VALUE signal_main(VALUE self) { pthread_kill(main_thread, SIGALRM); return Qnil; }
+
     /* rb_nogvl's flags: whether the C ran, its result and errno, in $got. */
     static void *note(void *ran) { *(int *)ran = 1; errno = 5; return (void *)3; }
     static VALUE nogvl(VALUE self, VALUE flags, VALUE signal) {
@@ -96,16 +125,21 @@ class CExtThreadTest < Minitest::Test
 
     void Init_nap(void) {
       VALUE m = rb_define_module("Nap");
+      main_thread = pthread_self();
       rb_define_module_function(m, "sleep", sleep_without_gvl, 1);
+      rb_define_module_function(m, "sleep_deaf", sleep_deaf, 1);
       rb_define_module_function(m, "wait_for_unblock", wait_for_unblock, 0);
       rb_define_module_function(m, "wait_for_flag", wait_for_flag, 0);
       rb_define_module_function(m, "waiting?", is_waiting, 0);
       rb_define_module_function(m, "set_flag", set_flag, 0);
       rb_define_module_function(m, "call_back", call_back, 1);
+      rb_define_module_function(m, "call_back_locked", call_back_locked, 1);
+      rb_define_module_function(m, "wait_for_locked_unblock", wait_for_locked_unblock, 0);
       rb_define_module_function(m, "asked_inside", asked_inside, 0);
       rb_define_module_function(m, "asked_outside", asked_outside, 0);
       rb_define_module_function(m, "sleep_late", sleep_late, 0);
       rb_define_module_function(m, "alarm", alarm_in, 1);
+      rb_define_module_function(m, "signal_main", signal_main, 0);
       rb_define_module_function(m, "nogvl", nogvl, 2);
       rb_define_module_function(m, "wait_and_note", wait_and_note, 0);
     }
@@ -189,8 +223,9 @@ class CExtThreadTest < Minitest::Test
   end
 
   # A signal stops the C of the main thread, in a program with one thread
-  # and in one with more, and it wakes the main thread while only C runs.
-  # C that is not in its system call yet when it is asked to stop stops too.
+  # and in one with more, and it wakes the main thread while only C runs, or
+  # while another thread computes. C that is not in its system call yet when
+  # it is asked to stop stops too.
   def test_a_signal_stops_the_c_or_wakes_the_main_thread
     ruby, runs = Zr::Test::CExt.outputs_under(@ext, <<~RUBY, [{}, { "ZR_GC_STRESS" => "1" }, { "ZR_GVL_CHECK" => "1" }])
       require "nap"
@@ -217,8 +252,21 @@ class CExtThreadTest < Minitest::Test
       stopped(:sleep) { sleep }
       stopped(:unblock) { Nap.wait_for_unblock }
       stopped(:late) { Nap.sleep_late }
+      stopped(:deaf) { Nap.sleep_deaf(5000) }
       other.kill
       stopped(:kill) { other.join; raise "killed" }
+
+      other = Thread.new { Nap.call_back_locked(-> { :called }) }
+      stopped(:locked) { Nap.wait_for_locked_unblock }
+      p other.value
+
+      other = Thread.new { Nap.signal_main; loop {} }
+      begin
+        other.join
+      rescue RuntimeError => e
+        p [:computes, e.message]
+      end
+      other.kill.join
 
       $got = nil
       other = Thread.new { Nap.wait_and_note; sleep 4 }

@@ -57,12 +57,16 @@ holds the GVL takes the signals: its handler counts one and sets the poll
 word, and the next safe point runs the command, or wakes the main thread
 when that one sleeps.
 
-While C runs without the GVL and no thread runs Ruby, nobody holds the GVL.
-Then the timer thread takes it for a moment, every 100 ms, to take the
-signals that came. When a command waits for a main thread that runs C, the
-timer stops that C, with the function that the C gave for this or with a
-`SIGVTALRM` that ends its system call. `Thread#raise` and `Thread#kill`
-stop C the same way.
+The other threads mask the signals, but not the main thread while it runs C
+without the GVL: a signal ends the system call of that C, as in ruby. While
+such C is all that runs, nobody holds the GVL, and a signal can also come
+just as one thread hands the GVL to another. Linux keeps such a signal for
+the first thread that unmasks it, and macOS for the main thread alone. So
+the timer thread wakes a main thread that waits, every 100 ms, to look for
+signals. When a command waits for a main thread that runs C, the timer stops
+that C, with the function that the C gave for this or with a `SIGVTALRM`
+that ends its system call. `Thread#raise` and `Thread#kill` stop C the same
+way.
 
 ### Why a GVL
 

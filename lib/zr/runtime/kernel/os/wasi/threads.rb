@@ -29,6 +29,10 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
+  #: () -> void
+  def zr_gvl_wake
+  end
+
   #: (value) -> value
   def zr_gvl_release_idle(exiting)
     Machine.value(QFALSE)
