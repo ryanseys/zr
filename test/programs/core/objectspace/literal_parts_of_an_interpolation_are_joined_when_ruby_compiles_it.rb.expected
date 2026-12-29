@@ -32,5 +32,5 @@ false
 /café/
 /a/
 /abccafé/
-"café\n"
+"ran echo café"
 [:café, :ab, :c]

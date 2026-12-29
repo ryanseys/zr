@@ -35,4 +35,4 @@ p s
 e = s.each
 p e.size
 s.a = :now
-p e.next, e.to_a
+p e.first, e.to_a

@@ -13,6 +13,8 @@ def later
   "!"
 end
 
+def `(command) = command.delete_prefix("echo ")
+
 puts "#{Loud.new}#{later}"
 puts :"#{Loud.new}#{later}"
 puts(/#{Loud.new}#{later}/)

@@ -50,3 +50,15 @@ def caller_side
   [handed { $~ }, $~[0]]
 end
 p caller_side
+
+# It keeps the numbers of its locals too, while other code runs.
+def floats(n)
+  gen = Fiber.new do
+    x = 0.5
+    loop { x = Fiber.yield(x * 2.0) + x }
+  end
+  y = gen.resume
+  n.times { |i| y += gen.resume(y + i) }
+  y
+end
+p floats(6)

@@ -4,3 +4,9 @@
 [SignalException, "SIGUSR2", "Thread::Queue#pop"]
 held back
 [SignalException, "SIGHUP", "Thread.handle_interrupt"]
+held back
+[SignalException, "SIGHUP", "Thread.handle_interrupt"]
+held back
+[Interrupt, "", "Thread.handle_interrupt"]
+trapped
+after the mask
