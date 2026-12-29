@@ -136,6 +136,9 @@ module Zr
           inner = staged_in(node.target).map { |t| staging(t.is_a?(Hir::ConstWrite) ? t.scope : t, top) }
           [staging(node.value, top), top + spread + targets(node.target), *inner].max
         when Hir::Break, Hir::Next, Hir::Return then staging(node.value, base + 1)
+        # It has no value, but it runs the ensure bodies of its regions as
+        # those do (`Regions#through_ensures`).
+        when Hir::Redo then base + 1
         when Hir::Begin
           # A rescue keeps three slots, and an ensure three. During a pending unwind, its body
           # runs in a region with two more slots, which restores `$!` if

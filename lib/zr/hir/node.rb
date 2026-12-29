@@ -290,8 +290,9 @@ module Zr
         min == max ? min : -min - 1
       end
 
-      # `Method#parameters`, in CRuby's order: `[kind, name]` pairs. A
-      # destructuring parameter and `it` have no name.
+      # `Method#parameters`, in CRuby's order: `[kind, name]` pairs, the
+      # required keywords before the others. A destructuring parameter and
+      # `it` have no name.
       def rows
         positional = ->(p) { p.is_a?(MultiTarget) || p == IT ? [:req] : [:req, p] }
         [
@@ -299,7 +300,8 @@ module Zr
           *optional.map { |name, _| [:opt, name] },
           *rest_rows,
           *post.map(&positional),
-          *keywords.map { |name, default| [default.nil? ? :keyreq : :key, name] },
+          *required_keywords.map { |name| [:keyreq, name] },
+          *keywords.filter_map { |name, default| [:key, name] if default },
           *kwrest_rows,
           *block_rows
         ]
@@ -349,7 +351,7 @@ module Zr
     # (`def self.x`, `def obj.x`), or nil. `using` is the activation entry
     # in force at the def, or nil (Method#super_method searches with it).
     # `span` is where the def starts and ends, as Block's.
-    Def = Node.new(:name, :params, :locals, :body, :line, :receiver, :evals, :end_line, :cover, :using, :span)
+    Def = Node.new(:name, :params, :locals, :body, :line, :receiver, :end_line, :cover, :using, :span)
     # `depth` counts block scopes up to the scope that owns the local.
     Local = Node.new(:name, :depth, :line)
     # A point where a traced program fires a TracePoint `event`: a

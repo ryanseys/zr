@@ -2416,7 +2416,7 @@ module Zr::Kern
     end
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
-    r = zr_send(zr_const_get_at(zr_global(G_OBJECT), Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
+    r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
     # The check that called this returns true or false, so a warning that
     # raises is dropped here.
     if r == QUNDEF

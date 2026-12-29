@@ -1,0 +1,10 @@
+EncodingError: invalid symbol in encoding UTF-8 :"\xFF"
+EncodingError: invalid symbol in encoding UTF-8 :"\xFF"
+EncodingError: invalid symbol in encoding UTF-8 :"a\xFF"
+EncodingError: invalid symbol in encoding UTF-8 :"\xE3\x81"
+EncodingError: invalid symbol in encoding UTF-8 :"\xFF"
+EncodingError: invalid symbol in encoding UTF-8 :"\xFF"
+EncodingError: invalid symbol in encoding UTF-8 :"\xFF"
+EncodingError: invalid symbol in encoding UTF-8 :"\xFF"
+EncodingError: invalid symbol in encoding UTF-8 :"\xFF"
+NoMethodError: undefined method 'ÿ' for an instance of String

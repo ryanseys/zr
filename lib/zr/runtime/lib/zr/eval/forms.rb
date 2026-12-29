@@ -22,6 +22,7 @@ module Kernel
       Primitive.zr_trace_script_compiled(source, name, line)
       return Binding.send(:run_using, code, binding, using)
     end
+    Primitive.zr_eval_check
     name = file || Primitive.zr_eval_source_name
     code = Zr::Eval.current.compile(source, name, line, Primitive.zr_eval_scopes, Primitive.zr_eval_parameters, using: using)
     Primitive.zr_trace_script_compiled(source, name, line)
@@ -73,6 +74,7 @@ class Module
       return Primitive.zr_mod_class_eval_block_m(self, block)
     end
     source, file, line = Zr::Eval::Arguments.under(args)
+    Primitive.zr_eval_check
     # The string runs under the refinements of the call site.
     using = Primitive.zr_eval_using
     name = file || Primitive.zr_eval_source_name
@@ -96,6 +98,7 @@ class BasicObject
       return Primitive.zr_obj_instance_eval_block_m(self, block)
     end
     source, file, line = ::Zr::Eval::Arguments.under(args)
+    Primitive.zr_eval_check
     using = Primitive.zr_eval_using
     name = file || Primitive.zr_eval_source_name
     code = ::Zr::Eval.current.compile(source, name, line, Primitive.zr_eval_scopes, Primitive.zr_eval_parameters, using: using)

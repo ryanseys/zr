@@ -1,0 +1,39 @@
+replaced
+2
+[2, 3]
+3
+5
+10
+3
+[1, 2]
+Object
+"3é"
+1
+"5"
+0.25
+"one"
+"Fresh"
+SyntaxError: (eval at lang/eval/eval_without_the_core/all.rb:19):1: syntax errors found
+NameError: undefined local variable or method 'nope' for main given.rb:7:in 'Object#everything'
+removed
+2
+[2, 3]
+3
+5
+10
+3
+[1, 2]
+Object
+"3é"
+1
+"5"
+0.25
+"one"
+"Fresh"
+SyntaxError: (eval at lang/eval/eval_without_the_core/all.rb:19):1: syntax errors found
+NameError: undefined local variable or method 'nope' for main given.rb:7:in 'Object#everything'
+methods
+[3, "2", "{a: 2}", true]
+[[1, 2], {k: 3}]
+"x"
+"nil"

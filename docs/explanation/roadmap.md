@@ -29,10 +29,6 @@ did is in [the changelog](../../CHANGELOG.md).
   and a bigger one needs an engine stack past the host thread's 8 MiB.
   Giving wasmtime a bigger thread stack (`rlimit_stack`) would let both
   grow.
-- `Ractor.shareable_proc` of a block that the eval walker made: the
-  block's captured locals have no scope that the check can read, and
-  the program stops with a segmentation fault (wasm32-wasi, and
-  `ZR_EVAL=walk`).
 - A file that the eval walker loads at run time sends
   `require "rbconfig"` through the program's own `Kernel#require`,
   which ruby loaded at boot, so a program that traces its requires sees

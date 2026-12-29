@@ -84,23 +84,6 @@ module Zr::Kern
     zr_bool(a == b)
   end
 
-  # A bare `private`, `public`, `protected` or `module_function` in a class
-  # body sets the visibility of that body, which is in its cref. Compiled
-  # code writes it where the body runs. The tree-walking interpreter has the
-  # cref but no frame of the body to write it in, so it writes it here.
-  # 0 is public, 1 is private, 2 is protected.
-  #: (value, value) -> value
-  def zr_cref_set_vis(cref, vis)
-    RCref[cref].vis = zr_fix2long(vis)
-    Machine.value(QNIL)
-  end
-
-  #: (value) -> value
-  def zr_cref_set_modfn(cref)
-    RCref[cref].modfn = 1
-    Machine.value(QNIL)
-  end
-
   #: (value) -> value
   def zr_cref_lexical(cref)
     while RCref[cref].eval != 0
@@ -234,15 +217,7 @@ module Zr::Kern
     if zr_loading_hidden()
       return true
     end
-    # The tree-walking interpreter reads a constant for the program that
-    # it walks (`zr_walk_const`): it sees what compiled code there sees.
-    # Code that the read runs (const_missing, an autoload's require, the
-    # message of a NameError) pushes a frame, and reads as itself.
     rec = Task[zr_task()].top
-    walked = Machine.load64(Machine.static(:const_for_program, 8), 0)
-    if walked != 0 && Machine.ptr(walked) == rec
-      return false
-    end
     reflective = Machine.load64(Machine.static(:const_reflective, 8), 0) > 0
     if !reflective && rec != 0 && (FrameMeta[Frame[rec].meta].kind == KIND_BUILTIN || FrameMeta[Frame[rec].meta].kind == KIND_HIDDEN)
       return true
@@ -352,12 +327,13 @@ module Zr::Kern
   # vm_ensure_not_refinement_module: a constant or a class variable that
   # code whose self is a refinement writes goes to the class or module
   # around the refine block, with a warning.
-  #: () -> void
+  #: () -> value
   def zr_refinement_self_warn
     s = Frame[Task[zr_task()].top].self
     if !zr_special_p(s) && zr_type(s) == T_MODULE && ClassExt[RClass[s].ext].refined != QNIL
-      zr_warn_here(Machine.bytes("not defined at the refinement, but at the outer class/module"), 60)
+      return zr_warn_here(Machine.bytes("not defined at the refinement, but at the outer class/module"), 60)
     end
+    Machine.value(QNIL)
   end
 
   # Stores a constant under `klass`, then calls the `const_added` hook. An
@@ -365,7 +341,7 @@ module Zr::Kern
   # or undef when the store or the hook raises.
   #: (value, word, value) -> value
   def zr_const_set(klass, id, v)
-    if zr_const_write(klass, id, v) == 0
+    if zr_const_write(klass, id, v) == QUNDEF
       return Machine.value(QUNDEF)
     end
     r = zr_const_announce(klass, id)
@@ -384,34 +360,36 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
-  # Returns the constant entry of `klass` that contains `v` under `id`. It
-  # makes a new entry or uses the old one, and records the source position.
-  # Returns 0 when the store raises.
-  #: (value, word, value) -> ptr
+  # Writes `v` under `id` in `klass`, in a new entry or in the old one,
+  # with the source position. Returns nil, or undef when the write raises.
+  # The warning for a constant that has a value already comes after the
+  # write, as in ruby 4.1's const_set, so undef from there leaves `v` in
+  # its place.
+  #: (value, word, value) -> value
   def zr_const_write(klass, id, v)
     # `1::WHAT = 2` comes here with a scope that has no constants.
     if zr_special_p(klass) || (zr_type(klass) != T_CLASS && zr_type(klass) != T_MODULE)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       shown = zr_inspect(klass)
-      if shown == QUNDEF
-        return 0
-      end
+      return shown if shown == QUNDEF
       zr_buf_str(b, shown)
       zr_buf_push(b, Machine.bytes(" is not a class/module"), 22)
-      zr_raise_buf(zr_global(G_TYPE_ERROR), b)
-      return 0
+      return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
     end
     # const_set: only the class's ractor sets its constants, which then
     # may be unshareable.
     if !zr_class_owned_p(klass)
-      zr_ractor_refuse(Machine.id(:const_write!), klass, zr_sym(id), v)
-      return 0
+      return zr_ractor_refuse(Machine.id(:const_write!), klass, zr_sym(id), v)
     end
     if zr_class_modify_check(klass) == QUNDEF
-      return 0
+      return Machine.value(QUNDEF)
     end
+    again = Machine.value(QNIL)
     e = zr_const_row_kept(klass, id)
+    if zr_program_started_p()
+      zr_core_const_keep(klass, id, e)
+    end
     if e != 0 && CEntry[e].concealed != 0 && !zr_const_sees_concealed()
       # When the program sets a constant with a name that the runtime hides,
       # the program's constant takes the entry as a new one: public, and
@@ -450,15 +428,31 @@ module Zr::Kern
       ClassExt[ext].clen = n + 1
       zr_const_index_add(ext, n)
     elsif CEntry[e].value != QUNDEF
-      zr_warn_reassigned_constant(klass, id, e)
+      again = zr_reassigned_text(klass, id, e)
     elsif v != QUNDEF
       # A value set on a name that still waits for its autoload file stays,
       # and the autoload stops waiting for the file.
       zr_autoload_forget(klass, id)
     end
     CEntry[e].value = v
+    CEntry[e].core = zr_program_started_p() && !zr_loading_internal() ? 0 : 1
     zr_write_barrier(klass, v)
     zr_consts_changed()
+    top = zr_frame_with_file(Task[zr_task()].top)
+    if top == 0
+      CEntry[e].file = 0
+      CEntry[e].file_len = 0
+      CEntry[e].line = 0
+    else
+      CEntry[e].file = FrameMeta[Frame[top].meta].file
+      CEntry[e].file_len = FrameMeta[Frame[top].meta].file_len
+      CEntry[e].line = zr_frame_line(top)
+    end
+    # The program's Warning.warn can do anything here, so `e` is not read
+    # again.
+    if again != QNIL && zr_warn_here_m(again) == QUNDEF
+      return Machine.value(QUNDEF)
+    end
     # An anonymous class gets its name here. The name is permanent under a
     # scope with a permanent name (and then the classes it contains get
     # permanent names too). Otherwise the name is temporary.
@@ -474,27 +468,17 @@ module Zr::Kern
         RBasic[v].flags = RBasic[v].flags | FL_TEMP_NAME
       end
     end
-    top = zr_frame_with_file(Task[zr_task()].top)
-    if top == 0
-      CEntry[e].file = 0
-      CEntry[e].file_len = 0
-      CEntry[e].line = 0
-    else
-      CEntry[e].file = FrameMeta[Frame[top].meta].file
-      CEntry[e].file_len = FrameMeta[Frame[top].meta].file_len
-      CEntry[e].line = zr_frame_line(top)
-    end
-    e
+    Machine.value(QNIL)
   end
 
-  # Warns `already initialized constant M::X`, with a second line that
+  # The text `already initialized constant M::X`, with a second line that
   # gives the first definition when its file and line are known, in one
-  # message through Warning.warn, as ruby 4.1's rb_const_set does. It
-  # warns nothing while the runtime boots.
-  #: (value, word, ptr) -> void
-  def zr_warn_reassigned_constant(klass, id, e)
+  # message as ruby 4.1's const_warning_emit makes it. Nil while the
+  # runtime boots and under a nil $VERBOSE.
+  #: (value, word, ptr) -> value
+  def zr_reassigned_text(klass, id, e)
     if Task[zr_task()].top == 0 || zr_gvar_get(Machine.id(:$VERBOSE)) == QNIL
-      return
+      return Machine.value(QNIL)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -513,8 +497,7 @@ module Zr::Kern
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" was here"), 9)
     end
-    zr_warn_here(Buf[b].ptr, Buf[b].len)
-    zr_buf_free(b)
+    zr_buf_take(b)
   end
 
   # Appends `\nfile:line: previous definition of Name was here` to a
@@ -593,6 +576,119 @@ module Zr::Kern
       klass = RClass[klass].superclass
     end
     0
+  end
+
+  # What the core library sees at a constant that the program removed,
+  # replaced or put in front of the core's own, as rows of CORE_CONST_ROW
+  # words: the class or module, the name, and the value that the core gave
+  # it. Ruby's C keeps its classes in variables (rb_eArgError), so no
+  # change of a constant reaches it. zr's core library is written in Ruby
+  # and reads constants, and so does eval support, which stands for ruby's
+  # compiler. No Array in a program that changes none, as nearly every one.
+  G_CORE_CONSTS = 73
+  CORE_CONST_ROW = 3
+
+  # The program is about to write or remove `id` in `klass`, whose entry
+  # there is `e`, or 0. Keeps the value that the core library sees there,
+  # unless a row has it from before.
+  #: (value, word, ptr) -> void
+  def zr_core_const_keep(klass, id, e)
+    v = Machine.value(QUNDEF)
+    if e != 0
+      if CEntry[e].core != 0 || (CEntry[e].concealed != 0 && !zr_const_sees_concealed())
+        v = CEntry[e].value
+      end
+    elsif klass != zr_global(G_OBJECT) && zr_core_class_p(klass)
+      # `class Integer; Rational = 1; end`: the core's `Rational` in
+      # Integer is still Object's.
+      v = zr_core_const_kept(zr_global(G_OBJECT), id)
+      own = zr_const_row_kept(zr_global(G_OBJECT), id)
+      if v == QUNDEF && own != 0 && CEntry[own].core != 0
+        v = CEntry[own].value
+      end
+    end
+    if v != QUNDEF && zr_core_const_kept(klass, id) == QUNDEF
+      rows = zr_global_list(G_CORE_CONSTS)
+      zr_ary_push(rows, klass)
+      zr_ary_push(rows, zr_sym(id))
+      zr_ary_push(rows, v)
+    end
+  end
+
+  # The value that G_CORE_CONSTS has for `id` in `klass`, or undef.
+  #: (value, word) -> value
+  def zr_core_const_kept(klass, id)
+    rows = zr_global(G_CORE_CONSTS)
+    if zr_special_p(rows)
+      return Machine.value(QUNDEF)
+    end
+    name = zr_sym(id)
+    i = 0
+    while i < RArray[rows].len
+      if zr_ary_at(rows, i) == klass && zr_ary_at(rows, i + 1) == name
+        return zr_ary_at(rows, i + 2)
+      end
+      i += CORE_CONST_ROW
+    end
+    Machine.value(QUNDEF)
+  end
+
+  # The kept value that the core library sees for `id` in `klass` or an
+  # ancestor. Undef when the plain lookup (zr_const_row_in) finds what the
+  # core sees.
+  #: (value, word) -> value
+  def zr_core_const_in(klass, id)
+    first = true
+    while klass != QNIL
+      holder = zr_const_holder(klass, first)
+      first = false
+      if holder != QNIL
+        v = zr_core_const_kept(holder, id)
+        if v != QUNDEF || zr_const_row(holder, id) != 0
+          return v
+        end
+      end
+      klass = RClass[klass].superclass
+    end
+    Machine.value(QUNDEF)
+  end
+
+  # The same for a bare `id` under `cref`, in the order of
+  # zr_const_row_under.
+  #: (value, word) -> value
+  def zr_core_const_under(cref, id)
+    cref = zr_cref_lexical(cref)
+    c = cref
+    while RCref[c].next != QNIL
+      if RCref[c].eval == 0
+        klass = zr_cref_lookup_class(c)
+        v = zr_core_const_kept(klass, id)
+        if v != QUNDEF || zr_const_row(klass, id) != 0
+          return v
+        end
+      end
+      c = RCref[c].next
+    end
+    inner = zr_cref_lookup_class(cref)
+    v = zr_core_const_in(inner, id)
+    if v == QUNDEF && zr_type(inner) == T_MODULE && zr_const_row_in(inner, id, false) == 0
+      return zr_core_const_kept(zr_global(G_OBJECT), id)
+    end
+    v
+  end
+
+  # The value of the core library's constant `id` of `klass`, whatever the
+  # program did to it. The caller can be C with a frame of the program on
+  # top, so a hidden constant counts too.
+  #: (value, word) -> value
+  def zr_core_const(klass, id)
+    v = zr_core_const_kept(klass, id)
+    return v if v != QUNDEF
+    e = zr_const_row_kept(klass, id)
+    if e == 0
+      zr_bug(Machine.bytes("a constant of the core library is missing\n"), 42)
+    end
+    CEntry[e].value
   end
 
   # Whether `home` answers const_missing with a method that the program
@@ -676,8 +772,16 @@ module Zr::Kern
       if e == 0
         return zr_uninitialized_constant(zr_cref_lookup_class(cref), id)
       end
-      r = zr_const_deprecated(e, id)
-      return r if r == QUNDEF
+      if CEntry[e].deprecated != 0
+        r = zr_const_deprecated(e, id)
+        return r if r == QUNDEF
+        # The warning can run a program's Warning.warn, which can move the
+        # table.
+        e = zr_const_row_under(cref, id)
+        if e == 0
+          return zr_uninitialized_constant(zr_cref_lookup_class(cref), id)
+        end
+      end
       waited = CEntry[e].value == QUNDEF
       v = zr_const_searched(e, gone)
       # After an autoload, rb_const_search reads the name again, so a
@@ -829,7 +933,7 @@ module Zr::Kern
     zr_buf_push(b, Machine.bytes(" is deprecated"), 14)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
-    zr_send(zr_const_get_at(zr_global(G_OBJECT), Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
+    zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
   end
 
   # `private_constant(*names)`, `public_constant(*names)` and
@@ -844,8 +948,8 @@ module Zr::Kern
     # rb_mod_private_constant and the others: no name is a warning under
     # $VERBOSE true, and nothing else.
     if argc == 0
-      zr_warn_no_argument(private == 1 ? Machine.id(:private_constant) : (private == 0 ? Machine.id(:public_constant) : Machine.id(:deprecate_constant)))
-      return recv
+      r = zr_warn_no_argument(private == 1 ? Machine.id(:private_constant) : (private == 0 ? Machine.id(:public_constant) : Machine.id(:deprecate_constant)))
+      return r == QUNDEF ? r : recv
     end
     asking = zr_asking_frame()
     core = asking == 0 || FrameMeta[Frame[asking].meta].file_len == 0
@@ -909,17 +1013,18 @@ module Zr::Kern
 
   # A visibility call with no name does nothing, and under $VERBOSE true
   # it says so (rb_warning).
-  #: (word) -> void
+  #: (word) -> value
   def zr_warn_no_argument(mid)
     if zr_gvar_get(Machine.id(:$VERBOSE)) != QTRUE
-      return
+      return Machine.value(QNIL)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     zr_buf_sym(b, mid)
     zr_buf_push(b, Machine.bytes(" with no argument is just ignored"), 33)
-    zr_warn_here(Buf[b].ptr, Buf[b].len)
+    r = zr_warn_here(Buf[b].ptr, Buf[b].len)
     zr_buf_free(b)
+    r
   end
 
   # Raises TypeError unless `scope` is a class or a module, as the scope of
@@ -939,6 +1044,17 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
+  # The entry that `scope::Name` reads, or 0.
+  #: (value, word) -> ptr
+  def zr_const_row_scoped(scope, id)
+    e = zr_const_row_read_in(scope, id, scope != zr_global(G_OBJECT))
+    if e == 0 && zr_class_of(scope) == zr_global(G_BOX)
+      # `box::Name`: the box's own constant, else the runtime's constant.
+      e = zr_const_row_read_in(zr_global(G_OBJECT), id, false)
+    end
+    e
+  end
+
   # Reads `scope::Name`.
   #: (value, word) -> value
   def zr_const_get_at(scope, id)
@@ -946,19 +1062,22 @@ module Zr::Kern
     return checked if checked == QUNDEF
     gone = Machine.slot(16)
     while true
-      e = zr_const_row_read_in(scope, id, scope != zr_global(G_OBJECT))
-      if e == 0 && zr_class_of(scope) == zr_global(G_BOX)
-        # `box::Name`: the box's own constant, else the runtime's constant.
-        e = zr_const_row_read_in(zr_global(G_OBJECT), id, false)
-      end
+      e = zr_const_row_scoped(scope, id)
       if e == 0
         return zr_uninitialized_constant(scope, id)
       end
       if CEntry[e].private != 0
         return zr_private_constant_read(scope, e, id)
       end
-      r = zr_const_deprecated(e, id)
-      return r if r == QUNDEF
+      if CEntry[e].deprecated != 0
+        r = zr_const_deprecated(e, id)
+        return r if r == QUNDEF
+        # A program's Warning.warn can move the table, as in zr_const_get.
+        e = zr_const_row_scoped(scope, id)
+        if e == 0
+          return zr_uninitialized_constant(scope, id)
+        end
+      end
       waited = CEntry[e].value == QUNDEF
       v = zr_const_searched(e, gone)
       # After an autoload, the name is read again, as in zr_const_get.
@@ -1406,6 +1525,7 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     v = CEntry[e].value
+    zr_core_const_keep(recv, id, e)
     zr_const_remove(recv, id)
     # A name that still waits for its file also forgets the file, and
     # returns nil, as CRuby's rb_const_remove does.
@@ -1493,7 +1613,17 @@ module Zr::Kern
       return zr_mod_constants(recv, argc, argv, cref, blk)
     end
     out = zr_ary_new(8)
-    c = zr_cref_lexical(Frame[Frame[Task[zr_task()].top].prev].cref)
+    # rb_vm_cref reads the nearest frame of Ruby code, as for
+    # `Module.nesting`. With no such frame there is no scope.
+    rec = zr_frame_with_file(Frame[Task[zr_task()].top].prev)
+    if rec == 0
+      return out
+    end
+    c = Frame[rec].cref
+    if c == QNIL
+      c = zr_global(G_TOP_CREF)
+    end
+    c = zr_cref_lexical(c)
     inner = zr_cref_klass(c)
     while c != QNIL
       if RCref[c].eval == 0
@@ -1636,7 +1766,7 @@ module Zr::Kern
     # The name is declared and the entry exists before the hook runs. Thus
     # a const_added hook that raises raises out of the autoload, and the
     # autoload stays registered, as ruby's does.
-    if zr_const_write(mod, id, Machine.value(QUNDEF)) == 0
+    if zr_const_write(mod, id, Machine.value(QUNDEF)) == QUNDEF
       return Machine.value(QUNDEF)
     end
     # The record goes in whether or not a file is still to come. ruby also
@@ -2022,8 +2152,8 @@ module Zr::Kern
         e = zr_const_row(mod, id)
         if e == 0 || CEntry[e].value == QUNDEF
           zr_const_remove(mod, id)
-          if r == QTRUE
-            zr_warn_autoload_undefined(mod, id, feature)
+          if r == QTRUE && zr_warn_autoload_undefined(mod, id, feature) == QUNDEF
+            return Machine.value(QUNDEF)
           end
           Machine.store64(gone, 0, Machine.word(mod))
           Machine.store64(gone, 8, id)
@@ -2133,10 +2263,10 @@ module Zr::Kern
 
   # Under `$VERBOSE` true, warns that the autoload's `feature` left the
   # name undefined, as autoload_try_load does.
-  #: (value, word, value) -> void
+  #: (value, word, value) -> value
   def zr_warn_autoload_undefined(mod, id, feature)
     if zr_gvar_get(Machine.id(:$VERBOSE)) != QTRUE
-      return
+      return Machine.value(QNIL)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -2149,7 +2279,9 @@ module Zr::Kern
     end
     zr_buf_sym(b, id)
     zr_buf_push(b, Machine.bytes(" but it didn't"), 14)
-    zr_warn_here(Buf[b].ptr, Buf[b].len)
+    r = zr_warn_here(Buf[b].ptr, Buf[b].len)
+    zr_buf_free(b)
+    r
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -2174,52 +2306,6 @@ module Zr::Kern
       k = RClass[k].superclass
     end
     Machine.value(QNIL)
-  end
-
-  # The constant reads of the tree-walking interpreter (lib/zr/runtime/lib/
-  # zr/eval/world.rb). Its own frames are hidden, so a read would see
-  # the constants that only eval support set (Zr, Prism). These read as
-  # the walked program: `kind` 0 is `Name` under `at` (a cref), 1 is
-  # `defined?(Name)`, 2 is `at::Name` and 3 is `defined?(at::Name)`. The
-  # static holds the frame that reads as the program: the top frame of
-  # the read, and not a frame that the read pushes, or another thread's.
-  #: (word, value, value) -> value
-  def zr_walk_const(kind, at, name)
-    flag = Machine.static(:const_for_program, 8)
-    outer = Machine.load64(flag, 0)
-    Machine.store64(flag, 0, Machine.word(Task[zr_task()].top))
-    id = zr_sym2id(name)
-    r = if kind == 0
-          zr_const_get(at, id)
-        elsif kind == 1
-          zr_const_defined(at, id)
-        elsif kind == 2
-          zr_const_get_at(at, id)
-        else
-          zr_const_defined_at(at, id)
-        end
-    Machine.store64(flag, 0, outer)
-    r
-  end
-
-  #: (value, value) -> value
-  def zr_walk_const_get_m(cref, name)
-    zr_walk_const(0, cref, name)
-  end
-
-  #: (value, value) -> value
-  def zr_walk_const_defined_m(cref, name)
-    zr_walk_const(1, cref, name)
-  end
-
-  #: (value, value) -> value
-  def zr_walk_const_get_at_m(scope, name)
-    zr_walk_const(2, scope, name)
-  end
-
-  #: (value, value) -> value
-  def zr_walk_const_defined_at_m(scope, name)
-    zr_walk_const(3, scope, name)
   end
 
   #: (value, value, value) -> value

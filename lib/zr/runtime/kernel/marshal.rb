@@ -536,11 +536,7 @@ module Zr::Kern
   # Ruby.
   #: (value) -> bool
   def zr_mr_set_p(klass)
-    set = zr_const_lookup_at(zr_global(G_OBJECT), Machine.id(:Set))
-    if set == QUNDEF || zr_special_p(set) || zr_type(set) != T_CLASS
-      return false
-    end
-    zr_class_inherits(klass, set)
+    zr_class_inherits(klass, zr_core_class(Machine.id(:Set)))
   end
 
   # Returns the class that a symbol refers to, from the name in the
@@ -637,10 +633,6 @@ module Zr::Kern
   # Whether `klass` is a subclass of Data. The core defines Data in Ruby.
   #: (value) -> bool
   def zr_mr_data_p(klass)
-    data = zr_const_lookup_at(zr_global(G_OBJECT), Machine.id(:Data))
-    if data == QUNDEF || zr_special_p(data) || zr_type(data) != T_CLASS
-      return false
-    end
-    zr_class_inherits(klass, data)
+    zr_class_inherits(klass, zr_core_class(Machine.id(:Data)))
   end
 end

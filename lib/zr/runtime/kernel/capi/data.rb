@@ -144,8 +144,9 @@ module Zr::Kern
     zr_buf_init(b)
     zr_buf_push(b, Machine.bytes("undefining the allocator of T_DATA class "), 41)
     zr_buf_class(b, klass)
-    zr_warn_here(Buf[b].ptr, Buf[b].len)
+    r = zr_warn_here(Buf[b].ptr, Buf[b].len)
     zr_buf_free(b)
+    zr_c_result(r)
   end
 
   # Whether `child` is `parent`, or `parent` is on its parent chain.

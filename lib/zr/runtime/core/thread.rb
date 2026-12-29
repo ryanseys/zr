@@ -64,22 +64,22 @@ class Thread
 
     # thread_s_new: initialize runs (a subclass's can give its own block to
     # super), and then the thread must have been set up.
-    def new(*args, &block)
+    def new(*args, **kwargs, &block)
       thread = Primitive.zr_class_build(self)
-      thread.send(:initialize, *args, &block)
+      thread.send(:initialize, *args, **kwargs, &block)
       raise ThreadError, "uninitialized thread - check #{self}#initialize" unless thread.send(:initialized?)
 
-      thread.send(:start, caller(1, 1)&.first)
+      thread.send(:start)
       thread
     end
 
     # thread_start: no initialize of a subclass runs.
-    def start(*args, &block)
+    def start(*args, **kwargs, &block)
       raise ArgumentError, +"tried to create Proc object without a block" unless block
 
       thread = Primitive.zr_class_build(self)
-      Thread.instance_method(:initialize).bind_call(thread, *args, &block)
-      thread.send(:start, caller(1, 1)&.first)
+      Thread.instance_method(:initialize).bind_call(thread, *args, **kwargs, &block)
+      thread.send(:start)
       thread
     end
 
@@ -712,7 +712,7 @@ class Thread
     end
   end
 
-  def initialize(*args, &block)
+  def initialize(*args, **kwargs, &block)
     Kernel.raise ThreadError, "already initialized thread - #{@block.source_location&.join(":")}" if @block
     Kernel.raise ThreadError, +"must be called with a block" unless block
 
@@ -727,6 +727,7 @@ class Thread
     @group = group
     @block = block
     @args = args
+    @kwargs = kwargs
     @status = :created
     @value = nil
     @exception = nil
@@ -1011,12 +1012,14 @@ class Thread
     Primitive.zr_hidden_get(self, :__frozen__) == true
   end
 
-  # A wait that only another thread can end, which counts toward a
+  # The place is that of the block (threadptr_invoke_proc_location). A
+  # wait that only another thread can end, which counts toward a
   # deadlock, shows as sleep_forever (thread_status_name's detail).
   def inspect
     head = Primitive.zr_obj_head(self)
     head = "#{head}@#{@name}" if @name
-    head = "#{head} #{@site}" if @site
+    place = @block&.source_location
+    head = "#{head} #{place.join(":")}" if place
     "#{head} #{@forever && sleeping? && !@ended ? 'sleep_forever' : status || 'dead'}>"
   end
 
@@ -1164,13 +1167,11 @@ class Thread
     initialize { nil }
     @status = :run
     @root = @fiber = Fiber.current
-    @site = nil
     @armed = true
   end
 
-  def start(site)
+  def start
     Primitive.attr! :hidden
-    @site = site && site[0, site.index(":in ")]
     # A thread's own fiber blocks, as every thread's root fiber does.
     @root = @fiber = Fiber.new(blocking: true) { body }
     # The fiber heads a thread of its own, so every fiber made on it
@@ -1206,7 +1207,9 @@ class Thread
             Kernel.raise @pending.exception if @pending
             begin
               Primitive.zr_task_root(@block)
-              @value = @block.call(*@args)
+              # Only keywords given go on: an empty `**` would keep a
+              # lone Array whole.
+              @value = @kwargs.empty? ? @block.call(*@args) : @block.call(*@args, **@kwargs)
             ensure
               close_scheduler
             end
@@ -1279,6 +1282,7 @@ class Thread
     wake_joiners
     Thread.send(:forget, self)
     @status = :dead
+    Primitive.zr_fiber_ended_m(@root) if @root
   end
 
   # rb_threadptr_join_list_wakeup runs inside the thread's own tag, so an
@@ -1534,7 +1538,7 @@ module Process
     rescue Errno::ECHILD
       nil
     end
-    waiter.send(:start, nil)
+    waiter.send(:start)
     waiter[:pid] = pid
     waiter
   end
@@ -1878,7 +1882,7 @@ class Fiber
 
   # `transfer`: control moves to the fiber, which comes back with the
   # kill or the exception left for it, if any.
-  def transfer(*args) = Fiber.send(:take_action, __transfer__(*args))
+  def transfer(...) = Fiber.send(:take_action, __transfer__(...))
 
   # `raise`: the exception arrives in the fiber where it yielded, and
   # the return value is what the fiber does next.

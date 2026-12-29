@@ -11,7 +11,9 @@ module Zr::Kern
   # outside it.
   # `locals` gives the locals of the scope in slot order (the count, then
   # one symbol id for each). `env` is 1 when the first slot of the record
-  # contains the Env that keeps them. An eval and a Binding read this.
+  # contains the Env that keeps them. An eval and a Binding read this. It
+  # is ENV_WALKED for code that the eval walker runs: then the second slot
+  # contains the walker's context (zr_walk_push).
   # `box` is the Ruby::Box that the function belongs to, or nil for main.
   # It makes the code in a box see the definitions of that box.
   # `ruby` is 1 on a core def that CRuby itself writes in Ruby. Such a
@@ -92,6 +94,9 @@ module Zr::Kern
   BLOCKS_UNKNOWN = 0
   BLOCKS_UNUSED = 1
   BLOCKS_USED = 2
+
+  # FrameMeta `env` of a scope of walked code.
+  ENV_WALKED = 2
 
   KIND_MAIN = 0
   KIND_DEF = 1
@@ -243,6 +248,18 @@ end
   #: (ptr) -> ptr
   def zr_frame_with_file(rec)
     while rec != 0 && (FrameMeta[Frame[rec].meta].kind == KIND_BUILTIN || FrameMeta[Frame[rec].meta].kind == KIND_HIDDEN || zr_frame_internal_p(rec))
+      rec = Frame[rec].prev
+    end
+    rec
+  end
+
+  # The nearest frame at or outside `rec` that runs Ruby code: the
+  # program's, or a core method that zr writes in Ruby. The kernel's own
+  # functions (`Method#call`) have no line in their FrameMeta, and are
+  # passed, as vm_get_ruby_level_caller_cfp passes a C frame.
+  #: (ptr) -> ptr
+  def zr_frame_written(rec)
+    while rec != 0 && FrameMeta[Frame[rec].meta].kind == KIND_BUILTIN && FrameMeta[Frame[rec].meta].line == 0
       rec = Frame[rec].prev
     end
     rec
@@ -533,6 +550,8 @@ end
     end
     fired = zr_trace_raise(exc, top)
     return fired if fired == QUNDEF
+    # The keywords of a call that this error ended go with the call.
+    Task[t].kw = 0
     Task[t].pending_kind = PENDING_RAISE
     Task[t].pending = exc
     Machine.value(QUNDEF)
@@ -562,9 +581,9 @@ end
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("class or module required for rescue clause"), 42)
     end
     e = zr_find_method(zr_box_view(zr_class_of(klass)), Machine.id(:===))
-    if e != 0 && (FrameMeta[MEntry[e].meta].owner != zr_global(G_MODULE) || zr_trace_c_p())
-      # The class defines its own `===`, so that method decides. A traced
-      # `:c_call` sees Module#=== as ruby sends it.
+    if e != 0 && (MEntry[e].fn != Machine.addr(:zr_mod_eqq) || zr_trace_c_p())
+      # A `===` that is not the core's own decides. A traced `:c_call`
+      # sees Module#=== as ruby sends it.
       arg = Machine.slot(8)
       Machine.store64(arg, 0, Machine.word(exc))
       r = zr_send(klass, Machine.id(:===), 1, arg)
@@ -572,6 +591,20 @@ end
       return zr_bool(r != QNIL && r != QFALSE)
     end
     zr_bool(zr_is_a(exc, klass))
+  end
+
+  # The same for a clause in the core library, which ruby's C writes as
+  # rb_rescue2: no `===` of the program answers it.
+  #: (value, value) -> value
+  def zr_exc_match_core(exc, klass)
+    if Machine.load64(Machine.static(:core_touched, 8), 0) == 0 && !zr_trace_c_p()
+      return zr_exc_match(exc, klass)
+    end
+    arg = Machine.slot(8)
+    Machine.store64(arg, 0, Machine.word(exc))
+    r = zr_dispatch(0, klass, Machine.id(:===), 1, arg, SEND_CORE | SEND_FUNCALL, Machine.value(QNIL))
+    return r if r == QUNDEF
+    zr_bool(r != QNIL && r != QFALSE)
   end
 
   # `rescue *list`: whether a class in the splat catches `exc`.
@@ -964,9 +997,11 @@ end
   end
 
   # rb_exc_new_str: a new error of `klass`, made with `initialize` and
-  # its message.
+  # its message. A call that fails before its method took the keywords
+  # leaves their word (zr_kw_pass), which no other call may read.
   #: (value, value) -> value
   def zr_exc_new_str(klass, message)
+    Task[zr_task()].kw = 0
     e = zr_exc_new(klass, message)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(message))
@@ -984,6 +1019,12 @@ end
     init = zr_find_method(zr_class_of(e), Machine.id(:initialize))
     if init != 0 && MEntry[init].fn == Machine.addr(:zr_exc_initialize) && !(zr_trace_c_p() && zr_trace_c_heard_p())
       return zr_exc_initialize(e, argc, argv, Machine.value(QNIL), Machine.value(QNIL))
+    end
+    # A program's own can fail before it has a frame (a method of another
+    # ractor, zr_bmethod_ractor_check). Its error comes here again, so
+    # this does the stack check of a compiled prologue.
+    if Machine.word(Machine.slot(8)) < Machine.word(Task[zr_task()].stack_limit)
+      return zr_stack_overflow()
     end
     zr_send_for_caller(e, Machine.id(:initialize), argc, argv, Machine.value(QNIL))
   end
@@ -1031,11 +1072,7 @@ end
   # Returns a class of the core library, found by its constant name.
   #: (word) -> value
   def zr_core_class(id)
-    e = zr_const_row_in(zr_global(G_OBJECT), id, false)
-    if e == 0
-      zr_bug(Machine.bytes("a core class is missing at boot\n"), 32)
-    end
-    CEntry[e].value
+    zr_core_const(zr_global(G_OBJECT), id)
   end
 
   # `block in label`, or `block (N levels) in label` for a nested block.

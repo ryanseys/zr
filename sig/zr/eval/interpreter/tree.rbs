@@ -7,29 +7,21 @@ module Zr
         type value = untyped
         # A lexical scope of the kernel, as World.cref gives it.
         type cref = untyped
-        # The `[$~, $_]` cell of a method or a body that a string defines.
+        # The `[$~, $_]` cell of a method, a body or a file.
         type svars = [MatchData?, String?]
 
-        # Jump has no MESSAGE of its own: each subclass names ruby's.
-        class Jump < Signal
-          MESSAGE: String
-        end
-
         # `self_` is any object, and `cref` is the kernel's lexical scope.
-        # `tag` and `home` are the `__id__` of a node.
         class Ctx < Data
           attr_reader self_: value
           attr_reader cref: cref
-          attr_reader chain: Array[Scope | Held]
+          attr_reader chain: Array[Scope]
           attr_reader block: Proc?
-          attr_reader name: Symbol?
-          attr_reader owner: Module?
-          attr_reader args: Array[value]?
-          attr_reader kwargs: Hash[Symbol, value]?
-          attr_reader tag: Integer?
-          attr_reader home: Integer?
-          attr_reader svars: svars?
-          attr_reader meta: Integer?
+          attr_reader svars: svars
+          attr_reader meta: Integer
+          attr_reader home: Scope?
+          attr_reader site: untyped
+          attr_reader turn: untyped
+          attr_reader start: untyped
 
           def self.new: (*untyped) -> instance
                       | (**untyped) -> instance

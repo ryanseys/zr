@@ -312,19 +312,21 @@ end
 module Kernel
   # On the class where the call is, as rb_f_autoload registers.
   def autoload(name, feature)
+    cref = Primitive.zr_eval_cref
     path = File.path(feature)
     raise ArgumentError, +"empty feature name" if path.empty?
     file = Kernel.feature_file(path)
     Primitive.zr_autoload_computed(Kernel, Module.instance_method(:autoload_name).bind_call(Kernel, name), path,
-                                   Primitive.zr_eval_cref, Kernel.loaded_feature?(path, file), file)
+                                   cref, Kernel.loaded_feature?(path, file), file)
   end
   # rb_f_autoload_relative (ruby 4.1): `autoload` of a feature taken from
   # the directory of the caller's file.
   def autoload_relative(name, feature)
+    cref = Primitive.zr_eval_cref
     name = Module.instance_method(:autoload_name).bind_call(Kernel, name)
     path = Kernel.relative_feature(feature)
     file = Kernel.feature_file(path)
-    Primitive.zr_autoload_computed(Kernel, name, path, Primitive.zr_eval_cref, Kernel.loaded_feature?(path, file), file)
+    Primitive.zr_autoload_computed(Kernel, name, path, cref, Kernel.loaded_feature?(path, file), file)
   end
 
   # rb_f_autoload_p: the class of the caller's cref, as `autoload` uses.

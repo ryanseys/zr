@@ -185,7 +185,7 @@ module Zr
               lambda do |f|
                 v = value.call(f)
                 line!(f, word)
-                check(@kern.zr_return_here(v))
+                check(@kern.zr_return_from(f.rec, v))
               end
             end
           end

@@ -330,6 +330,10 @@ module Zr::Kern
   # method's block as one more outer variable.
   #: (value) -> value
   def zr_proc_yields_m(p)
+    walked = zr_walked(p)
+    if walked != QNIL
+      return zr_send(walked, Machine.id(:yields?), 0, 0)
+    end
     table = zr_proc_captures_table(p)
     if table == 0
       return Machine.value(QFALSE)
@@ -343,6 +347,10 @@ module Zr::Kern
   # more than once. `Ractor.shareable_proc` refuses a block for either.
   #: (value) -> value
   def zr_proc_capture_rows_m(p)
+    walked = zr_walked(p)
+    if walked != QNIL
+      return zr_send(walked, Machine.id(:capture_rows), 0, 0)
+    end
     out = zr_ary_new(4)
     table = zr_proc_captures_table(p)
     if table == 0
@@ -365,6 +373,22 @@ module Zr::Kern
     out
   end
 
+  # The value of one of those locals, from the nearest scope that has the
+  # name. An anonymous parameter (`*`, `**`, `&`) is one too, which no
+  # Binding names.
+  #: (value, value) -> value
+  def zr_proc_captured_m(p, name)
+    walked = zr_walked(p)
+    if walked != QNIL
+      return zr_walked_ask(walked, Machine.id(:captured), name)
+    end
+    place = zr_binding_place(p, name, Machine.value(QTRUE))
+    if place == QNIL
+      return place
+    end
+    zr_binding_get(p, zr_ary_at(place, 0), zr_ary_at(place, 1))
+  end
+
   # rb_proc_dup, with a self that is replaced later: a Proc of the same
   # class and code with no instance variables. A literal block becomes a lambda when
   # `lambda` is true. A Proc that was passed in keeps its kind, as ruby's
@@ -376,6 +400,10 @@ module Zr::Kern
     zr_memcpy(Machine.ptr(copy) + RBasic.size, Machine.ptr(p) + RBasic.size, bytes - RBasic.size)
     if lambda == QTRUE && RProc[p].passed == 0
       RProc[copy].lambda = 1
+    end
+    walked = zr_walked(p)
+    if walked != QNIL
+      zr_walk_proc_m(copy, RProc[p].self, walked)
     end
     copy
   end
@@ -584,7 +612,7 @@ module Zr::Kern
       Task[t].refine = Machine.value(QNIL)
       return r
     end
-    zr_dispatch(0, Machine.value(Machine.load64(argv, 0)), zr_sym2id(RProc[p].self), argc - 1, argv + 8, 3 | SEND_FUNCALL, blk)
+    zr_dispatch(0, Machine.value(Machine.load64(argv, 0)), zr_sym2id(RProc[p].self), argc - 1, argv + 8, 3 | SEND_FUNCALL | zr_core_send_mode(), blk)
   end
 
   # Returns the Proc of `sym` under the refinements that are active in the
@@ -624,24 +652,19 @@ module Zr::Kern
 
   G_SYM_PROCS = 61
 
-  # Marks the task that runs eval's compiler (`on` true), or clears the
-  # mark, and answers whether it was set. CRuby's compiler is C, which
-  # walks its own Arrays and Hashes directly. zr's is Ruby, and its
-  # Enumerable methods send `each`. While it runs, zr_enum_each takes the
-  # core's own `each` for an instance of a core class, as SEND_CORE does,
-  # so a program's Array#each does not run inside it. No code of the
-  # program runs in the compiler; another thread that runs meanwhile has
-  # a task of its own.
-  #: (value) -> value
-  def zr_eval_compiling_m(on)
-    slot = Machine.static(:eval_task, 8)
-    was = Machine.load64(slot, 0)
-    if on == QTRUE
-      Machine.store64(slot, 0, Machine.load64(zr_current_task_slot(), 0))
-    else
-      Machine.store64(slot, 0, 0)
+  # How the core sends a name that ruby's C sends by name too: 0, or
+  # SEND_CORE when eval support asked the core method that sends it. CRuby's
+  # compiler is C, which walks its own Arrays and Hashes directly. zr's is
+  # Ruby: its Enumerable methods send `each`, an Enumerator its method, and
+  # `&:name` the name. What the program did to a class of the core must not
+  # reach it there. The frames tell only in a program that did something.
+  #: () -> word
+  def zr_core_send_mode
+    if Machine.load64(Machine.static(:core_touched, 8), 0) == 0
+      return 0
     end
-    zr_bool(was != 0)
+    rec = zr_asking_frame()
+    rec != 0 && FrameMeta[Frame[rec].meta].hidden != 0 ? SEND_CORE : 0
   end
 
   # Calls `each` on `recv` and gives `blk` one value for each element: the
@@ -685,18 +708,14 @@ module Zr::Kern
     if kw == QTRUE
       zr_kw_pass()
     end
-    zr_dispatch(0, recv, zr_sym2id(name), RArray[args].len, RArray[args].ptr, SEND_FUNCALL, blk)
+    zr_dispatch(0, recv, zr_sym2id(name), RArray[args].len, RArray[args].ptr, SEND_FUNCALL | zr_core_send_mode(), blk)
   end
 
   # The `each` of an Enumerable method: sent by name, as rb_block_call
-  # sends it, except inside eval's compiler, which takes the core's own
-  # (zr_eval_compiling_m).
+  # sends it (zr_core_send_mode).
   #: (value, word, ptr, value) -> value
   def zr_enum_send_each(recv, argc, argv, p)
-    mode = 0
-    if Machine.load64(Machine.static(:eval_task, 8), 0) == Machine.load64(zr_current_task_slot(), 0)
-      mode = SEND_CORE
-    end
+    mode = zr_core_send_mode()
     # A traced program sees the `each` that its Enumerable call sends.
     if mode == 0 && zr_trace_sends_p()
       return zr_send_for_caller(recv, Machine.id(:each), argc, argv, p)
@@ -770,7 +789,7 @@ module Zr::Kern
   # no values, whose `many` is nil, yields none.
   #: (value, value, value) -> value
   def zr_yield_packed(blk, x, many)
-    if many == QTRUE && RProc[blk].lambda != 0 && RProc[blk].meta != 0 && zr_params_positional(FrameMeta[RProc[blk].meta].params) > 1
+    if many == QTRUE && RProc[blk].lambda != 0 && zr_block_positional(blk) > 1
       return zr_yield(blk, RArray[x].len, RArray[x].ptr)
     end
     if many == QNIL
@@ -808,31 +827,31 @@ module Zr::Kern
     zr_ary_at(kept, 0)
   end
 
-  # Marks the adapter `p` as a block that takes a pair when `blk` takes two
-  # or more values, as the `each` of a Hash requires of its block.
-  # A Method as the block (`&method(:m)`) asks by the Method's required
-  # count, as CRuby's method proc takes the yielded values.
+  # Marks the adapter `p` as a block that takes a pair when `blk` requires
+  # two or more values, as the `each` of a Hash asks of its block. A
+  # Method as the block (`&method(:m)`) asks by the Method's arity, as
+  # CRuby's method proc takes the yielded values.
   #: (value, value) -> void
   def zr_block_asks_pair(p, blk)
-    need = zr_block_min_params(blk)
-    if RProc[blk].meta == 0 && RProc[blk].fn == Machine.addr(:zr_method_block)
-      a = zr_method_arity_of(RProc[blk].self)
-      need = a >= 0 ? a : 0 - a - 1
-    end
-    if need > 1
+    a = zr_fix2long(zr_proc_arity(blk, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL)))
+    if a > 1 || a < 0 - 2
       RProc[p].spread = 1
       RProc[p].lambda = 0
     end
   end
 
-  # Returns how many values `blk` requires, or 0 for a block with no
-  # parameters of its own (from a Symbol or a Method).
+  # The positional parameters of `blk`, optional ones too, or 0 for a
+  # block with none of its own (from a Symbol or a Method).
   #: (value) -> word
-  def zr_block_min_params(blk)
+  def zr_block_positional(blk)
+    walked = zr_walked(blk)
+    if walked != QNIL
+      return zr_fix2long(zr_send(walked, Machine.id(:positional), 0, 0))
+    end
     if RProc[blk].meta == 0
       return 0
     end
-    zr_params_min(FrameMeta[RProc[blk].meta].params)
+    zr_params_positional(FrameMeta[RProc[blk].meta].params)
   end
 
   # Calls `each` on `recv` and calls the block for each element, as the
@@ -869,7 +888,7 @@ module Zr::Kern
       x = zr_ary_of(argc, argv)
       # rb_yield_force_blockarg spreads the values into a lambda of more
       # than one positional parameter, an optional one included.
-      if RProc[user].lambda != 0 && RProc[user].meta != 0 && zr_params_positional(FrameMeta[RProc[user].meta].params) > 1
+      if RProc[user].lambda != 0 && zr_block_positional(user) > 1
         r = zr_yield(user, argc, argv)
       else
         r = zr_yield1(user, x)
@@ -1066,7 +1085,13 @@ module Zr::Kern
       end
       zr_buf_str(b, s)
       zr_buf_byte(b, 41)
-    elsif meta != 0 && FrameMeta[meta].file != 0
+    elsif zr_walked(blk) != QNIL
+      place = zr_send(zr_walked(blk), Machine.id(:place), 0, 0)
+      zr_buf_byte(b, 32)
+      zr_buf_str(b, zr_ary_at(place, 0))
+      zr_buf_byte(b, 58)
+      zr_buf_long(b, zr_fix2long(zr_ary_at(place, 1)))
+    elsif meta != 0 && FrameMeta[meta].file_len > 0
       zr_buf_byte(b, 32)
       zr_buf_push(b, FrameMeta[meta].file, FrameMeta[meta].file_len)
       zr_buf_byte(b, 58)
@@ -1250,21 +1275,10 @@ module Zr::Kern
   #: (word, ptr, word, ptr, ptr) -> value
   def zr_block_args(argc, argv, spread, argv_out, keep)
     if spread != 0 && argc == 1
-      v = Machine.value(Machine.load64(argv, 0))
-      if !zr_special_p(v) && zr_type(v) == T_ARRAY
-        return zr_block_spread(v, spread, argv_out, keep)
-      end
-      responds = zr_special_p(v) ? Machine.value(QFALSE) : zr_check_funcall(v, Machine.id(:to_ary))
-      return responds if responds == QUNDEF
-      if responds == QTRUE
-        a = zr_send(v, Machine.id(:to_ary), 0, 0)
-        return a if a == QUNDEF
-        if !zr_special_p(a) && zr_type(a) == T_ARRAY
-          return zr_block_spread(a, spread, argv_out, keep)
-        end
-        if a != QNIL
-          return zr_raise_gives(v, Machine.bytes("Array"), 5, Machine.bytes("#to_ary gives "), 14, a)
-        end
+      a = zr_check_ary(Machine.value(Machine.load64(argv, 0)))
+      return a if a == QUNDEF
+      if a != QNIL
+        return zr_block_spread(a, spread, argv_out, keep)
       end
     end
     Machine.store64(argv_out, 0, argv)
@@ -1449,43 +1463,168 @@ module Zr::Kern
     RProc[given].fn == RProc[p].fn && RProc[given].home == RProc[p].home && RProc[given].serial == RProc[p].serial && RProc[given].site == RProc[p].site
   end
 
-  # `return v` in the block `p`: leaves the method that contains the block.
+  # `return v` in the block `p`: leaves the method that contains the block,
+  # or the lambda.
   #: (value, value) -> value
   def zr_return(p, v)
-    # A shareable Proc has no link to the method that contains it, so there
-    # is no method for its `return` to leave.
-    unless (RBasic[p].flags & FL_ISOLATED) == 0 && zr_frame_live(RProc[p].ret_home, RProc[p].ret_serial)
-      return zr_local_jump_error(Machine.bytes("unexpected return"), 17, Machine.id(:return), v)
+    home = zr_block_return_home(p)
+    if home == 0
+      return zr_unexpected_return(v)
     end
-    # A block in a `class << self` body leaves the method around the body,
-    # as a `return` in the body itself does. The body catches no return.
-    home = RProc[p].ret_home
-    kind = FrameMeta[Frame[home].meta].kind
-    if kind == KIND_SCLASS
-      return zr_return_out(home, v)
-    end
-    if kind == KIND_CLASS || kind == KIND_MODULE
-      return zr_body_return(home, v)
-    end
-    zr_signal(PENDING_RETURN, v, home, 0)
+    zr_return_from(home, v)
   end
 
-  # `return v` from a block in the class or module body of the frame `rec`.
-  # A body is no method to leave, so the return leaves the scope that runs
-  # the bodies, a lambda, as ruby finds the scope at run time. When the
-  # bodies around it reach the toplevel of a file, there is none, and ruby
-  # raises LocalJumpError. A body runs in the frame of the code that holds
-  # it, so the frames below it are the scopes around it.
+  # Where a `return` in the block `p` goes on: the frame of the scope that
+  # holds the block, outside of the blocks around it that are no lambda.
+  # When the block is straight in an eval, and that has ended, it is the
+  # frame of the code that ran the eval. 0 when the scope has ended.
+  #: (value) -> ptr
+  def zr_block_return_home(p)
+    # A shareable Proc has no link to the method that contains it, so there
+    # is no method for its `return` to leave.
+    if (RBasic[p].flags & FL_ISOLATED) != 0
+      return Machine.ptr(0)
+    end
+    if zr_frame_live(RProc[p].ret_home, RProc[p].ret_serial)
+      return RProc[p].ret_home
+    end
+    around = FrameMeta[RProc[p].meta].parent
+    if around == 0 || FrameMeta[around].kind != KIND_EVAL
+      return Machine.ptr(0)
+    end
+    zr_env_frame(Task[zr_task()].top, RProc[p].env)
+  end
+
+  # A `return` in the scope of the frame `rec`, an eval's or a class body's
+  # when compiled code calls this. As vm_throw_start does, it goes out
+  # through the evals, the class bodies and the blocks around it to a
+  # method or a lambda that still runs, whose frame catches it
+  # (zr_catch_return). A return that reaches the toplevel ends the file, or
+  # the code of an InstructionSequence (zr_file_return_p). When there is
+  # none to leave, it raises LocalJumpError.
   #: (ptr, value) -> value
-  def zr_body_return(rec, v)
-    up = Frame[rec].prev
-    while up != 0 && (FrameMeta[Frame[up].meta].kind == KIND_CLASS || FrameMeta[Frame[up].meta].kind == KIND_MODULE)
-      up = Frame[up].prev
+  def zr_return_from(rec, v)
+    in_class = false
+    while rec != 0
+      meta = Frame[rec].meta
+      kind = FrameMeta[meta].kind
+      if kind == KIND_CLASS || kind == KIND_MODULE
+        in_class = true
+        rec = zr_meta_frame(Frame[rec].prev, FrameMeta[meta].lexical)
+      elsif kind == KIND_SCLASS
+        in_class = true
+        rec = zr_meta_frame(Frame[rec].prev, FrameMeta[meta].parent)
+      elsif (kind == KIND_MAIN || kind == KIND_TOP || kind == KIND_COMPILED) && (in_class || !zr_file_return_p(rec))
+        rec = Machine.ptr(0)
+      elsif kind == KIND_EVAL || (kind == KIND_BLOCK && FrameMeta[meta].env == ENV_WALKED)
+        rec = zr_env_frame(Frame[rec].prev, REnv[Machine.value(Machine.load64(rec + Frame.size, 0))].parent)
+      elsif FrameMeta[meta].env == ENV_WALKED
+        return zr_walk_return_to(rec, v)
+      elsif kind == KIND_BLOCK && !zr_frame_lambda_p(rec)
+        # A block that a site runs inline has no Proc: its frame is above
+        # the iterator's, which is above the site's (zr_iter_enter).
+        blk = Frame[rec].entry
+        rec = blk == 0 ? Frame[Frame[rec].prev].prev : zr_block_return_home(Machine.value(blk))
+      else
+        return zr_signal(PENDING_RETURN, v, rec, 0)
+      end
     end
-    if up == 0 || FrameMeta[Frame[up].meta].kind == KIND_MAIN || FrameMeta[Frame[up].meta].kind == KIND_TOP
-      return zr_local_jump_error(Machine.bytes("unexpected return"), 17, Machine.id(:return), v)
+    zr_unexpected_return(v)
+  end
+
+  #: (value) -> value
+  def zr_unexpected_return(v)
+    zr_local_jump_error(Machine.bytes("unexpected return"), 17, Machine.id(:return), v)
+  end
+
+  # Whether a `return` can end the file whose toplevel runs in the frame
+  # `top`. As in ruby, the frames of the file's own evals and lambdas that
+  # run above it decide, from the newest: a lambda says no, and an eval
+  # says whether the file runs it outside of any block.
+  #: (ptr) -> bool
+  def zr_file_return_p(top)
+    ends = true
+    rec = Task[zr_task()].top
+    while rec != 0 && rec != top
+      meta = Frame[rec].meta
+      if meta != 0 && (FrameMeta[meta].kind == KIND_EVAL || FrameMeta[meta].kind == KIND_BLOCK) && zr_meta_same(zr_meta_root(meta), Frame[top].meta)
+        if FrameMeta[meta].kind == KIND_EVAL
+          while FrameMeta[meta].kind == KIND_EVAL
+            meta = FrameMeta[meta].parent
+          end
+          ends = FrameMeta[meta].kind != KIND_BLOCK
+        elsif zr_frame_lambda_p(rec)
+          ends = false
+        end
+      end
+      rec = Frame[rec].prev
     end
-    zr_signal(PENDING_RETURN, v, up, 0)
+    ends
+  end
+
+  # Whether the block of the frame `rec` runs as a lambda: its Proc is one,
+  # or it is the body of a method, whose direct function (FrameMeta `twin`)
+  # has no Proc. The `home` of a walked one is its own scope
+  # (Tree#run_block).
+  #: (ptr) -> bool
+  def zr_frame_lambda_p(rec)
+    meta = Frame[rec].meta
+    if FrameMeta[meta].env == ENV_WALKED
+      members = zr_struct_values(Machine.value(Machine.load64(rec + Frame.size, 8)))
+      return zr_ary_at(members, WALK_HOME) == zr_ary_at(zr_ary_at(members, WALK_CHAIN), 0)
+    end
+    blk = Frame[rec].entry
+    blk == 0 ? FrameMeta[meta].twin != 0 : RProc[Machine.value(blk)].lambda != 0
+  end
+
+  # The scope that holds the locals of the block or the eval `meta`: a
+  # method, a file, or a class body. 0 for an eval with an unknown scope.
+  #: (ptr) -> ptr
+  def zr_meta_root(meta)
+    while meta != 0 && (FrameMeta[meta].kind == KIND_BLOCK || FrameMeta[meta].kind == KIND_EVAL)
+      meta = FrameMeta[meta].parent
+    end
+    meta
+  end
+
+  # Whether two metas are of one scope. A rescue clause of walked code has
+  # a copy of its scope's (zr_walk_rescue_meta_m).
+  #: (ptr, ptr) -> bool
+  def zr_meta_same(a, b)
+    a == b || (a != 0 && b != 0 && FrameMeta[a].env == ENV_WALKED && FrameMeta[a].fn == FrameMeta[b].fn)
+  end
+
+  # The newest frame from `rec` down that runs the scope of `meta`, or 0.
+  #: (ptr, ptr) -> ptr
+  def zr_meta_frame(rec, meta)
+    while rec != 0 && !zr_meta_same(meta, Frame[rec].meta)
+      rec = Frame[rec].prev
+    end
+    rec
+  end
+
+  # The newest frame from `rec` down that has its locals in the Env `env`,
+  # or in the nearest Env around it that a frame there has. 0 for none.
+  #: (ptr, value) -> ptr
+  def zr_env_frame(rec, env)
+    while env != QNIL
+      up = REnv[env].parent
+      if REnv[env].cell != QNIL
+        env = REnv[env].cell
+      end
+      r = rec
+      while r != 0
+        if Frame[r].meta != 0 && FrameMeta[Frame[r].meta].env != 0
+          own = Machine.value(Machine.load64(r + Frame.size, 0))
+          if own == env
+            return r
+          end
+        end
+        r = Frame[r].prev
+      end
+      env = up
+    end
+    Machine.ptr(0)
   end
 
   # At a call site with a block: returns the value of the pending break
@@ -1494,87 +1633,6 @@ module Zr::Kern
   def zr_catch_break(rec, site)
     t = zr_task()
     if Task[t].pending_kind == PENDING_BREAK && Task[t].pending_home == rec && Task[t].pending_site == site
-      v = Task[t].pending
-      Task[t].pending_kind = PENDING_RAISE
-      Task[t].pending = Machine.value(QNIL)
-      return v
-    end
-    Machine.value(QUNDEF)
-  end
-
-  # A `return` in an eval or in a `class << self` body has no home. The
-  # pending unwind belongs to the method that holds the scope, which set up
-  # the catch. The scopes outside the method are in the frame metadata:
-  # when they end at the toplevel or a class body, or the method no longer
-  # runs, the return raises LocalJumpError, as ruby's does. An eval whose
-  # scope is not known leaves the unwind to the nearest method.
-  #: (value) -> value
-  def zr_return_here(v)
-    zr_return_out(Task[zr_task()].top, v)
-  end
-
-  # The same, for a `return` in the scope of the frame `rec`.
-  #: (ptr, value) -> value
-  def zr_return_out(rec, v)
-    zr_return_scope(Frame[rec].prev, FrameMeta[Frame[rec].meta].parent, v)
-  end
-
-  # A `return` in the scope `meta`, whose frame runs at or below `rec`.
-  #: (ptr, ptr, value) -> value
-  def zr_return_scope(rec, meta, v)
-    in_block = false
-    while meta != 0 && FrameMeta[meta].kind != KIND_DEF
-      kind = FrameMeta[meta].kind
-      # An eval straight in the toplevel returns from the file.
-      if (kind == KIND_MAIN || kind == KIND_TOP) && !in_block
-        return zr_signal(PENDING_RETURN, v, 0, 0)
-      end
-      if kind != KIND_BLOCK && kind != KIND_SCLASS && kind != KIND_EVAL
-        return zr_local_jump_error(Machine.bytes("unexpected return"), 17, Machine.id(:return), v)
-      end
-      # A lambda is the scope that the return leaves.
-      if kind == KIND_BLOCK
-        home = zr_meta_frame(rec, meta)
-        if home != 0 && Frame[home].entry != 0 && RProc[Machine.value(Frame[home].entry)].lambda != 0
-          return zr_signal(PENDING_RETURN, v, home, 0)
-        end
-      end
-      in_block = in_block || kind != KIND_EVAL
-      meta = FrameMeta[meta].parent
-    end
-    if meta != 0 && !zr_meta_running(rec, meta)
-      return zr_local_jump_error(Machine.bytes("unexpected return"), 17, Machine.id(:return), v)
-    end
-    zr_signal(PENDING_RETURN, v, 0, 0)
-  end
-
-  # The nearest frame from `rec` down that runs the function of `meta`.
-  #: (ptr, ptr) -> ptr
-  def zr_meta_frame(rec, meta)
-    while rec != 0 && Frame[rec].meta != meta
-      rec = Frame[rec].prev
-    end
-    rec
-  end
-
-  # Whether a frame from `rec` down runs the function of `meta`.
-  #: (ptr, ptr) -> bool
-  def zr_meta_running(rec, meta)
-    while rec != 0
-      if Frame[rec].meta == meta
-        return true
-      end
-      rec = Frame[rec].prev
-    end
-    false
-  end
-
-  # In the landing block of a method that contains an eval: returns the
-  # value of the pending return when it has no home of its own, else undef.
-  #: () -> value
-  def zr_catch_return_here
-    t = zr_task()
-    if Task[t].pending_kind == PENDING_RETURN && Task[t].pending_home == 0
       v = Task[t].pending
       Task[t].pending_kind = PENDING_RAISE
       Task[t].pending = Machine.value(QNIL)
@@ -1597,11 +1655,11 @@ module Zr::Kern
     Machine.value(QUNDEF)
   end
 
-  # `block_given?` reads the block of the frame that called it.
+  # `block_given?` reads the block of the code that calls it.
   #: (value, word, ptr, value, value) -> value
   def zr_block_given_p(recv, argc, argv, cref, blk)
-    caller = Frame[Task[zr_task()].top].prev
-    zr_bool(Frame[caller].blk != QNIL)
+    caller = zr_frame_written(Frame[Task[zr_task()].top].prev)
+    zr_bool(caller != 0 && Frame[caller].blk != QNIL)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -1913,13 +1971,13 @@ module Zr::Kern
   end
 
   # Fills `rec` as the frame of the builtin `mid` of `recv`, linked under
-  # `home`, as zr_builtin_fn makes it. With no refinement in use, the
-  # method cache gives the entry; a refined lookup would find the
-  # refinement, so the walk does.
+  # `home`, as zr_builtin_fn makes it. The entry is the core's own, which
+  # the gate tells that a site of the program finds. The code of eval
+  # support runs its loops so whatever the program did to `mid`: it can be
+  # redefined, or gone.
   #: (ptr, ptr, value, word) -> void
   def zr_builtin_frame(rec, home, recv, mid)
-    klass = zr_class_of(recv)
-    e = Task[zr_task()].refine == QNIL ? zr_find_method(klass, mid) : zr_search_method(klass, mid)
+    e = zr_find_core_method(zr_class_of(recv), mid)
     Frame[rec].prev = home
     Frame[rec].meta = MEntry[e].meta
     Frame[rec].line = 0

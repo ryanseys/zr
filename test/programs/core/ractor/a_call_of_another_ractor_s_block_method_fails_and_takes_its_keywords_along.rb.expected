@@ -1,0 +1,9 @@
+"defined with an un-shareable Proc in a different Ractor"
+[]
+[]
+[3]
+"34"
+"5"
+ArgumentError
+ArgumentError
+"SystemStackError"

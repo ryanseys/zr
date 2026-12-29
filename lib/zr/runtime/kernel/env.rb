@@ -1147,15 +1147,15 @@ module Zr::Kern
     r == QNIL ? path : r
   end
 
-  # Runs the file's toplevel under the frame of the Kernel method `mid`,
-  # as a backtrace through a require shows it. When `mid` is 0, it runs
-  # under the caller's frame.
+  # Runs the file's toplevel under the frame of the core's Kernel method
+  # `mid`, as a backtrace through a require shows it. When `mid` is 0, it
+  # runs under the caller's frame.
   #: (ptr, word) -> value
   def zr_run_top(fn, mid)
     if mid == 0
       return Top.call(fn)
     end
-    e = zr_find_method(zr_global(G_KERNEL), mid)
+    e = zr_find_core_method(zr_global(G_KERNEL), mid)
     rec = Machine.slot(Frame.size)
     t = zr_task()
     Frame[rec].prev = Task[t].top
@@ -1392,7 +1392,7 @@ module Zr::Kern
   # The same, under the frame of Kernel's `mid`.
   #: (word, ptr, word) -> value
   def zr_load_error_in(mid, path, len)
-    e = zr_find_method(zr_global(G_KERNEL), mid)
+    e = zr_find_core_method(zr_global(G_KERNEL), mid)
     rec = Machine.slot(Frame.size)
     t = zr_task()
     Frame[rec].prev = Task[t].top

@@ -7,8 +7,7 @@ module Zr::Kern
   # The Encoding::Converter class.
   #: () -> value
   def zr_capi_converter_class
-    e = zr_const_row_in(zr_core_class(Machine.id(:Encoding)), Machine.id(:Converter), false)
-    CEntry[e].value
+    zr_core_const(zr_core_class(Machine.id(:Encoding)), Machine.id(:Converter))
   end
 
   # `Encoding::Converter.name(*args)` of the `argc` values at `args`.
