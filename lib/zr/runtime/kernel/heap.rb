@@ -1325,7 +1325,6 @@ module Zr::Kern
 
   class Task < Layout
     attr_accessor :top #: ptr
-    attr_accessor :serial #: word
     attr_accessor :pending #: value
     attr_accessor :errinfo #: value
     attr_accessor :pending_kind #: word

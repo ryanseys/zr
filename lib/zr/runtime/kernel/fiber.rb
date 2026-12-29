@@ -176,7 +176,6 @@ module Zr::Kern
     Task[t].stack_limit = stack_limit
     Task[t].pending = Machine.value(QNIL)
     Task[t].pending_kind = PENDING_RAISE
-    Task[t].serial = 0
     Task[t].errinfo = Machine.value(QNIL)
     Task[t].kw = 0
     Task[t].guards = Machine.value(QNIL)

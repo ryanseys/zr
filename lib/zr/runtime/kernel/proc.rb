@@ -1317,9 +1317,10 @@ module Zr::Kern
   end
 
   # Returns the serial that makes the frame at `rec` different from all
-  # other frames at that address. A frame gets its serial the first time
-  # code asks for it, because most frames are never a home. A frame with
-  # no serial has 0, which no home has.
+  # other frames at that address, also from those of another fiber that had
+  # the stack before this one. A frame gets its serial the first time code
+  # asks for it, because most frames are never a home. A frame with no
+  # serial has 0, which no home has.
   #: (ptr) -> word
   def zr_frame_serial(rec)
     if rec == 0
@@ -1327,9 +1328,9 @@ module Zr::Kern
     end
     s = Frame[rec].serial
     if s == 0
-      t = zr_task()
-      s = Task[t].serial + 1
-      Task[t].serial = s
+      last = Machine.static(:frame_serial, 8)
+      s = Machine.load64(last, 0) + 1
+      Machine.store64(last, 0, s)
       Frame[rec].serial = s
     end
     s

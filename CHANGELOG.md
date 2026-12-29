@@ -273,6 +273,9 @@ can change the command line or the environment variables.
 - A thread that sleeps in its `ensure` clause no longer keeps the program
   from its end. `Thread.handle_interrupt` with Object or Integer holds a kill
   back too, and a `sleep` under a mask goes on to its end.
+- A Proc from a fiber or a thread that ended raises LocalJumpError at its
+  `return` or `break`. When another fiber had taken over the stack, it could
+  leave a method there.
 - A message that names a class or a module whose `inspect` raises, is
   undefined, or sends the missing method again has ruby's plain name for it,
   such as `#<Class:0x...>`. It called `inspect` until the stack was full, or

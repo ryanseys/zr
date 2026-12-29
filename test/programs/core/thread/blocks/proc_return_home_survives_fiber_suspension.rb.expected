@@ -1,3 +1,5 @@
 :suspended
 :via_proc
 "LJE: unexpected return"
+[:return, :return, :return]
+[:return, :return, :return]
