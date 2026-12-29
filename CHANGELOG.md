@@ -44,6 +44,9 @@ can change the command line or the environment variables.
 - zr compiles the library files of a program at the same time on all
   CPUs, and the functions of a large file too. The first build of a program
   with many libraries takes less than half the time on four CPUs.
+- On Linux, zr links with lld when it is installed (mold already), and
+  keeps the list of the C API's names between builds. With lld, a small
+  program builds in half the time, and one with `eval` in a third.
 - An Array or Hash literal of numbers, symbols and Strings is a table in
   the binary, and one call makes the object from it. It was code for each
   element. A file with a very long literal compiles in less than a second,

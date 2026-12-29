@@ -29,15 +29,21 @@ module Zr
       #: (Target target, String name) -> String
       def command(target, name) = target.tool(name) || name
 
-      # `-fuse-ld=mold` when mold is on PATH, else nothing. An ELF link
-      # reads the whole runtime object, tens of thousands of sections
-      # (one for each function and datum), and GNU ld took most of a
-      # program test's time on Linux; mold reads them in parallel.
+      # The linkers that read an ELF object's sections in parallel, by the
+      # name that `cc -fuse-ld` takes, with their programs.
+      FAST_LINKERS = { "mold" => "mold", "lld" => "ld.lld" }.freeze #: Hash[String, String]
+
+      # The flag for the first of FAST_LINKERS that is on PATH, else
+      # nothing. An ELF link reads the whole runtime object, tens of
+      # thousands of sections (one for each function and datum), and GNU ld
+      # takes a second for that, or four with eval support, which is most of
+      # a small program's build.
       #: () -> Array[String]
       def elf_linker_flags
         Session.current.memo(:elf_linker_flags) do
-          found = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, "mold")) }
-          found ? ["-fuse-ld=mold"] : []
+          dirs = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+          name, = FAST_LINKERS.find { |_, tool| dirs.any? { |dir| File.executable?(File.join(dir, tool)) } }
+          name ? ["-fuse-ld=#{name}"] : []
         end
       end
 
