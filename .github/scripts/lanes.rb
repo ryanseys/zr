@@ -4,9 +4,11 @@
 # Zr::Target::ALL, on a runner of its host. A lane builds or restores its
 # runtime, then runs the unit files and the programs of its target. The
 # nightly run and a run by hand also run all of its programs, in shards.
-# A target that Target::SUPPORT calls experimental does not fail the run.
+# A target that Target::SUPPORT calls experimental does not fail the run,
+# unless its lane is tier 1.
 #
 #   ruby .github/scripts/lanes.rb matrix          the lanes, as JSON
+#   ruby .github/scripts/lanes.rb matrix --pull-request  the lanes of a pull request
 #   ruby .github/scripts/lanes.rb units TRIPLE    the unit files of a lane
 #   ruby .github/scripts/lanes.rb untagged        the unit files of no lane
 #
@@ -16,7 +18,8 @@
 # (`# zr-test: on KIND...`, Zr::Test::Needs::KINDS). A file that builds
 # programs (`# zr-test: runtime` or `eval`) and names no kind goes to
 # each lane that runs on its target's own host, outside a container: it
-# tests the runtime of that target. Any other file is untagged: one job
+# tests the runtime of that target. A file whose answers are the same on
+# each target (`# zr-test: eval once`) goes to the lane ONCE alone. Any other file is untagged: one job
 # on Linux runs it (ci.yml, `units`).
 
 require "json"
@@ -39,6 +42,11 @@ module Lanes
   # - container: the lane runs in the pinned ruby's Alpine image.
   # - host: the runtime that the lane's tests also build for, as the test
   #   harness builds its host's (test/support/built.rb, `targets`).
+  # - workers: MT_CPU, the test workers. A runner runs nothing else, so it
+  #   needs no core and no quarter of the memory kept free, as
+  #   Zr::Test::Workers keeps on a developer's machine: four workers of
+  #   lang/methods held under 2 GB. wasm32-wasi keeps one fewer, because a
+  #   build of its heavy programs takes 8 GB. macOS has 3 cores and 7 GB.
   # - shards: the number of nightly program shards, for about 45 minutes
   #   each.
   # - seconds: ZR_TEST_SECONDS, the bound of one program's build and run,
@@ -63,13 +71,21 @@ module Lanes
   #   did not pass is left out of it.
   RUNNERS = {
     "aarch64-apple-darwin" => { os: "macos-26", verify: "0", timeout: 150, build_timeout: 45, jobs: "2", slice: "core/string", shards: 6,
-                                test_timeout: "900", stage1: true, tier: 1 },
+                                test_timeout: "900", stage1: true, tier: 1, workers: "2" },
     "aarch64-linux-gnu" => { os: "ubuntu-24.04-arm", shards: 4, seconds: "180" },
     "aarch64-linux-musl" => { os: "ubuntu-24.04-arm", container: true, vendor: true, shards: 4, seconds: "180" },
     "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1 },
     "x86_64-linux-musl" => { os: "ubuntu-24.04", container: true, shards: 2, seconds: "180" },
-    "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, seconds: "180", test_timeout: "900", tier: 3 },
+    "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, seconds: "180", test_timeout: "900", tier: 3, workers: "3" },
   }.freeze
+
+  # The lanes of a pull request: both native back ends, both linkers and
+  # the hosts of most users. The other targets run after the merge and at
+  # night.
+  PULL_REQUEST = %w[aarch64-apple-darwin x86_64-linux-gnu].freeze
+
+  # The lane of the unit files that need one target only.
+  ONCE = "x86_64-linux-gnu"
 
   # The programs of a push: the cli tier and a slice where a libc, an ISA
   # or a link difference shows. Under wasmtime, the dispatch, Array and
@@ -83,18 +99,23 @@ module Lanes
 
   module_function
 
-  # Each lane, for a matrix of lane.yml.
-  def matrix
-    Zr::Target::ALL.map do |target|
+  # Each lane, for a matrix of lane.yml; with `pull_request`, the lanes of
+  # a pull request.
+  def matrix(pull_request: false)
+    targets = Zr::Target::ALL
+    targets = targets.select { |target| PULL_REQUEST.include?(target.triple) } if pull_request
+    targets.map do |target|
       runner = RUNNERS.fetch(target.triple) { raise "no runner for #{target.triple}: add it to Lanes::RUNNERS" }
       shards = runner.fetch(:shards)
-      { triple: target.triple, os: runner.fetch(:os), experimental: target.support == :experimental,
-        container: runner.fetch(:container, false), jobs: runner.fetch(:jobs, ""), verify: runner.fetch(:verify, "1"),
+      tier = runner.fetch(:tier, 2)
+      { triple: target.triple, os: runner.fetch(:os), experimental: target.support == :experimental && tier != 1,
+        container: runner.fetch(:container, false), jobs: runner.fetch(:jobs, ""), workers: runner.fetch(:workers, "4"),
+        verify: runner.fetch(:verify, "1"),
         timeout: runner.fetch(:timeout, 90), build_timeout: runner.fetch(:build_timeout, 60), builds: [target.triple, *runner[:host]],
         slice: runner[:slice] || (target.object_format == :wasm ? WASM_SLICE : SLICE), shards: (1..shards).to_a, of: shards,
         test_seconds: runner.fetch(:seconds, "60"), test_timeout: runner.fetch(:test_timeout, "600"),
         vendor: runner.fetch(:vendor, false), stage1: runner.fetch(:stage1, false),
-        glibc: target.libc == :glibc, tier: runner.fetch(:tier, 2), gem_platform: target.gem_platform }
+        glibc: target.libc == :glibc, tier: tier, gem_platform: target.gem_platform }
     end
   end
 
@@ -105,7 +126,7 @@ module Lanes
     on_host = !RUNNERS.fetch(target.triple).fetch(:container, false) && !target.link.nil?
     files.select do |file|
       if Zr::Test::Needs.on(file).empty?
-        on_host && Zr::Test::Needs.of(file) != :none
+        on_host && Zr::Test::Needs.of(file) != :none && (target.triple == ONCE || !Zr::Test::Needs.once?(file))
       else
         Zr::Test::Needs.on?(file, target)
       end
@@ -120,14 +141,14 @@ end
 
 if $PROGRAM_NAME == __FILE__
   run = !ARGV.delete("--run").nil?
-  if ARGV == ["matrix"]
-    puts JSON.generate(Lanes.matrix)
+  if ARGV.first == "matrix"
+    puts JSON.generate(Lanes.matrix(pull_request: ARGV.include?("--pull-request")))
     exit
   end
   files = case ARGV
           in ["units", triple] then Lanes.units(Zr::Target.fetch(triple) || abort("lanes: no target #{triple}"))
           in ["untagged"] then Lanes.untagged
-          else abort "usage: ruby .github/scripts/lanes.rb matrix | units TRIPLE [--run] | untagged [--run]"
+          else abort "usage: ruby .github/scripts/lanes.rb matrix [--pull-request] | units TRIPLE [--run] | untagged [--run]"
           end
   files = Lanes.relative(files)
   abort "lanes: no unit files" if files.empty?

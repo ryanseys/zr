@@ -10,6 +10,27 @@ class CiLanesTest < Minitest::Test
     assert_equal Zr::Target::ALL.map(&:triple), Lanes.matrix.map { |lane| lane[:triple] }
   end
 
+  # Both native back ends and both linkers.
+  def test_a_pull_request_runs_the_tier_1_lanes
+    lanes = Lanes.matrix(pull_request: true)
+
+    assert_equal Lanes::PULL_REQUEST, lanes.map { |lane| lane[:triple] }
+    assert(lanes.all? { |lane| lane[:tier] == 1 })
+    assert(lanes.none? { |lane| lane[:experimental] }, "a failure of these lanes fails the run")
+  end
+
+  # Such a file gives the same answers on each target.
+  def test_a_file_marked_once_runs_in_one_lane
+    once = Lanes.files.select { |file| Zr::Test::Needs.once?(file) }
+
+    refute_empty once
+    once.each do |file|
+      lanes = Zr::Target::ALL.select { |target| Lanes.units(target).include?(file) }
+
+      assert_equal [Lanes::ONCE], lanes.map(&:triple), file
+    end
+  end
+
   # A unit file that no lane and no untagged run takes never runs in CI.
   def test_each_unit_file_runs_in_ci
     taken = Zr::Target::ALL.flat_map { |target| Lanes.units(target) } + Lanes.untagged
