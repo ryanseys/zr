@@ -14,3 +14,6 @@ nil
 []
 [RuntimeError, "format string modified"]
 [ArgumentError, "array size too big"]
+[]
+[]
+[FrozenError, "can't modify frozen Array: [\"c\"]"]

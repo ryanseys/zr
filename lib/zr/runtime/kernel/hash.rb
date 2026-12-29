@@ -607,34 +607,22 @@ module Zr::Kern
   end
 
   # Computes the code of each key again and rebuilds the bins, after
-  # compare_by_identity or `rehash`. A key's own `hash` can change the
-  # table, and then the loop starts again. Returns false when a `hash`
-  # raised.
-  #: (value) -> bool
+  # compare_by_identity. No key runs a method of its own for that code.
+  #: (value) -> void
   def zr_hash_recode(h)
     code = Machine.slot(8)
-    gen = RHash[h].gen
     i = 0
     while i < RHash[h].len
-      if HEntry[RHash[h].entries + (i * HEntry.size)].live != 0
-        unless zr_key_hash(h, HEntry[RHash[h].entries + (i * HEntry.size)].key, code)
-          return false
-        end
-        if RHash[h].gen != gen
-          gen = RHash[h].gen
-          i = 0
-        else
-          HEntry[RHash[h].entries + (i * HEntry.size)].hash = Machine.load64(code, 0)
-          i += 1
-        end
-      else
-        i += 1
+      e = RHash[h].entries + (i * HEntry.size)
+      if HEntry[e].live != 0
+        zr_key_hash(h, HEntry[e].key, code)
+        HEntry[e].hash = Machine.load64(code, 0)
       end
+      i += 1
     end
     if RHash[h].cap > 0
       zr_hash_rebins(h)
     end
-    true
   end
 
   # `h[key] = value` for the runtime. Returns the value, or undef when the
@@ -1685,42 +1673,77 @@ module Zr::Kern
     zr_bool(RHash[h].iter != 0)
   end
 
-  # `rehash`: computes the codes again after keys changed in the table.
+  # `rehash`: computes the codes again after keys changed in the table. As
+  # rb_hash_rehash does, it adds each pair to a new table while `h` counts as
+  # iterated, so a key's own `hash` and `eql?` cannot add to `h`. Keys that
+  # came to be eql? fold into the first one, which takes the last value.
   #: (value) -> value
   def zr_hash_rehash(h)
-    if zr_modify_frozen_p(h)
-      return zr_frozen_error(h)
-    end
     if RHash[h].iter != 0
       return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("rehash during iteration"), 23)
     end
-    unless zr_hash_recode(h)
-      return Machine.value(QUNDEF)
+    if zr_modify_frozen_p(h)
+      return zr_frozen_error(h)
     end
-    # Keys that came to be eql? fold into the first one, which takes the
-    # last value, as rb_hash_rehash builds the table again. The bins are in
-    # entry order, so a key's probe meets its first equal entry first.
-    if (RBasic[h].flags & FL_IDENTITY) != 0
-      return h
-    end
+    fresh = zr_hash_new()
+    RBasic[fresh].flags = RBasic[fresh].flags | (RBasic[h].flags & (FL_IDENTITY | FL_HASH_ST))
+    RHash[h].iter = RHash[h].iter + 1
     i = 0
-    while i < RHash[h].len
+    ok = true
+    while ok && i < RHash[h].len
       e = RHash[h].entries + (i * HEntry.size)
-      if HEntry[e].live != 0
-        found = zr_hash_find(h, HEntry[e].key, HEntry[e].hash)
-        if found == HASH_RAISED
-          return Machine.value(QUNDEF)
-        end
-        if found != 0 && found != e && found < e
-          HEntry[found].value = HEntry[e].value
-          HEntry[e].live = 0
-          HEntry[e].key = Machine.value(QNIL)
-          HEntry[e].value = Machine.value(QNIL)
-          RHash[h].live = RHash[h].live - 1
-        end
-      end
+      ok = HEntry[e].live == 0 || zr_hash_put(fresh, HEntry[e].key, HEntry[e].value)
       i += 1
     end
+    RHash[h].iter = RHash[h].iter - 1
+    unless ok
+      return Machine.value(QUNDEF)
+    end
+    zr_hash_take_table(h, fresh)
+  end
+
+  # Adds a pair to `h`, or gives the entry of a key that is there the new
+  # value. The key goes in as it is, also a String. Returns false when a
+  # key's own `hash` or `eql?` raised.
+  #: (value, value, value) -> bool
+  def zr_hash_put(h, key, value)
+    code = Machine.slot(8)
+    unless zr_key_hash(h, key, code)
+      return false
+    end
+    e = zr_hash_find(h, key, Machine.load64(code, 0))
+    if e == HASH_RAISED
+      return false
+    end
+    if e == 0
+      zr_hash_append(h, key, Machine.load64(code, 0), value)
+    else
+      HEntry[e].value = value
+      zr_write_barrier(h, value)
+    end
+    true
+  end
+
+  # Moves the table of `from` to `h`, in place of its own. `from` is empty
+  # after that.
+  #: (value, value) -> value
+  def zr_hash_take_table(h, from)
+    zr_sized_xfree(RHash[h].entries, RHash[h].cap * HEntry.size)
+    zr_sized_xfree(RHash[h].bins, RHash[h].nbins * 8)
+    RHash[h].entries = RHash[from].entries
+    RHash[h].bins = RHash[from].bins
+    RHash[h].len = RHash[from].len
+    RHash[h].live = RHash[from].live
+    RHash[h].cap = RHash[from].cap
+    RHash[h].nbins = RHash[from].nbins
+    RHash[h].gen = RHash[h].gen + 1
+    RHash[from].entries = 0
+    RHash[from].bins = 0
+    RHash[from].len = 0
+    RHash[from].live = 0
+    RHash[from].cap = 0
+    RHash[from].nbins = 0
+    zr_write_barrier_all(h)
     h
   end
 

@@ -14,15 +14,20 @@ module Zr::Kern
   # entry makes one time and keeps (`zr_bmethod_cref`).
   KIND_BMETHOD = 8
 
-  #: (value, value, value) -> value
-  def zr_proc_under(p, self_, cref)
-    blk = zr_block_proc(RProc[p].blk)
-    copy = zr_alloc(T_PROC, zr_global(G_PROC), RProc.size)
-    zr_memcpy(Machine.ptr(copy) + RBasic.size, Machine.ptr(p) + RBasic.size, RProc.size - RBasic.size)
-    RProc[copy].blk = blk
-    RProc[copy].self = self_
-    RProc[copy].cref = cref
-    copy
+  # Writes into the slot `d` of the caller the image of a Proc that runs
+  # the block `blk` with `self_` as self and under `cref`. The block can
+  # be an image too, with its locals still in the frame that wrote it, so
+  # the copy may be in no cell: code that keeps it gets a cell of it
+  # (zr_block_proc).
+  #: (ptr, value, value, value) -> value
+  def zr_proc_under(d, blk, self_, cref)
+    p = Machine.value(d)
+    zr_memcpy(d, Machine.ptr(blk), RProc.size)
+    RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
+    RBasic[p].klass = zr_global(G_PROC)
+    RProc[p].self = self_
+    RProc[p].cref = cref
+    p
   end
 
   # Runs the block with `self_` as self and `klass` as the definee.
@@ -46,7 +51,7 @@ module Zr::Kern
     if zr_singleton_refused_p(self_)
       RCref[c].eval = EVAL_NO_DEF
     end
-    p = zr_proc_under(blk, self_, c)
+    p = zr_proc_under(Machine.slot(RProc.size), blk, self_, c)
     Block.call(RProc[p].fn, p, argc, argv, Machine.value(QNIL))
   end
 

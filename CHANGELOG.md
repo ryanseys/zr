@@ -127,6 +127,17 @@ can change the command line or the environment variables.
   an exception whose class is not one, and `Marshal.load` of a record that
   does not fit its class. `OpenSSL::Cipher#ccm_data_len=` raises for a
   cipher that is not CCM, where ruby crashes.
+- A garbage collection after `find` could crash. The `find` of a Hash, a
+  Range or any other Enumerable but Array left an old object that points at
+  a stack frame which has ended. `instance_eval`, `class_eval` and
+  `Class.new` left a Proc like that, which `ObjectSpace.each_object` could
+  give to the program. They no longer make it, and take a quarter less time.
+- `Array#pop(n)`, `Array#shift(n)` and `Hash#rehash` no longer read freed
+  memory when the conversion of `n`, or a key's own `hash` or `eql?`, changes
+  the Array or the Hash.
+- A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
+  that ruby makes of it. So ARGF sends such a `$stdin` the method that the
+  program called, for example `readline`, `tell` or `binmode`.
 - `methods`, `instance_methods`, `constants`, `class_variables` and their
   like take one argument at most. `Dir#seek`, `Random#marshal_load`,
   `IO#initialize_copy`, `IO#close_read` of a file that is open for both, and
@@ -138,7 +149,8 @@ can change the command line or the environment variables.
 - C API: `rb_num_coerce_relop` and `rb_num_coerce_cmp` crashed when `coerce`
   returned no pair, and so did a call of `Array#[]` with no argument.
   `rb_respond_to`, `rb_eql`, `rb_cmpint`, `NUM2DBL`, `rb_enc_get_index` and
-  `rb_io_descriptor` send an object what ruby's send it.
+  `rb_io_descriptor` send an object what ruby's send it. `rb_struct_new`
+  runs `initialize`, and not a `new` that the class defines.
 - A core method that calls itself until the stack is full raises its
   SystemStackError in 0.1 s. An exception whose message is itself took 35 s.
 

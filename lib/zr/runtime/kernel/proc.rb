@@ -441,12 +441,11 @@ module Zr::Kern
     end
     blk = zr_block_proc(RProc[b].blk)
     env = zr_env_escape(RProc[b].env)
-    # An adapter keeps a block as its self: the each adapter its block
-    # (zr_enum_each), and the values adapter its inner block
-    # (zr_enum_each_values). The block can be a stack image, so it goes to
-    # the heap with the adapter.
+    # An adapter keeps a block as its self (zr_enum_adapter). That can be
+    # a stack image, so it goes to the heap with the adapter.
     self_ = RProc[b].self
-    if RProc[b].fn == Machine.addr(:zr_enum_each_block) || RProc[b].fn == Machine.addr(:zr_enum_values_block)
+    fn = RProc[b].fn
+    if fn == Machine.addr(:zr_enum_each_block) || fn == Machine.addr(:zr_enum_values_block) || fn == Machine.addr(:zr_enum_asked_block)
       self_ = zr_block_proc(self_)
     end
     p = zr_alloc(T_PROC, zr_global(G_PROC), RProc.size)
@@ -689,20 +688,29 @@ module Zr::Kern
   # yielded value, or an Array of them when there are several (nil for
   # none), packed as rb_enum_values_pack packs them. Thus a core method
   # reads each element without a splat Array of its own. `args` go to
-  # `each`, or nil. The adapter is a stack image of a Proc whose self is
-  # `blk`. An `each` that keeps its block gets a cell (zr_block_proc).
+  # `each`, or nil. The adapter's self is `blk`.
   #: (value, value, value) -> value
   def zr_enum_each(recv, args, blk)
-    d = Machine.slot(RProc.size)
+    p = zr_enum_adapter(Machine.slot(RProc.size), Machine.addr(:zr_enum_each_block), Machine.value(QNIL), blk)
+    zr_enum_adapted_each(recv, args, p)
+  end
+
+  # Writes an each adapter into the slot `d` of the caller: the image of a
+  # Proc that runs `fn`, with a block in its block slot and another as its
+  # self. Both can be images of blocks that callers have on their stacks,
+  # so they may be in no cell: an `each` that keeps the adapter gets cells
+  # of all three (zr_block_proc). A step allocates nothing.
+  #: (ptr, ptr, value, value) -> value
+  def zr_enum_adapter(d, fn, user, inner)
     p = Machine.value(d)
     RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
     RBasic[p].klass = zr_global(G_PROC)
-    RProc[p].fn = Machine.addr(:zr_enum_each_block)
+    RProc[p].fn = fn
     RProc[p].meta = 0
     RProc[p].env = Machine.value(QNIL)
-    RProc[p].self = blk
+    RProc[p].self = inner
     RProc[p].cref = Machine.value(QNIL)
-    RProc[p].blk = Machine.value(QNIL)
+    RProc[p].blk = user
     RProc[p].home = 0
     RProc[p].serial = 0
     RProc[p].site = 0
@@ -711,6 +719,12 @@ module Zr::Kern
     RProc[p].spread = 0
     RProc[p].lambda = 0
     RProc[p].passed = 1
+    p
+  end
+
+  # `recv.each(*args, &p)`, with no arguments when `args` is nil.
+  #: (value, value, value) -> value
+  def zr_enum_adapted_each(recv, args, p)
     if args == QNIL
       return zr_enum_send_each(recv, 0, 0, p)
     end
@@ -745,32 +759,11 @@ module Zr::Kern
   # program's block `user`, as enum.c's count_iter_i, flat_map_i and the
   # other rb_yield_values2 iterators do: a block of one parameter sees the
   # first of several. Then `inner` gets the step as one value and the
-  # block's result. The adapter is on the stack, with `user` in its block
-  # slot and `inner` as its self, so a step allocates nothing.
+  # block's result.
   #: (value, value, value, value) -> value
   def zr_enum_each_values(recv, args, user, inner)
-    d = Machine.slot(RProc.size)
-    p = Machine.value(d)
-    RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
-    RBasic[p].klass = zr_global(G_PROC)
-    RProc[p].fn = Machine.addr(:zr_enum_values_block)
-    RProc[p].meta = 0
-    RProc[p].env = Machine.value(QNIL)
-    RProc[p].self = inner
-    RProc[p].cref = Machine.value(QNIL)
-    RProc[p].blk = user
-    RProc[p].home = 0
-    RProc[p].serial = 0
-    RProc[p].site = 0
-    RProc[p].ret_home = 0
-    RProc[p].ret_serial = 0
-    RProc[p].spread = 0
-    RProc[p].lambda = 0
-    RProc[p].passed = 1
-    if args == QNIL
-      return zr_enum_send_each(recv, 0, 0, p)
-    end
-    zr_enum_send_each(recv, RArray[args].len, RArray[args].ptr, p)
+    p = zr_enum_adapter(Machine.slot(RProc.size), Machine.addr(:zr_enum_values_block), user, inner)
+    zr_enum_adapted_each(recv, args, p)
   end
 
   #: (value, word, ptr, value) -> value
@@ -836,11 +829,7 @@ module Zr::Kern
     # rb_lambda_call gives `each` the arity of the block, so a Hash yields
     # its key and value as two values to a block that takes two or more.
     zr_block_asks_pair(p, blk)
-    if args == QNIL
-      r = zr_enum_send_each(recv, 0, 0, p)
-    else
-      r = zr_enum_send_each(recv, RArray[args].len, RArray[args].ptr, p)
-    end
+    r = zr_enum_adapted_each(recv, args, p)
     return r if r == QUNDEF
     zr_ary_at(kept, 0)
   end
@@ -880,22 +869,14 @@ module Zr::Kern
   # at a time, as rb_block_call2 with RB_BLOCK_NO_USE_PACKED_ARGS makes it do.
   #: (value, value, value, value) -> value
   def zr_enum_each_asked(recv, args, blk, ask)
-    kept = zr_ary_new(2)
-    zr_ary_push(kept, blk)
-    zr_ary_push(kept, ask)
-    p = zr_native_proc(Machine.addr(:zr_enum_asked_block), kept)
+    p = zr_enum_adapter(Machine.slot(RProc.size), Machine.addr(:zr_enum_asked_block), blk, ask)
     RProc[p].spread = 1
-    RProc[p].lambda = 0
-    if args == QNIL
-      return zr_enum_send_each(recv, 0, 0, p)
-    end
-    zr_enum_send_each(recv, RArray[args].len, RArray[args].ptr, p)
+    zr_enum_adapted_each(recv, args, p)
   end
 
   #: (value, word, ptr, value) -> value
   def zr_enum_asked_block(p, argc, argv, blk)
-    kept = RProc[p].self
-    user = zr_ary_at(kept, 0)
+    user = RProc[p].blk
     if argc == 0
       x = Machine.value(QNIL)
       r = zr_yield(user, 0, argv)
@@ -913,7 +894,7 @@ module Zr::Kern
       end
     end
     return r if r == QUNDEF
-    zr_yield2(zr_ary_at(kept, 1), x, r)
+    zr_yield2(RProc[p].self, x, r)
   end
 
   #: (value, word, ptr, value) -> value

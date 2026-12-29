@@ -744,8 +744,8 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    n = RArray[recv].len
     if argc == 0
+      n = RArray[recv].len
       if n == 0
         return Machine.value(QNIL)
       end
@@ -753,14 +753,15 @@ module Zr::Kern
       return Machine.value(Machine.load64(RArray[recv].ptr + ((n - 1) * 8), 0))
     end
     out = Machine.slot(8)
-    r = zr_ary_count(argc, argv, n, out)
+    r = zr_ary_count(recv, argc, argv, out)
     return r if r == QUNDEF
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
     k = Machine.load64(out, 0)
-    taken = zr_ary_of(k, RArray[recv].ptr + ((n - k) * 8))
-    RArray[recv].len = n - k
+    left = RArray[recv].len - k
+    taken = zr_ary_of(k, RArray[recv].ptr + (left * 8))
+    RArray[recv].len = left
     taken
   end
 
@@ -769,9 +770,8 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    n = RArray[recv].len
     if argc == 0
-      if n == 0
+      if RArray[recv].len == 0
         return Machine.value(QNIL)
       end
       v = Machine.value(Machine.load64(RArray[recv].ptr, 0))
@@ -779,9 +779,12 @@ module Zr::Kern
       return v
     end
     out = Machine.slot(8)
-    r = zr_ary_count(argc, argv, n, out)
+    r = zr_ary_count(recv, argc, argv, out)
     return r if r == QUNDEF
     k = Machine.load64(out, 0)
+    if k > 0 && zr_modify_frozen_p(recv)
+      return zr_frozen_error(recv)
+    end
     taken = zr_ary_of(k, RArray[recv].ptr)
     zr_ary_drop_front(recv, k)
     taken
@@ -851,10 +854,11 @@ module Zr::Kern
     recv
   end
 
-  # Writes the count for `pop(n)` and `shift(n)` into `out`, limited to
-  # the `n` elements that there are.
-  #: (word, ptr, word, ptr) -> value
-  def zr_ary_count(argc, argv, n, out)
+  # Writes the count for `pop(n)` and `shift(n)` into `out`, limited to the
+  # elements that `recv` has after the conversion of `n`, whose `to_int` can
+  # take some away.
+  #: (value, word, ptr, ptr) -> value
+  def zr_ary_count(recv, argc, argv, out)
     if argc != 1
       return zr_wrong_arity_range(argc, 0, 1)
     end
@@ -864,8 +868,8 @@ module Zr::Kern
     if k < 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative array size"), 19)
     end
-    if k > n
-      Machine.store64(out, 0, n)
+    if k > RArray[recv].len
+      Machine.store64(out, 0, RArray[recv].len)
     end
     Machine.value(QNIL)
   end
