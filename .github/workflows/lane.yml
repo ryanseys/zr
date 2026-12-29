@@ -344,6 +344,11 @@ jobs:
         run: ruby .github/scripts/reference_gems.rb
       - name: Fetch the CRuby and prism sources that the generators read
         run: .github/scripts/in_lane.sh ruby .github/scripts/fetch_sources.rb
+      # On Alpine the container's root owns the cache, as zr requires. The
+      # runner unpacks the files, so it owns the cache for that step.
+      - name: Lend the cache to the runner
+        if: matrix.shard == 1 && fromJSON(inputs.lane).container
+        run: sudo chown -R "$USER" tmp/cache
       # The heavy programs are all in shard 1 (test/support/shard.rb), but
       # on wasm, whose time goes into wasmtime's compile. The shard's
       # compiled library files (rdoc, bundler, prism) stay for the next full
@@ -358,6 +363,9 @@ jobs:
             tmp/cache/store/parse
           key: units-${{ fromJSON(inputs.lane).triple }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: units-${{ fromJSON(inputs.lane).triple }}-
+      - name: Give the cache back to the container
+        if: matrix.shard == 1 && fromJSON(inputs.lane).container
+        run: sudo chown -R root:root tmp/cache
       - name: Programs, shard ${{ matrix.shard }} of ${{ fromJSON(inputs.lane).of }}
         run: .github/scripts/in_lane.sh bin/minitest test/programs_test.rb ${{ !fromJSON(inputs.lane).container && 'test/ext' || '' }}
       - if: failure()
