@@ -1,0 +1,86 @@
+d: 0 395fb78d, 42 2f50d637
+i: 0 395fb78d, 42 2f50d637
+u: 0 395fb78d, 42 2f50d637
+d: -7 a4da2457, 4611686018427387904 3a680d9f, -4611686018427387905 47eb255, 100000000000000000000 6af122db, 3.99 77d91e9, -0.5 395fb78d, "0x1f" d8a058f7, (7/1) 6f827d61
+x: 0 395fb78d, 255 13df303b, -255 e51abb2d, 1180591620717411303424 8c929589, -1180591620717411303424 c808448d
+X: 0 395fb78d, 255 7c5f5b7b, -255 53291a2d, 1180591620717411303424 d4c54c89, -1180591620717411303424 1577824d
+o: 0 a1a4a3db, 255 ce48dfa7, -255 d2d91d59, 1180591620717411303424 4ae41c5, -1180591620717411303424 c3d9d2c9
+b: 0 395fb78d, 255 7c2b609b, -255 a2a06d3d, 1180591620717411303424 184f1607, -1180591620717411303424 d8015627
+B: 0 395fb78d, 255 7c7e491b, -255 427eb0fd, 1180591620717411303424 193f9947, -1180591620717411303424 eee9b167
+f: 0.0 e194dc45, -0.0 85f11011, 1.5 8d0c941d, -123.456 6f7d9443, 1.0e-07 e194dc45, 2.5e+20 f18e6bad, 1.0e+100 f0a14c4f, 0.30000000000000004 e22c0493, 3 9f73c655, 1208925819614629174706176 a067d7a9, Infinity d4ca1d7d, NaN 84ffe895
+e: 0.0 f8288869, -0.0 6d4dd7a9, 1.5 31bdb5e9, -123.456 35508ea3, 1.0e-07 5a2797c1, 2.5e+20 94249513, 1.0e+100 8b52f587, 0.30000000000000004 843624d1, 3 8551011d, 1208925819614629174706176 11fba63, Infinity d4ca1d7d, NaN 84ffe895
+E: 0.0 23c51fe9, -0.0 ada3d829, 1.5 5d5a4d69, -123.456 75a68f23, 1.0e-07 85c42f41, 2.5e+20 bfc12c93, 1.0e+100 767478c7, 0.30000000000000004 afd2bc51, 3 b0ed989d, 1208925819614629174706176 2cbc51e3, Infinity d4ca1d7d, NaN 84ffe895
+g: 0.0 baec5707, -0.0 929367db, 1.5 7a54c5c3, -123.456 da2454d9, 1.0e-07 6b842675, 2.5e+20 8dfa3bb5, 1.0e+100 e22fa0e9, 0.30000000000000004 9e3aabaf, 3 9ef21455, 1208925819614629174706176 76b5911d, Infinity d4ca1d7d, NaN 84ffe895
+G: 0.0 baec5707, -0.0 929367db, 1.5 7a54c5c3, -123.456 e433a099, 1.0e-07 3af82e75, 2.5e+20 c62b3bb5, 1.0e+100 65c64b29, 0.30000000000000004 9e3aabaf, 3 9ef21455, 1208925819614629174706176 7a9be29d, Infinity d4ca1d7d, NaN 84ffe895
+a: 1.0 65fd7c9, -0.15625 7a9e976f, 0.0 45db64b3
+s: "" 691afd05, "abc" d9b65fdd, "héé" 301822b5, :sym 37933719, nil 691afd05, [1, "a"] 33893cf9, 1.5 abc29ae5
+c: "x" 1a450845, "é" c60ea629, 65 7b9be6b7, 233 c60ea629
+p: nil 66c09391, "a\n" 8c1d3747, [1] 5642499
+[["51", "50.6", "50.56", "5.056e+01", "51"], ["0", "0.5", "0.50", "5.000e-01", "0.5"], ["2", "1.5", "1.50", "1.500e+00", "1.5"], ["2", "2.5", "2.50", "2.500e+00", "2.5"], ["1", "1.0", "1.00", "1.005e+00", "1"], ["8", "8.3", "8.34", "8.345e+00", "8.3"], ["0", "0.0", "0.04", "4.500e-02", "0.045"], ["1000000000000000", "1000000000000000.5", "1000000000000000.50", "1.000e+15", "1e+15"], ["4503599627370498", "4503599627370498.0", "4503599627370498.00", "4.504e+15", "4.5e+15"], ["10", "10.0", "10.00", "9.995e+00", "10"], ["100", "100.0", "100.00", "1.000e+02", "1e+02"]]
+"0.10000000000000000555"
+"0.1000000000000000056"
+"0.10000000000000001"
+"3.333333333333333148296162562474e-01"
+"10000000000000000000.000"
+"9300000000000000000.000000"
+"1000000000000000000.0000000000"
+"00003 3|xy    |xy"
+"b a"
+"    1|2    |1.24"
+"7   "
+"KeyError: key<a> not found"
+"ArgumentError: one hash required"
+"ArgumentError: unnumbered(1) mixed with named"
+"ArgumentError: named<a> after unnumbered(1)"
+"ArgumentError: unnumbered(1) mixed with numbered"
+"ArgumentError: numbered(1) after unnumbered(1)"
+"new a"
+"1"
+"1 2"
+""
+"[1, 2]"
+"nil"
+"5%"
+"%%"
+"%c"
+"TypeError: can't convert nil into Integer"
+"ArgumentError: invalid value for Integer(): \"x1\""
+"ArgumentError: too few arguments"
+"ArgumentError: too few arguments"
+"ArgumentError: malformed format string - %y"
+"ArgumentError: incomplete format specifier; use %% (double %) instead"
+"ArgumentError: malformed format string - %*[0-9]"
+"ArgumentError: malformed format string"
+"ArgumentError: malformed format string"
+"ArgumentError: invalid value for Float(): \"1.5x\""
+"TypeError: can't convert nil into Float"
+"10.500000"
+"FloatDomainError: NaN"
+"ArgumentError: invalid character"
+""
+"TypeError: no implicit conversion of nil into Integer"
+"ArgumentError: precision given twice"
+"ArgumentError: flag after width"
+"ArgumentError: width too big"
+"ArgumentError: precision too big"
+"RangeError: integer 1099511627776 too big to convert to 'int'"
+"TypeError: no implicit conversion of nil into String"
+"ArgumentError: too few arguments"
+"1 2"
+"1"
+#<Encoding:UTF-8>
+#<Encoding:BINARY (ASCII-8BIT)>
+#<Encoding:UTF-8>
+#<Encoding:UTF-8>
+#<Encoding:EUC-JP>
+"Encoding::CompatibilityError: incompatible character encodings: UTF-8 and EUC-JP"
+"    é|é    |éà"
+"ああ"
+"e"
+false
+"\xFF1"
+a.to_s b.to_int c.inspect d.to_s text 8 #<told> text
+e.to_s e.to_s text text
+#<#<Class:XX>:XX>
+5 mine
+mine

@@ -80,6 +80,14 @@ can change the command line or the environment variables.
 - Float code takes less than half the time. The result of an operator is a
   plain double until something needs it as an object, and so are the
   locals of a method that hold such results.
+- A method of the core whose work needs no code of the program does it in
+  the runtime's own loops: `sum`, `max`, `min`, `index`, `include?`,
+  `count`, `delete`, `inject(:+)`, `join`, `+`, `concat`, `zip` and
+  `flat_map` on an Array of numbers and Strings; `tr`, `delete`, `squeeze`,
+  `count`, `upcase` and their like on ASCII text; `pack` and `unpack`; and
+  `format`. They take from a tenth to a half of the time.
+- The core library has the runtime's small functions in its own code, in
+  place of a call. `block_given?` is a test of one word.
 
 ### Fixed
 
@@ -191,6 +199,17 @@ can change the command line or the environment variables.
 - An error in the conversion of a `*value`, a `**value` or a `&value` has
   the line that ruby gives. The parser's warnings for the string of an eval
   go to the program's `Warning.warn`.
+- `each_slice`, `each_cons`, `each_with_index`, `each_with_object` and
+  `to_h` give the `each` of a program's class the value that ruby gives.
+- `pack` keeps what it wrote to `buffer:` before an error, and `unpack`
+  with a block gives it the values before one. `unpack1` goes on to the
+  next directive when the text has no number for the first one, an `@` at
+  the end of a template moves nothing, and `pack("f")` rounds a NaN and the
+  largest numbers as C does. A count that no memory can hold raises
+  NoMemoryError.
+- `format("%s", x)` writes `#<X>` with its address for an object whose
+  `to_s` gives no String, and `%d` does not use an `Integer#to_s` of the
+  program.
 - `define_method` and `attr_accessor` in a method make public methods,
   whatever the class body around the method set. `Module.nesting` in the
   string of an eval starts at the scope of the eval. `Hash.new` refuses a

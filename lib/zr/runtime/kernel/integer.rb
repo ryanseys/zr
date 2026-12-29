@@ -145,15 +145,21 @@ module Zr::Kern
         return zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
       end
     end
-    if !zr_fixnum_p(recv)
-      return zr_big_to_s(recv, base)
+    zr_int_text(recv, base)
+  end
+
+  # rb_int2str: the digits of the Integer `v` in `base`, from 2 to 36.
+  #: (value, word) -> value
+  def zr_int_text(v, base)
+    if !zr_fixnum_p(v)
+      return zr_big_to_s(v, base)
     end
     buf = Machine.slot(72)
     if base == 10
-      return zr_usascii_str_new(buf, zr_long_digits(zr_fix2long(recv), buf))
+      return zr_usascii_str_new(buf, zr_long_digits(zr_fix2long(v), buf))
     end
     digits = Machine.bytes("0123456789abcdefghijklmnopqrstuvwxyz")
-    w = zr_word_size(zr_fix2long(recv))
+    w = zr_word_size(zr_fix2long(v))
     at = 72
     while at == 72 || w != 0
       q = w / base
@@ -161,11 +167,17 @@ module Zr::Kern
       Machine.store8(buf + at, 0, Machine.load8(digits + (w - (q * base)), 0))
       w = q
     end
-    if zr_fix2long(recv) < 0
+    if zr_fix2long(v) < 0
       at -= 1
       Machine.store8(buf + at, 0, Machine.i8(45))
     end
     zr_usascii_str_new(buf + at, 72 - at)
+  end
+
+  # The same for the core library, which asks no `to_s` of the program.
+  #: (value, value) -> value
+  def zr_int_text_m(v, base)
+    zr_int_text(v, zr_fix2long(base))
   end
 
   #: (value) -> value

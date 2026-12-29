@@ -63,6 +63,18 @@ module Zr::Kern
     end
   end
 
+  # Adds `n` bytes to the text and returns where they are: the caller
+  # writes them.
+  #: (ptr, word) -> ptr
+  def zr_buf_room(b, n)
+    if Buf[b].len + n > Buf[b].capa
+      zr_buf_reserve(b, n)
+    end
+    len = Buf[b].len
+    Buf[b].len = len + n
+    Buf[b].ptr + len
+  end
+
   #: (ptr, ptr, word) -> void
   def zr_buf_push(b, bytes, n)
     zr_buf_reserve(b, n)

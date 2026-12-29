@@ -3,14 +3,16 @@
 # Derived from the C of CRuby and of its gems (Ruby or BSD-2-Clause); see
 # THIRD_PARTY_NOTICES.md.
 #
-# `Kernel#format` over Integer, Float, String, Symbol and the `%c` and
-# `%p` directives.
+# `Kernel#format`, `sprintf` and `String#%`. The kernel writes the text of
+# a plain call (kernel/format.rb): a template without rare directives, and
+# arguments whose text needs no code of the program. For any other call it
+# gives nil and has done nothing, and the Formatter here does the work.
 module Kernel
   # format and sprintf are two methods, as in ruby, so a backtrace names
   # the one that the program called.
-  def format(*args) = Kernel.formatted(args)
+  def format(*args) = Primitive.zr_format_args(args) || Kernel.formatted(args)
 
-  def sprintf(*args) = Kernel.formatted(args)
+  def sprintf(*args) = Primitive.zr_format_args(args) || Kernel.formatted(args)
 
   # The spec and its arguments, rendered. Its frame is hidden: a
   # backtrace shows the caller (format, sprintf or String#%) alone.
@@ -301,7 +303,9 @@ module Kernel
       when 88 then integer(value, 16, flags, width, precision, true)
       when 111 then integer(value, 8, flags, width, precision, false)
       when 98, 66 then integer(value, 2, flags, width, precision, b == 66)
-      when 115 then pad(precision ? value.to_s[0, precision] : value.to_s, flags, width)
+      when 115
+        text = Primitive.zr_obj_as_string(value)
+        pad(precision ? text[0, precision] : text, flags, width)
       when 112 then pad(precision ? value.inspect[0, precision] : value.inspect, flags, width)
       when 99 then character(value, flags, width)
       when 102 then float(value, flags, width, precision, :f, false)
@@ -369,7 +373,7 @@ module Kernel
       signed = base == 10 || flags.include?("+") || flags.include?(" ")
       if n < 0 && !signed
         digits = complement(-n, base)
-        fill = (base - 1).to_s(base)
+        fill = Primitive.zr_int_text_m(base - 1, base)
         digits = fill * (precision - 2 - digits.bytesize) + digits if precision && digits.bytesize < precision - 2
         body = ".." + digits
         prefix = base_prefix(base, flags, n)
@@ -381,7 +385,7 @@ module Kernel
         result = result.upcase if upper
         return pad(result, flags.delete("0"), width)
       end
-      digits = n.abs.to_s(base)
+      digits = Primitive.zr_int_text_m(n.abs, base)
       digits = +"" if precision == 0 && n == 0
       digits = "0" * (precision - digits.bytesize) + digits if precision && digits.bytesize < precision
       digits = "0" + digits if base == 8 && flags.include?("#") && !digits.start_with?("0")
@@ -413,8 +417,8 @@ module Kernel
       Primitive.attr! :hidden
       k = 1
       k += 1 until base**k >= m
-      digits = (base**(k + 1) - m).to_s(base)
-      top = (base - 1).to_s(base)
+      digits = Primitive.zr_int_text_m(base**(k + 1) - m, base)
+      top = Primitive.zr_int_text_m(base - 1, base)
       digits = digits[1..] while digits.bytesize > 1 && digits.start_with?(top + top)
       digits
     end
@@ -443,7 +447,7 @@ module Kernel
       else
         num = (num * 10**precision + den / 2) / den
       end
-      digits = num.to_s
+      digits = Primitive.zr_int_text_m(num, 10)
       len = digits.size + zero
       size = precision >= len ? precision + 1 : len
       size += 1 if sign != 0 || flags.include?(" ")
@@ -518,7 +522,7 @@ module Kernel
         fraction = (fraction << shift) & 0xf_ffff_ffff_ffff
         power = lead.zero? ? 0 : -1022 - shift
       end
-      digits = fraction.to_s(16).rjust(13, "0")
+      digits = Primitive.zr_int_text_m(fraction, 16).rjust(13, "0")
       if precision.nil?
         digits = digits.sub(/0+\z/, "")
       else
@@ -536,10 +540,10 @@ module Kernel
       return [lead, digits.ljust(precision, "0"), power] if precision >= digits.size
 
       rest = digits[precision..]
-      n = (lead.to_s(16) + digits[0, precision]).to_i(16)
+      n = (Primitive.zr_int_text_m(lead, 16) + digits[0, precision]).to_i(16)
       up = rest[0].to_i(16)
       n += 1 if up > 8 || (up == 8 && (rest[1..].delete("0") != +"" || n.odd?))
-      text = n.to_s(16).rjust(precision + 1, "0")
+      text = Primitive.zr_int_text_m(n, 16).rjust(precision + 1, "0")
       return [1, "0" * precision, power + 1] if text[0] == +"2"
 
       [text[0].to_i(16), text[1..], power]
@@ -614,7 +618,7 @@ module Kernel
         out << "." << (x.zero? ? "0" * (ndig - 1) : digits[1..])
         out << "0" * (fprec - ndig) if alt && fprec > ndig
       end
-      out << ch << (exponent < 0 ? "-" : "+") << (exponent.abs < 10 ? "0" : "") << exponent.abs.to_s
+      out << ch << (exponent < 0 ? "-" : "+") << (exponent.abs < 10 ? "0" : "") << Primitive.zr_int_text_m(exponent.abs, 10)
     end
 
     # BSD__dtoa of CRuby's missing/dtoa.c, in mode 2 (`ndigits`
@@ -845,7 +849,11 @@ class String
   # rb_str_format_m: an Array, or an object with to_ary, gives the
   # arguments; anything else is the one argument.
   def %(args)
-    list = Array.try_convert(args)
-    Kernel.formatted([self, *(list || [args])], list)
+    list = Array === args ? args : Array.try_convert(args)
+    if nil.equal?(list)
+      Primitive.zr_format_value(self, args) || Kernel.formatted([self, args])
+    else
+      Primitive.zr_format_list(self, list) || Kernel.formatted([self, *list], list)
+    end
   end
 end
