@@ -677,7 +677,7 @@ module Zr::Kern
   # reach it there. The frames tell only in a program that did something.
   #: () -> word
   def zr_core_send_mode
-    if Machine.load64(Machine.static(:core_touched, 8), 0) == 0
+    if Machine.load64(Machine.static(:core_touched, 8), 0) == 0 || !zr_hidden_ran_p()
       return 0
     end
     rec = zr_asking_frame()

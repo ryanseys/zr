@@ -520,6 +520,15 @@ module Zr::Kern
     zr_global_list(G_HIDDEN_FEATURES)
   end
 
+  # Whether one of these files ran. Until then no frame is hidden code's,
+  # and nothing has to look for one: in a deep recursion of the core's own
+  # code (Marshal.dump of a deep Array) the search is long.
+  #: () -> bool
+  def zr_hidden_ran_p
+    rows = zr_global(G_HIDDEN_FEATURES)
+    Machine.word(rows) != 0 && RArray[rows].len != 0
+  end
+
   # The real paths of the files that the program required, as in CRuby's
   # loaded_features_realpaths: pairs of the real path and the path that
   # the require stored in $LOADED_FEATURES. A file found again through a
@@ -716,6 +725,7 @@ module Zr::Kern
   # methods that eval support calls while a walk runs.
   #: () -> bool
   def zr_hidden_caller_p
+    return false unless zr_hidden_ran_p()
     rec = zr_asking_frame()
     if rec == 0 || FrameMeta[Frame[rec].meta].hidden == 0
       return false

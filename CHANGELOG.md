@@ -293,6 +293,9 @@ can change the command line or the environment variables.
 - `alias $stdout $log` gives the name to the program's variable for the
   program's code alone, and so for the other variables of ruby. The core
   library read the program's variable too, and `puts` never returned.
+- `Marshal.dump` and `Struct#inspect` of data that is nested thousands of
+  levels deep take a few milliseconds. The time grew with the square of the
+  depth.
 - A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
   that ruby makes of it. So ARGF sends such a `$stdin` the method that the
   program called, for example `readline`, `tell` or `binmode`.
