@@ -32,7 +32,7 @@ class HirDispatchTest < Minitest::Test
     "it holds only names, numbers or text" =>
       %i[Activations Alias BackRef Core Cover CvarRead ExtInit FrozenString GvarAlias GvarRead IvarRead Literal Local
          RegexpLit SelfRef Stop Trace Undef UsingDefaults],
-    "it is a jump with no value" => %i[Redo RedoPoint Retry],
+    "it is a jump with no value" => %i[RedoPoint Retry],
     "its one node is a literal" => %i[PathLiteral],
     "its block or unit has records of its own" => %i[Require ZSuper]
   }.flat_map { |reason, kinds| kinds.map { |kind| [kind, reason] } }.to_h.freeze

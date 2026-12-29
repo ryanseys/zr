@@ -462,16 +462,6 @@ module Zr::Kern
     zr_ary_push(rows, zr_fix(0))
   end
 
-  # A def of walked code, which has no scope meta of its own: the walker
-  # defines it with define_method, and claims its record with the def's
-  # site (Hir::Def#cover, which a FrameMeta keeps plus one). A bmethod
-  # counts its runs (zr_bmethod_fn).
-  #: (value, value, value) -> value
-  def zr_walk_coverage_claim_m(klass, name, site)
-    zr_coverage_method_claim_site(klass, zr_sym2id(name), zr_fix2long(site) + 1)
-    QNIL
-  end
-
   # Adds one run to the method of entry `e` while coverage runs. CRuby
   # counts the same on the :call event, for a def and for a
   # `define_method` block. An alias keeps the record of its original, as

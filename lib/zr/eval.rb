@@ -72,9 +72,7 @@ module Zr
     # again, so one eval would take minutes.
     #
     # The program's separators ($, $; $/ $\) are set aside too: the
-    # front end joins, splits and reads lines with ruby's defaults. And
-    # its Enumerable methods walk Arrays and Hashes with the core's own
-    # `each`, not one that the program redefines (Runtime.compiling).
+    # front end joins, splits and reads lines with ruby's defaults.
     #: [T] () { () -> T } -> T
     def self.plainly(&)
       # `GC.stress=` has one overload for an Integer and one for a bool,
@@ -82,7 +80,7 @@ module Zr
       stress = GC.stress #: untyped
       begin
         GC.stress = false
-        Runtime.plain_separators { Runtime.compiling(&) }
+        Runtime.plain_separators(&)
       ensure
         GC.stress = stress
       end
@@ -112,6 +110,11 @@ module Zr
     # reach a module's Hash, so it keeps none: its walks make their own.
     #: () -> Hash[Array[untyped], Integer?]
     def self.walk_metas = Ractor.main? ? (@walk_metas ||= {}) : {}
+
+    # The tables of the names of those scopes, by the names
+    # (World.env_table). They are kept as the metas are.
+    #: () -> Hash[Array[Symbol], untyped]
+    def self.walk_tables = Ractor.main? ? (@walk_tables ||= {}) : {}
 
     # The trees that the eval walker built, by string and scope shape
     # (Interpreter.built), on the main Ractor.

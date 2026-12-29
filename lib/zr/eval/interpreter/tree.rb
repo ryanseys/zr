@@ -24,12 +24,11 @@ module Zr
       # it does not support, with a message that gives the form and the line.
       class Tree
         # @rbs @file: String
-        # @rbs @frame: Binding
-        # @rbs @once: Hash[Hir::Once, value]?
         # @rbs @coverage_row: Integer?
         # @rbs @plain_new: bool?
-        # @rbs @regexps: Hash[Hir::RegexpLit | Hir::RegexpOnce, Regexp]?
-        # @rbs @svars: svars?
+        # @rbs @sites: Hash[untyped, untyped]
+        # @rbs @jumps: Hash[untyped, Array[Symbol]]
+        # @rbs @layouts: Hash[untyped, [untyped, Hash[Symbol, Integer]]]
         # @rbs @loaded: bool
         # @rbs @box: untyped
 
@@ -39,165 +38,231 @@ module Zr
           include Zr::Refusal
         end
 
-        # `return`, `break`, `next`, `redo` and `retry` leave a walked body
-        # as a raise does (a pending unwind). They are subclasses of
-        # Exception, not StandardError, so that a bare `rescue` does not
-        # catch them. This applies to walked code and to a compiled method
-        # that gets a walked block.
-        class Signal < ::Exception; end
+        # `return`, `break`, `next`, `redo` and `retry` each end a part of the
+        # walked code that runs: a method, a loop, a call with a block, one
+        # run of a block, a `begin`. Each part that a jump can end is a
+        # place: an object of that one run, which the context holds for the
+        # jumps in it. The part runs in a catch for its place (`landing`),
+        # and a jump throws to it (World.leave), as compiled code's jumps
+        # are unwinds with a home. No jump is an exception, so a `rescue
+        # Exception` on the way, in walked code or in a compiled method that
+        # got a walked block, does not see it, and `$!` stays as it is.
+        #
+        # The value that a `redo` and a `retry` throw: run the part again.
+        AGAIN = ::Object.new.freeze
 
-        # A signal that carries a value to the frame that its tag names.
-        # Each kind's MESSAGE is ruby's error when no frame takes it.
-        class Jump < Signal
-          attr_reader :value #: value
-          attr_reader :tag #: Integer?
-
-          #: (value value, Integer? tag) -> void
-          def initialize(value, tag)
-            @value = value
-            @tag = tag
-            super(self.class::MESSAGE)
-          end
-        end
-
-        class Returning < Jump
-          MESSAGE = "unexpected return"
-        end
-
-        class Breaking < Jump
-          MESSAGE = "break from proc-closure"
-        end
-
-        class Nexting < Jump
-          MESSAGE = "unexpected next"
-        end
-
-        class Redoing < Signal
-          attr_reader :tag #: Integer?
-
-          #: (Integer? tag) -> void
-          def initialize(tag)
-            @tag = tag
-            super("unexpected redo")
-          end
-        end
-
-        class Retrying < Signal
-          #: () -> void
-          def initialize = super("retry outside of rescue clause")
-        end
-
-        # The locals of one scope, by name. A scope that the interpreter
-        # makes is a Hash. The scopes outside an eval belong to the calling
-        # frame, and `Held` reads them through its `Binding`.
+        # The locals of one scope, in an Env of the kernel (World.env), as
+        # those of compiled code that an eval or a Binding reads. So the
+        # string, an eval or a Binding in it, and a Proc of either have the
+        # same locals, not copies.
         class Scope
-          # @rbs @values: Hash[Symbol, value]
+          # @rbs @slots: Hash[Symbol, Integer]
+          # @rbs @node: untyped
 
-          #: (Array[Symbol] names) -> void
-          def initialize(names)
-            @values = {}
-            names.each { |name| @values[name] = nil }
+          attr_reader :env #: untyped
+
+          # The slot of each name of an Env.
+          #: (Array[Symbol?] names) -> Hash[Symbol, Integer]
+          def self.slots(names)
+            slots = {} #: Hash[Symbol, Integer]
+            names.each_with_index { |name, i| slots[name] ||= i if name }
+            slots
           end
 
-          #: (Symbol name) -> bool
-          def holds?(name) = @values.key?(name)
-          #: (Symbol name) -> value
-          def get(name) = @values[name]
-          #: (Symbol name, value value) -> value
-          def set(name, value) = @values[name] = value
-          #: () -> Array[Symbol]
-          def names = @values.keys
-        end
-
-        # A scope of the frame that called eval, through its Binding. Reads
-        # and writes go to the frame itself, so the caller sees a local
-        # that the string assigns.
-        class Held
-          # @rbs @binding: Binding
-          # @rbs @depth: Integer
-          # @rbs @names: Array[Symbol?]
-
-          #: (Binding binding, Integer depth, Array[Symbol?] names) -> void
-          def initialize(binding, depth, names)
-            @binding = binding
-            @depth = depth
-            @names = names
+          # `node` is the code that the locals belong to: a block, a def, a
+          # class body or the whole string. A scope of the code that called
+          # eval has none.
+          #: (untyped env, Hash[Symbol, Integer] slots, ?untyped node) -> void
+          def initialize(env, slots, node = nil)
+            @env = env
+            @slots = slots
+            @node = node
           end
-
-          #: (Symbol name) -> bool
-          def holds?(name) = !@names.index(name).nil?
-          #: () -> Array[Symbol]
-          def names = @names.compact
 
           #: (Symbol name) -> value
           def get(name)
-            i = @names.index(name) or return nil
-            World.binding_get(@binding, @depth, i)
+            slot = @slots[name] or return nil
+            World.env_get(@env, slot)
           end
 
           #: (Symbol name, value value) -> value
           def set(name, value)
-            i = @names.index(name) or return value
-            World.binding_set(@binding, @depth, i, value)
+            slot = @slots[name] or return value
+            World.env_set(@env, slot, value)
+          end
+
+          # The binding count of each local (Lower::Function#bindings).
+          # Without the code, no local counts as bound twice
+          # (Lower::Outer#bindings).
+          #: () -> Hash[Symbol, Integer]
+          def bindings
+            node = @node or return Hash.new(0)
+
+            counts = Hir::Locals.assignments(node.body)
+            node.params.names.each { |name| counts[name] += 1 } if node.is_a?(Hir::Block) || node.is_a?(Hir::Def)
+            counts
           end
         end
 
         # The context of a node: its self, the lexical scope for constant
-        # lookup, the chain of local scopes (innermost first), and the block
-        # of the body. In a method, it also has the name and owner that
-        # `super` starts from, and the arguments that a bare `super` passes
-        # again. `tag` marks the innermost block or loop, which `break`,
-        # `next` and `redo` leave. `home` marks the method that a `return`
-        # leaves; it is nil when there is no such method. `svars` is the
-        # `[$~, $_]` cell of a method or body that the string defines; nil
-        # is the cell of the frame that called eval. `meta` is the FrameMeta
-        # of the scope (`scope_meta`), under which a call from it runs.
+        # lookup, the chain of local scopes (innermost first), the block of
+        # the body, its `[$~, $_]` cell, and the FrameMeta of the scope
+        # (`scope_meta`). The kernel makes a frame of all these for a call
+        # from the code (World), so it finds the method that a `super` goes
+        # on from, the caller's `$~` or the scope of an `eval` as it does for
+        # compiled code. It reads them by their place here
+        # (zr_walk_push in lib/zr/runtime/kernel/eval_walk.rb).
+        #
+        # The rest are the places of the jumps (`landing`): `home` is the
+        # method or the lambda that a `return` ends, and nil when the walked
+        # code has none. `site` is the loop, or the call with a block, that a
+        # `break` ends. `turn` is the run of a loop's or a block's body that
+        # a `next` and a `redo` end, and `start` the `begin` that a `retry`
+        # runs again.
         # @rbs skip -- typed in sig/zr/eval/interpreter/tree.rbs
-        Ctx = Data.define(:self_, :cref, :chain, :block, :name, :owner, :args, :kwargs, :tag, :home, :svars, :meta)
+        Ctx = Data.define(:self_, :cref, :chain, :block, :svars, :meta, :home, :site, :turn, :start)
 
-        # `frame` is the Binding of the frame that called eval: the scope
-        # that a `return`, `$~` and `binding` of the string belong to.
+        # The walked code of one Proc: a block, a lambda or the body of a
+        # def. The Proc itself runs a block of this file, so its code, its
+        # parameters and its locals are the interpreter's. The runtime asks
+        # this record for those of the program (World.walk_proc): where the
+        # code is, its parameters, the locals that it uses from outside,
+        # and its Binding. `ctx` is where a block is written, and nil for a
+        # def, which sees no locals. `meta` is the FrameMeta of the code.
+        class Walked
+          # @rbs @tree: Tree
+          # @rbs @node: untyped -- a Hir::Block or a Hir::Def
+          # @rbs @ctx: untyped -- a Ctx or nil
+
+          # @rbs @meta: Integer -- the kernel reads it (zr_walked_body_p)
+
+          #: (Tree tree, Hir::Block | Hir::Def node, Ctx? ctx, Integer meta) -> void
+          def initialize(tree, node, ctx, meta)
+            @tree = tree
+            @node = node
+            @ctx = ctx
+            @meta = meta
+          end
+
+          # Where the code starts and ends, as zr_meta_span gives it for
+          # compiled code: [path, whether it comes from a file, line,
+          # column, end line, end column, 0], or nil for a block that the
+          # build made.
+          #: () -> Array[untyped]?
+          def span = @node.span && [*@tree.source, *@node.span, 0]
+
+          # The path and the line of `source_location`.
+          #: () -> [String, Integer]
+          def place = [@tree.source.first, @node.span&.first || @node.line]
+
+          # `parameters`. A plain proc (`lenient`) has no required ones.
+          #: (bool lenient) -> Array[Array[Symbol]]
+          def rows(lenient)
+            rows = @node.params.rows
+            return rows unless lenient
+
+            rows.map { |row| row.first == :req ? [:opt, *row.drop(1)] : row }
+          end
+
+          # `arity`: a lambda's (`strict`) is a method's. A plain proc's is
+          # its required count, or -(count + 1) only with a rest.
+          #: (bool strict) -> Integer
+          def arity(strict)
+            params = @node.params
+            return params.arity if strict
+
+            min = params.min_args + (params.required_keywords.empty? ? 0 : 1)
+            params.rest? ? -min - 1 : min
+          end
+
+          # The positional parameters, optional ones too.
+          #: () -> Integer
+          def positional = @node.params.positional
+
+          # `[name, written, rebound]` for each local that the block uses
+          # from outside itself, as Lower::Function#capture_rows gives it.
+          #: () -> Array[[Symbol, bool, bool]]
+          def capture_rows
+            Hir::Locals.captures(@node).map { |name, depth, written| [name, written, outer(depth).bindings[name] > 1] }
+          end
+
+          # The value of one of those locals.
+          #: (Symbol name) -> value
+          def captured(name)
+            row = Hir::Locals.captures(@node).find { |local, _, _| local == name } or return nil
+            outer(row[1]).get(name)
+          end
+
+          #: () -> bool
+          def yields? = Hir::Locals.yields?(@node)
+
+          # `Proc#binding`: the scope where the block is written.
+          #: () -> Binding
+          def scope = World.walk_binding(@ctx.with(meta: @meta), place.last)
+
+          private
+
+          # The scope `depth` levels out from the block.
+          #: (Integer depth) -> Scope
+          def outer(depth) = @ctx.chain.fetch(depth - 1)
+        end
+
         # `loaded` marks a file that a require walks, which has an absolute
         # path, where an eval's code has none. `box` is the Ruby::Box of the
         # code (nil for main): each walk of it, and each method and block
         # that it defines, runs in that box.
-        #: (String file, Binding frame, ?loaded: bool, ?box: untyped) -> void
-        def initialize(file, frame, loaded: false, box: nil)
+        #: (String file, ?loaded: bool, ?box: untyped) -> void
+        def initialize(file, loaded: false, box: nil)
           @file = file
-          @frame = frame
           @loaded = loaded
           @box = box
+          @sites = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
+          @jumps = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
+          @layouts = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
         end
 
-        # The FrameMeta of a scope of the walked code, as World.walk_meta
-        # gives it (nil on CRuby), made once for each scope: `kind` and
-        # `name` as the compiler gives them, the `owner` of a method, and
-        # the meta of the scope around a block (or of eval's caller).
-        #: (Symbol kind, Symbol? name, Module? owner, Integer? parent) -> Integer?
-        def scope_meta(kind, name, owner, parent)
-          key = [kind, name, owner, parent, @file, @loaded, @box]
+        # The FrameMeta of the scope `node` of the walked code, as
+        # World.walk_meta gives it, made once for each scope: `kind` and
+        # `name` as the compiler gives them, the `owner` of a method, and the
+        # meta of the scope around it (for a string, of the code that called
+        # eval).
+        #: (untyped node, Symbol kind, Symbol? name, Module? owner, Integer? parent) -> Integer
+        def scope_meta(node, kind, name, owner, parent)
+          params = node.params.rows if node.is_a?(Hir::Def)
+          names = layout(node).first
+          key = [kind, name, owner, parent, params, names, @file, @loaded, @box]
           metas = Eval.walk_metas
-          metas.fetch(key) { metas[key] = World.walk_meta(kind, name, owner, parent, file: @file, evaled: !@loaded, box: @box) }
+          metas[key] ||= World.walk_meta(kind, name, owner, parent, params, names, file: @file, evaled: !@loaded, box: @box)
         end
 
-        # The frame of a call from the walked code at `line`, or nil.
-        #: (Ctx ctx, Integer line) -> Array[untyped]?
-        def frame_at(ctx, line) = ctx.meta && [ctx.meta, line, ctx.self_]
+        # A new scope for the locals of `node` (a block, a def, a class body
+        # or the whole string), inside those of `chain`.
+        #: (untyped node, ?Array[Scope] chain) -> Scope
+        def open_scope(node, chain = [])
+          names, slots = layout(node)
+          Scope.new(World.env(chain.first&.env, names), slots, node)
+        end
+
+        # The path of the walked code, and whether it is a file (`loaded`).
+        #: () -> [String, bool]
+        def source = [@file, @loaded]
 
         # Runs `hir` in `ctx` and returns the value of its body. Code that
         # turns off CRuby's specialized instructions (Hir::Program#plain_new),
         # or that runs after the program turned them off, sends `new`, as
         # the compiled eval does (Eval::Compiler#plain_new?); else `new` is
-        # opt_new.
-        #: (Hir::Program hir, Ctx ctx) -> value
-        def run(hir, ctx)
+        # opt_new. A `return` can end a file, or the code of an
+        # InstructionSequence (`file`): the place is its scope
+        # (zr_walk_return_to).
+        #: (Hir::Program hir, Ctx ctx, ?file: bool) -> value
+        def run(hir, ctx, file: @loaded)
           @plain_new = hir.plain_new || specialized_off?
-          walk(hir.body, ctx)
+          landing(ctx.chain.first, file && jumps_in(hir.body).include?(:return)) { walk(hir.body, ctx) }
         end
 
         #: () -> bool
         def specialized_off?
-          vm = Object.const_get(:RubyVM) #: untyped
+          vm = ::RubyVM #: untyped
           vm::InstructionSequence.compile_option[:specialized_instruction] == false
         end
 
@@ -219,22 +284,22 @@ module Zr
           when Hir::Or then or_node(node, ctx)
           when Hir::Not then !truthy?(walk(node.value, ctx))
           when Hir::While then while_node(node, ctx)
-          when Hir::ArrayLit then elements(node.elements, ctx)
-          when Hir::HashLit then hash_lit(node.pairs, ctx)
+          when Hir::ArrayLit then node.frozen ? elements(node.elements, node.line, ctx).freeze : elements(node.elements, node.line, ctx)
+          when Hir::HashLit then hash_lit(node, ctx)
           when Hir::KwSplatElement then kwsplat_element(node, ctx)
-          when Hir::RangeLit then ::Range.new(walk(node.low, ctx), walk(node.high, ctx), node.exclusive)
-          when Hir::Interp then interp(node, ctx)
+          when Hir::RangeLit then range(node, ctx)
+          when Hir::Interp then World.interp(ctx, node.line, node.parts.map { |part| part.is_a?(Hir::Literal) ? part.value : walk(part, ctx) })
           when Hir::Embedded then embedded(node, ctx)
           when Hir::RegexpLit then regexp(node)
-          when Hir::IvarRead then ctx.self_.instance_variable_get(node.name)
-          when Hir::IvarWrite then ivar_write(node, ctx)
+          when Hir::IvarRead then World.ivar_get(ctx, node.line, node.name)
+          when Hir::IvarWrite then ivar_write(node, walk(node.value, ctx), ctx)
           when Hir::GvarRead then gvar_read(node, ctx)
-          when Hir::GvarWrite then gvar_write(node, ctx)
-          when Hir::GvarAlias then World.gvar_alias(node.new_name, node.old_name)
-          when Hir::CvarRead then World.cvar_get(ctx.cref, node.name)
-          when Hir::CvarWrite then World.cvar_set(ctx.cref, node.name, walk(node.value, ctx))
+          when Hir::GvarWrite then gvar_write(node, walk(node.value, ctx), ctx)
+          when Hir::GvarAlias then World.gvar_alias(ctx, node.line, node.new_name, node.old_name)
+          when Hir::CvarRead then World.cvar_get(ctx, node.line, node.name)
+          when Hir::CvarWrite then World.cvar_set(ctx, node.line, node.name, walk(node.value, ctx))
           when Hir::ConstRead then const_read(node, ctx)
-          when Hir::ConstWrite then const_write(node, walk(node.value, ctx), ctx)
+          when Hir::ConstWrite then const_write(node, ctx)
           when Hir::ConstOrWrite then const_or_write(node, ctx)
           when Hir::Def then define(node, ctx)
           when Hir::ClassDef, Hir::ModuleDef then module_def(node, ctx)
@@ -246,28 +311,28 @@ module Zr
           when Hir::MultiAssign then multi_assign(node, ctx)
           when Hir::Yield then yield_node(node, ctx)
           when Hir::Super then super_node(node, ctx)
-          when Hir::ZSuper then zsuper_node(node, ctx)
+          when Hir::ZSuper then World.bare_super(ctx, node.line)
           when Hir::Return then return_node(node, ctx)
-          when Hir::Break then raise Breaking.new(walk(node.value, ctx), ctx.tag)
-          when Hir::Next then raise Nexting.new(walk(node.value, ctx), ctx.tag)
-          when Hir::Redo then raise Redoing.new(ctx.tag)
+          when Hir::Break then World.leave(ctx, node.line, ctx.site, walk(node.value, ctx), :break)
+          when Hir::Next then World.leave(ctx, node.line, ctx.turn, walk(node.value, ctx), :next)
+          when Hir::Redo then World.leave(ctx, node.line, ctx.turn, AGAIN, :redo)
           when Hir::RedoPoint then nil
-          when Hir::Retry then raise Retrying.new
+          when Hir::Retry then World.leave(ctx, node.line, ctx.start, AGAIN, :retry)
           when Hir::Defined then defined_node(node, ctx)
           when Hir::IndexOpAssign then index_op_assign(node, ctx)
           when Hir::AttrOpAssign then attr_op_assign(node, ctx)
-          when Hir::Alias then alias_node(ctx, node.new_name, node.old_name)
-          when Hir::AliasValue then alias_node(ctx, walk(node.new_name, ctx), walk(node.old_name, ctx))
-          when Hir::Undef then undef_node(ctx, node.names, node.line)
-          when Hir::UndefValue then undef_node(ctx, node.names.map { |n| walk(n, ctx) }, node.line)
-          when Hir::Core then ::Object.const_get(node.name)
+          when Hir::Alias then alias_node(ctx, node.line, node.new_name, node.old_name)
+          when Hir::AliasValue then alias_node(ctx, node.line, walk(node.new_name, ctx), walk(node.old_name, ctx))
+          when Hir::Undef then undef_node(ctx, node.line, node.names)
+          when Hir::UndefValue then undef_node(ctx, node.line, node.names.map { |n| walk(n, ctx) })
+          when Hir::Core then World.core(node.name)
           when Hir::Once then once(node, ctx)
-          when Hir::Stop then raise ::NotImplementedError, "#{@file}:#{node.line}: #{node.what}"
+          when Hir::Stop then World.unloadable(ctx, node.line, node.what)
           when Hir::ExtInit then raise ::NotImplementedError, "#{node.path}: a C extension runs only in a binary"
           when Hir::Require then require_node(node, ctx)
           when Hir::Autoload then autoload_node(node, ctx)
-          when Hir::BackRef then backref(node, ctx)
-          when Hir::RegexpOnce then regexps[node] ||= regexp_once(node.value, ctx)
+          when Hir::BackRef then ctx.svars[0] && World.backref(ctx.svars[0], node.kind, node.number)
+          when Hir::RegexpOnce then site(node) { regexp_once(node.value, ctx) }
           when Hir::Using, Hir::UsingDefaults then refuse(node, "using")
           else refuse(node, node.class.name.split("::").last)
           end
@@ -275,15 +340,74 @@ module Zr
 
         private
 
-        # `return`. In a method that the string defines, it leaves that
-        # method. Elsewhere it belongs to the frame that called eval: the
-        # runtime returns from that frame's method, or from the file at the
-        # top level, or raises LocalJumpError, as for compiled eval code.
+        # The names of the locals of `node`, as World.env_table keeps them,
+        # and the slot of each. It reads the node the first time.
+        #: (untyped node) -> [untyped, Hash[Symbol, Integer]]
+        def layout(node)
+          @layouts[node] ||= [World.env_table(node.locals), Scope.slots(node.locals)]
+        end
+
+        # Runs the block, the code of `place`, and returns its value, or that
+        # of a jump to the place. A `redo` and a `retry` run the block again.
+        # With no such jump in the code (`jumps`), it needs no catch.
+        #: [T] (untyped place, bool jumped) { () -> T } -> T
+        def landing(place, jumped)
+          return yield unless jumped
+
+          value = AGAIN #: untyped
+          value = World.run_place(place) { yield } while AGAIN.equal?(value)
+          value
+        end
+
+        # The jumps that can end a run of the def, the block or the loop
+        # `node`, or that a rescue clause of the `begin` `node` has: which of
+        # :return, :break, :next (a `redo` too) and :retry. It reads the code
+        # the first time.
+        #: (Hir::Def | Hir::Block | Hir::While | Hir::Begin node) -> Array[Symbol]
+        def jumps(node)
+          @jumps[node] ||= jumps_in(case node
+                                    when Hir::While then [node.cond, node.body]
+                                    when Hir::Begin then node.rescues
+                                    else [node.params, node.body]
+                                    end)
+        end
+
+        # The jumps in the code `node`, without those that end in it: a
+        # `next` in a loop, or a `break` in a block. A string that an eval
+        # runs can have a `return`, and so can one that a Binding runs.
+        #: (untyped node) -> Array[Symbol]
+        def jumps_in(node)
+          case node
+          when Hir::Return then [:return] | jumps_in(node.value)
+          when Hir::Send
+            found = jumps_in(node.to_a)
+            Hir::Locals.open_form?(node) ? [:return] | found : found
+          when Hir::Break then [:break] | jumps_in(node.value)
+          when Hir::Next then [:next] | jumps_in(node.value)
+          when Hir::Redo then [:next]
+          when Hir::Retry then [:retry]
+          when Hir::While then jumps(node) - %i[break next]
+          when Hir::Begin then (jumps(node) - [:retry]) | jumps_in([node.body, node.else_body, node.ensure_body])
+          when Hir::Block then jumps(node) & [:return]
+          when Hir::SingletonClassDef then jumps_in(node.target) | (jumps_in(node.body) & [:return])
+          when Hir::ClassDef then jumps_in([node.scope, node.superclass]) | (jumps_in(node.body) & [:return])
+          when Hir::ModuleDef then jumps_in(node.scope) | (jumps_in(node.body) & [:return])
+          when Hir::Def then jumps_in(node.receiver)
+          when Hir::Lambda then []
+          else
+            found = [] #: Array[Symbol]
+            Hir.each_child(node) { |child| found |= jumps_in(child) }
+            found
+          end
+        end
+
+        # `return`. In a method that the string defines, or in a lambda, it
+        # ends that. Elsewhere the runtime finds what it ends, or raises
+        # LocalJumpError, as for compiled eval code: the method of the code
+        # that called eval, or the file.
         def return_node(node, ctx)
           value = walk(node.value, ctx)
-          raise Returning.new(value, ctx.home) if ctx.home
-
-          World.binding_return(@frame, value)
+          ctx.home ? World.leave(ctx, node.line, ctx.home, value, :return) : World.walk_return(ctx, node.line, value)
         end
 
         # A String literal is a new String each time, chilled as a literal
@@ -292,8 +416,17 @@ module Zr
         def literal(node)
           value = node.value
           return value unless value.is_a?(::String)
+          return value.dup unless node.chilled
 
-          node.chilled ? World.chill(value.dup) : value.dup
+          chilled = World.chill(value.dup)
+          node.chilled == :debug ? World.created_at(chilled, @file, node.line) : chilled
+        end
+
+        # The one value of the site `node`, which the block makes the first
+        # time that the walk gets there.
+        #: [T] (Hir::node node) { () -> T } -> T
+        def site(node)
+          @sites.fetch(node) { @sites[node] = yield }
         end
 
         # A frozen String literal, as the compiler gives it: the one
@@ -325,7 +458,7 @@ module Zr
         # warnings.
         #: (Hir::RegexpLit node) -> Regexp
         def regexp(node)
-          regexps[node] ||= begin
+          site(node) do
             pinned = node.pinned && ::Encoding.list.index(node.pinned)
             ::Regexp.__send__(:literal, node.source, node.options, pinned).freeze
           end
@@ -340,17 +473,19 @@ module Zr
           block.is_a?(Hir::Block) ? make_proc(block, ctx, lambda: false).call : walk(value, ctx)
         end
 
-        # The Regexp of each literal site that ran, by node.
-        #: () -> Hash[Hir::RegexpLit | Hir::RegexpOnce, Regexp]
-        def regexps
-          @regexps ||= begin
-            made = {} #: Hash[Hir::RegexpLit | Hir::RegexpOnce, Regexp]
-            made.compare_by_identity
-          end
+        # `low..high`. One with Integer or nil literals (`once`) is one
+        # object for its site.
+        #: (Hir::RangeLit node, Ctx ctx, ?once: bool) -> Range[untyped]
+        def range(node, ctx, once: node.static)
+          return site(node) { range(node, ctx, once: false) } if once
+
+          low = walk(node.low, ctx)
+          World.range(ctx, node.line, low, walk(node.high, ctx), node.exclusive)
         end
 
         # Only `false` and `nil` are false.
-        def truthy?(value) = !value.nil? && value != false
+        # `if` sends nothing to the value, which can be a BasicObject.
+        def truthy?(value) = value ? true : false
 
         def refuse(node, what)
           raise Refused, "#{@file}:#{node.line}: #{what} is not walked yet"
@@ -370,68 +505,40 @@ module Zr
           value
         end
 
-        def ivar_write(node, ctx)
-          value = walk(node.value, ctx)
-          ctx.self_.instance_variable_set(node.name, value)
+        def ivar_write(node, value, ctx)
+          World.ivar_set(ctx, node.line, node.name, value)
           value
         end
 
         # `$~` and `$_` belong to a frame, not to the global table: the
-        # frame that called eval, or a method that the string defines. The
-        # walk keeps them in that frame's cell (`svars`), which a send that
-        # matches or reads a line fills (`svar_call`).
+        # frame that called eval, or a method that the string defines. They
+        # are in its cell (Ctx#svars), which a core method that matches or
+        # reads a line fills.
         FRAME_GLOBALS = { :$~ => 0, :$_ => 1 }.freeze
-
-        # The `[$~, $_]` cell of the code that `ctx` runs.
-        def svars(ctx) = ctx.svars || frame_svars
-
-        # The cell of the frame that called eval.
-        def frame_svars = @svars ||= World.binding_svars(@frame)
 
         def gvar_read(node, ctx)
           slot = FRAME_GLOBALS[node.name]
-          return svars(ctx)[slot] if slot
+          return ctx.svars[slot] if slot
           # The task's raise, which the walker's rescue set, as compiled
           # code reads it.
           return World.errinfo if node.name == :$!
 
-          World.gvar_get(node.name)
+          World.gvar_get(ctx, node.line, node.name)
         end
 
-        def gvar_write(node, ctx)
-          value = walk(node.value, ctx)
-          slot = FRAME_GLOBALS[node.name]
-          if slot
-            raise ::TypeError, "wrong argument type #{value.class} (expected MatchData)" if slot.zero? && !value.nil? && !value.is_a?(::MatchData)
-
-            svars(ctx)[slot] = value
-          else
-            World.gvar_set(node.shown || node.name, node.name, value)
+        def gvar_write(node, value, ctx)
+          if node.name == :$_ then ctx.svars[FRAME_GLOBALS.fetch(:$_)] = value
+          else World.gvar_set(ctx, node.line, node.shown || node.name, node.name, value)
           end
           value
         end
 
-        # `$1`, `$&`, `` $` ``, `$'` and `$+`: a part of the last match.
-        def backref(node, ctx)
-          match = svars(ctx)[0] or return nil
-
-          case node.kind
-          when :nth then match[node.number]
-          when :pre then match.pre_match
-          when :post then match.post_match
-          else (match.size - 1).downto(1).each { |i| return match[i] if match.begin(i) }
-               nil
-          end
-        end
-
-        # `autoload :Name, "feature"`: on the receiver, or on the module of
-        # the lexical scope, as Kernel#autoload does.
+        # `autoload :Name, "feature"`, a call that the build resolves.
         def autoload_node(node, ctx)
-          owner = node.recv ? walk(node.recv, ctx) : World.cref_klass(ctx.cref)
-          owner.autoload(node.name, node.feature)
+          recv = node.recv ? walk(node.recv, ctx) : ctx.self_
+          call(ctx, node.line, recv, :autoload, [node.name, node.feature], private: private_call?(node))
         end
 
-        # A `while` or `until`. Its value is nil, or the value of a `break`.
         def and_node(node, ctx)
           left = walk(node.left, ctx)
           truthy?(left) ? walk(node.right, ctx) : left
@@ -442,38 +549,35 @@ module Zr
           truthy?(left) ? left : walk(node.right, ctx)
         end
 
+        # A `while` or `until`. Its value is nil, or the value of a `break`.
+        # A `break` and a `next` in the condition are the loop's own too. A
+        # `redo` runs the body with no test of the condition.
         def while_node(node, ctx)
-          tag = node.__id__
-          inner = ctx.with(tag: tag)
-          first = node.body_first
-          while first || truthy?(walk(node.cond, ctx))
-            first = false
-            begin
-              walk(node.body, inner)
-            rescue Nexting => e
-              raise unless e.tag.equal?(tag)
-            rescue Redoing => e
-              raise unless e.tag.equal?(tag)
-
-              retry
+          jumps = jumps(node)
+          inner = ctx.with(site: ::Object.new, turn: ::Object.new)
+          landing(inner.site, jumps.include?(:break)) do
+            test = !node.body_first
+            running = true
+            while running
+              landing(inner.turn, jumps.include?(:next)) do
+                tested = test
+                test = false
+                running = !tested || truthy?(walk(node.cond, inner))
+                walk(node.body, inner) if running
+              end
+              test = true
             end
+            nil
           end
-          nil
-        rescue Breaking => e
-          raise unless e.tag.equal?(tag)
-
-          e.value
         end
 
-        # An array literal, or the positional arguments of a call. A
-        # `*splat` spreads in its position.
-        #: (Array[Hir::node] nodes, Ctx ctx) -> Array[value]
-        def elements(nodes, ctx)
+        # The elements of an array literal, or the positional arguments of a
+        # call, which is at `line`. A `*splat` spreads in its position.
+        #: (Array[Hir::node] nodes, Integer line, Ctx ctx) -> Array[value]
+        def elements(nodes, line, ctx)
           out = [] #: Array[value]
           nodes.each do |n|
-            if n.is_a?(Hir::Splat)
-              value = walk(n.value, ctx)
-              out.concat(splat_array(value))
+            if n.is_a?(Hir::Splat) then out.concat(World.splat(ctx, line, walk(n.value, ctx)))
             else
               out << walk(n, ctx)
             end
@@ -481,119 +585,91 @@ module Zr
           out
         end
 
-        # `*value` as ruby spreads it: an Array as is, nil as no elements,
-        # an object with `to_a` through `to_a`, else as one element.
-        def splat_array(value)
-          return value if value.is_a?(::Array)
-          return [] if value.nil?
-          return value.to_a if value.respond_to?(:to_a)
-
-          [value]
-        end
-
-        # `{k => v, **h}`: the pairs are flat, key then value. A double
-        # splat is a key with a nil value.
-        #: (Array[Hir::node?] pairs, Ctx ctx) -> Hash[value, value]
-        def hash_lit(pairs, ctx)
-          out = {} #: Hash[value, value]
-          run = [] #: Array[value]
-          i = 0
-          while i < pairs.size
-            key = pairs[i]
-            if key.is_a?(Hir::HashSplat)
-              run = store_pairs(out, run)
-              spread = walk(key.value, ctx)
-              out.update(spread.to_hash) unless spread.nil?
-            else
-              run << walk(key, ctx) << walk(pairs[i + 1], ctx)
-              run = store_pairs(out, run) if run.size == PART
-            end
-            i += 2
-          end
-          store_pairs(out, run)
-          out
-        end
-
         # The most values that run before their pairs go into a Hash, whose
         # keys' own `hash` runs then (`Lower::Literals`).
         PART = 256
 
-        # Puts the pairs of `run` in `out`, and gives a new run.
-        #: (Hash[value, value] out, Array[value] run) -> Array[value]
-        def store_pairs(out, run)
-          i = 0
-          while i < run.size
-            out[run[i]] = run[i + 1]
-            i += 2
+        # `{k => v, **h}`: the pairs are flat, key then value, and a double
+        # splat is a key with a nil value. The pairs up to the next double
+        # splat, or PART values, run before the first of them is stored. (An
+        # `each_slice` calls `each`, whose frame a backtrace shows.)
+        #: (Hir::HashLit node, Ctx ctx, ?Integer line) -> Hash[value, value]
+        def hash_lit(node, ctx, line = node.line)
+          out = {} #: Hash[value, value]
+          held = [] #: Array[value]
+          at = 0
+          while at < node.pairs.size
+            key = node.pairs[at]
+            if key.is_a?(Hir::HashSplat)
+              held = held_pairs(line, held, out, ctx)
+              World.hash_update(ctx, line, out, walk(key.value, ctx))
+            else
+              held << walk(key, ctx) << walk(node.pairs[at + 1], ctx)
+              held = held_pairs(line, held, out, ctx) if held.size == PART
+            end
+            at += 2
           end
+          held_pairs(line, held, out, ctx)
+          node.frozen ? out.freeze : out
+        end
+
+        # Stores the pairs `held` in `out`, and returns the Array for the
+        # next ones.
+        #: (Integer line, Array[value] held, Hash[value, value] out, Ctx ctx) -> Array[value]
+        def held_pairs(line, held, out, ctx)
+          World.hash_store(ctx, line, out, held) unless held.empty?
           []
         end
 
         # `[**h]`: the pairs as one Array element, or no element when the
         # hash is empty.
         def kwsplat_element(node, ctx)
-          h = hash_lit(node.pairs.pairs, ctx)
+          h = hash_lit(node.pairs, ctx)
           h.empty? ? [] : [h]
         end
 
-        # The parts joined, as rb_str_concat_literals joins them: text in
-        # US-ASCII takes any other encoding of a part.
-        #: (Hir::Interp node, Ctx ctx) -> String
-        def interp(node, ctx)
-          texts = node.parts.map do |part|
-            next walk(part, ctx) unless part.is_a?(Hir::Literal)
-
-            part.value #: String
-          end
-          texts.drop(1).each_with_object(::String.new(texts.first)) do |text, out|
-            out << text
-            out.force_encoding(text.encoding) if out.encoding == ::Encoding::US_ASCII
-          end
-        end
-
-        # The text of `#{value}`: a String is its own, and any other value
-        # gets `to_s`, private or not. If that gives no String, the text is
-        # the plain form of the object (rb_obj_as_string_result).
-        #: (Hir::Embedded node, Ctx ctx) -> String
+        # The text of `#{value}`.
+        #: (Hir::Embedded node, Ctx ctx) -> value
         def embedded(node, ctx)
           refuse(node, "a call under a refinement") if node.using
-          value = walk(node.value, ctx)
-          return value if ::String === value
-
-          said = call(value, :to_s, [], nil, nil, private: true, at: frame_at(ctx, node.line))
-          ::String === said ? said : ::Kernel.instance_method(:to_s).bind_call(value)
+          World.interp_text(ctx, node.line, walk(node.value, ctx))
         end
 
         # Constants. The lookup is the kernel's, so a name in the string
         # finds the same constant as compiled code in the same scope.
         def const_read(node, ctx)
-          return World.const_get_at(::Object, node.name) if node.scope == :top
+          return World.const_get_at(ctx, node.line, ::Object, node.name) if node.scope == :top
 
           if node.scope
             scope = walk(node.scope, ctx)
             # Hir::ConstRead#nil_lexical: a nil scope reads lexically.
-            return World.const_get_at(scope, node.name) unless scope.nil? && node.nil_lexical
+            return World.const_get_at(ctx, node.line, scope, node.name) unless nil.equal?(scope) && node.nil_lexical
           end
-          World.const_get(ctx.cref, node.name)
+          # Steep finds Module's method of a name on World before World's own.
+          World.const_get(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
         end
 
-        def const_write(node, value, ctx)
-          # Steep finds Module#const_set on World before World#const_set.
-          World.const_set(const_base(node, ctx), node.name, value, frame_at(ctx, node.line)) # steep:ignore UnexpectedPositionalArgument
+        # The scope runs before the value.
+        def const_write(node, ctx)
+          base = const_base(node, ctx)
+          const_store(node, base, walk(node.value, ctx), ctx)
+        end
+
+        def const_store(node, base, value, ctx)
+          World.const_set(ctx, node.line, base, node.name, value) # steep:ignore UnexpectedPositionalArgument
           value
         end
 
+        # `Name ||= value`: the constant if it is set and truthy.
         def const_or_write(node, ctx)
-          return const_read(node, ctx) if const_defined?(node, ctx)
-
-          const_write(node, walk(node.value, ctx), ctx)
-        end
-
-        def const_defined?(node, ctx)
-          return World.const_defined_at?(::Object, node.name) if node.scope == :top
-          return World.const_defined_at?(walk(node.scope, ctx), node.name) if node.scope
-
-          World.const_defined?(ctx.cref, node.name)
+          scoped = !node.scope.nil?
+          base = const_base(node, ctx) if scoped
+          set = scoped ? World.const_defined_at?(ctx, node.line, base, node.name) : World.const_defined?(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
+          if truthy?(set)
+            current = scoped ? World.const_get_at(ctx, node.line, base, node.name) : World.const_get(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
+            return current if truthy?(current)
+          end
+          const_store(node, scoped ? base : const_base(node, ctx), walk(node.value, ctx), ctx)
         end
 
         # The scope of a constant write: the scope before `::`, else the
@@ -606,118 +682,67 @@ module Zr
           World.cref_klass(World.cref_lexical(ctx.cref))
         end
 
-        # Methods that read the frame of their caller. The interpreter runs
-        # in frames of its own files, not of the string, so a usual call
-        # would return data for `tree.rb`. `frame_method` returns what the
-        # context knows (FROM_THE_FRAME). The rest (NO_FRAME) read the
-        # frame that the call runs under (`frame_at`), and are refused
-        # where the world pushes none.
-        FROM_THE_FRAME = %i[block_given? iterator? __method__ __callee__ local_variables binding __dir__].freeze
-        NO_FRAME = %i[caller caller_locations].freeze
-
-        # The words that set the default visibility of a body. It is in
-        # the cref, not in a frame. Without arguments, they change the
-        # visibility of the next `def`s. With names, they are usual calls.
-        VISIBILITY = { private: 1, public: 0, protected: 2 }.freeze
-
         # A call with more arguments than this checks that ruby's VM stack
         # would hold them, as a compiled call does (Lower's MANY_ARGS).
         MANY_ARGS = 1_024
 
         def send_node(node, ctx)
           refuse(node, "a call under a refinement") if node.using
-          return frame_method(node, ctx) if bare?(node) && (FROM_THE_FRAME.include?(node.name) || (NO_FRAME.include?(node.name) && !ctx.meta))
-          return body_visibility(node, ctx) if bare?(node) && (VISIBILITY.key?(node.name) || node.name == :module_function)
-          recv = node.recv ? walk(node.recv, ctx) : ctx.self_
-          return World.nesting(ctx.cref) if node.name == :nesting && recv.equal?(::Module) && node.args.empty? && node.block.nil?
-          cover_safe(node, recv) if node.covers
-          return nil if node.safe && recv.nil?
-
-          World.vm_stack_args(node.args.size) if node.args.size > MANY_ARGS
-          args = elements(node.args, ctx)
-          kwargs = node.kwargs ? hash_lit(node.kwargs.pairs, ctx) : nil
-          block = block_for(node.block, ctx)
-          call(recv, node.name, args, kwargs, block, private: private_call?(node), at: frame_at(ctx, node.line), vcall: node.vcall,
-                                                     breaks: node.block.is_a?(Hir::Block) && node.block,
-                                                     svars: (svars(ctx) if svar_send?(recv, node.name)))
+          send_to(node, node.recv ? walk(node.recv, ctx) : ctx.self_, ctx)
         end
 
-        # The core methods that set or read their caller's `$~` or `$_`. In
-        # ruby they are C functions, which see the frame of their caller.
-        # Most are methods of String, Symbol and Regexp, so an Array's `[]`
-        # does not pay for them; a line read and `print` go to any receiver.
-        TEXT_SVAR_SENDS = %i[=~ !~ === ~ match scan sub sub! gsub gsub! index rindex byteindex byterindex [] slice slice!
-                             start_with? partition rpartition last_match].to_set.freeze
-        LINE_SVAR_SENDS = %i[gets readline print].to_set.freeze
+        # The call `node` to the value `recv` of its receiver.
+        #: (Hir::Send node, value recv, Ctx ctx) -> value
+        def send_to(node, recv, ctx)
+          cover_safe(node, recv) if node.covers
+          return nil if node.safe && nil.equal?(recv)
 
-        def svar_send?(recv, name)
-          return true if LINE_SVAR_SENDS.include?(name)
+          World.vm_stack_args(ctx, node.line, node.args.size) if node.args.size > MANY_ARGS
+          args = elements(node.args, node.line, ctx)
+          kwargs = keywords(node, ctx)
+          with_block(node.block, node.line, ctx) do |block|
+            call(ctx, node.line, recv, node.name, args, kwargs, block, private: private_call?(node), vcall: node.vcall)
+          end
+        end
 
-          TEXT_SVAR_SENDS.include?(name) && (::String === recv || ::Symbol === recv || ::Regexp === recv || recv.equal?(::Regexp))
+        # The keywords of the call `node`, or nil for none. The call itself
+        # converts a lone `**value`, so an error of that names its line.
+        #: (Hir::Send | Hir::Super | Hir::Yield node, Ctx ctx) -> Hash[value, value]?
+        def keywords(node, ctx)
+          written = node.kwargs or return nil
+          lone = written.pairs.size == 2 && written.pairs.first.is_a?(Hir::HashSplat)
+          kwargs = hash_lit(written, ctx, lone ? node.line : written.line)
+          kwargs unless kwargs.empty?
         end
 
         # A call can reach a private method when it has no receiver or its
         # receiver is the literal `self`, as in ruby.
         def private_call?(node) = node.recv.nil? || node.recv.is_a?(Hir::SelfRef)
 
-        # A call written as a bare name, with no arguments and no block.
-        def bare?(node) = node.recv.nil? && node.args.empty? && node.kwargs.nil? && node.block.nil?
-
-        def frame_method(node, ctx)
-          case node.name
-          when :block_given?, :iterator? then !ctx.block.nil?
-          # Outside a method of the string, the method of the frame that
-          # the eval reads (`bm = binding; bm.eval("__method__")`).
-          when :__method__, :__callee__ then ctx.name || World.binding_method(@frame)&.first
-          when :local_variables then ctx.chain.flat_map(&:names).uniq
-          when :binding then scope_binding(ctx)
-          when :__dir__ then @file.start_with?("(eval") ? nil : ::File.dirname(@file)
-          else refuse(node, node.name.to_s)
-          end
-        end
-
-        # `binding` in the string: the caller's Binding, with the locals
-        # that the string's own scopes hold. In a method or a body that the
-        # string defines, or under another self, it is a new Binding of
-        # that self with only the string's locals. It copies their values:
-        # a later write in the string does not reach it.
-        def scope_binding(ctx)
-          caller = ctx.chain.any?(Held) && World.same?(ctx.self_, @frame.receiver)
-          scope = caller ? @frame.dup : World.bare_binding(ctx.self_)
-          ctx.chain.each do |held|
-            next if caller && held.is_a?(Held)
-
-            held.names.each { |name| scope.local_variable_set(name, held.get(name)) unless scope.local_variable_defined?(name) }
-          end
-          scope
-        end
-
-        def body_visibility(node, ctx)
-          node.name == :module_function ? World.set_module_function(ctx.cref) : World.set_vis(ctx.cref, VISIBILITY.fetch(node.name))
-          nil
-        end
-
-        def block_for(node, ctx)
+        def block_for(node, line, ctx)
           case node
           when nil then nil
           when Hir::Block then make_proc(node, ctx, lambda: false)
-          when Hir::BlockPass then block_pass(walk(node.value, ctx))
+          when Hir::BlockPass then World.block_pass(ctx, line, walk(node.value, ctx))
           else walk(node, ctx)
           end
         end
 
-        # `&value`: nil passes no block, a Proc passes itself, and other
-        # objects (a Symbol too) go through `to_proc`.
-        def block_pass(value)
-          return nil if value.nil?
-          return value if value.is_a?(::Proc)
+        # Yields the block of one call at `line` (`block_for`), and returns
+        # the value of the call, or that of a `break` in a block literal.
+        #: (untyped node, Integer line, Ctx ctx) { (Proc?) -> value } -> value
+        def with_block(node, line, ctx)
+          return yield block_for(node, line, ctx) unless node.is_a?(Hir::Block) && jumps(node).include?(:break)
 
-          value.to_proc
+          site = ::Object.new
+          block = make_proc(node, ctx, lambda: false, site: site)
+          landing(site, true) { yield block }
         end
 
         # One send. `vcall` marks a bare identifier: if no method is found,
-        # the error is a NameError, not a NoMethodError. `breaks` is the
-        # block literal of this call; a `break` in it returns from this call.
+        # the error is a NameError, not a NoMethodError.
+        # @rbs ctx: Ctx
+        # @rbs line: Integer
         # @rbs recv: value
         # @rbs name: Symbol
         # @rbs args: Array[value]
@@ -725,162 +750,110 @@ module Zr
         # @rbs block: Proc?
         # @rbs private: bool
         # @rbs vcall: bool
-        # @rbs breaks: Hir::Block | false | nil
-        # @rbs svars: svars?
-        # @rbs at: Array[untyped]?
         # @rbs return: value
-        def call(recv, name, args, kwargs, block, private:, at: nil, vcall: false, breaks: nil, svars: nil)
-          tag = breaks && breaks.__id__
-          if svars
-            svar_send(recv, name, args, kwargs, block, private, svars)
-          else
-            World.walk_send(at, recv, name, args, kwargs: kwargs.nil? || kwargs.empty? ? nil : kwargs, blk: block, private: private, vcall: vcall,
-                                                  new: name == :new && !@plain_new)
-          end
-        rescue Breaking => e
-          raise unless tag && e.tag.equal?(tag)
-
-          e.value
-        rescue ::NoMethodError => e
-          raise unless vcall && e.name == name && e.receiver.equal?(recv)
-
-          # Ruby keeps the Symbol as NameError#name; RBS types it as a String.
-          raise ::NameError.new("undefined local variable or method '#{name}' for #{recv.inspect}", name, receiver: recv) # steep:ignore ArgumentTypeMismatch
+        def call(ctx, line, recv, name, args, kwargs = nil, block = nil, private: false, vcall: false)
+          World.walk_send(ctx, line, recv, name, args, kwargs: kwargs, blk: block, private: private, vcall: vcall, new: name == :new && !@plain_new)
         end
 
-        # A send that `svar_send?` picks. The method sets and reads the `$~`
-        # and `$_` of this frame, so the frame takes them from the walked
-        # code's cell first and gives them back after. A block sees each
-        # match that the method makes before it yields (`gsub { $1 }`).
-        #: (value recv, Symbol name, Array[value] args, Hash[Symbol, value]? kwargs, Proc? block, bool private, svars cell) -> value
-        def svar_send(recv, name, args, kwargs, block, private, cell)
-          $~ = cell[0]
-          $_ = cell[1]
-          if block
-            inner = block
-            # The method gives the arguments, so Steep cannot type them.
-            block = proc do |*values, **options, &passed|
-              cell[0] = $~
-              cell[1] = $_
-              inner.call(*values, **options, &passed) # steep:ignore
-            end
-          end
-          if kwargs.nil? || kwargs.empty?
-            private ? recv.__send__(name, *args, &block) : recv.public_send(name, *args, &block)
-          else
-            private ? recv.__send__(name, *args, **kwargs, &block) : recv.public_send(name, *args, **kwargs, &block)
-          end
-        ensure
-          cell[0] = $~
-          cell[1] = $_
-        end
-
-        # Blocks. A block is a Proc whose body the interpreter walks.
-        # `break`, `next` and `redo` in it raise the unwind exceptions above,
-        # and the call that got the block catches a `break`.
+        # Blocks. A block is a Proc whose body the interpreter walks. `site`
+        # is the place of the call that got it, which a `break` ends.
         # `home` is the lexical scope of all frames of this file. If a block
         # runs under a different scope, `class_eval`, `instance_eval`,
         # `class_exec` or `instance_exec` called it with a different self
         # and definee. Compiled code can do this to an interpreted block:
         # `Forwardable` evaluates a string to a proc and gives it to
         # `module_eval`. The interpreter then uses that self and scope.
-        #: (Hir::Block node, Ctx ctx, lambda: bool) -> Proc
-        def make_proc(node, ctx, lambda:)
+        #: (Hir::Block node, Ctx ctx, lambda: bool, ?site: untyped) -> Proc
+        def make_proc(node, ctx, lambda:, site: nil)
           tree = self
           home = World.cref
+          meta = scope_meta(node, :block, nil, nil, ctx.meta)
           # Only the literal makes a lambda: `Kernel#lambda` refuses a Proc
           # that is not its literal block. The program gives the arguments,
           # so Steep cannot type them.
           made = if lambda
-                   ->(*args, **kwargs, &blk) { tree.__send__(:run_block, node, ctx, args, kwargs, blk, lambda: true, home: home, here: World.cref, self_: self) } # steep:ignore FallbackAny
+                   ->(*args, **kwargs, &blk) { tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: true, site: nil, home: home, here: World.cref, self_: self) } # steep:ignore FallbackAny
                  else
-                   proc { |*args, **kwargs, &blk| tree.__send__(:run_block, node, ctx, args, kwargs, blk, lambda: false, home: home, here: World.cref, self_: self) } # steep:ignore FallbackAny
+                   proc { |*args, **kwargs, &blk| tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: World.lambda?, site: site, home: home, here: World.cref, self_: self) } # steep:ignore FallbackAny
                  end
-          spanned(made, node.span)
+          World.walk_proc(made, ctx.self_, Walked.new(self, node, ctx, meta))
         end
 
-        # `proc` with the span of the walked code that it runs (World.walk_span),
-        # for its source_location and source_range.
-        #: (Proc proc, Array[Integer]? span) -> Proc
-        def spanned(proc, span)
-          World.walk_span(proc, [@file, @loaded, *span, 0]) if span
-          proc
-        end
-
-        # `home` and `here` are crefs (`World.cref`).
+        # `home` and `here` are crefs (`World.cref`). `self_` is the self
+        # that the Proc runs with, which a define_method or a Ractor
+        # replaces too; on CRuby it is this Tree, unless something did.
         # @rbs node: Hir::Block
         # @rbs ctx: Ctx
+        # @rbs meta: Integer
         # @rbs args: Array[value]
         # @rbs kwargs: Hash[Symbol, value]?
         # @rbs blk: Proc?
         # @rbs lambda: bool
+        # @rbs site: untyped
         # @rbs home: cref
         # @rbs here: cref
         # @rbs self_: value
         # @rbs return: value
-        def run_block(node, ctx, args, kwargs, blk, lambda:, home: nil, here: nil, self_: nil)
+        def run_block(node, ctx, meta, args, kwargs, blk, lambda:, site:, home:, here:, self_:)
           # The ensure reads these, so they have their types there too.
           # @type var outer: untyped
           # @type var inner: Ctx
           # @type var value: value
           outer = World.walk_enter(@box)
-          ctx = ctx.with(self_: self_, cref: World.walk_cref(here, ctx.cref), name: nil, owner: nil, home: nil) if here && !World.same?(here, home)
-          tag = node.__id__
-          scope = Scope.new(node.locals)
+          self_ = ctx.self_ if World.same?(self_, self)
+          if !World.same?(here, home)
+            ctx = ctx.with(self_: self_, cref: World.walk_cref(here, ctx.cref))
+          elsif !World.same?(self_, ctx.self_)
+            ctx = ctx.with(self_: self_)
+          end
+          scope = open_scope(node, ctx.chain)
           # A `yield` in a block calls the block of the method that
           # contains the block. A block passed to the block itself is only
           # in its `&blk` parameter.
-          inner = ctx.with(chain: [scope, *ctx.chain], tag: tag, meta: scope_meta(:block, nil, nil, ctx.meta))
-          bind(node.params, scope, args, kwargs, blk, inner, strict: lambda, spread: !lambda)
-          fire(:b_call, inner, node.line, lambda: lambda)
+          inner = ctx.with(chain: [scope, *ctx.chain], turn: scope, meta: meta,
+                           # A lambda, and a block that runs as a method, is
+                           # what its `return` and its `break` end.
+                           home: lambda ? scope : ctx.home, site: lambda ? scope : site)
+          jumps = jumps(node)
+          body = nil #: untyped
           value = nil
-          value = begin
-            walk(node.body, inner)
-          rescue Nexting => e
-            raise unless e.tag.equal?(tag)
-
-            e.value
-          rescue Redoing => e
-            raise unless e.tag.equal?(tag)
-
-            retry
+          value = landing(scope, jumps.include?(:next) || (lambda && !jumps.empty?)) do
+            if body
+              body = redo_body(node.body)
+            else
+              bind(node, scope, args, kwargs, blk, inner, strict: lambda, spread: !lambda)
+              fire(:b_call, inner, node.line, lambda: lambda)
+              body = node.body || Hir::Seq.new([], node.line)
+            end
+            walk(body, inner)
           end
         ensure
           fire(:b_return, inner, node.end_line || node.line, value, lambda: lambda) if inner
           World.walk_leave(outer)
         end
 
+        # What a `redo` in a block runs again: its body, or in a `for` loop
+        # the part after the binding of the variable.
+        #: (untyped body) -> untyped
+        def redo_body(body)
+          at = body.is_a?(Hir::Seq) ? body.stmts.index { |stmt| stmt.is_a?(Hir::RedoPoint) } : nil
+          at ? Hir::Seq.new(body.stmts.drop(at + 1), body.line) : body
+        end
+
         # Method definition. Each call walks the body, in the lexical scope
         # of the `def`.
         def define(node, ctx)
-          owner = node.receiver ? World.singleton_of(walk(node.receiver, ctx)) : World.cref_definee(ctx.cref)
+          owner = node.receiver ? World.singleton_of(ctx, node.line, walk(node.receiver, ctx), false) : World.definee(ctx, node.line)
           tree = self
           cref = ctx.cref
+          meta = scope_meta(node, :def, node.name, owner, nil)
           # The program gives the arguments, so Steep cannot type them.
-          body = spanned(proc do |*args, **kwargs, &blk|
-            tree.__send__(:run_method, node, self, owner, cref, args, kwargs, blk) # steep:ignore FallbackAny
-          end, node.span)
-          # Under the walked code's frame, so a warning of the definition
-          # (a redefined core method) names its line.
-          call(owner, :define_method, [node.name], nil, body, private: true, at: frame_at(ctx, node.line))
-          World.walk_signature(owner.instance_method(node.name), node.params.rows, node.params.arity)
-          # Coverage's record of the method, at the def's site.
-          World.coverage_claim(owner, node.name, node.cover) if node.cover
-          visibility(owner, node, cref) unless node.receiver
+          body = proc do |*args, **kwargs, &blk|
+            tree.__send__(:run_method, node, self, cref, meta, args, kwargs, blk) # steep:ignore FallbackAny
+          end
+          World.walk_proc(body, self, Walked.new(self, node, nil, meta))
+          World.method_define(ctx, node.line, owner, node.name, body, !node.receiver.nil?, node.cover)
           node.name
-        end
-
-        # Applies to a `def` in `cref` the current default visibility of the
-        # body, and the singleton copy that `module_function` makes.
-        def visibility(owner, node, cref)
-          if World.module_function?(cref)
-            owner.singleton_class.send(:define_method, node.name, owner.instance_method(node.name))
-            World.coverage_claim(owner.singleton_class, node.name, node.cover) if node.cover
-          end
-          case World.definition_vis(node.name, cref)
-          when 1 then owner.send(:private, node.name)
-          when 2 then owner.send(:protected, node.name)
-          end
         end
 
         # A method or a block that the walk made can run after the eval
@@ -889,25 +862,19 @@ module Zr
         # is the caller of the runtime, as in `Interpreter.evaluate`
         # (`World.walk_enter`): a constant that it defines on Object and a
         # file that it requires are the program's, not hidden.
-        def run_method(node, self_, owner, cref, args, kwargs, blk)
+        def run_method(node, self_, cref, meta, args, kwargs, blk)
           # @type var outer: untyped
           # @type var ctx: Ctx
           # @type var value: value
           outer = World.walk_enter(@box)
-          tag = node.__id__
-          scope = Scope.new(node.locals)
-          ctx = Ctx.new(self_: self_, cref: cref, chain: [scope], block: blk,
-                        name: node.name, owner: owner, args: args, kwargs: kwargs, tag: tag, home: tag, svars: [nil, nil],
-                        meta: scope_meta(:def, node.name, owner, nil))
-          bind(node.params, scope, args, kwargs, blk, ctx, strict: true, spread: false)
-          fire(:call, ctx, node.line)
+          scope = open_scope(node)
+          ctx = Ctx.new(self_: self_, cref: cref, chain: [scope], block: blk, svars: [nil, nil], meta: meta,
+                        home: scope, site: nil, turn: nil, start: nil)
           value = nil
-          value = begin
+          value = landing(scope, jumps(node).include?(:return)) do
+            bind(node, scope, args, kwargs, blk, ctx, strict: true, spread: false)
+            fire(:call, ctx, node.line)
             walk(node.body, ctx)
-          rescue Returning => e
-            raise unless e.tag.equal?(tag)
-
-            e.value
           end
         ensure
           fire(:return, ctx, node.end_line || node.line, value) if ctx
@@ -924,26 +891,32 @@ module Zr
           scoped = !node.scope.nil?
           mod = if node.is_a?(Hir::ClassDef)
                   sup = node.superclass && walk(node.superclass, ctx)
-                  World.class_define(frame_at(ctx, node.line), base, node.name, sup, !node.superclass.nil?, scoped)
+                  World.class_define(ctx, node.line, base, node.name, sup, !node.superclass.nil?, scoped)
                 else
-                  World.module_define(frame_at(ctx, node.line), base, node.name, scoped)
+                  World.module_define(ctx, node.line, base, node.name, scoped)
                 end
-          run_body(node, mod, ctx)
+          World.under(ctx, node.line) { run_body(node, mod, ctx) }
         end
 
-        def singleton_def(node, ctx) = run_body(node, World.singleton_of(walk(node.target, ctx)), ctx)
+        def singleton_def(node, ctx)
+          mod = World.singleton_of(ctx, node.line, walk(node.target, ctx), true)
+          World.under(ctx, node.line) { run_body(node, mod, ctx) }
+        end
 
         # A class, module or singleton class body: its own scope, its own
         # self, and a lexical scope one level inside the enclosing scope.
+        # It runs under the frame of the code around it, as a call does.
         def run_body(node, mod, ctx)
           kind = case node
                  when Hir::ClassDef then :class
                  when Hir::ModuleDef then :module
                  else :sclass
                  end
-          meta = scope_meta(kind, kind == :sclass ? nil : node.name, nil, nil)
-          inner = Ctx.new(self_: mod, cref: World.cref_push(mod, ctx.cref), chain: [Scope.new(node.locals)],
-                          block: nil, name: nil, owner: nil, args: nil, kwargs: nil, tag: node.__id__, home: nil, svars: [nil, nil], meta: meta)
+          meta = scope_meta(node, kind, kind == :sclass ? nil : node.name, nil, ctx.meta)
+          # A `return` in a block of the body, or straight in a `class <<
+          # obj` body, ends the method around it.
+          inner = Ctx.new(self_: mod, cref: World.cref_push(mod, ctx.cref), chain: [open_scope(node)], block: nil, svars: [nil, nil], meta: meta,
+                          home: ctx.home, site: nil, turn: nil, start: nil)
           # A `class << obj` body fires neither :class nor :end, as in ruby.
           return walk(node.body, inner) if kind == :sclass
 
@@ -955,28 +928,27 @@ module Zr
           end
         end
 
-        # `begin ... rescue ... else ... ensure ... end`.
+        # `begin ... rescue ... else ... ensure ... end`. A `retry` in a rescue
+        # clause runs the code again, and the `ensure` part after all of it.
         def begin_node(node, ctx)
-          # `retry` runs the protected body again, not the rescue clause,
-          # so the code catches it outside both.
-          begin
-            value = nil
-            begin
-              value = walk(node.body, ctx)
-              value = walk(node.else_body, ctx) if node.else_body
-            rescue Signal
-              raise
-            rescue ::Exception => e # rubocop:disable Lint/RescueException
-              clause = node.rescues.find { |r| catches?(r, e, ctx) } or raise
-              write_target(clause.target, e, ctx) if clause.target
-              value = walk(clause.body, rescue_ctx(ctx, node.line))
-            end
-            value
-          rescue Retrying
-            retry
-          end
+          start = ::Object.new
+          landing(start, jumps(node).include?(:retry)) { rescued(node, ctx, start) }
         ensure
           walk(node.ensure_body, ctx) if node.ensure_body
+        end
+
+        # The same without its `ensure` part, which `retry` can run again
+        # from `start`. No clause covers the `else` part.
+        #: (Hir::Begin node, Ctx ctx, untyped start) -> value
+        def rescued(node, ctx, start)
+          begin
+            value = walk(node.body, ctx)
+          rescue ::Exception => e # rubocop:disable Lint/RescueException
+            clause = node.rescues.find { |r| catches?(r, e, ctx) } or raise
+            write_target(clause.target, e, ctx) if clause.target
+            return walk(clause.body, rescue_ctx(ctx.with(start: start), node.line))
+          end
+          node.else_body ? walk(node.else_body, ctx) : value
         end
 
         # The context of a rescue clause of the `begin` at `line`: CRuby runs
@@ -984,16 +956,19 @@ module Zr
         # (World.rescue_meta).
         #: (Ctx ctx, Integer line) -> Ctx
         def rescue_ctx(ctx, line)
-          meta = ctx.meta or return ctx
-
           metas = Eval.walk_metas
-          ctx.with(meta: metas.fetch([:rescue, meta, line]) { metas[[:rescue, meta, line]] = World.rescue_meta(meta, line) })
+          ctx.with(meta: metas[[:rescue, ctx.meta, line]] ||= World.rescue_meta(ctx.meta, line))
         end
 
+        # Whether the clause catches `error`. Each class of the clause runs
+        # only when the ones before it do not match.
         def catches?(clause, error, ctx)
-          return ::StandardError === error if clause.classes.empty?
+          return truthy?(World.catches?(ctx, clause.line, error, ::StandardError)) if clause.classes.empty?
 
-          elements(clause.classes, ctx).any? { |k| k === error }
+          clause.classes.any? do |node|
+            classes = node.is_a?(Hir::Splat) ? World.splat(ctx, clause.line, walk(node.value, ctx)) : [walk(node, ctx)]
+            classes.any? { |klass| truthy?(World.catches?(ctx, clause.line, error, klass)) }
+          end
         end
 
         def case_node(node, ctx)
@@ -1009,31 +984,19 @@ module Zr
         # when the `case` has no subject. A `*splat` tests each element.
         # `===` is a send, so a program's own `===` answers, as in ruby.
         def matches?(value, subject, ctx)
-          at = frame_at(ctx, value.line)
-          if value.is_a?(Hir::Splat)
-            return splat_array(walk(value.value, ctx)).any? { |v| truthy?(subject ? case_eq(v, subject.first, at) : v) }
-          end
-          v = walk(value, ctx)
-          return truthy?(v) unless subject
-          return truthy?(svar_send(v, :===, [subject.first], nil, nil, false, svars(ctx))) if v.is_a?(::Regexp)
-
-          truthy?(case_eq(v, subject.first, at))
+          patterns = value.is_a?(Hir::Splat) ? World.splat(ctx, value.line, walk(value.value, ctx)) : [walk(value, ctx)]
+          patterns.any? { |v| truthy?(subject ? call(ctx, value.line, v, :===, subject) : v) }
         end
 
-        #: (value pattern, value subject, Array[untyped]? at) -> value
-        def case_eq(pattern, subject, at) = call(pattern, :===, [subject], nil, nil, private: false, at: at)
-
-        # A line event counts for Coverage, as compiled code's does;
-        # TracePoint hears no walked code. The event of an ensure body that
-        # compiles to nothing waits for the path that runs the body, which
-        # the walk does not follow, so it counts no line.
         # A :line or :branch_jump event: one run of its line, in the
         # Coverage row of this walk. The walk takes a row of its own, as
         # each compiled file and eval has one, once Coverage is set up: a
         # row that Coverage measures for a loaded file, and for an eval
-        # under `eval: true`.
-        # A :line event fires the TracePoints that listen, as compiled code's
-        # does.
+        # under `eval: true`. The event of an ensure body that compiles to
+        # nothing waits for the path that runs the body, which the walk does
+        # not follow, so it counts no line.
+        # A :line event fires the TracePoints that listen too, as compiled
+        # code's does.
         #: (Hir::Trace node, Ctx ctx) -> nil
         def trace(node, ctx)
           return nil unless node.event == :line || node.event == :branch_jump
@@ -1053,9 +1016,9 @@ module Zr
         # closing event's `value`, as the compiler's Tracing does.
         #: (Symbol event, Ctx ctx, Integer? line, ?untyped value, ?lambda: bool) -> untyped
         def fire(event, ctx, line, value = nil, lambda: false)
-          return value unless ctx.meta && line
+          return value unless line
 
-          World.walk_trace(frame_at(ctx, line), EVENTS.fetch(event) | (lambda ? LAMBDA : 0), value)
+          World.walk_trace(ctx, line, EVENTS.fetch(event) | (lambda ? LAMBDA : 0), value)
         end
 
         # The branch of a safe call (`recv&.name`) that Coverage counts: the
@@ -1076,7 +1039,7 @@ module Zr
           prepared.compare_by_identity
           prepare(node.target, prepared, ctx)
           value = walk(node.value, ctx)
-          spread(node.target, splat_array(value), ctx, prepared)
+          spread(node.target, World.values(ctx, node.target.line, value), ctx, prepared)
           value
         end
 
@@ -1113,13 +1076,11 @@ module Zr
         def write_target(target, value, ctx, prepared = nil)
           case target
           when Hir::Assign then write_local(target, value, ctx)
-          when Hir::IvarWrite then ctx.self_.instance_variable_set(target.name, value)
-          when Hir::GvarWrite then World.gvar_set(target.shown || target.name, target.name, value)
-          when Hir::CvarWrite then World.cvar_set(ctx.cref, target.name, value)
-          # Steep finds Module#const_set on World before World#const_set.
-          when Hir::ConstWrite
-            World.const_set(prepared&.fetch(target, nil) || const_base(target, ctx), target.name, value, frame_at(ctx, target.line)) # steep:ignore UnexpectedPositionalArgument
-          when Hir::MultiTarget then spread(target, splat_array(value), ctx, prepared)
+          when Hir::IvarWrite then ivar_write(target, value, ctx)
+          when Hir::GvarWrite then gvar_write(target, value, ctx)
+          when Hir::CvarWrite then World.cvar_set(ctx, target.line, target.name, value)
+          when Hir::ConstWrite then const_store(target, prepared&.key?(target) ? prepared[target] : const_base(target, ctx), value, ctx)
+          when Hir::MultiTarget then spread(target, World.values(ctx, target.line, value), ctx, prepared)
           when Hir::Send then write_send(target, value, ctx, prepared&.fetch(target, nil))
           else refuse(target, "#{target.class.name.split("::").last} as an assignment target")
           end
@@ -1128,14 +1089,14 @@ module Zr
         def write_send(target, value, ctx, parts = nil)
           recv, args = parts || send_parts(target, ctx)
           # `o&.x = v` writes nothing when `o` is nil.
-          return value if target.safe && recv.nil?
+          return value if target.safe && nil.equal?(recv)
 
-          call(recv, target.name, args + [value], nil, nil, private: private_call?(target), at: frame_at(ctx, target.line))
+          call(ctx, target.line, recv, target.name, args + [value], private: private_call?(target))
           value
         end
 
         # The receiver and the arguments of a send target.
-        def send_parts(target, ctx) = [target.recv ? walk(target.recv, ctx) : ctx.self_, elements(target.args, ctx)]
+        def send_parts(target, ctx) = [target.recv ? walk(target.recv, ctx) : ctx.self_, elements(target.args, target.line, ctx)]
 
         # A require that the build found the file of: the program's own
         # require, load or require_relative runs at run time with the
@@ -1147,207 +1108,166 @@ module Zr
           return World.require_hidden(Paths.shown(node.path)) if node.kind == :hidden
 
           name = node.kind == :load ? :load : :require
-          call(ctx.self_, name, [node.path], nil, nil, private: true, at: frame_at(ctx, node.line))
+          call(ctx, node.line, ctx.self_, name, [node.path], private: true)
         end
 
         def yield_node(node, ctx)
-          block = ctx.block or raise ::LocalJumpError, "no block given (yield)"
-          args = elements(node.args, ctx)
-          kwargs = node.kwargs ? hash_lit(node.kwargs.pairs, ctx) : nil #: Hash[Symbol, value]?
-          World.walk_yield(frame_at(ctx, node.line), block, args, kwargs.nil? || kwargs.empty? ? nil : kwargs)
+          args = elements(node.args, node.line, ctx)
+          World.walk_yield(ctx, node.line, args, keywords(node, ctx))
         end
 
-        # `super(args)` and the bare `super`, which passes the arguments of
-        # the method again. The target is the next module after the owner
-        # of the method in the ancestors of the receiver, as in the lookup
-        # of the runtime.
+        # `super(args)`, or a bare `super` in a def, which the build gives
+        # the def's parameters as arguments. It passes the block of the
+        # method on, but for one of its own (`&nil` is none).
+        #: (Hir::Super node, Ctx ctx) -> value
         def super_node(node, ctx)
-          args = elements(node.args, ctx)
-          kwargs = node.kwargs ? hash_lit(node.kwargs.pairs, ctx) : nil
-          call_super(ctx, args, kwargs, block_for(node.block, ctx) || ctx.block)
-        end
-
-        def zsuper_node(node, ctx)
-          call_super(ctx, ctx.args || [], ctx.kwargs, block_for(node.block, ctx) || ctx.block)
-        end
-
-        # In a method that the string defines, `super` starts after that
-        # method's owner. Elsewhere it belongs to the method of the frame
-        # that called eval.
-        #: (Ctx ctx, Array[value] args, Hash[Symbol, value]? kwargs, (^(*value) -> value)? block) -> value
-        def call_super(ctx, args, kwargs, block)
-          name, owner = super_of(ctx)
-          raise ::NoMethodError, "super called outside of method" unless name && owner
-
-          method = super_method(ctx.self_, name, owner) or
-            # Ruby keeps the Symbol as NameError#name; RBS types it as a String.
-            raise ::NoMethodError.new("super: no superclass method '#{name}' for #{receiver_text(ctx.self_)}", name, receiver: ctx.self_) # steep:ignore ArgumentTypeMismatch
-          if kwargs.nil? || kwargs.empty?
-            method.bind_call(ctx.self_, *args, &block)
-          else
-            method.bind_call(ctx.self_, *args, **kwargs, &block)
+          args = elements(node.args, node.line, ctx)
+          kwargs = keywords(node, ctx)
+          with_block(node.block, node.line, ctx) do |block|
+            World.walk_super(ctx, node.line, args, kwargs: kwargs, blk: node.block ? block : ctx.block, bare: node.in_block ? true : false)
           end
         end
 
-        # The receiver as ruby's NoMethodError message names it.
-        def receiver_text(obj)
-          case obj
-          when nil, true, false then obj.inspect
-          when ::Module then "#{obj.is_a?(::Class) ? "class" : "module"} #{obj.inspect}"
-          else obj.equal?(::TOPLEVEL_BINDING.receiver) ? "main" : "an instance of #{obj.class}"
-          end
-        end
+        # The text that `defined?` gives for each kind (Hir::Defined#kind).
+        DEFINED = {
+          local: "local-variable", ivar: "instance-variable", gvar: "global-variable", global: "global-variable",
+          backref: "global-variable", attrasgn: "method", cvar: "class variable",
+          const: "constant", method: "method", yield: "yield", super: "super", self: "self", nil: "nil",
+          true: "true", false: "false", assignment: "assignment", expression: "expression", list: "expression"
+        }.freeze
 
-        # The name and the owner that `super` starts from, or nil.
-        #: (Ctx ctx) -> [Symbol, Module]?
-        def super_of(ctx)
-          return [ctx.name, ctx.owner] if ctx.name && ctx.owner
-
-          World.binding_method(@frame)
-        end
-
-        # The next method `name` after `owner` in the ancestors of `self_`,
-        # or nil.
-        #: (value self_, Symbol name, Module owner) -> UnboundMethod?
-        def super_method(self_, name, owner)
-          chain = self_.class.ancestors
-          chain = self_.singleton_class.ancestors if self_.singleton_class.ancestors.include?(owner)
-          at = chain.index(owner) or return nil
-          found = chain[(at + 1)..]&.find { |m| m.method_defined?(name, false) || m.private_method_defined?(name, false) }
-          found&.instance_method(name)
-        end
+        # The kinds whose test runs code of the program: an error in it
+        # gives nil. The other tests raise nothing that ruby drops.
+        GUARDED = %i[cvar const method attrasgn super list].freeze
 
         # `defined?(...)`: the same string that ruby returns, or nil.
         def defined_node(node, ctx)
-          case node.kind
-          when :self then "self"
-          when :nil then "expression"
-          when :true then "expression"
-          when :false then "expression"
-          when :assignment then "assignment"
-          when :yield then ctx.block ? "yield" : nil
-          # The parser makes a name a local only where it is one, so the
-          # node has no target to look up (`Hir::Build#defined`).
-          when :local then "local-variable"
-          when :ivar then ctx.self_.instance_variable_defined?(node.target) ? "instance-variable" : nil
-          when :gvar then truthy?(World.gvar_defined?(node.target)) ? "global-variable" : nil
-          when :cvar then truthy?(World.cvar_defined?(ctx.cref, node.target)) ? "class variable" : nil
-          when :const then defined_const(node, ctx)
-          when :method then defined_method(node, ctx)
-          when :attrasgn then defined_method(node, ctx)
-          # All other forms are expressions: `defined?` does not run them.
-          when :expression then "expression"
-          when :global then "global-variable"
-          when :backref then walk(node.target, ctx).nil? ? nil : "global-variable"
-          when :super then defined_super(ctx)
-          when :list then node.target.all? { |part| part_defined?(part, ctx) } ? "expression" : nil
-          else refuse(node, "defined?(#{node.kind})")
-          end
+          DEFINED.fetch(node.kind) if defined_as?(node, ctx)
+        rescue ::Exception # rubocop:disable Lint/RescueException -- as the guard of CRuby's compiler
+          raise unless GUARDED.include?(node.kind)
+
+          nil
         end
 
-        # Whether a part of an Array or Hash literal is defined, as the
-        # compiler's part_defined tests it: a name by its form, any other
-        # expression is.
-        def part_defined?(part, ctx)
-          case part
-          when Hir::Send then !defined_method(Hir::Defined.new(:method, part, part.line), ctx).nil?
-          when Hir::Splat then part_defined?(part.value, ctx)
-          when Hir::ArrayLit then part.elements.all? { |element| part_defined?(element, ctx) }
-          when Hir::HashLit then part.pairs.compact.all? { |pair| part_defined?(pair.is_a?(Hir::HashSplat) ? pair.value : pair, ctx) }
-          when Hir::ConstRead then !defined_const(Hir::Defined.new(:const, part, part.line), ctx).nil?
-          when Hir::IvarRead then ctx.self_.instance_variable_defined?(part.name)
-          when Hir::GvarRead then truthy?(World.gvar_defined?(part.name))
-          when Hir::CvarRead then truthy?(World.cvar_defined?(ctx.cref, part.name))
+        # The test of a `defined?`. A kind with no test here is always
+        # defined: the parser makes a name a local only where it is one.
+        #: (untyped node, Ctx ctx) -> bool
+        def defined_as?(node, ctx)
+          case node.kind
+          when :ivar then truthy?(World.ivar_defined?(ctx.self_, node.target))
+          when :gvar then truthy?(World.gvar_defined?(ctx, node.line, node.target))
+          when :backref then truthy?(walk(node.target, ctx))
+          when :cvar then truthy?(World.cvar_defined?(ctx, node.line, node.target))
+          when :const then const_defined?(node.target, ctx)
+          when :method, :attrasgn then !defined_receiver(node.target, ctx).nil?
+          when :list then node.target.all? { |part| part_defined?(part, ctx) }
+          when :yield then !ctx.block.nil?
+          when :super then truthy?(World.super_defined?(ctx, node.line))
           else true
           end
         end
 
-        def defined_const(node, ctx)
-          truthy?(const_defined?(node.target, ctx)) ? "constant" : nil
-        rescue ::StandardError
-          nil
+        # Whether an expression that is a receiver, an argument or an
+        # element is defined: a name by its form, and any other one is.
+        def part_defined?(part, ctx)
+          case part
+          when Hir::Send then !defined_receiver(part, ctx).nil?
+          when Hir::Splat then part_defined?(part.value, ctx)
+          when Hir::ArrayLit then part.elements.all? { |element| part_defined?(element, ctx) }
+          when Hir::HashLit then part.pairs.compact.all? { |pair| part_defined?(pair.is_a?(Hir::HashSplat) ? pair.value : pair, ctx) }
+          when Hir::ConstRead then const_defined?(part, ctx)
+          when Hir::IvarRead then defined_as?(Hir::Defined.new(:ivar, part.name, part.line), ctx)
+          when Hir::GvarRead then defined_as?(Hir::Defined.new(:gvar, part.name, part.line), ctx)
+          when Hir::CvarRead then defined_as?(Hir::Defined.new(:cvar, part.name, part.line), ctx)
+          else true
+          end
         end
 
-        def defined_method(node, ctx)
-          send = node.target
-          recv = send.recv ? walk(send.recv, ctx) : ctx.self_
-          return "method" if private_call?(send) ? recv.respond_to?(send.name, true) : recv.respond_to?(send.name)
+        # `A::B` tests `A` first, so an undefined `A` is not read.
+        def const_defined?(node, ctx)
+          return truthy?(World.const_defined?(ctx, node.line, node.name)) if node.scope.nil? # steep:ignore UnexpectedPositionalArgument
+          return truthy?(World.const_defined_at?(ctx, node.line, ::Object, node.name)) if node.scope == :top
 
-          nil
-        rescue ::StandardError
-          nil
+          part_defined?(node.scope, ctx) && truthy?(World.const_defined_at?(ctx, node.line, walk(node.scope, ctx), node.name))
         end
 
-        def defined_super(ctx)
-          name, owner = super_of(ctx)
-          name && owner && super_method(ctx.self_, name, owner) ? "super" : nil
+        # The receiver of the call `node`, in an Array, when a method can
+        # answer it and its arguments are defined; else nil. The arguments
+        # do not run. A receiver runs once, also when it is a call that
+        # needs the same test.
+        #: (Hir::Send node, Ctx ctx) -> Array[value]?
+        def defined_receiver(node, ctx)
+          return nil unless [*node.args, node.kwargs].compact.all? { |part| part_defined?(part, ctx) }
+
+          recv = node.recv
+          if recv.nil? then held = [ctx.self_]
+          elsif recv.is_a?(Hir::Send) && recv.recv && !recv.recv.is_a?(Hir::SelfRef) && !recv.safe
+            inner = defined_receiver(recv, ctx) or return nil
+            held = [send_to(recv, inner.first, ctx)]
+          elsif part_defined?(recv, ctx) then held = [walk(recv, ctx)]
+          end
+          held if held && truthy?(World.method_defined?(ctx, node.line, held.first, node.name, !recv.nil?)) # steep:ignore
         end
 
         # `recv[args] op= value` and `recv.name op= value`: the receiver
         # and the arguments are evaluated only once.
         def index_op_assign(node, ctx)
           recv = walk(node.recv, ctx)
-          args = elements(node.args, ctx)
-          current = recv.public_send(:[], *args)
+          args = elements(node.args, node.line, ctx)
+          current = call(ctx, node.line, recv, :[], args, private: private_call?(node))
           return current if short_circuit?(node.op, current)
 
-          value = combined(node.op, current, node.value, ctx)
-          recv.public_send(:[]=, *args, value)
+          value = combined(node, current, ctx)
+          call(ctx, node.line, recv, :[]=, args + [value], private: private_call?(node))
           value
         end
 
         def attr_op_assign(node, ctx)
           recv = walk(node.recv, ctx)
-          return nil if node.safe && recv.nil?
+          return nil if node.safe && nil.equal?(recv)
 
-          none = [] #: Array[value]
-          current = call(recv, node.name, none, nil, nil, private: private_call?(node), at: frame_at(ctx, node.line))
+          current = call(ctx, node.line, recv, node.name, [], private: private_call?(node))
           return current if short_circuit?(node.op, current)
 
-          value = combined(node.op, current, node.value, ctx)
-          call(recv, :"#{node.name}=", [value], nil, nil, private: private_call?(node), at: frame_at(ctx, node.line))
+          value = combined(node, current, ctx)
+          call(ctx, node.line, recv, :"#{node.name}=", [value], private: private_call?(node))
           value
         end
 
         def short_circuit?(op, current) = (op == :or && truthy?(current)) || (op == :and && !truthy?(current))
 
-        def combined(op, current, value_node, ctx)
-          return walk(value_node, ctx) if op == :or || op == :and
-
-          current.public_send(op, walk(value_node, ctx))
+        # The new value of the op-assign `node` whose place has `current`.
+        def combined(node, current, ctx)
+          value = walk(node.value, ctx)
+          node.op == :or || node.op == :and ? value : call(ctx, node.line, current, node.op, [value])
         end
 
-        def alias_node(ctx, new_name, old_name)
-          # Steep finds Module#alias_method on World before World#alias_method.
-          World.alias_method(World.cref_definee(ctx.cref), new_name.to_sym, old_name.to_sym) # steep:ignore UnexpectedPositionalArgument
+        def alias_node(ctx, line, new_name, old_name)
+          World.method_alias(ctx, line, new_name, old_name)
           nil
         end
 
-        # Each undef runs under the walked code's frame, so a warning of it
-        # (a core method's) names its line.
-        def undef_node(ctx, names, line)
-          mod = World.cref_definee(ctx.cref)
-          names.each { |name| call(mod, :undef_method, [name.to_sym], nil, nil, private: true, at: frame_at(ctx, line)) }
+        def undef_node(ctx, line, names)
+          names.each { |name| World.method_undef(ctx, line, name) }
           nil
         end
 
         # `END { }`: the body runs only the first time that execution gets
         # to the site.
-        #: (Hir::Once node, Ctx ctx) -> value
+        #: (Hir::Once node, Ctx ctx) -> nil
         def once(node, ctx)
-          once = @once ||= begin
-            seen = {} #: Hash[Hir::Once, value]
-            seen.compare_by_identity
-          end
-          return once[node] if once.key?(node)
-
-          once[node] = walk(node.body, ctx)
+          run = false
+          site(node) { run = true }
+          walk(node.body, ctx) if run
+          nil
         end
 
-        # Parameters. `args` are the positional arguments, and `kwargs` are
-        # the keywords or nil. `strict` turns on the arity check: a method
-        # and a lambda do it, a block does not.
-        # @rbs params: Hir::Params
+        # The parameters of the def or the block `node`. `args` are the
+        # positional arguments, and `kwargs` are the keywords or nil.
+        # `strict` turns on the arity check: a method and a lambda do it, a
+        # block does not. An error of the arguments names the line of `node`,
+        # as in ruby, but for one that only a `**nil` gives.
+        # @rbs node: Hir::Block | Hir::Def
         # @rbs scope: Scope
         # @rbs args: Array[value]
         # @rbs kwargs: Hash[Symbol, value]?
@@ -1356,25 +1276,29 @@ module Zr
         # @rbs strict: bool
         # @rbs spread: bool
         # @rbs return: void
-        def bind(params, scope, args, kwargs, blk, ctx, strict:, spread:)
+        def bind(node, scope, args, kwargs, blk, ctx, strict:, spread:)
+          params = node.params
           args = args.dup
           kwargs = nil if kwargs && kwargs.empty?
+          raise ::ArgumentError, "no keywords accepted" if kwargs && params.kwrest == :nokey
+
           if kwargs && !keyworded?(params)
             args << kwargs
             kwargs = nil
           end
-          args = splat_array(args.first) if spread && args.size == 1 && args.first.is_a?(::Array) && params.spread?
-          check_arity(params, args) if strict
+          args = World.values(ctx, node.line, args.first) if spread && args.size == 1 && params.spread?
+          wrong = (arity_error(params, args.size) if strict) || keyword_error(params, kwargs || {})
+          World.under(ctx, node.line) { raise ::ArgumentError, wrong } if wrong
           bind_positional(params, scope, args, ctx)
-          bind_keywords(params, scope, kwargs || {}, ctx, strict: strict)
+          bind_keywords(params, scope, kwargs || {}, ctx)
           if params.no_block?
-            raise ::ArgumentError, "no block accepted" if blk
+            World.under(ctx, node.line) { raise ::ArgumentError, "no block accepted" } if blk
           elsif params.block
             scope.set(params.block, blk)
           end
         end
 
-        def keyworded?(params) = !params.keywords.empty? || (params.kwrest && params.kwrest != :nokey)
+        def keyworded?(params) = !params.keywords.empty? || !params.kwrest.nil?
 
         def bind_positional(params, scope, args, ctx)
           args = args.dup
@@ -1395,36 +1319,46 @@ module Zr
           params.post.each { |name| bind_one(name, args.shift, scope, ctx) }
         end
 
+        # A `(a, b)` keeps the whole argument too, for a bare `super`
+        # (Hir::MultiTarget#whole).
         def bind_one(name, value, scope, ctx)
-          return spread(name, splat_array(value), ctx) if name.is_a?(Hir::MultiTarget)
+          return scope.set(name, value) unless name.is_a?(Hir::MultiTarget)
 
-          scope.set(name, value)
+          scope.set(name.whole, value) if name.whole
+          spread(name, World.values(ctx, name.line, value), ctx)
         end
 
-        #: (Hir::Params params, Scope scope, Hash[Symbol, value] kwargs, Ctx ctx, strict: bool) -> value
-        def bind_keywords(params, scope, kwargs, ctx, strict:)
+        #: (Hir::Params params, Scope scope, Hash[Symbol, value] kwargs, Ctx ctx) -> void
+        def bind_keywords(params, scope, kwargs, ctx)
           rest = kwargs.dup
-          params.keywords.each do |name, default|
-            if rest.key?(name)
-              scope.set(name, rest.delete(name))
-            elsif default
-              scope.set(name, walk(default, ctx))
-            elsif strict
-              raise ::ArgumentError, "missing keyword: :#{name}"
-            else
-              scope.set(name, nil)
-            end
-          end
-          return scope.set(params.kwrest, rest) if params.kwrest && params.kwrest != :nokey
-          raise ::ArgumentError, "unknown keyword: #{rest.keys.first.inspect}" if strict && !rest.empty?
+          params.keywords.each { |name, default| scope.set(name, rest.key?(name) ? rest.delete(name) : walk(default, ctx)) }
+          scope.set(params.kwrest, rest) if params.kwrest
         end
 
-        def check_arity(params, args)
+        # The error of a required keyword that `kwargs` lacks, or of one that
+        # the parameters do not have, or nil. It comes before a default
+        # value runs. A proc takes no other keywords than a method does.
+        #: (Hir::Params params, Hash[Symbol, value] kwargs) -> String?
+        def keyword_error(params, kwargs)
+          kind = "missing"
+          names = params.required_keywords.reject { |name| kwargs.key?(name) }
+          if names.empty? && !params.kwrest
+            kind = "unknown"
+            names = kwargs.keys - params.keywords.map(&:first)
+          end
+          "#{kind} keyword#{"s" if names.size > 1}: #{names.map(&:inspect).join(", ")}" unless names.empty?
+        end
+
+        # The error of a wrong number of arguments, or nil.
+        #: (Hir::Params params, Integer count) -> String?
+        def arity_error(params, count)
           min = params.min_args
           max = params.max_args
-          return if args.size >= min && (max.nil? || args.size <= max)
+          return if count >= min && (max.nil? || count <= max)
 
-          raise ::ArgumentError, "wrong number of arguments (given #{args.size}, expected #{arity_text(min, max)})"
+          names = params.required_keywords
+          keywords = "; required keyword#{"s" if names.size > 1}: #{names.join(", ")}" unless names.empty?
+          "wrong number of arguments (given #{count}, expected #{arity_text(min, max)}#{keywords})"
         end
 
         def arity_text(min, max)

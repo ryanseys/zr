@@ -285,16 +285,21 @@ module Zr::Kern
         # module and its singleton class, as a `def` does in that mode.
         modfn = home != QNIL && RCref[home].modfn != 0
         if modfn
-          zr_method_copy(zr_singleton_class(recv), mid, e, zr_meta_owned_by(MEntry[e].meta, recv), VIS_PUBLIC, false)
+          r = zr_method_copy(zr_singleton_class(recv), mid, e, zr_meta_owned_by(MEntry[e].meta, recv), VIS_PUBLIC, false)
+          return r if r == QUNDEF
         end
         owned = zr_meta_owned_by(MEntry[e].meta, recv)
-        zr_method_copy(recv, mid, e, owned, zr_definition_vis(mid, home), false)
+        told = Machine.slot(TOLD_SIZE)
+        r = zr_method_copy_put(recv, mid, e, owned, zr_definition_vis(mid, home), false, told)
+        return r if r == QUNDEF
         # A frame shows the module that defined the method (#22197), but a
         # module's method on the module's own singleton class shows that
         # class ('Mod.m'), as location_original_module keeps it.
         if zr_singleton_p(recv) && RClass[recv].attached == owner
           MEntry[zr_find_method_at(zr_origin(recv), mid)].label = owned
         end
+        r = zr_method_told(recv, mid, told)
+        return r if r == QUNDEF
         r = zr_method_added(recv, mid)
         return r if r == QUNDEF
         if modfn
@@ -339,13 +344,21 @@ module Zr::Kern
     copy
   end
 
-  # Returns the cref that gives the visibility for a `define_method` into
-  # `mod`. It is the calling frame's cref only when that frame is the body
-  # of `mod`. From any other place, the method is public.
+  # rb_vm_cref_in_context: the cref that gives the visibility for a
+  # `define_method` or an attribute into `mod`. It is the calling frame's
+  # only when that frame is the body of `mod`, or a block that runs as one
+  # (`Class.new { }`, `class_eval`). From any other place the method is
+  # public: also from a method of `mod`, whose cref is that of the body.
   #: (ptr, value) -> value
   def zr_cref_in_context(frame, mod)
     cref = Frame[frame].cref
     if Frame[frame].self != mod || cref == QNIL || zr_cref_klass(cref) != mod
+      return Machine.value(QNIL)
+    end
+    meta = Frame[frame].meta
+    # A block in a method has the method's cref, or one of its own that
+    # class_eval gave it (zr_define_method_nested).
+    if zr_meta_in_method(meta) && (FrameMeta[meta].kind == KIND_DEF || RCref[cref].eval != 1 || RCref[cref].entry != 0)
       return Machine.value(QNIL)
     end
     cref

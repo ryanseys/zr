@@ -1,0 +1,168 @@
+block_in_an_eval: 5
+proc_from_an_eval: 5
+eval_in_an_eval: 5
+block_in_an_eval_in_an_eval: 5
+eval_in_a_block: 5
+eval_in_a_loop: 5
+eval_in_a_while: 5
+singleton_class_body: 5
+block_in_a_singleton_class_body: 5
+singleton_class_body_in_blocks: 5
+eval_in_a_singleton_class_body: 5
+singleton_class_body_in_an_eval: 5
+class_body_in_an_eval: 5
+eval_in_a_class_body_in_an_eval: 5
+class_eval_of_a_string: 5
+instance_eval_of_a_string: 5
+binding_eval: 5
+binding_of_an_ended_block: 5
+binding_of_an_ended_eval: 5
+binding_of_a_proc: 5
+binding_in_a_method_that_it_called: 5
+recursive_binding: 5
+lambda_in_an_eval: 5
+block_given_in_an_eval: 5
+sort_block_in_an_eval: 5
+proc_of_an_ended_lambda: unexpected return, return 5
+eval_through_a_method_object: 5
+eval_through_send: 5
+class_eval_through_send: 5
+argument_of_a_call: 5
+part_of_a_string: 5
+default_of_a_parameter: 5
+body_of_a_rescue: 5
+  inner ensure
+  outer ensure
+with_ensures: 5
+ensure_that_returns: 5
+method_from_a_block: 5
+method_from_a_block_with_a_class: 5
+ended_binding: unexpected return, return 5
+ended_binding_block: unexpected return, return 5
+ended_proc: unexpected return, return 5
+
+block_in_an_eval: 5
+proc_from_an_eval: 5
+eval_in_an_eval: 5
+block_in_an_eval_in_an_eval: 5
+eval_in_a_block: 5
+eval_in_a_loop: 5
+eval_in_a_while: 5
+singleton_class_body: 5
+block_in_a_singleton_class_body: 5
+singleton_class_body_in_blocks: 5
+eval_in_a_singleton_class_body: 5
+singleton_class_body_in_an_eval: 5
+class_body_in_an_eval: 5
+eval_in_a_class_body_in_an_eval: 5
+class_eval_of_a_string: 5
+instance_eval_of_a_string: 5
+binding_eval: 5
+binding_of_an_ended_block: 5
+binding_of_an_ended_eval: 5
+binding_of_a_proc: 5
+binding_in_a_method_that_it_called: 5
+recursive_binding: 5
+lambda_in_an_eval: 5
+block_given_in_an_eval: 5
+sort_block_in_an_eval: 5
+proc_of_an_ended_lambda: unexpected return, return 5
+eval_through_a_method_object: 5
+eval_through_send: 5
+class_eval_through_send: 5
+argument_of_a_call: 5
+part_of_a_string: 5
+default_of_a_parameter: 5
+body_of_a_rescue: 5
+  inner ensure
+  outer ensure
+with_ensures: 5
+ensure_that_returns: 5
+method_from_a_block: 5
+method_from_a_block_with_a_class: 5
+ended_binding: unexpected return, return 5
+ended_binding_block: unexpected return, return 5
+ended_proc: unexpected return, return 5
+
+block:
+eval:
+block_in_an_eval:
+proc_from_an_eval:
+eval_in_a_block:
+["unexpected return", :return, nil]
+after
+class_body:
+["unexpected return", :return, nil]
+after
+module_body:
+["unexpected return", :return, nil]
+after
+nested_class_body:
+["unexpected return", :return, nil]
+after
+singleton_class_body:
+["unexpected return", :return, nil]
+after
+eval_in_a_class_body:
+["unexpected return", :return, nil]
+after
+eval_in_a_singleton_class_body:
+["unexpected return", :return, nil]
+after
+class_body_in_an_eval:
+["unexpected return", :return, nil]
+after
+class_new:
+class_eval_of_a_block:
+class_eval_of_a_string:
+instance_eval_of_a_string:
+binding_eval:
+["unexpected return", :return, nil]
+after
+ensures:
+ensure
+ensure_in_a_class_body:
+ensure
+["unexpected return", :return, nil]
+after
+lambda:
+5
+after
+lambda_with_an_eval:
+5
+after
+lambda_with_a_class_body:
+5
+after
+lambda_with_a_singleton_class_body:
+5
+after
+lambda_with_a_class_body_in_an_eval:
+5
+after
+lambda_with_a_proc:
+5
+after
+lambda_in_a_class_body:
+5
+after
+proc_with_a_class_body:
+["unexpected return", :return, nil]
+after
+proc_that_a_lambda_calls:
+["unexpected return", :return, nil]
+after
+proc_that_a_block_calls:
+proc_that_an_eval_calls:
+proc_that_an_eval_in_a_block_calls:
+["unexpected return", :return, nil]
+after
+proc_that_a_method_from_a_block_calls:
+["unexpected return", :return, nil]
+after
+default_of_a_lambda:
+5
+after
+method_from_a_block:
+5
+after

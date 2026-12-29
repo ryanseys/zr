@@ -74,7 +74,8 @@ class Data
     end
     freeze
     if named < count
-      missing = members.reject.with_index { |_, i| seen[i] }
+      missing = []
+      members.each_with_index { |name, i| missing << name unless seen[i] }
       raise ArgumentError, "missing keyword#{Primitive.zr_ary_len_m(missing) > 1 ? 's' : ''}: #{missing.map(&:inspect).join(', ')}"
     end
     return unless unknown

@@ -455,7 +455,7 @@ module Zr
             # The arguments go on the spread stack, as a call's do.
             slot = reserve(2)
             @f.store(kernel("zr_spread_mark"), @rec, value_offset(slot + 1))
-            ary = gather(parts, slot, spread: true)
+            ary = gather(parts, slot, node, spread: true)
             at_node(node)
             argc = yield_keyword_argc(node, array_len(ary), array_ptr(ary))
             r = checked(block_call(argc, array_ptr(ary)))
@@ -521,19 +521,16 @@ module Zr
         def return_from(node)
           v = expr(node.value)
           # A `return` in an eval or in `class << self` returns from the
-          # method that holds the scope.
-          if @kind == :eval || @kind == :sclass
+          # method that holds the scope. In a class or a module body, only
+          # an inlined block has one.
+          if %i[eval sclass class module].include?(@kind)
             at_node(node)
-            checked(kernel("zr_return_here", v))
+            checked(kernel("zr_return_from", @rec, v))
           elsif @kind == :block
             unless_lambda(v) do
               at_node(node)
               checked(kernel("zr_return", @proc, v))
             end
-          elsif @kind == :class || @kind == :module
-            # Only an inlined block's `return` is in a body.
-            at_node(node)
-            leave(through_ensures(checked(kernel("zr_body_return", @rec, v)), line: node.line), line: node.line)
           else
             leave(through_ensures(v, line: node.line), line: node.line)
           end

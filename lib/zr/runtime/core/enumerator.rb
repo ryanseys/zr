@@ -230,14 +230,12 @@ class Enumerator
 
   # `next` and `peek` take the values as CRuby's C does, with no send of
   # `next_values` that a backtrace would show or a program could redefine.
-  def next
-    values = advance
-    values.size <= 1 ? values[0] : values
-  end
+  def next = sole(advance)
 
   def peek
     values = look_ahead
-    values.size <= 1 ? values[0] : values.dup
+    value = sole(values)
+    value.equal?(values) ? value.dup : value
   end
 
   def next_values = advance
@@ -343,6 +341,14 @@ class Enumerator
     end
 
     take_next
+  end
+
+  # ary2sv: the only value of a step, or the Array of its values. It is no
+  # Array when the core itself called `Fiber.yield`, as the iteration of
+  # `Fiber.enum_for(:yield)` does.
+  def sole(values)
+    Primitive.attr! :hidden
+    values.is_a?(Array) && values.size <= 1 ? values[0] : values
   end
 
   # The values of the next step, which stay there for the next `next`.

@@ -388,9 +388,9 @@ module Zr::Kern
   #: (value) -> word
   def zr_method_arity_of(m)
     e = Machine.ptr(RMethod[m].entry)
-    walked = zr_walk_described(e, Machine.id(:__walk_arity__))
+    walked = zr_walked_method(e)
     if walked != QNIL
-      return zr_fix2long(walked)
+      return zr_fix2long(zr_walked_ask(walked, Machine.id(:arity), Machine.value(QTRUE)))
     end
     meta = zr_method_meta(e)
     if meta != 0
@@ -431,6 +431,27 @@ module Zr::Kern
     out
   end
 
+  # The parameter table of `rows`, which zr_param_rows gives back.
+  #: (value) -> ptr
+  def zr_param_table(rows)
+    n = RArray[rows].len
+    table = zr_xmalloc(8 + (n * 16))
+    Machine.store64(table, 0, n)
+    i = 0
+    while i < n
+      row = zr_ary_at(rows, i)
+      id = zr_sym2id(zr_ary_at(row, 0))
+      kind = PARAM_REQ
+      while zr_param_kind_name(kind) != id
+        kind += 1
+      end
+      Machine.store64(table + 8 + (i * 16), 0, kind)
+      Machine.store64(table + 16 + (i * 16), 0, RArray[row].len > 1 ? zr_sym2id(zr_ary_at(row, 1)) : 0)
+      i += 1
+    end
+    table
+  end
+
   # Returns the parameter entries for a C method: `[:rest]` for any
   # count, or one `[:req]` for each argument.
   #: (word) -> value
@@ -452,61 +473,12 @@ module Zr::Kern
     out
   end
 
-  # A method that the tree walk defines (Zr::Eval::World.walk_signature) is a
-  # define_method of `|*args, **kwargs, &blk|`. Its body keeps the
-  # parameters and the arity of the def that the string wrote, which
-  # `parameters`, `arity` and `inspect` give in place of the block's.
-  #: (value, value, value) -> value
-  def zr_walk_describe_m(m, rows, arity)
-    e = Machine.ptr(RMethod[m].entry)
-    if MEntry[e].kind == KIND_BMETHOD
-      zr_state_set(MEntry[e].cref, zr_sym(Machine.id(:__walk_rows__)), rows)
-      zr_state_set(MEntry[e].cref, zr_sym(Machine.id(:__walk_arity__)), arity)
-    end
-    Machine.value(QNIL)
-  end
-
-  # A Proc of the tree walk that runs walked code (a block, a lambda, or
-  # the body of a def) keeps where that code starts and ends, as
-  # zr_meta_span gives it for compiled code: [path, whether it comes from
-  # a file, line, column, end line, end column, 0]. source_location and
-  # source_range give it in place of the walker's own place.
-  #: (value, value) -> value
-  def zr_walk_span_m(proc, span)
-    zr_state_set(proc, zr_sym(Machine.id(:__walk_span__)), span)
-    Machine.value(QNIL)
-  end
-
-  # `source_location` of a walked span: [path, line].
-  #: (value) -> value
-  def zr_walk_location(span)
-    out = zr_ary_new(2)
-    zr_ary_push(out, zr_ary_at(span, 0))
-    zr_ary_push(out, zr_ary_at(span, 2))
-    out
-  end
-
-  # What zr_walk_span_m kept for the Proc `proc`, or nil.
-  #: (value) -> value
-  def zr_walk_span(proc)
-    zr_ivar_get(proc, Machine.id(:__walk_span__))
-  end
-
-  # What `zr_walk_describe_m` kept as `id` for the method entry `e`, or nil.
-  #: (ptr, word) -> value
-  def zr_walk_described(e, id)
-    if MEntry[e].kind != KIND_BMETHOD || zr_special_p(MEntry[e].cref)
-      return Machine.value(QNIL)
-    end
-    zr_ivar_get(MEntry[e].cref, id)
-  end
-
   #: (value) -> value
   def zr_method_rows(m)
     e = Machine.ptr(RMethod[m].entry)
-    walked = zr_walk_described(e, Machine.id(:__walk_rows__))
+    walked = zr_walked_method(e)
     if walked != QNIL
-      return zr_ary_subseq(walked, 0, RArray[walked].len)
+      return zr_walked_ask(walked, Machine.id(:rows), Machine.value(QFALSE))
     end
     # A method made from a Symbol's Proc (`define_method(:m, &:sym)`) has
     # that Proc's parameters, as its body is the Proc.
@@ -592,6 +564,10 @@ module Zr::Kern
   # parameter.
   #: (value, word, ptr, value, value) -> value
   def zr_proc_arity(recv, argc, argv, cref, blk)
+    walked = zr_walked(recv)
+    if walked != QNIL
+      return zr_walked_ask(walked, Machine.id(:arity), zr_bool(RProc[recv].lambda != 0))
+    end
     meta = RProc[recv].meta
     if meta == 0
       if RProc[recv].fn == Machine.addr(:zr_method_block)
@@ -617,6 +593,10 @@ module Zr::Kern
 
   #: (value, value) -> value
   def zr_proc_param_rows(recv, lenient)
+    walked = zr_walked(recv)
+    if walked != QNIL
+      return zr_walked_ask(walked, Machine.id(:rows), lenient)
+    end
     meta = RProc[recv].meta
     if meta == 0
       if RProc[recv].fn == Machine.addr(:zr_method_block)
@@ -819,9 +799,9 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_method_source_location(recv, argc, argv, cref, blk)
     e = Machine.ptr(RMethod[recv].entry)
-    walked = zr_walk_described(e, Machine.id(:__walk_span__))
+    walked = zr_walked_method(e)
     if walked != QNIL
-      return zr_walk_location(walked)
+      return zr_send(walked, Machine.id(:place), 0, 0)
     end
     meta = zr_method_location(e)
     if meta == 0
@@ -1067,7 +1047,7 @@ module Zr::Kern
   def zr_buf_method_params(b, m)
     e = Machine.ptr(RMethod[m].entry)
     meta = zr_method_meta(e)
-    if meta == 0 || FrameMeta[meta].file_len == 0 || zr_walk_described(e, Machine.id(:__walk_rows__)) != QNIL
+    if meta == 0 || FrameMeta[meta].file_len == 0 || zr_walked_method(e) != QNIL
       # A core method, or one that the tree walk defined: the list that
       # `parameters` gives, which knows the ones CRuby writes in Ruby and
       # the def that the walk ran.
@@ -1191,13 +1171,14 @@ module Zr::Kern
     end
     zr_buf_method_params(b, recv)
     meta = zr_method_location(e)
-    if meta != 0
+    if meta != 0 && zr_walked_method(e) == QNIL
       zr_buf_byte(b, 32)
       zr_buf_push(b, FrameMeta[meta].file, FrameMeta[meta].file_len)
       zr_buf_byte(b, 58)
       zr_buf_long(b, FrameMeta[meta].line)
     else
-      # A core method that CRuby writes in Ruby shows its builtin def.
+      # A core method that CRuby writes in Ruby shows its builtin def, and
+      # one that the tree walk defined the def that the walk ran.
       place = zr_method_source_location(recv, 0, 0, Machine.value(QNIL), Machine.value(QNIL))
       return place if place == QUNDEF
       if place != QNIL

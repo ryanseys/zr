@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: true
 
 require_relative "x86_64/codegen"
 require_relative "x86_64/stub"

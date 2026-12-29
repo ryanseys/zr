@@ -8,7 +8,10 @@ module Zr
     # CRC-32 of "Class#method" is I - 1 modulo N. CI runs the N shards on
     # N machines (.github/workflows/ci.yml, `full`). The hash of each name
     # gives the same split on every machine and keeps the shards about
-    # even. The program tier asks the same filter, so a shard builds only
+    # even. The big examples (a class's `big?`, as ForkPool reads it) are all
+    # in the first shard: they compile the same library files, such as
+    # prism's and rdoc's, and the first one leaves them in that machine's
+    # cache for the others. The program tier asks the same filter, so a shard builds only
     # its own programs (test/programs_test.rb).
     module Shard
       module_function
@@ -27,8 +30,10 @@ module Zr
       end
 
       # Whether the example `name` of `klass` is in shard `index` of `count`.
-      #: (String klass, String name, Integer index, Integer count) -> bool
-      def mine?(klass, name, index, count) = Zlib.crc32("#{klass}##{name}") % count == index - 1
+      #: (String klass, String name, Integer index, Integer count, ?big: bool) -> bool
+      def mine?(klass, name, index, count, big: false)
+        (big ? 0 : Zlib.crc32("#{klass}##{name}") % count) == index - 1
+      end
 
       # Keeps only this shard's examples in minitest's filter.
       module Filter
@@ -36,7 +41,7 @@ module Zr
           index, count = Shard.parse(ENV.fetch("ZR_TEST_SHARD", nil))
           return super unless count
 
-          super.select { |name| Shard.mine?(to_s, name, index, count) }
+          super.select { |name| Shard.mine?(to_s, name, index, count, big: respond_to?(:big?) && big?(name)) }
         end
       end
     end

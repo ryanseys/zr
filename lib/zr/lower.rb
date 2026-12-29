@@ -167,6 +167,17 @@ module Zr
       @unit_hidden
     end
 
+    # True in the part of eval support that stands for ruby's compiler:
+    # zr's own files and the parser. The other files that it carries are
+    # ruby's library (json's common.rb), which a program can require.
+    #: () -> bool
+    def compiler?
+      support? && file.match?(COMPILER_FILES) ? true : false
+    end
+
+    COMPILER_FILES = %r{\A#{Regexp.escape(Paths::ROOT)}/(?:lib/zr/|vendor/ruby/lib/ruby/gems/[^/]+/gems/prism-)}
+    private_constant :COMPILER_FILES
+
     # The builtin classes that the kernel sets at boot, each with its
     # global slot. The core library reads them directly from the slot, as
     # CRuby's C reads rb_cInteger. So a constant that a program defines

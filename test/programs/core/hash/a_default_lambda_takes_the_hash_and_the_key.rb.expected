@@ -1,0 +1,29 @@
+[:two, :a]
+[:two, :a]
+TypeError: default_proc takes two arguments (2 for 1)
+TypeError: default_proc takes two arguments (2 for 1)
+TypeError: default_proc takes two arguments (2 for 0)
+TypeError: default_proc takes two arguments (2 for 0)
+2
+2
+[:a]
+[:a]
+[]
+[]
+TypeError: default_proc takes two arguments (2 for 3)
+TypeError: default_proc takes two arguments (2 for 3)
+TypeError: default_proc takes two arguments (2 for 3)
+TypeError: default_proc takes two arguments (2 for 3)
+:a
+:a
+TypeError: default_proc takes two arguments (2 for 3)
+TypeError: default_proc takes two arguments (2 for 3)
+true
+TypeError: default_proc takes two arguments (2 for 1)
+{}
+5
+[0, 4]
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 2, expected 0..1)
+nil
+ArgumentError: unknown keyword: :k

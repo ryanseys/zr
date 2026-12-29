@@ -1,0 +1,14 @@
+nil
+5
+5
+5
+ensure
+nil
+[nil, 7]
+[nil, 8]
+"unexpected return"
+"unexpected return"
+:return
+5
+4
+end

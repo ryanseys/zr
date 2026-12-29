@@ -1,0 +1,7 @@
+[[:opt, :x], [:keyreq, :b], [:keyreq, :d], [:key, :a], [:key, :c], [:keyrest, :rest], [:block, :blk]]
+"(x=..., b:, d:, a: ..., c: ..., **rest, &blk)"
+[[:keyreq, :b], [:key, :a]]
+[[:keyreq, :b], [:key, :a], [:key, :c]]
+[[:keyreq, :b], [:key, :a]]
+[[], [], 3]
+"missing keywords: :b, :d"

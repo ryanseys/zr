@@ -175,7 +175,7 @@ jobs:
           save: "true"
 
   # The unit files of the target, and the programs of a push. An example
-  # has 600 s or more (ZR_TEST_TIMEOUT, lanes.rb), not 180: a runner has
+  # has 900 s or more (ZR_TEST_TIMEOUT, lanes.rb), not 180: a runner has
   # fewer and slower cores than a developer's machine, and the rdoc
   # programs took longer.
   # No program keeps its binary (ZR_TEST_BINARIES=0): a job runs each
@@ -191,6 +191,7 @@ jobs:
       ZR_TEST_SECONDS: ${{ fromJSON(inputs.lane).test_seconds }}
       ZR_TEST_TIMEOUT: ${{ fromJSON(inputs.lane).test_timeout }}
       ZR_TEST_BINARIES: "0"
+      MT_CPU: ${{ fromJSON(inputs.lane).workers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -321,6 +322,7 @@ jobs:
       ZR_TEST_SHARD: ${{ matrix.shard }}/${{ fromJSON(inputs.lane).of }}
       ZR_VERIFY: "1"
       ZR_TEST_BINARIES: "0"
+      MT_CPU: ${{ fromJSON(inputs.lane).workers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

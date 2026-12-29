@@ -9,16 +9,13 @@ module Zr
         # @type instance: Function
         # @rbs @cref: String
         # @rbs @f: IR::Function
-        # @rbs @keywords: Hash[Hir::HashLit, Symbol]?
+        # @rbs @lent: Hash[Hir::HashLit, Hir::Send | Hir::Super | Hir::Yield]?
         # @rbs @l: Lower
         # @rbs @name: String
         # @rbs @qnil: String
         # @rbs @rec: String
         # @rbs @self: String
         # @rbs @sp: Integer
-
-        # How a call's lone `**value` becomes its keywords (`Sends#keyword_args`).
-        KEYWORD_COERCE = { lent: "zr_kw_lend", copied: "zr_kw_coerce" }.freeze #: Hash[Symbol, String]
 
         private
 
@@ -202,13 +199,15 @@ module Zr
         def hash_literal(node)
           # The frame stands at the literal while a key's `hash` or a
           # `**value`'s to_hash runs, as newhash's node is.
-          here = -> { at_node(node) if @l.node_id(node) != 0 }
+          here = -> { at_node(node) unless @l.internal? }
           pairs = node.pairs
           first = pairs.first
-          if pairs.size == 2 && first.is_a?(Hir::HashSplat) && (kind = @keywords&.[](node))
+          if pairs.size == 2 && first.is_a?(Hir::HashSplat) && (call = @lent&.[](node))
             value = expr(first.value)
-            here.call
-            return checked(kernel(KEYWORD_COERCE.fetch(kind), value))
+            # A call's lone `**value` (`Sends#keyword_args`), which the call
+            # itself converts.
+            at_node(call) unless @l.internal?
+            return checked(kernel("zr_kw_lend", value))
           end
 
           parts = Literals.hash_parts(pairs)
@@ -567,10 +566,11 @@ module Zr
         def gvar_write(node, v)
           name = node.name
           return kernel("zr_backref_set", v) if name == :$~ && @l.internal?
-          return checked(kernel("zr_backref_assign", v)) if name == :$~
           return kernel("zr_lastline_set", v) if name == :$_
 
           at_node(node)
+          return checked(kernel("zr_backref_assign", v)) if name == :$~
+
           checked(kernel("zr_ractor_gvar_check", sym_word(name))) unless @l.internal?
           return checked(kernel("zr_gvar_assign", sym_word(name), v)) if @l.internal? || !HOOKED_GVARS.include?(name)
 

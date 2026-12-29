@@ -1779,8 +1779,9 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("global variable '"), 17)
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes("' not initialized"), 17)
-      zr_warn_here(Buf[b].ptr, Buf[b].len)
+      r = zr_warn_here(Buf[b].ptr, Buf[b].len)
       zr_buf_free(b)
+      return r if r == QUNDEF
     end
     zr_gvar_get(id)
   end
@@ -1928,30 +1929,16 @@ module Zr::Kern
     zr_gvar_defined(zr_sym2id(name))
   end
 
-  # `$name` and `$name = v` for the tree-walking interpreter, which gives
-  # a global by Symbol where compiled code gives it by id. A write uses the
-  # hooked form, because the interpreter runs a string that the program
-  # wrote: `$stdout = 1` must raise there as it does in other code.
+  # `$name` and `$name = v` with no check, for eval support, which puts a
+  # program's separators back after it compiles.
   #: (value) -> value
   def zr_gvar_get_m(name)
     zr_gvar_get(zr_sym2id(name))
   end
 
-  # `$name = v` with no hook, for eval support, which puts a program's
-  # separators back after it compiles.
   #: (value, value) -> value
   def zr_gvar_set_m(name, v)
     zr_gvar_set(zr_sym2id(name), v)
-  end
-
-  #: (value, value, value) -> value
-  def zr_gvar_hooked_m(shown, name, v)
-    zr_gvar_hooked(zr_sym2id(shown), zr_sym2id(name), v)
-  end
-
-  #: (value, value) -> value
-  def zr_gvar_alias_m(new_name, old_name)
-    zr_gvar_alias(zr_sym2id(new_name), zr_sym2id(old_name))
   end
 
   #: () -> void

@@ -7,6 +7,8 @@ module Zr
     #
     #   # zr-test: runtime   it builds a program, without eval support
     #   # zr-test: eval      it builds a program that evals
+    #   # zr-test: eval once the same, and its answers do not depend on the
+    #                      # target, so CI runs it in one lane
     #   # zr-test: on macho  it tests what one kind of host has (KINDS)
     #
     # A file without the first two builds no program. A run (`Built`) builds
@@ -53,6 +55,9 @@ module Zr
         @of ||= {}
         @of[path] ||= words(path).find { |line| line.first != :on }&.first&.tap { |need| LEVELS.fetch(need) } || :none
       end
+
+      # Whether the file at `path` says `once` after its need.
+      def once?(path) = words(path).any? { |line| line.first != :on && line.include?(:once) }
 
       # The kinds of host that the file at `path` names (KINDS), or [].
       def on(path)

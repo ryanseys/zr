@@ -288,11 +288,14 @@ module Zr::Kern
   # RUBY_DESCRIPTION, as the core set it.
   #: (ptr) -> void
   def zr_crash_description(b)
-    e = zr_const_row(zr_global(G_OBJECT), Machine.id(:RUBY_DESCRIPTION))
-    if e == 0
-      return
+    v = zr_core_const_kept(zr_global(G_OBJECT), Machine.id(:RUBY_DESCRIPTION))
+    if v == QUNDEF
+      e = zr_const_row_kept(zr_global(G_OBJECT), Machine.id(:RUBY_DESCRIPTION))
+      if e == 0
+        return
+      end
+      v = CEntry[e].value
     end
-    v = zr_const_raw_value(e)
     if !zr_special_p(v) && zr_type(v) == T_STRING
       zr_buf_str(b, v)
     end

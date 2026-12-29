@@ -1,0 +1,100 @@
+break swallow: 5
+errinfo break: "nil"
+return swallow: 6
+errinfo return: "nil"
+next: [2, 2]
+redo: [[1, 3], [2, 4]]
+redo arg kept: 5
+redo for: [[11, 21, 12], 3, 12]
+while break: [3, 6]
+while next: [2, 4]
+while redo: [1, 2, 3, 4]
+while cond break: 4
+until cond next: 4
+begin while: 3
+begin while redo: 5
+nested loops: [[1, 1], [1, 3], [3, 1], [3, 3]]
+break in nested block: [4, 8]
+lambda return: [1, 1]
+lambda return own: [:pos, :neg]
+lambda break: 3
+lambda next: 3
+lambda break in block: 6
+Kernel#lambda return: 8
+Kernel#lambda nested return: 8
+define_method return: 8
+define_method nested return: 8
+define_method break: 8
+define_singleton_method: 11
+proc break ended: [LocalJumpError, "break from proc-closure", :break, 1]
+proc new break ended: [LocalJumpError, "break from proc-closure", :break, 1]
+proc next: 1
+orphan return: [LocalJumpError, "unexpected return", :return, 1]
+orphan return lambda: [LocalJumpError, "unexpected return", :return, 1]
+return through ensure: [1, [nil, :m]]
+break through ensure: [1, [nil]]
+next through ensure: [[1, 2], [nil, nil]]
+loop break through ensure: [1, [nil]]
+own return through ensure: [1, [nil]]
+errinfo in rescue: [1, ["x"], nil]
+ensure overrides: 2
+ensure break overrides raise: 3
+retry: 3
+retry nested ensure: [3, [[1, "x"], [2, "x"]]]
+retry own ensure: [3, [3]]
+retry in nested rescue: [1, 2, 3, 4]
+else raises: [RuntimeError, "from else", nil, nil]
+else value: 3
+rescue Exception own: 5
+rescue Exception return: 5
+rescue Exception loop: 5
+default return: [5, 6]
+default nested return: [5, 6]
+default break: 5
+lambda default return: [5, 6]
+kw default return: [5, 6]
+sclass return: 5
+sclass block return: 5
+super break: [10, 1]
+zsuper break: 7
+super return: 10
+yield break: 6
+block pass break: 6
+block pass return: 7
+stored break: [LocalJumpError, "break from proc-closure", :break, 5]
+stored return: 5
+stored next: 6
+recursion: :no
+instance_eval break: 5
+instance_exec return: 6
+class_eval return: 5
+Class.new break: 5
+catch throw: 5
+throw through ensure break: 7
+break through catch: [1]
+loop StopIteration: [[1, 1], nil]
+loop break: 5
+return in eval of method: 5
+return in block in eval of method: 5
+return in eval ensure: [5, nil]
+and or value: :got
+times break: 3
+inject break: 15
+each_with_index next: [0, 6]
+hash each break: :b
+sort_by break: :b
+sort break: :s
+gsub break: :g
+string each_char: "b"
+enumerator lazy: 6
+symbol to_proc: [1, 2]
+flip: [3, 4, 5]
+class body block return: 5
+module body lambda: 5
+block break value nil: nil
+break splat: [1, 2]
+return multiple: [1, 2, 3]
+next multiple: [[1, 2]]
+case break: :two
+redo in lambda: 4
+redo through ensure: [[1, nil], [2, nil], [3, nil]]

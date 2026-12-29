@@ -113,7 +113,10 @@ apart:
 - **Redefinitions.** The compiler's units compile like the core
   library: a send of a name that is not a protocol name (SEND_CORE)
   finds the core's own method, and an operator on two immediates
-  compares natively whatever the program redefines.
+  compares natively whatever the program redefines. A constant of the
+  core, such as `::Set` or `ArgumentError`, is still there for the core
+  and for the compiler when the program removes it or gives it another
+  value (`G_CORE_CONSTS` in `lib/zr/runtime/kernel/const.rb`).
 - **Tracing.** A TracePoint of the program sees no event from a frame
   of the compiler, and the program's own hooks (`method_added`,
   `inherited` and the others) do not run for the compiler's classes.
@@ -126,8 +129,10 @@ apart:
   become visible, and the file goes into `$LOADED_FEATURES`, as ruby
   would load it then.
 
-One case is not isolated: a program that removes a core constant that
-the compiler reads by name, such as `::Set`, stops the next eval.
+One case is not isolated: the compiler sends the protocol names
+(`to_s`, `==`, `hash`, `respond_to?` and a few more) as ruby's C does, so
+a program that undefines `Symbol#to_s` or `String#eql?` stops the next
+eval.
 
 ## How the tree-walking interpreter runs
 
@@ -136,13 +141,32 @@ interpreter. The tests use it to check the interpreter against the
 eval compiler: the same program, the same runtime, and two back halves
 that must both agree with ruby.
 
-The interpreter evaluates the HIR node by node. It calls the program
-through the methods that any Ruby program uses: `__send__`,
-`define_method`, `instance_variable_get`. For what only the runtime
-knows, it uses `Zr::Eval::World` (`lib/zr/runtime/lib/zr/eval/world.rb`):
-the lexical scope of a cref, the scopes of a Binding, and the constant,
-class-variable and global tables. Each of these is in place of code
-that the compiler writes inline.
+The interpreter evaluates the HIR node by node. For all that touches the
+program, it calls `Zr::Eval::World`
+(`lib/zr/runtime/lib/zr/eval/world.rb`): a send, a constant, a global, a
+`def`, the locals of a Binding. Each of these is in place of code that the
+compiler writes inline. The World's methods run the kernel's functions for
+walked code (`lib/zr/runtime/kernel/eval_walk.rb`), so to the rest of the
+runtime, walked code looks like compiled code:
+
+- **Frames.** Each part of the code that can call the program or raise
+  runs under a frame of its own (`zr_walk_push`), which has the self, the
+  cref, the block, the line and the metadata of the scope. A backtrace,
+  `caller`, `super`, `block_given?`, `$~` and a `binding` or an eval in
+  the string find there what they find in the frame of compiled code.
+- **Locals.** The locals of each scope are in an Env, as those that a
+  compiled block captures are. An eval, a Binding and a Proc of the scope
+  read and write the same locals.
+- **Jumps.** A `break`, a `next`, a `redo`, a `retry` and a `return` that
+  end a part of the walked code are throws to that part
+  (`Tree#landing`). A `return` that ends the method around the string
+  finds it as one of compiled code does (`zr_return_from`). None is an
+  exception, so a `rescue` on the way does not see it.
+- **Procs.** The Proc of a walked block, a lambda or a `def` runs a block
+  of the interpreter. A record that the Proc keeps (`Tree::Walked`) gives
+  the runtime what the program sees in place of that block: the
+  parameters, the place, the Binding, and the locals that
+  `Ractor.shareable_proc` copies.
 
 While the interpreter runs, the runtime knows that the caller is the
 program, not a file of eval support (`zr_walk_enter`). The program
@@ -150,29 +174,15 @@ cannot see the files of eval support. Without this, a constant that a
 string defines on Object would be hidden as if a file of eval support
 defined it.
 
-The interpreter reads the frame that called eval through its Binding:
-`$~` and `$_` are that frame's (a match in the string sets them there,
-and a method that the string defines keeps its own), a `return` leaves
-that frame's method as compiled eval code does (`zr_binding_return`),
-and `super` outside a `def` of the string calls that method's super.
-
 The tests run the interpreter on CRuby, over a `World` of plain Ruby
 (`test/support/interpreter_world.rb`, `test/unit/eval_walk_test.rb`), so a
 change to it is checked in a fraction of a second with no build.
 
-The tree-walking interpreter refuses these forms, with a message that
-gives the form:
-
-- `using`, and a call under a refinement.
-- `caller` and `caller_locations` written in the string.
-- `RubyVM::InstructionSequence.compile`, which asks for code to run
-  later.
+The tree-walking interpreter refuses `using`, with a message that gives
+the form and its line.
 
 A literal `require` or `load` in the string runs the program's own
 `require` or `load` at run time with the file's path.
-
-`binding` in the string copies the string's own locals: a later write
-in the string does not reach that Binding.
 
 Under `Coverage.start(eval: true)`, the walk counts the lines, the
 branches and the methods that it runs, as compiled eval code does, and
@@ -180,9 +190,6 @@ a file that it walks for a `require` is measured as a compiled file is.
 A TracePoint hears the `:line`, `:call`, `:return`, `:b_call`,
 `:b_return`, `:class` and `:end` events of walked code, as of compiled
 code.
-
-Backtraces give the interpreter's own files, not the line of the
-string.
 
 ## Where the code is
 

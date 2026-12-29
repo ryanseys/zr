@@ -115,7 +115,7 @@ module Zr
             return invalid("ruby gives two answers", want) unless Classify.parts(ruby(run)) == Classify.parts(want)
 
             again = binary(bin, run, ruby_seconds)
-            unless Classify.parts(again) == Classify.parts(got)
+            unless Classify.parts(again) == Classify.parts(got) || same_fault?(verdict, Classify.run_verdict(want, again))
               verdict = Verdict.new(kind: "flaky", key: verdict.kind, detail: "zr gives two answers: #{verdict.detail}")
             end
           end
@@ -123,6 +123,11 @@ module Zr
         ensure
           FileUtils.rm_rf(dir) unless @keep
         end
+
+        # Whether two runs crashed in the same way. The report of a crash has
+        # the addresses and the process map of its own run, so two reports
+        # are never equal.
+        def same_fault?(first, second) = %w[bug crash].include?(first.kind) && [first.kind, first.key] == [second.kind, second.key]
 
         def invalid(why, ruby) = Result.new(verdict: Verdict.new(kind: "invalid", key: why, detail: why), ruby: ruby)
 

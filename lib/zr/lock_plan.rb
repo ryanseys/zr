@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: true
 
 module Zr
   # How each piece of the kernel's shared state stays consistent when Ruby
@@ -56,17 +57,15 @@ module Zr
        %w[foreign_calls]],
 
       [:gvl, :per_thread, "a kernel routine's reentry and handoff flags, which hold only while that routine runs on this thread",
-       %w[arity_raised builtin_raised raise_jumped backtrace_asking set_backtrace_calling warning_depth marshal_bailed
+       %w[arity_raised builtin_raised raise_jumped backtrace_asking set_backtrace_calling marshal_bailed
           uniform_failed preempt_busy trace_quiet trace_c_returning internal_running internal_arg imports_running
-          meta_classes_busy unwarned_call_from class_new_refined const_for_program const_reflective direct_pending]],
+          meta_classes_busy unwarned_call_from class_new_refined const_reflective direct_pending]],
       [:gvl, :per_thread, "a continuation's capture and its side context",
        %w[cont_mode cont_op cont_side_ctx cont_side_ready]],
       [:gvl, :per_thread, "the file that loads now, its hidden flag and a walked program's require",
        %w[loading hidden_loader walking]],
       [:gvl, :per_thread, "scratch rows that one search or one message uses at a time",
        %w[onig_scratch strerror errno inspect_index]],
-      [:gvl, :per_thread, "the task the eval compiler runs on, so the program's frames stay its own",
-       %w[eval_task]],
 
       [:gvl, :atomic, "a stamp that every inline cache compares; writers bump it",
        %w[const_stamp mcache_stamp site_stamp mcache_mode class_serial master_serial]],
@@ -88,7 +87,7 @@ module Zr
        %w[gvars gvar_aliases gvar_guesses gvar_mirrors gvar_traced]],
       [:gvl, :vm_lock, "the method cache, the list of the call cells that hold a method, the gates and their rows, " \
                        "and Refinement#import_methods' functions",
-       %w[mcache cells gate_rows gates gates_taken ruby2_fns c_undef]],
+       %w[mcache cells gate_rows gates gates_taken ruby2_fns c_undef core_touched]],
       [:gvl, :vm_lock, "boxes' constant and class snapshots",
        %w[master_consts]],
       [:gvl, :vm_lock, "the globals table (G_*): each slot has an entry of its own below",
@@ -158,7 +157,7 @@ module Zr
        %w[G_COVERAGE_METHODS G_AUTOLOAD_PROVIDED G_REGEXP_LITERALS G_FINALIZERS G_ACTIVATIONS
           G_MASTER_GVARS G_HIDDEN_FEATURES G_RANGE_LITERALS G_BIG_LITERALS G_REAL_FEATURES G_SYM_PROCS
           G_LOADING_FEATURES G_BLOCK_NAMES G_META_CLASSES G_VIS_COPIES G_AUTOLOADING G_SITE_METAS G_UNUSED_BLOCK_SITES
-          G_DEBUG_STRINGS G_USING_TOPLEVEL G_META_OWNERS]],
+          G_DEBUG_STRINGS G_CORE_CONSTS G_USING_TOPLEVEL G_META_OWNERS]],
       [:gvl, :vm_lock, "ARGV and the at_exit list, which the program changes",
        %w[G_ARGV G_AT_EXIT]],
       [:gvl, :per_thread, "the callables that C's callbacks run",

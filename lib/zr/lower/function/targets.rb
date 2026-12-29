@@ -91,7 +91,7 @@ module Zr
               slot = reserve(wide ? 2 : 2 + t.args.size)
               @f.store(expr(t.recv), @rec, value_offset(slot))
               if wide
-                gather(t.args, slot + 1)
+                gather(t.args, slot + 1, t)
               else
                 t.args.each_with_index { |a, i| @f.store(expr(a), @rec, value_offset(slot + 1 + i)) }
               end
@@ -138,7 +138,11 @@ module Zr
           # sends, so the indexes are evaluated once and to_a is called
           # once.
           node.args.each_with_index do |a, i|
-            v = a.is_a?(Hir::Splat) ? checked(kernel("zr_splat_to_a", expr(a.value))) : expr(a)
+            v = expr(a.is_a?(Hir::Splat) ? a.value : a)
+            if a.is_a?(Hir::Splat)
+              at_node(node) unless @l.internal?
+              v = checked(kernel("zr_splat_to_a", v))
+            end
             @f.store(v, @rec, value_offset(slots + 1 + i))
           end
           recv = Hir::Slot.new(slots, node.line)

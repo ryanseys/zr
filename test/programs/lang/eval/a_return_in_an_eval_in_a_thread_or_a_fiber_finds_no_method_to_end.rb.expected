@@ -1,0 +1,4 @@
+{in_a_thread: ["unexpected return", :return, 5]}
+{in_a_fiber: ["unexpected return", :return, 5]}
+{in_an_enumerator: ["unexpected return", :return, 5]}
+{in_a_thread_of_an_eval: ["unexpected return", :return, 5]}

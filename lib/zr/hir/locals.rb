@@ -41,22 +41,37 @@ module Zr
             (node.is_a?(Send) && holds_block?(node.recv))
         when Lambda then true
         when Def then holds_block?(node.receiver)
-        when ClassDef, ModuleDef, nil then false
+        when ClassDef then holds_block?(node.scope) || holds_block?(node.superclass)
+        when ModuleDef then holds_block?(node.scope)
         when SingletonClassDef then holds_block?(node.target)
         when Node, Array then Hir.any_child?(node) { |v| holds_block?(v) }
         else false
         end
       end
 
-      # Whether a class or module body of this scope holds a block. A
-      # `return` in that block leaves this scope (the body is no method),
-      # so this scope's frame catches it.
+      # Whether a `return` in a class, module or `class << self` body of
+      # this scope can end this scope, whose frame then catches it. No body
+      # is a method, so a `return` in a block or an eval in one goes on to
+      # the method or the lambda around it. So does one straight in a
+      # `class << self` body.
       #: (untyped node) -> bool
-      def body_holds_block?(node)
+      def body_returns?(node)
         case node
-        when ClassDef, ModuleDef then holds_block?(node.body) || body_holds_block?(node.body)
+        when ClassDef, ModuleDef then keeps?(node.body, true) || Hir.any_child?(node) { |v| body_returns?(v) }
+        when SingletonClassDef then keeps?(node.body, true) || returns?(node.body) || Hir.any_child?(node) { |v| body_returns?(v) }
         when Def, Lambda, Block, nil then false
-        when Node, Array then Hir.any_child?(node) { |v| body_holds_block?(v) }
+        when Node, Array then Hir.any_child?(node) { |v| body_returns?(v) }
+        else false
+        end
+      end
+
+      # Whether the scope's own code `node` has a `return`.
+      #: (untyped node) -> bool
+      def returns?(node)
+        case node
+        when Return then true
+        when Def, Lambda, Block, ClassDef, ModuleDef, SingletonClassDef, nil then false
+        when Node, Array then Hir.any_child?(node) { |v| returns?(v) }
         else false
         end
       end
@@ -84,15 +99,21 @@ module Zr
       #: (untyped node, ?computed: bool) -> bool
       def opens_locals?(node, computed: true)
         case node
-        when Send
-          OPEN_FORMS.include?(node.name) || (STRING_EVALS.include?(node.name) && !node.args.empty?) ||
-            named_open_form?(node, computed) || node.to_a.any? { |v| opens_locals?(v, computed:) }
-        when Block, Lambda, ClassDef, ModuleDef, nil then false
+        when Send then open_form?(node, computed:) || node.to_a.any? { |v| opens_locals?(v, computed:) }
+        when Block, Lambda, nil then false
         when Def then opens_locals?(node.receiver, computed:)
+        when ClassDef then opens_locals?(node.scope, computed:) || opens_locals?(node.superclass, computed:)
+        when ModuleDef then opens_locals?(node.scope, computed:)
         when SingletonClassDef then opens_locals?(node.target, computed:)
         when Node, Array then Hir.any_child?(node) { |v| opens_locals?(v, computed:) }
         else false
         end
+      end
+
+      # Whether the send `node` is itself one of those.
+      #: (Send node, ?computed: bool) -> bool
+      def open_form?(node, computed: true)
+        OPEN_FORMS.include?(node.name) || (STRING_EVALS.include?(node.name) && !node.args.empty?) || named_open_form?(node, computed)
       end
 
       # The count of assignments that the body `node` makes to each local
@@ -166,16 +187,18 @@ module Zr
       end
 
       # `send(:binding)`, `send("binding")` and the rest of BY_NAME. A name
-      # that is not a literal counts when `computed` is set.
+      # that is not a literal counts when `computed` is set. An eval of a
+      # string counts as it does with no `send`: the string is an argument
+      # of the send, or of a call of the fetched method.
       #: (Send node, bool computed) -> bool
       def named_open_form?(node, computed)
         return false unless BY_NAME.include?(node.name)
 
         first = node.args.first
-        return computed && !first.nil? unless first.is_a?(Literal)
+        return computed && !first.nil? unless first.is_a?(Literal) || first.is_a?(FrozenString)
 
-        name = first.value
-        (name.is_a?(Symbol) || name.is_a?(String)) && OPEN_FORMS.include?(name.to_sym)
+        name = Build.literal_name(first)
+        OPEN_FORMS.include?(name) || (STRING_EVALS.include?(name) && (!Build::SENDS.include?(node.name) || node.args.size > 1))
       end
     end
   end

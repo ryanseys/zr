@@ -630,6 +630,7 @@ class Integer
 
   def ceildiv(other)
     Primitive.attr! :ruby
+    Primitive.attr! :sends_ops
     -div(0 - other)
   end
 

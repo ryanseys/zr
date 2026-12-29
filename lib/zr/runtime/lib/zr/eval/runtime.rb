@@ -50,6 +50,15 @@ module Zr
       #: () -> Array[String]
       def self.library_roots = Primitive.zr_load_names(0).split("\n")
 
+      # A warning of the parser about eval'd code, as compiled code gives
+      # it (zr_parse_warning): it goes to the program's own `Warning.warn`.
+      # One that only a true $VERBOSE prints starts with VERBOSE_WARNING.
+      #: (String text) -> void
+      def self.parse_warning(text)
+        verbose = text.start_with?(Hir::Build::Loader::VERBOSE_WARNING)
+        Primitive.zr_parse_warning_m("#{verbose ? text[1..] : text}\n", verbose)
+      end
+
       # The separators that the core library reads from globals, which a
       # program can set: while the compiler runs they are ruby's defaults,
       # and the program's come back after, with no hook and no warning.
@@ -63,18 +72,6 @@ module Zr
           yield
         ensure
           SEPARATORS.zip(kept) { |name, value| Primitive.zr_gvar_set_m(name, value) }
-        end
-      end
-
-      # The compiler's Enumerable methods walk the core's collections with
-      # the core's own `each` (zr_eval_compiling_m) while it runs.
-      #: [T] () { () -> T } -> T
-      def self.compiling
-        was = Primitive.zr_eval_compiling_m(true)
-        begin
-          yield
-        ensure
-          Primitive.zr_eval_compiling_m(was)
         end
       end
     end

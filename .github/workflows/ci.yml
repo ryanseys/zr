@@ -1,13 +1,14 @@
 name: CI
 
-# The checks and the gem first. Then one lane for each target
-# (.github/workflows/lane.yml, .github/scripts/lanes.rb): its runtime,
-# built once and exported, then its unit files and its programs; on the
-# nightly run and a run by hand, every program, in shards. The unit
-# files that need no runtime run once beside the lanes. The gem runs as
-# a user installs it on each kind of host. `ci-ok` is the one check that
-# branch protection and the release (.github/scripts/ci_passed.rb)
-# require.
+# The plan and the gem first. Then one lane for each target
+# (.github/workflows/lane.yml, .github/scripts/lanes.rb), or on a pull
+# request for two of them: its runtime, built once and exported, then its
+# unit files and its programs; on the nightly run and a run by hand,
+# every program, in shards. The unit files that need no runtime, the type
+# check and the lint run once beside the lanes. After the merge, the gem
+# runs as a user installs it on each kind of host. `ci-ok` is the one
+# check that branch protection and the release
+# (.github/scripts/ci_passed.rb) require.
 on:
   push:
     branches: [main]
@@ -39,15 +40,14 @@ concurrency:
   cancel-in-progress: ${{ contains(fromJSON('["push", "pull_request"]'), github.event_name) }}
 
 jobs:
-  # What this run checks (.github/scripts/changes.rb): code (false for a
-  # docs-only pull request), full (the full suite) and the pinned ruby.
-  # Then the docs, and RuboCop and Steep, which report their findings as
-  # annotations and never fail the run. Then the gem, as the release
-  # builds it: rubygems stamps a gem's files with SOURCE_DATE_EPOCH, so
-  # the same commit gives the same .gem.
-  checks:
+  # What this run does (.github/scripts/changes.rb): code (false for a
+  # docs-only pull request), full (the full suite), the pinned ruby and
+  # the lanes. Then the gem, as the release builds it: rubygems stamps a
+  # gem's files with SOURCE_DATE_EPOCH, so the same commit gives the same
+  # .gem. The other jobs wait for this one, so it does nothing slow.
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     # `actions: read` lists the other runs of this commit (changes.rb).
     permissions:
       contents: read
@@ -67,12 +67,43 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ruby .github/scripts/changes.rb
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: .ruby-version
+      # A pull request tests the lanes of Lanes::PULL_REQUEST.
+      - id: lanes
+        name: The lanes of the targets
+        run: echo "lanes=$(ruby .github/scripts/lanes.rb matrix ${{ github.event_name == 'pull_request' && '--pull-request' || '' }})" >> "$GITHUB_OUTPUT"
+      - id: gem
+        if: steps.changes.outputs.code == 'true'
+        name: Build the gem
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" gem build zr.gemspec
+          echo "sha256=$(sha256sum zr-*.gem | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gem
+          path: zr-*.gem
+          retention-days: 90
+
+  # The docs and Sorbet, and RuboCop and Steep, which report their findings as
+  # annotations and never fail the run. No job but ci-ok and the release
+  # waits for this one.
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           wasmtime: "false"
-      - id: lanes
-        name: The lanes of the targets
-        run: echo "lanes=$(ruby .github/scripts/lanes.rb matrix)" >> "$GITHUB_OUTPUT"
+      # The files with a `# typed: true` line, in a few seconds. Steep checks
+      # every file, but only reports.
+      - name: Sorbet
+        run: bin/sorbet
       - name: RuboCop (report only)
         continue-on-error: true
         run: bundle exec rubocop --format github --format progress
@@ -99,25 +130,13 @@ jobs:
             ruby tool/zr-dev.rb gen "$page" --check || { echo "::warning::run 'bin/zr-dev gen $page': its page is out of date"; stale=1; }
           done
           exit "$stale"
-      - id: gem
-        if: steps.changes.outputs.code == 'true'
-        name: Build the gem
-        run: |
-          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" gem build zr.gemspec
-          echo "sha256=$(sha256sum zr-*.gem | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - if: steps.changes.outputs.code == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gem
-          path: zr-*.gem
-          retention-days: 90
 
   # The unit files that need no runtime and no kind of host
   # (.github/scripts/lanes.rb, `untagged`): once, on Linux, beside the
   # lanes.
   units:
-    needs: checks
-    if: needs.checks.outputs.code == 'true'
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -129,6 +148,8 @@ jobs:
       - name: Fetch the CRuby and prism sources that the generators read
         run: ruby .github/scripts/fetch_sources.rb
       - name: Units that need no runtime
+        env:
+          MT_CPU: "4" # the cores of the runner; these files take little memory
         run: ruby .github/scripts/lanes.rb untagged --run
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -141,19 +162,19 @@ jobs:
   # then its unit files and programs, each lane on its own.
   lane:
     name: ${{ matrix.lane.triple }}
-    needs: checks
-    if: needs.checks.outputs.code == 'true'
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(needs.checks.outputs.lanes) }}
+        lane: ${{ fromJSON(needs.plan.outputs.lanes) }}
     uses: ./.github/workflows/lane.yml
     with:
       lane: ${{ toJSON(matrix.lane) }}
-      full: ${{ needs.checks.outputs.full == 'true' }}
-      ruby: ${{ needs.checks.outputs.ruby }}
+      full: ${{ needs.plan.outputs.full == 'true' }}
+      ruby: ${{ needs.plan.outputs.ruby }}
 
-  # The gem of the `checks` job as a user installs it, on macOS and on
+  # The gem of the `plan` job as a user installs it, on macOS and on
   # Linux. First into /opt/zr with the runtimes of this run imported: a
   # runtime has no path of its install, so a build for an imported target
   # builds none (`--import`). Its outputs go to ci-ok, which compares the
@@ -162,10 +183,11 @@ jobs:
   # no ZR_CACHE, so zr builds its runtime in the user cache under HOME.
   smoke:
     name: gem (${{ matrix.host }})
-    needs: [checks, lane]
-    # Not after a failed `checks`: then no lane ran, and there is no gem
-    # or runtime to install. ci-ok names the failed `checks`.
-    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.checks.outputs.code == 'true' }}
+    needs: [plan, lane]
+    # Not after a failed `plan`: then no lane ran, and there is no gem or
+    # runtime to install. Not on a pull request: its lanes build no wasm
+    # runtime and no arm64 Linux one.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.code == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -181,7 +203,7 @@ jobs:
             runtimes: aarch64-linux-gnu wasm32-wasi
             outputs: outputs-linux-aarch64
     steps:
-      # Only the smoke script: the gem under test comes from `checks`.
+      # Only the smoke script: the gem under test comes from `plan`.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -225,7 +247,7 @@ jobs:
   # the same bytes, and so must the gem that each builds.
   ci-ok:
     if: always()
-    needs: [checks, units, lane, smoke]
+    needs: [plan, checks, units, lane, smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -235,24 +257,26 @@ jobs:
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
           bad="$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key')"
           [ -z "$bad" ] || { echo "::error::did not pass: $bad"; exit 1; }
-      - if: needs.checks.outputs.code == 'true'
+      - if: needs.plan.outputs.code == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: "{outputs-*,gem-macos-sha256}"
-      - if: needs.checks.outputs.code == 'true'
-        name: The output does not depend on the host
+      - if: needs.plan.outputs.code == 'true'
+        name: The gem does not depend on the host
         env:
-          LINUX_GEM: ${{ needs.checks.outputs.gem }}
+          LINUX_GEM: ${{ needs.plan.outputs.gem }}
+        run: test "$(cat gem-macos-sha256/gem-macos.sha256)" = "$LINUX_GEM"
+      - if: needs.plan.outputs.code == 'true' && github.event_name != 'pull_request'
+        name: The output does not depend on the host
         run: |
           sha256sum outputs-*/*
           cmp outputs-macos/sum.wasm outputs-linux-aarch64/sum.wasm
           cmp outputs-macos/sum.darwin.o outputs-linux-aarch64/sum.darwin.o
-          test "$(cat gem-macos-sha256/gem-macos.sha256)" = "$LINUX_GEM"
 
   # Release: after a run on main (or on a tag, which `gh workflow run
   # ci.yml --ref vX.Y.Z` makes), a GitHub prerelease of the commit,
   # v<version>.g<sha7>, with the files that this run tested: the `ruby`
-  # gem of `checks`; the runtime bundle of each lane whose tests passed
+  # gem of `plan`; the runtime bundle of each lane whose tests passed
   # (its `passed-<triple>` marker), by the name that `zr cache fetch`
   # reads; for each such lane of a host, the platform gem that carries
   # that bundle (zr.gemspec, ZR_GEM_PLATFORM); and SHA256SUMS. It needs no ci-ok, which stays the strict check: a
@@ -262,9 +286,9 @@ jobs:
   # publishes the same files to rubygems.org.
   release:
     name: "release: prerelease of this commit"
-    needs: [checks, units, lane, smoke]
+    needs: [plan, checks, units, lane, smoke]
     if: >-
-      !cancelled() && needs.checks.result == 'success' && needs.checks.outputs.code == 'true' &&
+      !cancelled() && needs.plan.result == 'success' && needs.checks.result == 'success' && needs.plan.outputs.code == 'true' &&
       needs.units.result == 'success' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
@@ -281,7 +305,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      LANES: ${{ needs.checks.outputs.lanes }}
+      LANES: ${{ needs.plan.outputs.lanes }}
       SMOKE: ${{ needs.smoke.result }}
     steps:
       # The gemspec, for the platform gems.

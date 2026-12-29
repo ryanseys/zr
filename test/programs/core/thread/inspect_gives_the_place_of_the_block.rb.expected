@@ -1,0 +1,10 @@
+#<Thread:0x core/thread/inspect_gives_the_place_of_the_block.rb:8 dead>
+#<Thread:0x dead>
+#<Thread:0x <internal:kernel>:279 dead>
+#<Thread:0x core/thread/inspect_gives_the_place_of_the_block.rb:13 dead>
+#<Thread:0x core/thread/inspect_gives_the_place_of_the_block.rb:15 dead>
+#<Sub:0x core/thread/inspect_gives_the_place_of_the_block.rb:19 dead>
+#<Thread:0x core/thread/inspect_gives_the_place_of_the_block.rb:23 dead>
+#<Thread:0x@nm core/thread/inspect_gives_the_place_of_the_block.rb:24 dead>
+#<Thread:0x run>
+"already initialized thread - core/thread/inspect_gives_the_place_of_the_block.rb:15"

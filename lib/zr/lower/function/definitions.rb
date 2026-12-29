@@ -172,11 +172,18 @@ module Zr
           path = node.path unless @l.internal?
           if scope
             lookup = path ? "zr_const_read_path_cached" : "zr_const_read_at_cached"
-            cached_const(scope, @l.internal? ? "zr_const_get_at_cached" : lookup, id, path: path, report_hit: report_hit)
+            cached_const(scope, core_constants? ? "zr_const_get_at_cached" : lookup, id, path: path, report_hit: report_hit)
           else
-            cached_const(@cref, @l.internal? ? "zr_const_get_cached" : "zr_const_read_cached", id, path: path, report_hit: report_hit)
+            cached_const(@cref, core_constants? ? "zr_const_get_cached" : "zr_const_read_cached", id, path: path, report_hit: report_hit)
           end
         end
+
+        # Whether a constant read finds the core library's own constant,
+        # whatever the program did to it (G_CORE_CONSTS): in the core, but
+        # not in a def that CRuby writes in Ruby alone (`sends_all?`), and
+        # in the part of eval support that stands for ruby's compiler.
+        #: () -> bool
+        def core_constants? = @l.internal? ? !sends_all? : @l.compiler?
 
         # The read of `scope::Name` that reads `Name` lexically when the
         # scope is nil (Hir::ConstRead#nil_lexical).
@@ -187,9 +194,9 @@ module Zr
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           @f.brif(@f.icmp("eq", scope, @qnil), lexical, scoped)
           switch(lexical)
-          @f.jump(merge, [cached_const(@cref, @l.internal? ? "zr_const_get_cached" : "zr_const_read_cached", id)])
+          @f.jump(merge, [cached_const(@cref, core_constants? ? "zr_const_get_cached" : "zr_const_read_cached", id)])
           switch(scoped)
-          @f.jump(merge, [cached_const(scope, @l.internal? ? "zr_const_get_at_cached" : "zr_const_read_at_cached", id)])
+          @f.jump(merge, [cached_const(scope, core_constants? ? "zr_const_get_at_cached" : "zr_const_read_at_cached", id)])
           switch(merge)
           result
         end
@@ -255,7 +262,7 @@ module Zr
         # and setclassvariable do.
         #: () -> void
         def refinement_self_check
-          kernel("zr_refinement_self_warn") if @kind == :block
+          checked(kernel("zr_refinement_self_warn")) if @kind == :block
         end
       end
     end

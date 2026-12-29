@@ -16,6 +16,11 @@ class ShardTest < Minitest::Test
     parts.each { |part| assert_operator part.size, :>, 80, "a shard of 500 examples holds about 125" }
   end
 
+  def test_the_first_shard_holds_each_big_example
+    assert(NAMES.all? { |name| Shard.mine?("SomeTest", name, 1, 4, big: true) })
+    assert(NAMES.none? { |name| Shard.mine?("SomeTest", name, 2, 4, big: true) })
+  end
+
   def test_a_bad_shard_is_refused
     assert_nil Shard.parse(nil)
     assert_nil Shard.parse("")

@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: true
 
 require_relative "../link"
 require_relative "../../ext/c_api"

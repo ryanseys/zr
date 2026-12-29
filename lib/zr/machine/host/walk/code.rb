@@ -521,19 +521,18 @@ module Zr
             at = path ? path_cell(s, path) : cell(node, :cc, k::ConstCache.size)
             name = id(node.name)
             word = line_word(node, s)
+            lexical = core_constants?(s) ? :zr_const_get_cached : :zr_const_read_cached
             if node.scope.nil?
-              entry = s.internal? ? :zr_const_get_cached : :zr_const_read_cached
               return lambda do |f|
                 line!(f, word)
-                check(@kern.public_send(entry, at, f.cref, name))
+                check(@kern.public_send(lexical, at, f.cref, name))
               end
             end
 
             scope = scope_class(node.scope, s)
-            entry = if s.internal? then :zr_const_get_at_cached
+            entry = if core_constants?(s) then :zr_const_get_at_cached
                     else path ? :zr_const_read_path_cached : :zr_const_read_at_cached
                     end
-            lexical = s.internal? ? :zr_const_get_cached : :zr_const_read_cached
             nil_lexical = node.nil_lexical
             lambda do |f|
               klass = scope.call(f)
@@ -555,7 +554,7 @@ module Zr
               klass = scope.call(f)
               v = value.call(f)
               line!(f, word)
-              @kern.zr_refinement_self_warn if warns
+              check(@kern.zr_refinement_self_warn) if warns
               check(@kern.zr_const_set(klass, name, v))
               v
             end
@@ -575,7 +574,7 @@ module Zr
               next v if v != @qundef && truthy?(v)
 
               v = value.call(f)
-              @kern.zr_refinement_self_warn if warns
+              check(@kern.zr_refinement_self_warn) if warns
               check(@kern.zr_const_set(klass, name, v))
               v
             end
@@ -694,7 +693,7 @@ module Zr
             lambda do |f|
               v = value.call(f)
               line!(f, word)
-              @kern.zr_refinement_self_warn if warns
+              check(@kern.zr_refinement_self_warn) if warns
               check(@kern.zr_cvar_set(f.cref, name, v))
               v
             end

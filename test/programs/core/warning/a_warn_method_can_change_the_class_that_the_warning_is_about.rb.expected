@@ -1,0 +1,25 @@
+warned: warning: already initialized constant X
+2
+warned: warning: already initialized constant K::Y
+warned: warning: method redefined; discarding old m
+warned: warning: redefining 'object_id' may cause serious problems
+warned: warning: method redefined; discarding old other
+2
+5
+1202
+1200
+301
+1
+8
+[:extra, 5, L]
+[:extra, 6, L]
+:other
+[:extra, 7, L]
+warned: warning: method redefined; discarding old warn
+warned: warning: the fallback to Object for alias of 'from_object' in module 'M' is deprecated and will be removed in Ruby 4.3
+:from_object
+warned: warning: aliasing P#m defined in a prepended module Front is deprecated and will be removed in Ruby 4.3
+[:front, :m]
+299
+warned: warning: aliasing P#m defined in a prepended module Front is deprecated and will be removed in Ruby 4.3
+:m

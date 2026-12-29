@@ -1,0 +1,51 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Checks the types of each file of the compiler that has a `# typed: true`
+# line, with Sorbet, and fails when one has an error. Sorbet reads the
+# same inline RBS comments as Steep, in under a second. `bin/steep check`
+# still checks every file.
+#
+# Sorbet reads all of the compiler, but it knows no type of sig/zr, so it
+# finds errors in the files that have no such line. Those are not shown.
+# To add a file: `bin/sorbet lib/zr/x.rb` checks it as if it had the line,
+# and shows its errors. When it has none, add the line below
+# `# frozen_string_literal`.
+#
+#   bin/sorbet [FILE...]
+
+require "bundler/inline"
+require "open3"
+require "tempfile"
+
+# Not in the Gemfile: sorbet-static has no gem for musl, and the bundle
+# has a lock for it.
+gemfile(true, quiet: true) do
+  source "https://rubygems.org"
+  gem "sorbet-static", "0.6.13820"
+end
+
+ROOT = File.expand_path("..", __dir__)
+SORBET = File.join(Gem.loaded_specs.fetch("sorbet-static").full_gem_path, "libexec/sorbet")
+SIGIL = "# typed: true\n"
+# The first line of an error: its file below lib, and its line.
+ERROR = %r{\A(?<file>[\w/]+\.rb):\d+: .* https://srb\.help/\d+$}
+
+named = ARGV.map { |path| File.expand_path(path).delete_prefix("#{ROOT}/lib/") }
+marked = Dir.glob("**/*.rb", base: File.join(ROOT, "lib")).select { |file| File.foreach(File.join(ROOT, "lib", file)).first(5).include?(SIGIL) }
+checked = named.empty? ? marked : named
+abort "sorbet: no file to check" if checked.empty?
+
+output, status = Tempfile.create(["typed", ".yaml"]) do |levels|
+  levels.write("true:\n", *checked.map { |file| "  - ./lib/#{file}\n" })
+  levels.flush
+  Open3.capture2e(SORBET, "--parser=prism", "--enable-experimental-rbs-comments", "--ignore=/zr/runtime", "--color=never",
+                  "--suppress-error-code=5038", "--typed-override=#{levels.path}", "lib", chdir: ROOT)
+end
+# 5038 asks for the line in each file. 100 is Sorbet's status for errors in the code.
+abort "sorbet: stopped (#{status})\n#{output}" unless [0, 100].include?(status.exitstatus)
+
+errors = output.sub(/^Errors: \d+\s*\z/, "").strip.split("\n\n").select { |error| checked.include?(error[ERROR, :file]) }
+errors.each { |error| puts "lib/#{error}\n\n" }
+puts "sorbet: #{checked.size} files, #{errors.size} errors"
+exit errors.empty?

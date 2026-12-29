@@ -247,7 +247,8 @@ module Zr
             matched = if c.is_a?(Hir::Splat)
                         checked(kernel("zr_exc_match_any", @f.fetch("i64", @rec, exc_at), expr(c.value)))
                       else
-                        checked(kernel("zr_exc_match", @f.fetch("i64", @rec, exc_at), c ? expr(c) : global("G_STANDARD_ERROR")))
+                        checked(kernel(c_stand_in? ? "zr_exc_match_core" : "zr_exc_match",
+                                       @f.fetch("i64", @rec, exc_at), c ? expr(c) : global("G_STANDARD_ERROR")))
                       end
             miss = @f.label
             @f.brif(truthy(matched), handler, miss)

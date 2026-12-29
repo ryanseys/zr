@@ -251,7 +251,9 @@ The parent process loads zr and the runtime, and then forks workers
 worker builds a test in its process and loads nothing again. `MT_CPU`
 sets the number of workers (`test/support/workers.rb`). A worker that
 grows more than `ZR_TEST_RECYCLE_MB` stops, and the parent forks a new
-one. Two tests with a `.limits` file never run at the same time. A worker
+one. Two tests with a `.limits` file never run at the same time. In a
+sharded run they are all in shard 1, where the first one compiles the
+library files that the others share. A worker
 that runs one test longer than `ZR_TEST_TIMEOUT` stops, and its test
 has an error.
 

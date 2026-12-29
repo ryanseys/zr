@@ -41,9 +41,11 @@ module Zr::Kern
   # for its defs and constants, `env` contains its own locals, and `blk`
   # is the block for a `yield`. This function sets the parent of the
   # FrameMeta, so that a backtrace frame shows the label of the caller.
+  # InstructionSequence#eval can have no caller in Ruby (zr_eval_frame).
   #: (value, value, value, value, value) -> value
   def zr_eval_at(code, self_, cref, env, blk)
-    FrameMeta[Machine.ptr(zr_code_word(code, 1))].parent = Frame[zr_eval_frame()].meta
+    rec = zr_eval_frame()
+    FrameMeta[Machine.ptr(zr_code_word(code, 1))].parent = rec == 0 ? Machine.ptr(0) : Frame[rec].meta
     Eval.call(Machine.ptr(zr_code_word(code, 0)), self_, cref, env, blk)
   end
 

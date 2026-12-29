@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: true
 
 module Zr
   # A ruby that zr or its tools start runs outside any bundle that this

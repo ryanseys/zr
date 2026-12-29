@@ -489,25 +489,13 @@ module Zr::Kern
   end
 
   # `Module.nesting`: the classes and modules whose bodies enclose the
-  # caller, innermost first. An eval's cref is not lexical, so it is
-  # skipped.
+  # caller, innermost first (zr_cref_nesting).
   #: (value, word, ptr, value, value) -> value
   def zr_mod_nesting(recv, argc, argv, cref, blk)
-    out = zr_ary_new(4)
     # rb_vm_cref reads the nearest frame of Ruby code. A call from the
     # core (`Fiber.new(&Module.method(:nesting))`) has none: no nesting.
     rec = zr_frame_with_file(Frame[Task[zr_task()].top].prev)
-    if rec == 0
-      return out
-    end
-    c = Frame[rec].cref
-    while c != QNIL && c != zr_global(G_TOP_CREF)
-      if RCref[c].eval == 0
-        zr_ary_push(out, zr_cref_klass(c))
-      end
-      c = RCref[c].next
-    end
-    out
+    zr_cref_nesting(rec == 0 ? Machine.value(QNIL) : Frame[rec].cref)
   end
 
   # `__method__`: the name of the method that contains the caller, through
@@ -541,6 +529,10 @@ module Zr::Kern
     e = zr_bmethod_entry(rec)
     if e != 0
       return zr_sym(MEntry[e].mid)
+    end
+    walked = zr_walk_callee(rec)
+    if walked != 0
+      return zr_sym(walked)
     end
     meta = Frame[rec].meta
     while (FrameMeta[meta].kind == KIND_BLOCK || FrameMeta[meta].kind == KIND_HIDDEN || FrameMeta[meta].kind == KIND_EVAL) && FrameMeta[meta].parent != 0
@@ -604,9 +596,9 @@ module Zr::Kern
     if RProc[recv].fn == Machine.addr(:zr_method_block)
       return zr_send(RProc[recv].self, Machine.id(:source_location), 0, 0)
     end
-    walked = zr_walk_span(recv)
+    walked = zr_walked(recv)
     if walked != QNIL
-      return zr_walk_location(walked)
+      return zr_send(walked, Machine.id(:place), 0, 0)
     end
     meta = RProc[recv].meta
     if meta == 0 || FrameMeta[meta].file_len == 0
@@ -647,9 +639,9 @@ module Zr::Kern
     if RProc[recv].fn == Machine.addr(:zr_method_block)
       return zr_method_span(RProc[recv].self)
     end
-    walked = zr_walk_span(recv)
+    walked = zr_walked(recv)
     if walked != QNIL
-      return walked
+      return zr_send(walked, Machine.id(:span), 0, 0)
     end
     zr_meta_span(RProc[recv].meta)
   end
@@ -659,9 +651,9 @@ module Zr::Kern
   # writes in Ruby, if any; an attribute method or a C method has none.
   #: (value) -> value
   def zr_method_span(recv)
-    walked = zr_walk_described(Machine.ptr(RMethod[recv].entry), Machine.id(:__walk_span__))
+    walked = zr_walked_method(Machine.ptr(RMethod[recv].entry))
     if walked != QNIL
-      return walked
+      return zr_send(walked, Machine.id(:span), 0, 0)
     end
     meta = zr_method_meta(Machine.ptr(RMethod[recv].entry))
     if meta != 0 && FrameMeta[meta].file_len > 0
@@ -681,12 +673,12 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_main_public(recv, argc, argv, cref, blk)
-    zr_set_visibility(zr_global(G_OBJECT), argc, argv, blk, VIS_PUBLIC, 0)
+    zr_set_visibility(zr_global(G_OBJECT), argc, argv, VIS_PUBLIC, 0)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_main_private(recv, argc, argv, cref, blk)
-    zr_set_visibility(zr_global(G_OBJECT), argc, argv, blk, VIS_PRIVATE, 0)
+    zr_set_visibility(zr_global(G_OBJECT), argc, argv, VIS_PRIVATE, 0)
   end
 
   # `Module#remove_method`: the method entry must be in the module's own
@@ -703,7 +695,8 @@ module Zr::Kern
       r = zr_class_modify_check(recv)
       return r if r == QUNDEF
       mid = Machine.load64(slot, 0)
-      zr_warn_removing(mid)
+      r = zr_warn_removing(mid)
+      return r if r == QUNDEF
       klass = zr_origin(recv)
       e = zr_find_method_at(klass, mid)
       if e == 0 || MEntry[e].kind == KIND_UNDEF
@@ -718,7 +711,7 @@ module Zr::Kern
         zr_exc_detail(exc, Machine.id(:receiver), recv)
         return zr_exc_raise(exc)
       end
-      zr_warn_operator(recv, mid, e)
+      operator = zr_operator_core_p(recv, mid, e)
       ext = RClass[klass].ext
       zr_save_core_row(ext, e)
       last = ClassExt[ext].mtab + ((ClassExt[ext].mlen - 1) * MEntry.size)
@@ -731,6 +724,9 @@ module Zr::Kern
       zr_vis_copies_drop(klass, mid)
       zr_vis_copies_resolve(mid)
       zr_gates_recheck(mid)
+      if operator && zr_warn_operator(recv, mid) == QUNDEF
+        return Machine.value(QUNDEF)
+      end
       r = zr_method_removed(recv, mid)
       return r if r == QUNDEF
       i += 1

@@ -390,19 +390,13 @@ class Ractor
         return fail!(IsolationError.new("can not make a Proc shareable because it accesses outer variables " \
                                         "(#{written.join(", ")})#{" and uses 'yield'" if yields}."))
       end
-      return true if rows.empty?
-
-      scope = Primitive.zr_proc_scope(proc)
       rows.reverse_each do |name, _, rebound|
         if rebound
           note("from #{shown_value(shown)}")
           return fail!(IsolationError.new("cannot make a shareable Proc because the outer variable '#{name}' may be reassigned."))
         end
 
-        # An anonymous parameter (`*`, `**`, `&`) is a local that no
-        # Binding names, so its slot is read by place.
-        at = scope.send(:place, name.to_sym)
-        value = Primitive.zr_binding_get(scope, at[0], at[1])
+        value = Primitive.zr_proc_captured_m(proc, name)
         walk = Walk.new(false, outer: @making ? @seen : @outer, plain: @plain)
         next if walk.pass?(value)
 
@@ -1366,9 +1360,6 @@ class Ractor
         ended(ractor)
       end
     end
-    # The task is the ractor's, not a thread that the program requested,
-    # so a report shows no line of its own for it.
-    Primitive.zr_hidden_set(task, :site, nil)
     Primitive.zr_hidden_set(task, :ractor, number)
     Primitive.zr_hidden_set(ractor, :__thread__, task)
     ractor
