@@ -1,0 +1,66 @@
+# bare raise with no active rescue constructs a runtime
+[]
+# begin rescue used as an expressions value
+-1
+# case in pattern matching inside a rescue body
+matched string: boom
+# dot class works on rescue bindings and poly receivers
+RuntimeError
+Integer
+String
+NilClass
+# else clause runs only on the no exception path
+body
+else ran
+ensure ran
+# ensure runs when no exception is raised and there is no
+no exception
+ensure always
+# exception attributes raise when unset and private call
+ArgumentError
+ArgumentError
+ArgumentError
+ArgumentError
+:k
+nil
+:z
+true
+false
+[1, 2]
+# exception equality exception method and message coercion
+true
+false
+false
+true
+false
+true
+"n"
+false
+"z"
+RuntimeError
+"42"
+"sym"
+"[1, 2]"
+true
+# native exception hides its message ivar
+[]
+nil
+boom
+# nested begin ensure runs inner before outer
+inner body
+inner ensure
+outer ensure
+# nomethod receiver parens
+{a: 1}
+{}
+{"x" => 1}
+Hash
+{a: 1}
+:nope
+"undefined method 'nope' for an instance of Hash"
+[1]
+:s
+# pattern naming an undefined constant raises name error
+NameError: uninitialized constant NopeClass
+# poly receiver call with unknown keyword raises at runtime
+no method, kwargs carried

@@ -1,0 +1,44 @@
+# proc compose method operand
+10
+9
+9
+60
+# proc destructured parameters
+[[:req]]
+[[:opt]]
+[[:req, :x], [:req]]
+nil
+nil
+[[:req, :x]]
+3
+4
+# proc parameters lambda kw
+[[:opt, :x], [:opt, :y]]
+[[:req, :x], [:req, :y]]
+[[:req, :x], [:req, :y]]
+[[:opt, :x], [:opt, :y]]
+[[:req, :x], [:opt, :y]]
+[[:opt, :x], [:opt, :y]]
+[[:req, :a], [:rest, :r], [:key, :k], [:block, :b]]
+[[:opt, :x]]
+[[:req, :x], [:req, :y]]
+[[:req, :_1]]
+[[:req, :_1], [:req, :_2]]
+# proc parameters reflect the signature
+[[:opt, :x], [:opt, :y]]
+[[:req, :x], [:req, :y]]
+[[:opt, :a], [:opt, :b], [:rest, :c], [:opt, :d], [:keyreq, :k], [:key, :m], [:keyrest, :n], [:block, :blk]]
+[[:req, :a], [:req, :b]]
+[[:rest, :*]]
+[[:keyrest, :**]]
+# proc parameters source names
+[[:req]]
+[[:opt, :a], [:rest, :b]]
+[[:req, :a], [:opt, :b], [:rest, :c], [:keyreq, :d], [:key, :e], [:keyrest, :f], [:block, :g]]
+[[:opt, :a], [:opt, :b], [:rest, :c], [:keyreq, :d], [:key, :e], [:keyrest, :f], [:block, :g]]
+[[:opt, :a], [:opt, :b], [:rest, :c], [:keyreq, :d], [:key, :e], [:keyrest, :f], [:block, :g]]
+[1, 2, 3, 4, 5, 6, 7]
+[[:req, :x], [:req]]
+[[:rest, :*]]
+[[:opt, :a]]
+[]

@@ -1,0 +1,12 @@
+# proc anonymous rest
+1
+1
+7
+# proc curry reflection
+-1
+true
+Proc
+# proc new with a block is that block
+8
+2
+false

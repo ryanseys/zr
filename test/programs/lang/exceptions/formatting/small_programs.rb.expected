@@ -1,0 +1,17 @@
+# exception cause ensure reraise
+["TypeError", "ArgumentError"]
+["TypeError", "ArgumentError"]
+["ArgumentError", "RuntimeError"]
+"nil"
+# exception empty message
+["RuntimeError", ""]
+"RuntimeError"
+"x"
+"RuntimeError"
+""
+# rescue operand validation
+"TypeError"
+"a"
+"TypeError"
+"RuntimeError"
+"a"

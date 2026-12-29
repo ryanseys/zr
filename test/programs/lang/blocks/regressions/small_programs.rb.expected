@@ -1,0 +1,67 @@
+# a composed lambda built by reduce calls and passes as a
+10
+[2, 5, 10]
+7
+[3, 5, 7]
+# a composed lambda passes as a block through
+[4, 6, 8]
+[3, 5, 7]
+[4, 6, 8]
+[4, 6, 8]
+[2, 3, 4]
+# a duped or cloned proc is a new object that shares the
+false
+42
+false
+2
+2
+true
+42
+# a lambda may reassign its own parameter even to another
+"bc"
+[2, 4]
+"5"
+# a lambda read out of an array calls with the argument it
+5
+50
+"HI"
+# a parenthesised proc or lambda passes as a block through
+[2, 4]
+[1, 3]
+[2, 3]
+[3, 2, 1]
+# composing a lambda with a proc makes a lambda only when
+false
+-1
+8
+true
+true
+false
+false
+true
+# map block string new
+3
+3
+# next inside a proc answers with the value it is given
+5
+8
+[2, 3, 4]
+0
+3
+# reduce and reduce compose an array of lambdas either way
+8
+7
+6
+6
+# reduce composes an array of lambdas into one
+12
+19
+-1
+# symbol to proc answers a lambda of arity 2
+-2
+-2
+-2
+"AB"
+9
+["X", "Y"]
+true

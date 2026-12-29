@@ -1,0 +1,21 @@
+# a body that raises nothing takes the else arm and then the
+body
+else ran
+ensure2 ran
+# a raise takes the rescue arm and then the ensure
+try
+caught: bad
+ensure ran
+# bare rescue does not catch a script error level exception
+outer caught ScriptError: script problem
+# begin ensure with no rescue clause still runs ensure and
+ensure ran
+caught outside: boom
+# one arm naming several classes catches any of them
+caught one of: wrong type
+# raise inside ensure replaces the original exception
+caught: from ensure
+# rescue exception class explicitly catches a script error
+caught via Exception: script problem
+# unmatched rescue class propagates to an outer rescue
+outer caught: inner

@@ -1,0 +1,45 @@
+# a lambda used as a pattern matches whatever it answers
+matched predicate
+# a middle splat binds what lies between the fixed head and
+1 2
+# a nil pattern matches nil alone
+was nil
+# a range pattern inside a hash pattern matches the value
+in range
+# a range pattern matches by cover and binds nothing
+small
+# a rightward array pattern binds each element
+1
+2
+# an exact length array pattern refuses a longer array
+exact match
+# case in alternation pattern matches any member
+small
+big
+# case in bare bind pattern matches anything
+bound: 42
+# case in capture of a bare bind can write the same subject
+5
+5
+# case in find pattern locates a matching window
+1 2
+not found
+# case in nil true false literal patterns
+was nil
+was true
+was false
+# case in pin pattern matches only the pinned value
+different
+# find pattern tries each place afresh
+:ok
+[[[1, 2], [3, 4]], 6, []]
+2
+true
+false
+# oneline in pattern bind
+matched 1 2
+head=10 rest=[20, 30]
+ruby 3
+q=5
+ints
+no-match

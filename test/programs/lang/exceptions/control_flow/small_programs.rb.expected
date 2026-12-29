@@ -1,0 +1,21 @@
+# break in begin still leaves a raise free to propagate
+caught: rethrow boom
+# ensure still runs when break crosses out of a begin
+b0
+e0
+b1
+e1
+e2
+# nested retry only restarts the innermost begin
+inner ok after 2
+outer ran 1 times
+# next inside begin rescue continues the enclosing native
+odd 1
+odd 3
+odd 5
+# retry and ensure combined inside an enclosing while loop
+2
+# times loop containing begin rescue with no crossing
+ok 0
+rescued 1
+ok 2

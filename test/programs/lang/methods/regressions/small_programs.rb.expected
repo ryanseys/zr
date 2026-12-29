@@ -1,0 +1,48 @@
+# int array literal lshift heterogeneous
+true
+true
+true
+# multi target nested
+1
+2
+3
+4
+10
+hello
+world
+20
+# nomethoderror carries the arguments and whether the call
+[1, 2]
+true
+false
+# parens multi stmt and local write expr
+2
+2
+5
+5
+13
+13
+# sort reduce
+1
+10
+1
+10
+55
+55
+3628800
+55
+# str nul bound slice bytes
+len=7
+slice_full=7
+slice_after_nul=3
+slice_around_nul=3
+b0=97
+b3=0
+b4=100
+b6=102
+bytes_len=7
+# transpose gc root
+1024
+8
+3100
+8023

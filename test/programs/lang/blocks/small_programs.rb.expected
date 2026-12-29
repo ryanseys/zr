@@ -1,0 +1,81 @@
+# and compose a lambda and a proc alike
+8
+7
+8
+7
+# curry compose
+50
+50
+50
+41
+3
+3
+50
+50
+15
+10
+10
+# lambda call dot call and bracket syntax
+7
+7
+7
+25
+2
+11
+# lambda keyword call
+9
+5
+[1, 2]
+# lambda nested emit
+42
+inner
+# parenthesized block params destructure their slot
+[1, 2]
+[3, 4]
+[1, 2, 3, 4]
+[1, 2, 3]
+[1, 2, 3, 4]
+# proc call splat
+6
+6
+6
+6
+"a-b"
+9
+# proc case eq
+true
+false
+odd
+# proc case eq value
+10
+true
+false
+big
+"7"
+# proc compose container
+5
+6
+2
+# proc pattern from container
+"y"
+true
+true
+"o"
+true
+true
+# procs own block param receives the call site block
+10
+"none"
+100
+15
+53
+# splat into a proc or lambda receiver
+6
+6
+6
+6
+20
+# to enum size without block
+nil
+nil
+99

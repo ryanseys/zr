@@ -1,0 +1,18 @@
+# multi arg lambda
+7
+30
+10
+42
+true
+false
+# proc introspection
+2
+false
+[[:opt, :a], [:opt, :b]]
+2
+true
+[[:req, :a], [:req, :b]]
+# safe nav with block
+[2, 4, 6]
+nil
+{b: 2}

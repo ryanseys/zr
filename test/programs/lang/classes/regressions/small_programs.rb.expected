@@ -1,0 +1,31 @@
+# an array is a hash key by value and 1 and 1 0 are two
+1
+1
+1
+2
+# interrupt descends from signalexception not from
+SignalException
+[Interrupt, SignalException, Exception, Object, Kernel, BasicObject]
+StandardError
+[RuntimeError, StandardError, Exception, Object, Kernel, BasicObject]
+# rjust ljust and center take a width that is only known at
+"   x"
+"y   "
+" z  "
+"**ab"
+"cd--"
+"    s"
+"t...."
+# scripterror and systemexit are exceptions but not
+LocalJumpError
+"no block given"
+true
+true
+ScriptError
+true
+false
+true
+false
+# sort by over a hash orders by a two element key
+the: 3
+dog: 1

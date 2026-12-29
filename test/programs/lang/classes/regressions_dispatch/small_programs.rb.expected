@@ -1,0 +1,24 @@
+# nomethoderror carries the arguments the call was made
+[1, 2]
+:meth
+"msg"
+:other
+:sym
+# the integer methods answer for a bignum argument
+Integer
+Array
+Integer
+Integer
+5
+Array
+0
+[1, 100000000000000000001]
+[1, 4, 7, 10]
+# the integer methods answer for a bignum receiver
+0
+0
+Array
+10
+Integer
+[5, 1208925819614629174706176]
+0
