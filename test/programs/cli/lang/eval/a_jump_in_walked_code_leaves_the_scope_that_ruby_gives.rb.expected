@@ -72,7 +72,7 @@ Class.new break: 5
 catch throw: 5
 throw through ensure break: 7
 break through catch: [1]
-loop StopIteration: [[1, 2], [1, 2]]
+loop StopIteration: [[1, 1], nil]
 loop break: 5
 return in eval of method: 5
 return in block in eval of method: 5

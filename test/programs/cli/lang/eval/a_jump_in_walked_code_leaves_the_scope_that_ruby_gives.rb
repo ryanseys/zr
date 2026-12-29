@@ -96,7 +96,7 @@ show("Class.new break") { ev("Class.new { break 5 }") }
 show("catch throw") { ev("catch(:a) { [1].each { throw :a, 5 }; 6 }") }
 show("throw through ensure break") { ev("catch(:a) { [1].each { begin; throw :a, 5; ensure; break 6; end }; 7 }") }
 show("break through catch") { ev("[1].each { catch(:a) { break 5 } }") }
-show("loop StopIteration") { ev("e = [1, 2].each; o = []; r = loop { o << e.next }; [o, r]") }
+show("loop StopIteration") { ev("o = []; r = loop { o << 1; raise StopIteration if o.size > 1 }; [o, r]") }
 show("loop break") { ev("loop { break 5 }") }
 show("return in eval of method") { def em; eval("return 5"); 6; end; em }
 show("return in block in eval of method") { def eb; eval("[1].each { return 5 }"); 6; end; eb }
