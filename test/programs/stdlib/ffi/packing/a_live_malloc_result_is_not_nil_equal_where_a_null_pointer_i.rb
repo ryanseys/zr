@@ -27,3 +27,4 @@ if zero_ptr == nil
 else
   puts "zero_non_nil"
 end
+# zr-test: needs dlopen

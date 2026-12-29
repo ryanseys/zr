@@ -23,3 +23,4 @@ r2 = M.div(-9, 4)
 puts r2[:quot]
 puts r2[:rem]
 puts r.is_a?(FFI::Struct)
+# zr-test: needs dlopen

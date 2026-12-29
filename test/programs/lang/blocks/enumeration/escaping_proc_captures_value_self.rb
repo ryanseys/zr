@@ -64,3 +64,4 @@ FibReg.new(10, fsink)
 fib = fsink[0]
 p fib.resume
 p fib.resume
+# zr-test: needs fibers

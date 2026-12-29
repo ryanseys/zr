@@ -48,3 +48,4 @@ Thread.current[:__recursive_key__] = nil
 
 # Each fiber has its own.
 p Fiber.new { Thread.current[:__recursive_key__].nil? }.resume
+# zr-test: needs fibers

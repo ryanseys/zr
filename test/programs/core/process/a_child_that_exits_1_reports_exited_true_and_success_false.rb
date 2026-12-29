@@ -28,3 +28,4 @@ _, status = Process.waitpid2(pid)
 puts status.exited?
 puts status.success? == false
 
+# zr-test: needs pipes processes

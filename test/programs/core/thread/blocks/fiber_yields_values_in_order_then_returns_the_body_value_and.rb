@@ -8,3 +8,4 @@ puts f.resume
 puts f.resume
 puts f.resume
 puts f.alive?
+# zr-test: needs fibers

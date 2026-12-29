@@ -56,3 +56,4 @@ t(:arity) { [proc { |a, b| }.arity, lambda { |*a, b| }.arity, method(:puts).arit
 t(:curry) { ->(a, b, c) { a + b + c }.curry[1][2][3] }
 t(:compose) { (->(x) { x + 1 } >> ->(x) { x * 2 }).call(3) }
 t(:obj_respond_missing) { c = Class.new { def respond_to_missing?(n, p = false) = n == :zz; def method_missing(n, *) = n == :zz ? 1 : super }; o = c.new; [o.respond_to?(:zz), o.method(:zz).call, (o.yy rescue $!.class)] }
+# zr-test: needs fibers

@@ -66,3 +66,4 @@ t = Thread.new { 1 }
 p t.nil?
 t.join
 puts "done"
+# zr-test: needs fibers

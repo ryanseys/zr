@@ -47,3 +47,4 @@ fib = Fiber.new do
   loop { Fiber.yield a; a, b = b, a + b }
 end
 p Array.new(8) { fib.resume }
+# zr-test: needs fibers

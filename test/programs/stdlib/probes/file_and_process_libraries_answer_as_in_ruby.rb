@@ -36,3 +36,4 @@ Dir.mktmpdir do |d|
     t("rm_rf") { FileUtils.rm_rf(%w[a z lnk w.txt]); Dir.children(".") }
   end
 end
+# zr-test: needs pipes processes

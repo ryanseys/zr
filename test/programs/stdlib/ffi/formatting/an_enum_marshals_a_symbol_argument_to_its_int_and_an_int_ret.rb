@@ -17,3 +17,4 @@ puts C.to_num(:hundred)
 puts C.from_num(-100).inspect
 puts C.from_num(-101).inspect
 puts C.from_num(-5).inspect
+# zr-test: needs dlopen

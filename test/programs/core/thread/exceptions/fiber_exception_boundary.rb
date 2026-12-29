@@ -45,3 +45,4 @@ rescue
 end
 h.resume
 puts log.join(" ")
+# zr-test: needs fibers

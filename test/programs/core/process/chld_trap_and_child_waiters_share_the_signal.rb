@@ -15,3 +15,4 @@ p ticks >= 1 # a busy host runs fewer of the 15 that fit
 t2.join
 p Signal.trap("CHLD", "DEFAULT")
 
+# zr-test: needs fibers

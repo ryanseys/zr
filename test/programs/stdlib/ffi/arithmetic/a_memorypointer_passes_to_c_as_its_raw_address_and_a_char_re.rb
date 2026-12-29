@@ -15,3 +15,4 @@ ret = C.strcpy(buf, "hello")
 puts buf.read_string
 puts C.strlen(buf)
 puts ret.read_string
+# zr-test: needs dlopen

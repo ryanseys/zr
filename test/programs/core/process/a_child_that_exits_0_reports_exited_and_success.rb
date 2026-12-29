@@ -32,3 +32,4 @@ puts status.success?              # exited 0
 puts status.signaled? == false    # not killed by signal
 # status.pid is tested in (4), through the pair that waitpid2 gives.
 
+# zr-test: needs processes

@@ -52,3 +52,4 @@ begin
 rescue RuntimeError
   puts "caught bare RuntimeError"
 end
+# zr-test: needs fibers

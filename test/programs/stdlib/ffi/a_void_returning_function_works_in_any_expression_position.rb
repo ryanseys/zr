@@ -17,3 +17,4 @@ puts "freed"
 # As an expression: the sequence evaluates to its last value.
 x = (LibC.free(LibC.malloc(8)); 42)
 puts x
+# zr-test: needs dlopen

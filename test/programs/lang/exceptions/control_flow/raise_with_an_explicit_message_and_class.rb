@@ -9,3 +9,4 @@ end
 r = Risky.new
 puts r.check(5)
 puts r.check(-1)
+# zr-test: exit 1

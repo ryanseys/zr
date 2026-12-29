@@ -15,3 +15,4 @@ sleep 0.02
 w2.write "x"
 p t.value
 
+# zr-test: needs pipes

@@ -29,3 +29,4 @@ end
 class G; prepend K; def k = [:G]; end
 class H < G; prepend K; def k = [:H, *super]; end
 p H.new.k
+# zr-test: needs fibers

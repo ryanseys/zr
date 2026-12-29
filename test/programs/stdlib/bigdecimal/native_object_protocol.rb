@@ -181,3 +181,4 @@ eql_row("Lazy", [1].lazy, [1].lazy)
 eql_row("Enumerator", [1].each, [1].each)
 tms = Process.times
 eql_row("Tms", tms, tms.dup)
+# zr-test: needs fibers

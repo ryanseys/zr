@@ -27,3 +27,4 @@ p((ObjectSpace._id2ref(:a) rescue $!))
 p((ObjectSpace.each_object(3) rescue $!))
 p shapes.size
 
+# zr-test: exit 1

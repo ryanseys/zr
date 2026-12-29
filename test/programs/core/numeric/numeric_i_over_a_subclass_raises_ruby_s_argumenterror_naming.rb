@@ -28,3 +28,4 @@ begin
 rescue TypeError => e
   puts "i: #{e.message}"
 end
+# zr-test: exit 1

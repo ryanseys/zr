@@ -17,3 +17,4 @@ fs.enable do
   g.transfer
 end
 rows.each { |row| p row }
+# zr-test: needs fibers

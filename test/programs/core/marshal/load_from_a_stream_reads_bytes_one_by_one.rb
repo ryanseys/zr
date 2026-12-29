@@ -21,3 +21,4 @@ IO.pipe do |r, w|
   p Marshal.load(r)
   p Marshal.load(r)
 end
+# zr-test: needs pipes

@@ -39,3 +39,4 @@ d.close
 
 File.delete(path)
 Dir.rmdir(dir)
+# zr-test: needs pipes

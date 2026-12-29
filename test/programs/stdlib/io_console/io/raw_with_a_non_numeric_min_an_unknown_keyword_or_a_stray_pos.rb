@@ -49,3 +49,4 @@ puts refusal { IO.console("close") }
 
 r.close
 w.close
+# zr-test: needs pipes

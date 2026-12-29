@@ -15,3 +15,4 @@ puts "a line through puts"
 warn "a warning"
 raise "the program gave up"
 
+# zr-test: exit 1

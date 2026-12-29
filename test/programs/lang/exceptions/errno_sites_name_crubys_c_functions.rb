@@ -53,3 +53,4 @@ show("chdir block") { Dir.chdir(M) { 1 } }
 show("File.read dir") { File.read(D) }
 show("File.open missing") { File.open(M) }
 show("File.write dir") { File.write(D, "x") }
+# zr-test: needs modes

@@ -47,3 +47,4 @@ end.join
 p log
 sched.calls.each { |c| p c }
 
+# zr-test: needs fibers

@@ -12,3 +12,4 @@ class C
 end
 C.new.run { |i| puts "run #{i}" }      # run 7
 
+# zr-test: needs fibers

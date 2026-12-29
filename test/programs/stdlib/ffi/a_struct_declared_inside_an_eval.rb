@@ -88,3 +88,4 @@ show do
   SRC
   p [Rec.size, TimeLib.abs3(-5)]
 end
+# zr-test: needs dlopen

@@ -8,3 +8,4 @@ Dir.mktmpdir do |dir|
   p found.size, found.first.b == "ªa123".b
   File.open(File.join(dir, name)) { |f| p f.path.encoding, f.read }
 end
+# zr-test: needs macos

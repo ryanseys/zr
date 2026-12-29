@@ -8,3 +8,4 @@ r, w = IO.pipe
 w.write("x")
 puts(r.wait_readable(1) ? "readable" : "timeout")
 puts(w.wait_writable(1) ? "writable" : "timeout")
+# zr-test: needs pipes

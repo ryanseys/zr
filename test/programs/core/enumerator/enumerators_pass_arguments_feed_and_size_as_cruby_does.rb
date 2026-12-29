@@ -40,3 +40,4 @@ show(18) { Enumerator::ArithmeticSequence.new }
 show(19) { Enumerator::ArithmeticSequence.allocate }
 show(20) { Enumerator::Lazy.new([1], -> { 200 }) { }.size }
 show(21) { 1.step(10, 3).size }
+# zr-test: needs fibers

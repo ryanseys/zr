@@ -7,3 +7,4 @@ p Process.clock_getres(Process::CLOCK_REALTIME, :nanosecond).class
 p [Process::PRIO_PROCESS, Process::PRIO_PGRP, Process::PRIO_USER]
 p Process.groups.all? { |g| g.is_a?(Integer) }
 p Process.getpriority(Process::PRIO_PROCESS, 0).class
+# zr-test: needs rlimits

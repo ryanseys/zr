@@ -13,3 +13,4 @@ Dir.mktmpdir do |dir|
     p threads.map(&:value)
   end
 end
+# zr-test: needs fibers

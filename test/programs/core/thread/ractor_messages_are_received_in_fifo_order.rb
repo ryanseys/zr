@@ -8,3 +8,4 @@ r.send(1)
 r.send(2)
 r.send(3)
 puts r.value
+# zr-test: needs fibers

@@ -10,3 +10,4 @@ rescue => e
   puts "main caught: #{e.message}"
 end
 t.join
+# zr-test: needs fibers

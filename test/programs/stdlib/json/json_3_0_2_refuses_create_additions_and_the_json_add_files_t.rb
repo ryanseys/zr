@@ -75,3 +75,4 @@ t("from_state nil") { JSON::State.from_state(nil).indent }
 t("from_state hash") { JSON::State.from_state({ indent: "\t" }).indent }
 t("from_state self") { s = JSON::State.new; JSON::State.from_state(s).equal?(s) }
 t("state generate") { JSON::State.new(space: " ").generate({ "a" => 1 }) }
+# zr-test: exit 1

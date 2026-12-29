@@ -42,3 +42,4 @@ t(:next) { [1, 2].map(&proc { |x| next x * 2 }.refined(Shout)) }
 t(:thread) { Thread.new { -> { "t".shout }.refined(Shout).call }.value }
 t(:fiber) { Fiber.new { -> { Fiber.yield "f".shout; "g".shout }.refined(Shout).call }.then { |f| [f.resume, f.resume] } }
 t(:parameters) { ->(a, b = 1, *c, d:, &e) {}.refined(Shout).parameters }
+# zr-test: needs fibers

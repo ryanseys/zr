@@ -48,3 +48,4 @@ begin
 rescue StandardError => e
   puts "rescued: #{e.message} (#{e.class})"
 end
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

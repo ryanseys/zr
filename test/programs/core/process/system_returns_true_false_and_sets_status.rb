@@ -6,3 +6,4 @@ puts $?.exitstatus
 p system("false")
 puts $?.success?
 puts $?.exitstatus
+# zr-test: needs processes

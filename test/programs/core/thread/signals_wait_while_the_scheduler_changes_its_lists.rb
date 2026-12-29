@@ -37,3 +37,4 @@ rescue ThreadError
 end
 p sleepers.map(&:value).all?(&:positive?)
 p count.positive?
+# zr-test: needs fibers

@@ -35,3 +35,4 @@ p h.select { |k, v| v > 1 }, h.map { |k, v| [k, v] }, h.min_by { |k, v| -v }, h.
 p (1..4).each_cons(2).to_a, (1..4).select(&:even?), (1..3).inject(:+), [[1, 2], [3, 4]].each_with_index.map { |(a, b), i| a + b + i }
 
 
+# zr-test: needs fibers

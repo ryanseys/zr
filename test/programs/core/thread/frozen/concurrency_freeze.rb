@@ -52,3 +52,4 @@ m.lock
 p m.locked?
 m.unlock
 p m.frozen?
+# zr-test: needs fibers

@@ -48,3 +48,4 @@ p (1 !~ 2 rescue $!.class), ("a" !~ "a" rescue $!.class), (nil !~ 1 rescue $!.cl
 p 1.0.next_float, 1.0.prev_float, 0.0.next_float, 0.0.prev_float, (-0.0).next_float, Float::MAX.next_float, Float::INFINITY.next_float, Float::NAN.next_float.nan?, 1.0.next_float.prev_float, (1.0.next_float - 1.0), Float::MIN.prev_float, (-Float::MAX).prev_float, 100.0.next_float, 1e300.next_float
 at_exit { puts "not printed" }
 exit!(3)
+# zr-test: exit 3

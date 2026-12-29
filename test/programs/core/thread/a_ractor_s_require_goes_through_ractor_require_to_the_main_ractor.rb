@@ -68,3 +68,4 @@ Dir.mktmpdir do |dir|
     [e.class, File.basename(e.path)]
   end.value)
 end
+# zr-test: needs fibers

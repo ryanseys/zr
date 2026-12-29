@@ -72,3 +72,4 @@ f = Fiber.new { Thread.new { f.alive? }.value }
 t("fiber in thread in fiber") { f.resume }
 f = Fiber.new { Thread.new { f.resume }.value }
 t("resume resuming from thread") { f.resume }
+# zr-test: needs fibers

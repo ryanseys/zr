@@ -28,3 +28,4 @@ end
 p threads.map(&:value).sum
 p E_SCAN.length
 p E_GSUB
+# zr-test: needs fibers

@@ -66,3 +66,4 @@ p got
 trap(:TERM) { puts "term"; exit 0 }
 from_outside(:TERM)
 loop { sleep }
+# zr-test: needs processes

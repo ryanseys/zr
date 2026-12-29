@@ -190,3 +190,4 @@ end
 show("marshal") { Marshal.dump(B.new(1)) }
 show("marshal slice") { Marshal.dump(B.new(1).slice(0, 1)) }
 show("shareable") { [Ractor.shareable?(B.for("x")), Ractor.shareable?(B.new(1).freeze)] }
+# zr-test: needs pipes

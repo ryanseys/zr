@@ -17,3 +17,4 @@ puts `printf hello`
 
 # getpid is always a positive pid (print a stable token, not the pid).
 puts(Net.getpid > 0 ? "pid-ok" : "pid-bad")
+# zr-test: needs dlopen

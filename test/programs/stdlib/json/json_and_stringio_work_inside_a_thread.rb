@@ -9,3 +9,4 @@ th = Thread.new do
 end
 th.join
 p results
+# zr-test: needs fibers

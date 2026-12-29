@@ -12,3 +12,4 @@ begin
 rescue Ractor::RemoteError => e
   puts "rescued at value: #{e.cause.class}"
 end
+# zr-test: needs fibers

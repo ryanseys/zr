@@ -11,3 +11,4 @@ r = Ractor.new do
   a + b
 end
 puts r.value
+# zr-test: needs fibers

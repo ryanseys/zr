@@ -6,3 +6,6 @@ puts
 eval(File.read("lang/eval/eval_returns/methods.rb"), TOPLEVEL_BINDING)
 puts
 require_relative "../../../lang/eval/eval_returns/files"
+# zr-test: env ZR_EVAL=walk
+# zr-test: needs macos linux
+# zr-test: limits build_mb=6144 run_mb=3072

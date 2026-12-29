@@ -37,3 +37,4 @@ writer = Thread.new { w3.write("x" * 200_000); w3.close; :done }
 p r3.read.bytesize
 p writer.value
 r3.close
+# zr-test: needs pipes

@@ -5,3 +5,4 @@ s = "x"
 t = Thread.new { s.freeze }
 t.join
 puts s.frozen?
+# zr-test: needs fibers

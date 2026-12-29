@@ -16,3 +16,4 @@ srv = TCPServer.new("127.0.0.1", 0)
 la = srv.local_address
 puts "#{la.ipv4?} #{la.ipv6?} #{la.unix?} #{la.ip?}"
 srv.close
+# zr-test: needs sockets

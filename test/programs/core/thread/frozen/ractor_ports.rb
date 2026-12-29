@@ -88,3 +88,4 @@ p r8.inspect.sub(/#\d+/, "#N").sub(/ \S+\.rb:\d+/, " LOC")
 # ---- shareable_proc enforces self-shareability.
 pr = Ractor.shareable_proc { 5 }
 p [pr.call, pr.frozen?]
+# zr-test: needs fibers

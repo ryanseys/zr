@@ -7,3 +7,4 @@ m = Mutex.new
 p m.class, m.nil?
 q = Queue.new
 p q.class, q.nil?
+# zr-test: needs fibers

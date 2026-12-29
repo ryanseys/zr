@@ -18,3 +18,4 @@ begin
 rescue Exception => e
   puts e.message.gsub(/0x\h+/, "0xADDR")
 end
+# zr-test: needs fibers

@@ -14,3 +14,4 @@ p n[0].next
 s = ["az"]
 p s[0].next
 p s[0].succ
+# zr-test: needs fibers

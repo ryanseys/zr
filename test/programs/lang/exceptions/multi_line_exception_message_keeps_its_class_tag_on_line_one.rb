@@ -7,3 +7,4 @@
 # A kind collision is exactly that shape: `X is not a class` on one line and
 # `<file>:<line>: previous definition of X was here` on the next.
 raise ArgumentError, "first\nsecond\nthird"
+# zr-test: exit 1

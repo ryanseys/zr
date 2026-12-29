@@ -13,3 +13,4 @@ worker.join
 out = []
 out << done.pop until done.empty?
 p out
+# zr-test: needs fibers

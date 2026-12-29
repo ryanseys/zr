@@ -33,3 +33,4 @@ rescue PTY::ChildExited => e
 end
 w.close
 r.close
+# zr-test: needs processes pty

@@ -36,3 +36,4 @@ p t.value, t.status
 t2 = Thread.new { }
 p((t2.thread_variable_get(123) rescue $!.message))
 t2.join
+# zr-test: needs fibers

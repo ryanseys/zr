@@ -43,3 +43,4 @@ f3 = Fiber.new do
 end
 p f3.resume
 p f3.resume
+# zr-test: needs fibers

@@ -14,3 +14,4 @@ begin
 rescue NameError => e
   p e.class
 end
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

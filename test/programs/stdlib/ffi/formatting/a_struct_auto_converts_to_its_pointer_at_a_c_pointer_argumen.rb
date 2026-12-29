@@ -32,3 +32,4 @@ end
 tv = Timeval.new
 C.gettimeofday(tv, nil)
 puts(tv[:tv_sec] > 1_000_000)
+# zr-test: needs dlopen

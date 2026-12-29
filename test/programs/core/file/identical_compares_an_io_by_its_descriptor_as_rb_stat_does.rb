@@ -26,3 +26,4 @@ UNIXSocket.pair do |a, b|
   p File.identical?(a, a)
   p File.identical?(a, b)
 end
+# zr-test: needs pipes

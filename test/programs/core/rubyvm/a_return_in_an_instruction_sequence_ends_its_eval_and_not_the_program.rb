@@ -23,3 +23,4 @@ rescue LocalJumpError => e
 end
 p run("->(a) { return a; 9 }").call(4)
 puts :end
+# zr-test: needs macos linux

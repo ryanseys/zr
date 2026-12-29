@@ -36,3 +36,4 @@ p Bundler::CLI.all_commands.key?("install")
 # left unclaimed by the class that defines it reads back as private.
 p Bundler::CLI.private_instance_methods.include?(:exec)
 p Bundler::CLI.public_instance_methods.include?(:exec)
+# zr-test: limits run_mb=5120

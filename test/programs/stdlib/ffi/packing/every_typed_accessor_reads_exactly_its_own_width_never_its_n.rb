@@ -35,3 +35,4 @@ puts buf.get_uint32(24)
 
 # the last byte of the buffer: a wider load here would run off the end
 puts buf.get_uint8(31)
+# zr-test: needs ffi

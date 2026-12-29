@@ -17,3 +17,4 @@ puts pw.to_a.length == pw.members.length
 puts pw.to_h[:uid] == pw.uid
 puts pw[:name] == pw.name
 puts pw[0] == pw.name
+# zr-test: needs users

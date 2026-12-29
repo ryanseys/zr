@@ -4,3 +4,4 @@ p [[1, 2], [3]].map { |a| a.each.to_a }
 [["x", "y"]].each { |a| p a.each.map { |s| s.upcase } }
 h = { k: [1, 2] }
 p h[:k].each.to_a
+# zr-test: needs fibers

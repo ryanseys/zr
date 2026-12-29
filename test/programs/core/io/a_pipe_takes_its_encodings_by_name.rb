@@ -9,3 +9,4 @@ begin
 rescue => e
   p e
 end
+# zr-test: needs pipes

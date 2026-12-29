@@ -31,3 +31,4 @@ p JSON.dump({ "a" => 1 }), JSON.pretty_generate({ "a" => [1] })
 p try { JSON::Coder.new(bogus: 1) }
 require "json/generic_object"
 p defined?(JSON::GenericObject)
+# zr-test: exit 1

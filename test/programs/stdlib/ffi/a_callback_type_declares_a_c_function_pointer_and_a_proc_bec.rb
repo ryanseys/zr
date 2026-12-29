@@ -39,3 +39,4 @@ miss = L.bsearch(key, arr, 8, 8, CMP)
 puts miss == nil ? "miss" : miss.read_int64  # miss
 
 puts "done"
+# zr-test: needs dlopen

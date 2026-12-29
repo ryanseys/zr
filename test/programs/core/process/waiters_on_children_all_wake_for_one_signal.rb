@@ -25,3 +25,4 @@ end
 Thread.pass until given.stop?
 long_w.close
 p [any, given].map(&:value).compact == [long_pid]
+# zr-test: needs processes

@@ -12,3 +12,4 @@ w.puts(["a\n".encode(Encoding::UTF_16BE), 0x010a.chr(Encoding::UTF_16BE)])
 w.puts("é\n", "é", "\xff\n".b, "")
 w.close
 p r.read.b
+# zr-test: needs pipes

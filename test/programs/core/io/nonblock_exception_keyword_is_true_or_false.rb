@@ -33,3 +33,4 @@ IO.pipe do |r, w|
   end
   p r.readpartial(1)
 end
+# zr-test: needs pipes

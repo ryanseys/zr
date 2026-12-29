@@ -56,3 +56,4 @@ p bytes(w, r)
 
 r.close
 w.close
+# zr-test: needs pipes

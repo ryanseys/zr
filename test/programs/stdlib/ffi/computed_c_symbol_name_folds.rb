@@ -41,3 +41,4 @@ end
 p M.first("four")
 p M.second("z", "z")
 puts "still running"
+# zr-test: needs dlopen

@@ -89,3 +89,4 @@ rescue NoMethodError => e
   puts e.message
 end
 p(s&.value = 4)
+# zr-test: exit 1

@@ -47,3 +47,4 @@ pid = fork do
 end
 Process.wait(pid)
 p $?.success?
+# zr-test: needs dlopen

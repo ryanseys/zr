@@ -13,3 +13,4 @@ worker = Thread.new { [Thread.current.equal?(Thread.main), Thread.current.native
 puts "worker: #{worker.value.inspect}"
 puts "from a fiber: #{Fiber.new { Thread.current.equal?(Thread.main) }.resume}"
 at_exit { puts "at_exit: #{Thread.current.equal?(Thread.main)}" }
+# zr-test: needs fibers

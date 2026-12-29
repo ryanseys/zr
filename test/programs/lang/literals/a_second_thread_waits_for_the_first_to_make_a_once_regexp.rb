@@ -30,3 +30,4 @@ raising = proc { |i| /#{raise "no" if i == 1; i}/o }
 failed = Thread.new { Thread.current.report_on_exception = false; raising.call(1) }
 p((failed.join rescue $!.message))
 p raising.call(2), Thread.new { raising.call(3) }.value
+# zr-test: needs fibers

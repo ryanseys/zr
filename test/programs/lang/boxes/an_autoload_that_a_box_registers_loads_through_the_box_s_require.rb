@@ -31,3 +31,4 @@ begin
 rescue LoadError => e
   p [e.class, e.message]
 end
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

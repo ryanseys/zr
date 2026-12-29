@@ -51,3 +51,4 @@ t("freeze") { a = [1].freeze; [a.frozen?, (a << 2 rescue $!.class), a.dup.frozen
 t("hash default") { h = Hash.new { |hh, k| hh[k] = k * 2 }; h[3]; [h, h.default_proc.arity, Hash.new(5)[1], h.compare_by_identity.compare_by_identity?] }
 t("to_s inspect") { [nil.inspect, 1.0.inspect, 1e-10.inspect, -0.0.inspect, "a\tb\e".inspect, "é".inspect, "\xff".inspect, [nil, [true]].to_s, { 1 => "a", b: :c }.inspect] }
 t("gc api") { [GC.count.is_a?(Integer), GC.stat.key?(:count), GC.respond_to?(:compact)] }
+# zr-test: needs fibers

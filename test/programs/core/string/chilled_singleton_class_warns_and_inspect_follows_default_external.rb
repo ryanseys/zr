@@ -17,3 +17,4 @@ p ["utf8"].inspect.encoding, ["jp".encode("EUC-JP"), "utf8"].inspect.encoding, [
 p({ a: "x" }.inspect.encoding, :é.inspect)
 Encoding.default_external = Encoding::UTF_8
 p "é".inspect, "é".inspect.encoding
+# zr-test: exit 1

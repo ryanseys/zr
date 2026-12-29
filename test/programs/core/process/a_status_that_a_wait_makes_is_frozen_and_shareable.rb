@@ -19,3 +19,4 @@ rescue => e
 end
 p $?.dup.frozen?, $?.clone.frozen?, Process::Status.allocate.frozen?
 p Ractor.new { system("exit 2"); [$?.frozen?, $?.exitstatus] }.value
+# zr-test: needs processes

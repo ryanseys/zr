@@ -28,3 +28,4 @@ rescue => e
   p e.class
 end
 
+# zr-test: needs libssl

@@ -15,3 +15,4 @@ p pipe("axyb").each_line("xy", chomp: true).to_a
 p pipe("abc\n").each_line(3, chomp: true).to_a
 p pipe("ab\r\n").each_line(3, chomp: true).to_a
 p pipe("a\r\nb\r\n").each_line("\n", chomp: true).to_a
+# zr-test: needs pipes

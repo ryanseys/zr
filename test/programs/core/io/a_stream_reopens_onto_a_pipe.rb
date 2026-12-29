@@ -6,3 +6,4 @@ w.write("first\nsecond\n")
 w.close
 STDIN.reopen(r)
 p gets, $stdin.gets, gets
+# zr-test: needs pipes

@@ -4,3 +4,4 @@ require "openssl"
 puts OpenSSL::Digest::SHA256.hexdigest("zr")
 puts OpenSSL::HMAC.hexdigest("SHA256", "key", "message")
 puts OpenSSL::Digest.new("SHA1").hexdigest("abc")
+# zr-test: needs libssl

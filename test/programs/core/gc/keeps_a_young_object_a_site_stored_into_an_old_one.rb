@@ -24,3 +24,4 @@ GC.start
 p old.size
 p old.all? { |row| row.size == 2 }
 p old[7].last
+# zr-test: env ZR_GC_VERIFY=1

@@ -36,3 +36,4 @@ Ractor.make_shareable(s2)
 p Ractor.shareable?(s2), s2.all?(&:frozen?), s2.to_a.last.first.frozen?
 p Ractor.shareable?(Set[+"x"].freeze), Ractor.shareable?(Set[:x].freeze)
 p Ractor.new { Fiber[:mine] = 1; Fiber.new { Fiber[:mine] }.resume }.value
+# zr-test: needs fibers

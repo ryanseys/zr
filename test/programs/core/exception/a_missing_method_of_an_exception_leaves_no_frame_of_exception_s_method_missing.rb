@@ -29,3 +29,4 @@ rescue NoMethodError => e
   p [e.message, e.backtrace_locations.map(&:label)]
 end
 RuntimeError.new.zzz
+# zr-test: exit 1

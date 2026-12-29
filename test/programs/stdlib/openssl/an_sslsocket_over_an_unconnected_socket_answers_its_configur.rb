@@ -52,3 +52,4 @@ ssl.close
 p sock.closed?
 srv.close
 
+# zr-test: needs libssl

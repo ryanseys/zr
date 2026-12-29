@@ -41,3 +41,4 @@ s = T_fiber_yield_across_method_call_Stepper.new
 puts s.step
 puts s.step
 puts s.step
+# zr-test: needs fibers

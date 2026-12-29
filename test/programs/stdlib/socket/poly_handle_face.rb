@@ -32,3 +32,4 @@ class Opt
   def level = "mine"
 end
 p [Opt.new][0].level
+# zr-test: needs processes

@@ -16,3 +16,4 @@ text = "abc" * 400_000
   copier = Thread.new { IO.copy_stream(r1, w2).tap { w2.close } }
   p [nonblock, writer.value, reader.value == text, copier.value]
 end
+# zr-test: needs pipes

@@ -6,3 +6,4 @@ p ex001.is_a?(Exception)
 p ex001.is_a?(StopIteration)
 p ex001.is_a?(ArgumentError)
 p ex001.kind_of?(IndexError)
+# zr-test: needs fibers

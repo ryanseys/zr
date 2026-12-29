@@ -55,3 +55,4 @@ rescue RuntimeError => e
   puts "rescued: #{e.send(:message)}"
 end
 puts risky.alive?
+# zr-test: needs fibers

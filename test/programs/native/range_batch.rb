@@ -47,3 +47,4 @@ begin; rand(1..); rescue Errno::EDOM => e; p e.message; end
 begin; [1, 2, 3][1e300]; rescue RangeError => e; p e.message; end
 begin; [1, 2, 3].first(-1e30); rescue RangeError => e; p e.message; end
 p [1, 2, 3][1e18], [1, 2, 3][2.9]
+# zr-test: needs macos linux

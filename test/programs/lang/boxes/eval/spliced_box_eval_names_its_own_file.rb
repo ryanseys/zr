@@ -20,3 +20,4 @@ p b.eval("__FILE__\n__LINE__")
 p b.eval("[__FILE__, __LINE__]")
 # The caller's own `__FILE__` is untouched by the splice beside it.
 p File.basename(__FILE__)
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

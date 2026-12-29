@@ -54,3 +54,4 @@ ensure
   Dir.rmdir(dir)
 end
 p(ENV.delete("SP_NOPE_X") { |k| "missing #{k}" })
+# zr-test: needs macos linux

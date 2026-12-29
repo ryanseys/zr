@@ -38,3 +38,4 @@ p [10, 20, 30].select.with_index { |_x, i| i.even? }
 p [10, 20, 30].each.with_index.to_a
 p [10, 20, 30].each.with_index(1).to_a
 p [10, 20].each.with_index(1).map { |x, i| [i, x] }
+# zr-test: needs fibers

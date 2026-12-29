@@ -69,3 +69,4 @@ attempt("sized queue drains") do
   3.times { |i| q << i }
   consumer.value
 end
+# zr-test: needs fibers

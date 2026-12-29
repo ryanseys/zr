@@ -83,3 +83,6 @@ show("while basic") { ev("b = BasicObject.new; i = 0; i += 1 while b && i < 3; i
 show("return splat") { ev("def rs = (return *nil); rs") }
 show("hash literal str key") { ev("k = +'a'; h = { k => 1 }; k << 'b'; [h, h.keys.first.frozen?]") }
 show("nested default") { ev("def nd(a, b = a * 2, *c, d, e: b + d, **f) = [a, b, c, d, e, f]; [nd(1, 2), nd(1, 2, 3), nd(1, 2, 3, 4, e: 0, g: 1)]") }
+# zr-test: env ZR_EVAL=walk
+# zr-test: needs macos linux
+# zr-test: limits build_mb=6144 run_mb=3072

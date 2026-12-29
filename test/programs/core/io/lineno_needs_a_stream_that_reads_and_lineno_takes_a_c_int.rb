@@ -5,3 +5,4 @@ p((begin; r.lineno = "5"; rescue => e; e; end))
 r.lineno = 2.7
 p r.lineno
 p((begin; r.lineno = 2**40; rescue => e; e; end))
+# zr-test: needs pipes

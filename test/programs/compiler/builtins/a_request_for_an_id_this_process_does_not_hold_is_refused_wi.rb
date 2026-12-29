@@ -35,3 +35,4 @@ show("Sys.setuid by name") { Process::Sys.setuid("root") }
 show("Sys.setuid bad name") { Process::Sys.setuid("nosuchuser__") }
 show("Sys.setgid bad name") { Process::Sys.setgid("nosuchgroup__") }
 
+# zr-test: needs nonroot

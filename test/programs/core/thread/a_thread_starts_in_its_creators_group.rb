@@ -19,3 +19,4 @@ Thread.new do
 end.join
 other.join
 p Thread.new { Thread.current.group }.value.equal?(ThreadGroup::Default)
+# zr-test: needs fibers

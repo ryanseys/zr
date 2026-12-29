@@ -57,3 +57,4 @@ p taker.new.made3
 p unbound.name, unbound.owner.instance_method(:shown).source_location&.last
 puts errors.map { |e| e.backtrace.first[/'.*'/] }.uniq
 p taker.instance_method(:made4).bind(taker.new).call
+# zr-test: needs processes

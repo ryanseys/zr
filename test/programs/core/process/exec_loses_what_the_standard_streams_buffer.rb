@@ -33,3 +33,4 @@ print "before spawn "
 Process.wait(spawn("echo spawn"))
 print "before fork "
 child { puts "in fork" }
+# zr-test: needs processes

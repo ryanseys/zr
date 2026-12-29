@@ -14,3 +14,4 @@ PTY.spawn("sh", "-c", "printf 'name? '; read n; echo hello $n") do |r, w, pid|
   end
 end
 
+# zr-test: needs pty

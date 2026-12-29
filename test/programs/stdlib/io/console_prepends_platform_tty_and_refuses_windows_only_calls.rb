@@ -22,3 +22,4 @@ $VERBOSE = nil
 $/ = "x"
 t(:getpass) { s = StringIO.new("pwxq\nz"); [s.getpass, s.string] }
 $/ = "\n"
+# zr-test: needs pipes

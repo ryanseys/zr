@@ -26,3 +26,4 @@ if pool.first == nil
 else
   puts "not_ok"
 end
+# zr-test: needs ffi

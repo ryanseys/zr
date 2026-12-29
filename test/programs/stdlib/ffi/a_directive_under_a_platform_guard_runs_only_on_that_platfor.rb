@@ -39,3 +39,4 @@ puts M.my_fabs(-2.5)
 puts M.my_floor(3.75)
 puts M.respond_to?(:nope)
 puts M.respond_to?(:also_nope)
+# zr-test: needs dlopen

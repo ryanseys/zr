@@ -125,3 +125,4 @@ p t.written
 p t.flush.equal?(t)
 p Tape.new("").close
 
+# zr-test: needs libssl

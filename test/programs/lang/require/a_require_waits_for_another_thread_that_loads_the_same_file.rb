@@ -37,3 +37,4 @@ slow = File.join(dir, "slow.rb")
   p [r1, r2, $rec]
   $LOADED_FEATURES.delete(slow)
 end
+# zr-test: needs fibers

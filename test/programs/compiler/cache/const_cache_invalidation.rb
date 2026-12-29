@@ -63,3 +63,4 @@ Thread.new do
   Object.const_set(:SHARED, "after")
 end.join
 p read_shared
+# zr-test: needs fibers

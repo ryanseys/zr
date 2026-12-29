@@ -72,3 +72,4 @@ threads = Array.new(6) do
 end
 p threads.map(&:value).uniq
 p $counter.get
+# zr-test: needs fibers

@@ -47,3 +47,4 @@ r.close
 t("closed wait_readable") { r.wait_readable(0) }
 t("closed wait") { r.wait(1, 0) }
 t("closed wait(:read)") { r.wait(:read, 0) }
+# zr-test: needs pipes

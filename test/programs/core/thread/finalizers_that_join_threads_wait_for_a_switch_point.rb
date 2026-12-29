@@ -19,3 +19,4 @@ end
 20.times { Wrapper.new }
 GC.start
 puts "end"
+# zr-test: needs pipes processes

@@ -16,3 +16,4 @@ t = Thread.new do
   end
 end
 puts t.value
+# zr-test: needs fibers

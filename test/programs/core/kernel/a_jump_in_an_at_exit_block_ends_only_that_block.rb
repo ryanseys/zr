@@ -23,3 +23,5 @@ end
 n
 END { return }
 puts :main
+# zr-test: exit 1
+# zr-test: needs macos linux

@@ -5,3 +5,4 @@ try { system("true", wide) }
 try { spawn({ "A" => wide }, "true") }
 try { IO.popen(["true", wide]) }
 try { system("true\0") }
+# zr-test: needs processes

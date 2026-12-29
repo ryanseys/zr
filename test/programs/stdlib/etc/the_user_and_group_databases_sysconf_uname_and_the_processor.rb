@@ -40,3 +40,4 @@ puts Etc::PC_NAME_MAX.is_a?(Integer)
 saw_root = false
 Etc.passwd { |p| saw_root = true if p.uid == 0 }
 puts saw_root
+# zr-test: needs users

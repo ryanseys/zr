@@ -22,3 +22,4 @@ Dir.mktmpdir do |dir|
     end
   end
 end
+# zr-test: needs macos

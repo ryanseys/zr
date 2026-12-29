@@ -14,3 +14,4 @@ rescue TypeError => e
   puts e.message
 end
 p Thread.handle_interrupt(Exception => :never) { :ran }
+# zr-test: needs fibers

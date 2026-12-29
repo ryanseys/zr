@@ -13,3 +13,4 @@ $z = 5
 p Ruby::Box.main.eval("$z + 1"), Ruby::Box.main.eval("$z = 7"), $z
 b = Ruby::Box.new
 p b.eval("$a = 3; $a"), $a, Ruby::Box.root.eval("$a")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

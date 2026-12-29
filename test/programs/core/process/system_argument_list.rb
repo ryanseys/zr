@@ -13,3 +13,4 @@ puts($? == 0)
 ok = system("ruby", "-e", "exit(ARGV[0] == 'ok' ? 0 : 1)", "ok")
 puts ok
 puts($? == 0)
+# zr-test: needs processes

@@ -19,3 +19,4 @@ p failed("sh", "-c", "kill -9 $$")
 p failed("kill -9 $$")
 p failed("A=1 false")
 p failed("true"), failed("true", "x")
+# zr-test: needs argv0 processes

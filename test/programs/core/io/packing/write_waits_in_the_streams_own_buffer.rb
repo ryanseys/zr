@@ -31,3 +31,4 @@ IO.popen("cat", "r+") do |io|
   p io.gets
 end
 
+# zr-test: needs pipes

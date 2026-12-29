@@ -9,3 +9,4 @@ IO.pipe do |r, w|
     p r.gets.encoding
   end
 end
+# zr-test: needs pipes

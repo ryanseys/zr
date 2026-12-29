@@ -16,3 +16,4 @@ end
 p f.resume
 f2 = Fiber.new { caller.length }
 p f2.resume
+# zr-test: needs fibers

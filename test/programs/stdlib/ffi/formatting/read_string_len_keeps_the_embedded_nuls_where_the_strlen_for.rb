@@ -12,3 +12,4 @@ puts s.bytesize
 puts s.bytes.inspect
 # The strlen-truncated view stops at the first embedded NUL.
 puts buf.read_string.length
+# zr-test: needs ffi

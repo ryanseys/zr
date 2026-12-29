@@ -36,3 +36,4 @@ t = Thread.new { m.synchronize { :from_thread } }
 Thread.pass until t.status == "sleep"
 m.unlock
 try(:other_thread) { t.value }
+# zr-test: needs fibers

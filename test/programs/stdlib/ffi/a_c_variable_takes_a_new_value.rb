@@ -14,3 +14,4 @@ symbol = FFI::DynamicLibrary.open(nil, FFI::DynamicLibrary::RTLD_LAZY).find_vari
 p symbol.frozen?, symbol.read_int
 symbol.write_int(1)
 p Lib.optind
+# zr-test: needs dlopen

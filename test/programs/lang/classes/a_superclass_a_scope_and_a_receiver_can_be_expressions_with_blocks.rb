@@ -61,3 +61,4 @@ def receiver_in_a_method
   four
 end
 p receiver_in_a_method
+# zr-test: needs macos linux

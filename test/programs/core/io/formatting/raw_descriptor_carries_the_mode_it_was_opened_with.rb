@@ -65,3 +65,4 @@ p i.read
 
 FileUtils.remove_entry(dir)
 puts "ran to the end"
+# zr-test: needs modes

@@ -11,3 +11,4 @@ p root.values_at(0, 1, 2, 3, 4, 5, 7, 8, 9), root[6].start_with?("/")
 pw = Etc.getpwuid
 p [pw.change.class, pw.uclass.class, pw.expire.class, pw.to_a.size]
 
+# zr-test: needs macos

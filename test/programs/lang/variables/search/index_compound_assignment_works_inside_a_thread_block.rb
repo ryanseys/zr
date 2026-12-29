@@ -8,3 +8,4 @@ t = Thread.new do
 end
 t.join
 puts arr[0]
+# zr-test: needs fibers

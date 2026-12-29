@@ -15,3 +15,4 @@ t1.join
 t2.join
 puts $total
 puts Counter.n
+# zr-test: needs fibers

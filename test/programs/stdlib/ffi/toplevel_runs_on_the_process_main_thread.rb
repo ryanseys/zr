@@ -40,3 +40,4 @@ r[:size][:width] = 640
 r[:size][:height] = 480
 win = AK.send_init_rect(AK.send_id(AK.objc_getClass("NSWindow"), sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), r, 15, 2, false)
 puts "window: #{win.null? ? "NULL" : "ok"}"
+# zr-test: needs macos

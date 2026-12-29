@@ -69,3 +69,4 @@ p Ractor.new(3) { |n| n * 2 }.value
 p Holder.new.instance_variable_get(:@n)
 FROZEN = Object.new.freeze
 p FROZEN.instance_variables
+# zr-test: needs fibers

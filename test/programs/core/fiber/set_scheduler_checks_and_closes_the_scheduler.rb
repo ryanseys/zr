@@ -37,3 +37,4 @@ rescue ArgumentError => e
   p e.message
 end
 p Fiber.scheduler
+# zr-test: needs fibers

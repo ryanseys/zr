@@ -35,3 +35,4 @@ show("Complex") { Complex(1, 1) * 2 }
 show("singleton") { Object.new.singleton_class.allocate }
 show("singleton new") { Object.new.singleton_class.new }
 
+# zr-test: needs fibers

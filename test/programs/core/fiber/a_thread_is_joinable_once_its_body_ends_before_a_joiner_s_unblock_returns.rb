@@ -19,3 +19,4 @@ thread.join
 p got
 inner.join
 p [inner.value, inner.status]
+# zr-test: needs fibers

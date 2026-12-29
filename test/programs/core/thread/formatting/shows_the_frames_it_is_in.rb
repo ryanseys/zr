@@ -27,3 +27,4 @@ t.join
 p t.backtrace
 p t.backtrace_locations
 
+# zr-test: needs fibers

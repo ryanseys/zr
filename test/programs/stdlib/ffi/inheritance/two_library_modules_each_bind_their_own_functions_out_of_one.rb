@@ -15,3 +15,4 @@ end
 
 puts MathA.fabs(-1.5)
 puts MathB.cos(0.0)
+# zr-test: needs dlopen

@@ -20,3 +20,4 @@ puts total
 
 # Four threads allocate many Strings while the GC runs. Each thread keeps
 # its own state, so each loop finishes and the total is correct.
+# zr-test: needs fibers

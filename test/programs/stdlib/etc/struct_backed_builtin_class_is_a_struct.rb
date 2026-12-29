@@ -49,3 +49,4 @@ p Etc::Passwd.keyword_init?
 n = 0
 Etc::Passwd.each { |_row| n += 1 }
 p n > 0
+# zr-test: needs users

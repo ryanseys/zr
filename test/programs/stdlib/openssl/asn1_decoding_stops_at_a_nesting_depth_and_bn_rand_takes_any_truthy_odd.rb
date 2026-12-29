@@ -37,3 +37,4 @@ puts "traverse past the limit: #{OpenSSL::ASN1.traverse(nested(250)) { break :wa
   puts "rand odd=#{odd.inspect}: #{odds.all? ? "always odd" : "parity varies or even"}"
 end
 puts "rand bits: #{Array.new(20) { OpenSSL::BN.rand(16, 0, 1).num_bits <= 16 }.all?}"
+# zr-test: needs libssl

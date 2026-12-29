@@ -50,3 +50,4 @@ first = scope
 second = scope
 first.("a")
 p second.(nil), first.(nil)
+# zr-test: needs fibers

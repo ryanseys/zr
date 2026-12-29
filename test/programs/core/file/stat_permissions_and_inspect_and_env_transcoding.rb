@@ -11,3 +11,4 @@ Encoding.default_internal = Encoding::IBM437
 p ENV["ZRV"].encoding, ENV.to_h["ZRV"].encoding, ENV.each_pair.first.map(&:encoding).uniq, ENV["ZRV"].frozen?
 Encoding.default_internal = nil
 p ENV["ZRV"].encoding
+# zr-test: needs nonroot modes

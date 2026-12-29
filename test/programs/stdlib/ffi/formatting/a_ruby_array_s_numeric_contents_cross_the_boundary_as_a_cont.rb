@@ -22,3 +22,4 @@ LibC.memcpy(idst, isrc, 16)
 puts idst.read_array_of_int64(2).inspect
 
 puts "ok"
+# zr-test: needs dlopen

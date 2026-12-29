@@ -41,3 +41,4 @@ end
 p Zsuper.new(1, k: 3) { |a, k: 0| [a, k] }.value
 p Zsuper.start(1, k: 2) { |*a, **k| [a, k] }.value
 p Own.new(1, k: 2).value
+# zr-test: needs fibers

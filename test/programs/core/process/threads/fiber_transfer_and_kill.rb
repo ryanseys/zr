@@ -56,3 +56,4 @@ h.resume
 p h.kill.is_a?(Fiber)
 p h.alive?
 puts "done"
+# zr-test: needs fibers

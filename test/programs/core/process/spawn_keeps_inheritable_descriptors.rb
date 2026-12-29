@@ -27,3 +27,4 @@ IO.pipe do |r, w|
   Process.wait(pid)
 end
 File.delete(path)
+# zr-test: needs processes

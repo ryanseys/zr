@@ -21,3 +21,4 @@ hit = L.bsearch(key, arr, 5, 8, cmp)
 puts(hit == nil ? "miss" : hit.read_int64)
 key.write_int64(4)
 puts(L.bsearch(key, arr, 5, 8, cmp) == nil ? "miss" : "hit")
+# zr-test: needs dlopen

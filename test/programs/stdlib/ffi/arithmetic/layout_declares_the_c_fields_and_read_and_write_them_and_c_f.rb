@@ -58,3 +58,4 @@ nm[:next] = label
 nm[:val] = 5
 puts nm[:next].read_string
 puts nm[:val]
+# zr-test: needs dlopen

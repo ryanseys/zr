@@ -26,3 +26,4 @@ p c, c.encoding
 d = String.new("hi", capacity: 1000)
 p ObjectSpace.memsize_of(d) >= 1000, d
 r.close; w.close
+# zr-test: needs pipes

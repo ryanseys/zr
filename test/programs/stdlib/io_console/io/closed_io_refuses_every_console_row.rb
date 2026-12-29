@@ -35,3 +35,4 @@ end
 
 # `closed?` itself still answers, as it must.
 p r.closed?
+# zr-test: needs pipes

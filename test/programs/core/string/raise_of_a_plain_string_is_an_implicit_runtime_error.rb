@@ -4,3 +4,4 @@ class Risky
   end
 end
 Risky.new.check
+# zr-test: exit 1

@@ -64,3 +64,4 @@ p r.rand(100) == Random.new(2).rand(100)
 p [Range, Regexp, Time, Class, Module].map { |c| c.instance_method(:initialize).owner }
 p [Range, Regexp, Time, MatchData, Struct, Data].map { |c| c.instance_method(:initialize_copy).owner }
 p Module.instance_method(:initialize_clone).owner
+# zr-test: needs fibers

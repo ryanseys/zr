@@ -11,3 +11,4 @@ thread = Thread.new { Lib.usleep(300_000) }
 sleep 0.05
 p thread.status, thread.stop?, thread.alive?
 p thread.value, thread.status
+# zr-test: needs dlopen

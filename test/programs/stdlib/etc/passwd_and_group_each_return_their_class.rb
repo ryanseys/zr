@@ -3,3 +3,4 @@
 require "etc"
 p [Etc::Passwd.each { }.equal?(Etc::Passwd), Etc::Passwd.each.class, Etc::Group.each { }.equal?(Etc::Group)]
 load File.join(Dir.pwd, "late" + ".rb")
+# zr-test: needs users

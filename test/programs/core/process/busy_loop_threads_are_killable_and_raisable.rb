@@ -33,3 +33,4 @@ Thread.pass
 u.raise("stop it")
 u.join
 p log
+# zr-test: needs fibers

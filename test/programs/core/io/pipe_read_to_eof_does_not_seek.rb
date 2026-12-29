@@ -6,3 +6,4 @@ w.close
 p r.read
 p r.eof?
 r.close
+# zr-test: needs pipes

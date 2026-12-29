@@ -14,3 +14,5 @@ p docs[1]["count"]
 p entropy.value.bytesize
 File.delete(y)
 
+# zr-test: env ZR_TEST_GVL=1
+# zr-test: needs libssl

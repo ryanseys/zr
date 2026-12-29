@@ -51,3 +51,4 @@ t = Thread.new(&method(:p))
 t.join
 th = Thread.new { Thread.current.backtrace }
 p th.value.size
+# zr-test: needs fibers

@@ -10,3 +10,5 @@ reader = Thread.new { r.gets }
 sleep 0.2
 w.puts "hello"
 p reader.value
+# zr-test: env ZR_TEST_GVL=1
+# zr-test: needs pipes

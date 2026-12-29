@@ -25,3 +25,4 @@ before = rss_kb
 A.churn
 p rss_kb - before < 10_000
 p A.new.m_1, A.instance_method(:a_2).source_location.last
+# zr-test: needs processes

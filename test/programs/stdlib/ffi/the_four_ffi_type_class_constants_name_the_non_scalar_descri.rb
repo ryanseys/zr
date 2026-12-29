@@ -13,3 +13,4 @@ p [
 p [FFI::Type::Array.name, FFI::Type::Function.name, FFI::Type::Struct.name, FFI::Type::Mapped.name]
 p FFI::Type::Array.superclass == FFI::Type
 p FFI::Type::Mapped.ancestors[0, 3]
+# zr-test: needs ffi

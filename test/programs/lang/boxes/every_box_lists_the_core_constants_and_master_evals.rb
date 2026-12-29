@@ -8,3 +8,4 @@ p Object.constants.include?(:FooBarA), Ruby::Box.root.eval("Object.constants.sor
 b = Ruby::Box.new
 p b.eval("Object.constants.include?(:Comparable)"), b.eval("Object.constants.include?(:FooBarA)"), b.eval("Object.constants(false).include?(:Kernel)")
 p b.eval("module InBox; end; Object.constants.include?(:InBox)"), Object.constants.include?(:InBox), Ruby::Box.master.inspect
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

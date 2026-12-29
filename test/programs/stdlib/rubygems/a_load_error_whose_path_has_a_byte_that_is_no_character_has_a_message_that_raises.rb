@@ -15,3 +15,4 @@ rescue LoadError => e
   p e.message
 end
 require "\xff"
+# zr-test: exit 1

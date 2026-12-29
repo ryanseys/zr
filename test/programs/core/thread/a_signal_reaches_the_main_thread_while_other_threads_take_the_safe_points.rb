@@ -14,3 +14,4 @@ loop do
   Thread.pass
   abort "no signal after 10 s" if Process.clock_gettime(Process::CLOCK_MONOTONIC) - started > 10
 end
+# zr-test: needs processes

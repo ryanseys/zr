@@ -15,3 +15,4 @@ p Thread.list.size                       # 4 (main + 3 blocked)
 threads.each(&:join)
 p Thread.list.size                       # 1 (the spawned threads finished)
 p Thread.list.include?(Thread.main)      # true
+# zr-test: needs fibers

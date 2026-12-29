@@ -13,3 +13,4 @@ p[:x] = 7
 p[:y] = 35
 puts p[:x] + p[:y]
 puts Pt.size
+# zr-test: needs ffi

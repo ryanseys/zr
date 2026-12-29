@@ -47,3 +47,4 @@ while i < 5
   p i
 end
 [1].each { |v| raise_it }
+# zr-test: exit 1

@@ -22,3 +22,4 @@ b = Bag.new
 b.slots.push(LibC.malloc(8))
 puts b.slots.length
 b.slots.each { |p| LibC.free(p) }
+# zr-test: needs dlopen

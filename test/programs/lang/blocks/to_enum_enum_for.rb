@@ -77,3 +77,4 @@ p({ "a" => 1, "b" => 2 }.to_enum(:each).to_a)
 p "hi".to_enum(:each_char).to_a
 p (1..3).to_enum(:each).to_a
 p [5, 6, 7].to_enum(:each_with_index).to_a
+# zr-test: needs fibers

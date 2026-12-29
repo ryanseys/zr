@@ -50,3 +50,4 @@ def caller_side
   [handed { $~ }, $~[0]]
 end
 p caller_side
+# zr-test: needs fibers

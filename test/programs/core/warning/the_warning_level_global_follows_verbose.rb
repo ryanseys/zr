@@ -18,3 +18,4 @@ def level = $-W
 $VERBOSE = nil
 p level
 $VERBOSE = false
+# zr-test: needs macos linux

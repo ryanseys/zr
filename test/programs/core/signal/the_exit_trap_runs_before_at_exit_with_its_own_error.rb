@@ -29,3 +29,4 @@ p run { trap(:EXIT) { puts "once" }; trap(:EXIT, "DEFAULT"); at_exit { puts "at_
 p run { trap(:EXIT) { Process.kill(:TERM, $$); puts "after kill" } }
 p run { trap(:EXIT) { Process.kill(:TERM, $$) }; at_exit { puts "first" }; at_exit { puts "second" } }
 p run { trap(:EXIT) { Process.kill(:USR1, $$) }; trap(:USR1) { puts "usr1" }; at_exit { puts "at_exit" } }
+# zr-test: needs pipes processes

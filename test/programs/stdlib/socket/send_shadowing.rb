@@ -84,3 +84,4 @@ p untyped.public_send(:beep)
 p plain.__send__(:greet, "ada")
 p mystery.__send__(:greet, "grace")
 p r.__send__(:beep)
+# zr-test: needs sockets

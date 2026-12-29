@@ -122,7 +122,7 @@ module Zr
       # as it runs it. A module that walks evals carries the walker, and its
       # compile alone took 250 s at the background priority of a big
       # module's (`Wasmtime.compiled?`), so a program that holds more than
-      # the run's memory then gives a `run_mb` in its `.limits`.
+      # the run's memory then gives a `run_mb` in its `limits`.
       def precompile(out)
         return nil unless wasm?
 

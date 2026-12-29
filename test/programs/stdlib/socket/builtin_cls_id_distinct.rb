@@ -15,3 +15,4 @@ GC.start
 p held[0].class
 p held[0].next
 p held[0].next
+# zr-test: needs sockets

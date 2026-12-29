@@ -24,3 +24,4 @@ puts "a File dup reads:   #{g.read}"
 f.close
 g.close
 File.unlink("payload.txt")
+# zr-test: needs pipes

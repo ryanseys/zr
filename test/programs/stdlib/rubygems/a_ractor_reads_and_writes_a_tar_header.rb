@@ -15,3 +15,4 @@ p decoded.name, decoded.size, decoded.mode, decoded.prefix, decoded == header
 
 encoded = Ractor.new(bytes) { |str| Gem::Package::TarHeader.from(StringIO.new(str)).to_s }.value
 p encoded == bytes, encoded.bytesize
+# zr-test: needs fibers

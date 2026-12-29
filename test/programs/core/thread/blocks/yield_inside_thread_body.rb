@@ -31,3 +31,4 @@ def plain
   yield 3
 end
 p(plain { |x| x * 4 })
+# zr-test: needs fibers

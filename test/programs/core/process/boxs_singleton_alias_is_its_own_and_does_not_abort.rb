@@ -9,3 +9,4 @@ b = Ruby::Box.new
 b.eval("class Array; class << self; alias_method :zz2, :new; end; end")
 p Array.respond_to?(:zz2)
 p b.eval("Array.zz2(1, 5)")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

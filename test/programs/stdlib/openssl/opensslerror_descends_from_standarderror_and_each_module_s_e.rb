@@ -16,3 +16,4 @@ rescue OpenSSL::OpenSSLError => e
   puts "caught as OpenSSLError"
 end
 
+# zr-test: needs libssl

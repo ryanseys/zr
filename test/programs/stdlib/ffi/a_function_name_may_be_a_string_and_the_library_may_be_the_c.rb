@@ -10,3 +10,4 @@ module L
   attach_function "abs", [:int], :int
 end
 puts L.abs(-9)
+# zr-test: needs dlopen

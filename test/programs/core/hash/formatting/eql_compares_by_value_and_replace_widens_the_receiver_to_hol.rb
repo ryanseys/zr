@@ -31,3 +31,4 @@ h2 = { a: 1 }
 r2 = h2.replace({ "x" => 2 })
 p r2
 p h2
+# zr-test: needs fibers

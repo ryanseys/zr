@@ -9,3 +9,4 @@ p IO.popen("true").tap(&:close).inspect
 p IO.allocate.inspect.sub(/0x\h+/, "X")
 p((IO.allocate.close rescue $!))
 File.delete(path)
+# zr-test: needs processes

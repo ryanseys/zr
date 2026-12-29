@@ -11,3 +11,4 @@ b.eval("class Array; def self.who = 'b'; end")
 p a.eval("Array.who")
 p b.eval("Array.who")
 p(begin; Array.who; rescue NoMethodError; :nome; end)
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

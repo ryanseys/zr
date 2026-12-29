@@ -39,3 +39,4 @@ p h[:tag]
 p h[:count]
 p Lib::Holder.size
 puts "still running"
+# zr-test: needs dlopen

@@ -5,3 +5,4 @@
  -> { File.realdirpath("/etc/hosts/x") }].each { |call| p((call.call rescue $!)) }
 p File.realdirpath("/tmp/zz_none"), File.realdirpath("zz_none", "/tmp"), File.realdirpath("/")
 p File.birthtime(__FILE__) == File.ctime(__FILE__), File.stat(__FILE__).birthtime.class
+# zr-test: needs pipes

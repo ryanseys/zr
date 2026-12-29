@@ -42,3 +42,4 @@ p v.upcase
 box = { "k" => "pre-body-post" }
 p box["k"].delete_prefix("pre-")
 p box["k"].delete_suffix("-post")
+# zr-test: needs fibers

@@ -33,3 +33,4 @@ end
 
 grab({name: "Sym Hash"})
 grab(b.contents)
+# zr-test: exit 1

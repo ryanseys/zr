@@ -13,3 +13,4 @@ puts "Status.wait exit: #{st.exitstatus}"
 puts "Status coredump?: #{st.coredump?}"
 puts "Status stopsig: #{st.stopsig.inspect}"
 
+# zr-test: needs processes

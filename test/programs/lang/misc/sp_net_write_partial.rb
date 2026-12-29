@@ -65,3 +65,4 @@ Net.sp_net_close(afd)
 Net.sp_net_close(cfd)
 Net.sp_net_close(lfd)
 File.unlink(path)
+# zr-test: exit 1

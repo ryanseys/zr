@@ -43,3 +43,4 @@ module Demo
   end
 end
 p Demo::Late.fabs(-3.25)
+# zr-test: needs dlopen

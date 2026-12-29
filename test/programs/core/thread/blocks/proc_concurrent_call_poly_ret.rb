@@ -37,3 +37,4 @@ end
 total = 0
 threads.each { |th| total += th.value }
 puts total.zero? ? "poly ret ok" : "poly ret corrupted: #{total}"
+# zr-test: needs fibers

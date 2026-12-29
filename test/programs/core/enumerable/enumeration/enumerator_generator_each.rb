@@ -49,3 +49,4 @@ got = []
 p got
 
 "hi".each_char.each { |ch| p ch }
+# zr-test: needs fibers

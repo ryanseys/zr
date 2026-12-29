@@ -6,3 +6,4 @@ g = Enumerator.produce(0) { |n| n + 2 }
 p(g.next)
 p(g.next)
 p([Enumerator.produce(2) { |n| n * n }.take(3)])
+# zr-test: needs fibers

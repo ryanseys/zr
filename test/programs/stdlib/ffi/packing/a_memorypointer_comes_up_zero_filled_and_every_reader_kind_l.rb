@@ -14,3 +14,4 @@ puts buf.get_int32(0)
 # accidentally see the other's bytes.
 other = FFI::MemoryPointer.new(16)
 puts other.get_uint32(0)
+# zr-test: needs ffi

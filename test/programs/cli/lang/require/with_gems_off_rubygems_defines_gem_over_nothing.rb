@@ -14,3 +14,4 @@ RUBY
 out = IO.popen([RbConfig.ruby, "-w", "--disable-gems", "-e", script], err: [:child, :out], &:read)
 puts out
 p $?.exitstatus
+# zr-test: needs processes

@@ -30,3 +30,4 @@ try("join") { [1, 2].join }
 try("undef") { Object.class_eval { undef_method :object_id }; :gone }
 $VERBOSE = nil
 try("not verbose") { $not_there_either }
+# zr-test: needs macos linux

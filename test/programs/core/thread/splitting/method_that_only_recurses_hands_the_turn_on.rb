@@ -12,3 +12,4 @@ worker = Thread.new { 5.times { steps << :step; sleep 0.01 }; $worked = true }
 worker.join
 burner.join
 p steps
+# zr-test: needs fibers

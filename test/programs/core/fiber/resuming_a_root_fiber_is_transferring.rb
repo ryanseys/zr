@@ -13,3 +13,4 @@ p Thread.new { Fiber.new { try { root.resume } }.resume }.value
 p Thread.new { try { Fiber.current.resume } }.value
 f = Fiber.new { Fiber.yield 1; 2 }
 p f.resume, f.resume
+# zr-test: needs fibers

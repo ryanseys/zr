@@ -36,3 +36,4 @@ CLASSES.each do |klass|
   end
   puts "#{klass}: #{warned.join(' ')}"
 end
+# zr-test: needs macos linux

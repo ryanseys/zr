@@ -17,3 +17,4 @@ end
 
 show("b = Ruby::Box.new; b.class.to_s")
 show("Ruby::Box.new.class.to_s")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

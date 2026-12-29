@@ -24,3 +24,4 @@ p addresses.uniq.size < 5_000
 end
 GC.start
 p FFI::Function.new(:int, [:int]) { |x| x * 2 }.call(4)
+# zr-test: needs dlopen

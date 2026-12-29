@@ -29,3 +29,4 @@ end
   GC.start
   p junk.length
 end
+# zr-test: needs fibers

@@ -28,3 +28,4 @@ t { system("true", gid: "no such group zr") }
 t { system("true", uid: :sym) }
 t { system("true", gid: 1.5) }
 t { Process::UID.switch { system("true", uid: Process.uid) } }
+# zr-test: needs nonroot processes

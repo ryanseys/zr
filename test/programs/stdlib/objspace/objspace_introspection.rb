@@ -41,3 +41,4 @@ p [ObjectSpace.count_nodes, ObjectSpace.count_tdata_objects].map(&:class)
 p ObjectSpace.allocation_sourcefile("x")
 p ObjectSpace.allocation_sourceline("x")
 p ObjectSpace.allocation_class_path("x")
+# zr-test: exit 1

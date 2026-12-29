@@ -13,3 +13,4 @@ s = File.read(path)
 p s.length
 p s.bytes
 File.delete(path)
+# zr-test: needs pipes

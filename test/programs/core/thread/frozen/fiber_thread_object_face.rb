@@ -42,3 +42,4 @@ p j.resume(5, 6)
 p j.resume
 p Fiber.new { |x| x * 2 }.resume(21)
 p Fiber.new { 99 }.resume
+# zr-test: needs fibers

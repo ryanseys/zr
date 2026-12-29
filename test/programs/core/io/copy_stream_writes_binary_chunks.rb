@@ -26,3 +26,4 @@ w.close
 got = []
 IO.copy_stream(r, dst.new { got << it })
 p got, got.map(&:encoding)
+# zr-test: needs pipes

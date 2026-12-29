@@ -33,3 +33,4 @@ p :parent_done
 frozen = Thread::ConditionVariable.new.freeze
 frozen.signal
 p frozen.frozen?
+# zr-test: needs fibers

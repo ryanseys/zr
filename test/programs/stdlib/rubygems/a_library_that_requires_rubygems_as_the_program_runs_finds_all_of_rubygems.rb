@@ -9,3 +9,4 @@ p %w[rubygems bundled_gems].map { |name| $LOADED_FEATURES.any? { it.end_with?("/
 p Object.autoload?(:Gem)
 p Gem::Specification, Gem::MissingSpecError.ancestors.include?(Gem::LoadError)
 p require("rubygems"), Gem::Version.new("1.2") < Gem::Version.new("1.10")
+# zr-test: limits run_mb=5120

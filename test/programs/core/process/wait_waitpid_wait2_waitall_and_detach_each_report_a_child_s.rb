@@ -40,3 +40,4 @@ begin
 rescue Errno::ECHILD
   puts "echild: raised"
 end
+# zr-test: needs processes

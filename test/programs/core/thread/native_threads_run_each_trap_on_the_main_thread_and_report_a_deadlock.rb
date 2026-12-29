@@ -39,3 +39,4 @@ rescue Exception => e
   puts e.class, e.message.lines.first
   puts e.message.scan(/native:0x\h+/).size
 end
+# zr-test: needs fibers

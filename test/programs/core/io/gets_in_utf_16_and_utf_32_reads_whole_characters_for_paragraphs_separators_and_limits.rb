@@ -85,3 +85,4 @@ Dir.mktmpdir do |dir|
   File.open(path, "rb", encoding: "UTF-16LE:UTF-8") { |f| p [:conv, f.gets(""), f.gets("")] }
   File.open(path, "r", encoding: "UTF-16LE:UTF-8") { |f| p [:convt, f.gets(""), f.gets("")] }
 end
+# zr-test: needs pipes

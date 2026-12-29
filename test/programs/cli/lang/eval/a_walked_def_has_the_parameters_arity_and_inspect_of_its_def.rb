@@ -12,3 +12,5 @@ RUBY
   p [name, m.parameters, m.arity, m.inspect[/\([^)]*\)/]]
 end
 p ev(1), kw(2), two(1, k: 3)
+# zr-test: env ZR_EVAL=walk
+# zr-test: limits build_mb=6144 run_mb=3072

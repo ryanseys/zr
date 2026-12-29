@@ -10,3 +10,4 @@ p $?
 
 IO.popen(["/bin/echo", "again"], &:read)
 p $?.exitstatus
+# zr-test: needs processes

@@ -137,3 +137,4 @@ script("suffix in UTF-16", []) do
   end
 end
 p [File.read(wide_name), File.read("#{wide_name}-bak"), File.exist?("#{wide_name}-")]
+# zr-test: needs processes

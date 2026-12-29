@@ -30,3 +30,4 @@ p t.value
 n = seen.size
 x = 1 + 1
 p seen.size == n, record
+# zr-test: needs fibers

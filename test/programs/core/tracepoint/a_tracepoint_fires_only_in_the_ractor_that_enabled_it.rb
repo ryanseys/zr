@@ -52,3 +52,4 @@ Ractor.new { work }.value
 work
 set_trace_func(nil)
 p events.count(:work)
+# zr-test: needs fibers

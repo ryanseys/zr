@@ -39,3 +39,4 @@ begin
 rescue LoadError => e
   puts "raised #{e.class} at ffi_lib"
 end
+# zr-test: needs macos

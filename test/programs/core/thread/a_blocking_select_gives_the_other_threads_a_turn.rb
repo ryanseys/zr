@@ -51,3 +51,4 @@ p seen >= 49
 # A thread alone selects as before.
 p IO.select(nil, [w], nil, 0)&.map(&:size)
 p IO.select([r], nil, nil, 0)
+# zr-test: needs pipes

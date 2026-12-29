@@ -39,3 +39,4 @@ through("utf-8:euc-jp", "\xE3\x81a".b) do |r|
   p [e.class, e.error_bytes]
   p r.getc
 end
+# zr-test: needs pipes

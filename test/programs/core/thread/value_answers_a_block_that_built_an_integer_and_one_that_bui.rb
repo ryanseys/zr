@@ -3,3 +3,4 @@ puts t.value
 
 s = Thread.new { "hi" + "!" }
 puts s.value
+# zr-test: needs fibers

@@ -38,3 +38,4 @@ c.load_path.unshift(root)
 p c.require("widget")
 p c.eval("BoxedWidget.new.hi")
 p c.eval("BoxedWidget") == b.eval("BoxedWidget")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

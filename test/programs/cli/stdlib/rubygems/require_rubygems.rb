@@ -57,3 +57,4 @@ p spec.runtime_dependencies.map(&:name)
 p Gem::Platform.new("arm64-darwin").to_a
 p Gem::Platform.new("x86_64-linux").to_a
 p Gem::Platform.new("ruby").to_s
+# zr-test: limits build_mb=4096 run_mb=3072

@@ -5,3 +5,4 @@ begin
 rescue FiberError => e
   puts e.send(:message)
 end
+# zr-test: needs fibers

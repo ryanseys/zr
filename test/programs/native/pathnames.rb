@@ -34,3 +34,4 @@ begin
 rescue ArgumentError => e
   p [e.class, e.message]
 end
+# zr-test: needs macos linux

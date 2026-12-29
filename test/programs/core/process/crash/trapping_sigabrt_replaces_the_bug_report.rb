@@ -25,3 +25,4 @@ w.close
 p r.read
 Process.wait(pid)
 p $?.termsig == Signal.list["ABRT"]
+# zr-test: needs processes

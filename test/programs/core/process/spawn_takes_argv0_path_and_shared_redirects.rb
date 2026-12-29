@@ -35,3 +35,4 @@ Dir.mktmpdir do |dir|
   file.close
   p File.read(File.join(dir, "wrapped.txt"))
 end
+# zr-test: needs argv0 processes

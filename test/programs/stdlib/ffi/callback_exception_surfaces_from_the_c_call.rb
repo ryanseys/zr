@@ -42,3 +42,4 @@ rescue => e
 end
 p OC.send_long_ret(obj, sel("hash")).class
 puts "done"
+# zr-test: needs macos

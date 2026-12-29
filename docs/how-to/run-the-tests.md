@@ -324,7 +324,7 @@ their own files: `foo.rb.wasi.expected`, or on Linux the libc's,
 test there compares with that file, and elsewhere with
 `foo.rb.expected`. On Linux, `zr-dev expect` writes the files of the
 libc of its ruby when the output is not macOS's. A test that a platform
-cannot run gives the platforms that can run it in `foo.rb.needs`
+cannot run gives the platforms that can run it in `# zr-test: needs`
 (`macos`, `linux`, `linux-gnu`, `linux-musl`, `wasi`). See
 [Program tests](../reference/program-tests.md).
 

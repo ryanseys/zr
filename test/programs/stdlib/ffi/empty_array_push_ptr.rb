@@ -26,3 +26,4 @@ puts (got2 == p2) ? "p2=match" : "p2=MISMATCH"
 
 LibC.free(p1)
 LibC.free(p2)
+# zr-test: needs dlopen

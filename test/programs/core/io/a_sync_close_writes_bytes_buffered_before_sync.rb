@@ -23,3 +23,4 @@ $stdout.flush
 $stdout.sync = false
 print "written at exit"
 $stdout.sync = true
+# zr-test: needs pipes

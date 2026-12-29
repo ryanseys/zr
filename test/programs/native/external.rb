@@ -82,3 +82,4 @@ rescue StopIteration => x
 end
 p e.rewind.next
 p [4, 5].lazy.take(1).eager.next
+# zr-test: needs macos linux

@@ -30,3 +30,4 @@ Dir.chdir(Dir.mktmpdir) do
   end
   p File.read("out")
 end
+# zr-test: needs processes

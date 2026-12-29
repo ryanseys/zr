@@ -54,3 +54,4 @@ p s.ttyname.frozen?
 m.close
 s.close
 
+# zr-test: needs pty

@@ -19,3 +19,4 @@ t { Process.wait Process.spawn("echo", "c", STDERR => STDOUT, STDOUT => ["out", 
 File.write("tmp_script.cmd", ": ;\n", perm: 0o755)
 t { pid = Process.spawn({ "PATH" => Dir.pwd }, "tmp_script.cmd"); Process.waitpid2(pid)[1].success? }
 t { system(["true", "true"]) }
+# zr-test: needs processes

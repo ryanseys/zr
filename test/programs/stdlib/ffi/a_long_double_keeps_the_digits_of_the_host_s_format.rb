@@ -38,3 +38,4 @@ p row[:value], row[:pair].to_a, row.pointer.get(:long_double, size)
 
 double = FFI::Function.new(:long_double, [:int, :long_double]) { |i, x| x * i }
 p double.call(3, 0.5)
+# zr-test: needs dlopen

@@ -50,3 +50,4 @@ show("capacity type") { socket.send(:string_new_capacity, "5") }
 show("nonblock connect") { socket.connect_nonblock(exception: false) }
 show("nonblock connect raises") { socket.connect_nonblock }
 right.close
+# zr-test: needs libssl

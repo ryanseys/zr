@@ -64,3 +64,4 @@ w = Enumerator.new { |y| y.yield(1) }
 w.next
 w.feed(:z)
 begin; w.next; rescue StopIteration => ex; p ex.result; end   # :z (fed)
+# zr-test: needs fibers

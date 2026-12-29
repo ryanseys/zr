@@ -7,3 +7,4 @@
 
 
 require_relative "boxes_reexecute/main"
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

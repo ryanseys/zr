@@ -7,3 +7,4 @@ rescue RuntimeError => e
   puts "caught: #{e.send(:message)}"
 end
 puts x.alive?
+# zr-test: needs fibers

@@ -106,3 +106,4 @@ try("time copy") { t = Time.at(1, 500, :millisecond).utc; c = echo.(t); [c == t,
 try("arg uncopyable") { Ractor.new(proc {}) { 1 } }
 try("arg in array") { Ractor.new([1, Thread.current]) { 1 } }
 try("moved file works") { f = File.open(__FILE__); x = Ractor.new { Ractor.receive.gets }; x.send(f, move: true); x.value.start_with?("#") }
+# zr-test: needs fibers

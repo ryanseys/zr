@@ -7,3 +7,4 @@ fib = Fiber.new do
   end
 end
 p 8.times.map { fib.resume }
+# zr-test: needs fibers

@@ -61,3 +61,4 @@ end
 p w.close_write
 p w.closed?
 r.close
+# zr-test: needs sockets

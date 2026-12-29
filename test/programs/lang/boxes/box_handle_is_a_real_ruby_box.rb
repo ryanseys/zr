@@ -12,3 +12,4 @@ b = Ruby::Box.new
 p b.class.to_s
 p b.is_a?(Ruby::Box)
 p b.main?
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

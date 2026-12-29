@@ -34,3 +34,4 @@ begin
 rescue SignalException => e
   p [e.class, e.message, e.backtrace_locations.first.label]
 end
+# zr-test: needs fibers
