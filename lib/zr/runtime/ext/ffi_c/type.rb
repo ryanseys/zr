@@ -119,10 +119,10 @@ module FFI
       when Symbol
         found = TypeDefs.fetch(type, nil)
         return found.ffi_type.size if found.is_a?(Type)
-        return int_value(found.size) if found.respond_to?(:size)
+        return int_value(found.__send__(:size)) if found.respond_to?(:size)
 
-        int_value(FFI.type_size(type))
-      else int_value(type.size)
+        int_value(FFI.__send__(:type_size, type))
+      else int_value(type.__send__(:size))
       end
     end
   end

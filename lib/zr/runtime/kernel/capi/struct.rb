@@ -39,17 +39,28 @@ module Zr::Kern
     end
   end
 
-  # rb_struct_new: `klass.new(*values)`, with one Value for each member.
+  # rb_struct_new: a new object of the Struct class `klass`, with one Value
+  # for each member. It calls `initialize`, and not a `new` of the class.
   #: (value) -> value
   def rb_struct_new(klass)
     Machine.gates_enter
     zr_c_entered()
     list = Machine.va_list(VA_LIST_KIND)
-    members = zr_c_result(zr_core_send(klass, Machine.id(:members), 0, Machine.ptr(0)))
-    n = RArray[members].len
+    n = RArray[zr_capi_members_of(klass)].len
     room = Machine.slot(CAPI_ARGS * 8)
     values = zr_capi_va_values(list, n, room)
-    zr_c_result(zr_core_send(klass, Machine.id(:new), n, zr_capi_args_at(values, room)))
+    zr_capi_new_instance(klass, n, zr_capi_args_at(values, room), Machine.i32(0))
+  end
+
+  # The names that `Struct.new` or `Data.define` gave the members of
+  # `klass`. Any other class is a TypeError.
+  #: (value) -> value
+  def zr_capi_members_of(klass)
+    members = zr_struct_members(klass)
+    if members == QNIL
+      zr_c_result(zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("uninitialized struct"), 20))
+    end
+    members
   end
 
   # rb_struct_aref and rb_struct_aset: `s[i]` and `s[i] = v`.
@@ -84,7 +95,7 @@ module Zr::Kern
   def rb_struct_s_members(klass)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_core_send(klass, Machine.id(:members), 0, Machine.ptr(0)))
+    zr_capi_members_of(klass)
   end
 
   # rb_struct_alloc_noinit: a Struct of `klass` with no member set.

@@ -251,7 +251,7 @@ module Zr
         # for nil first, so it has no fast path here.
         #: (Hir::Send node, Hir::node recv_node) -> bool
         def direct_operands?(node, recv_node)
-          return false if node.block || node.kwargs || node.write || node.vcall || node.safe || owner_using?(node) || traced?
+          return false if node.block || node.kwargs || node.write || node.vcall || node.safe || owner_using?(node) || traced? || funcall?(node)
 
           if node.args.size == 1 && OPS.key?(node.name)
             arg = node.args.first
@@ -400,21 +400,22 @@ module Zr
 
         # In the runtime's own Ruby, `recv.send(:name, ...)` is rb_funcall
         # in CRuby's C: a direct call of `name`, private permitted, and
-        # never a class's own `send` (BasicSocket has one). The call uses
-        # its own cell, with no send frame. The program's own method answers
-        # it, whatever the name (`send_mode`).
+        # never a class's own `send` (BasicSocket has one). `public_send` is
+        # rb_funcallv_public, the same without a private method. The call
+        # uses its own cell, with no send frame. The program's own method
+        # answers it, whatever the name (`send_mode`).
         # This gives the name that the kernel send calls, or nil.
         #: (Hir::Send node) -> Symbol?
         def kernel_send(node)
-          return unless @l.internal? && %i[send __send__].include?(node.name)
+          return unless @l.internal? && %i[send __send__ public_send].include?(node.name)
 
           first = node.args.first
           name = first.value if first.is_a?(Hir::Literal)
           name if name.is_a?(Symbol) && !%i[send __send__ public_send].include?(name)
         end
 
-        # The call of `name` that a kernel send gives, marked so it can
-        # call a private method with any receiver (`send_mode`).
+        # The call of `name` that a kernel send gives, marked with whether
+        # it can call a private method, with any receiver (`send_mode`).
         #: (Hir::Send node, Symbol name) -> Hir::Send
         def funcall(node, name)
           named = node.dup.tap do |n|
@@ -425,9 +426,15 @@ module Zr
             funcalls = {} #: Hash[Hir::Send, bool]
             @funcalls = funcalls.compare_by_identity
           end
-          funcalls[named] = true
+          funcalls[named] = node.name != :public_send
           named
         end
+
+        # Whether `node` came from `funcall`. Such a call of an operator has
+        # no fast path: those of the core ignore a program's own operator
+        # (`native_operators?`), and rb_funcall calls it.
+        #: (Hir::Send node) -> bool
+        def funcall?(node) = @funcalls&.key?(node) || false
 
         # `recv&.name(args)`: nil if the receiver is nil, with the arguments
         # not evaluated; else the send.
@@ -550,6 +557,8 @@ module Zr
             iterate(node, recv, argv, argc)
           elsif node.block
             call_with_block(node, recv, argv, argc)
+          elsif funcall?(node)
+            dispatch(node, recv, argv, argc)
           # An operator takes one operand only when no splat spreads its arguments.
           elsif node.args.size == 1 && fixed_args?(node) && OPS.key?(node.name) && !node.vcall && !owner_using?(node) && !traced?
             operator(node, recv, argv)
@@ -695,13 +704,14 @@ module Zr
         def send_mode(node)
           return SEND_CORE | SEND_INTERNAL if built_send?(node)
 
+          private_too = @funcalls&.[](node)
           mode = if node.vcall then 1
-                 elsif explicit?(node) && !@funcalls&.key?(node) then 2
+                 elsif private_too.nil? ? explicit?(node) : !private_too then 2
                  else 0
                  end
           # A literal `send` in the core is rb_funcall: the program's own
           # method answers it, as any send from CRuby's C does.
-          mode |= SEND_CORE if (core_send?(node.name) || type_test?(node)) && !@funcalls&.key?(node)
+          mode |= SEND_CORE if (core_send?(node.name) || type_test?(node)) && private_too.nil?
           mode |= SEND_INTERNAL if c_stand_in?
           mode |= SEND_REOPENED if @l.support?
           node.using ? mode | SEND_USING : mode

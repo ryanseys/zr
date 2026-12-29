@@ -96,13 +96,12 @@ stream = Class.new do
 
   def to_io
     next_argv
-    return @current if generic?
-
-    @current
+    generic? ? @current.public_send(:to_io) : @current
   end
 
   def to_write_io
     raise IOError, +"not opened for writing" unless @current
+    return @current.public_send(:to_write_io) if generic?
 
     @write_io || @current
   end
@@ -111,18 +110,17 @@ stream = Class.new do
 
   alias inspect to_s
 
-  def fileno
-    raise ArgumentError, +"no stream" unless next_argv
-    return @current.fileno if generic?
+  def fileno = descriptor(:fileno)
 
-    @current.fileno
-  end
+  def to_i = descriptor(:to_i)
 
-  alias to_i fileno
-
+  # argf_closed: no file has been opened yet where the first one is
+  # missing.
   def closed?
     next_argv
-    @current.closed?
+    return true if @current.nil?
+
+    generic? ? @current.public_send(:closed?) : @current.closed?
   end
 
   # argf_close_m: the current file closes, the next read takes the next
@@ -147,22 +145,28 @@ stream = Class.new do
   def binmode
     @binmode = true
     next_argv
-    @current.binmode unless generic?
+    return @current.public_send(:binmode) if generic?
+
+    @current.binmode
     self
   end
 
   def binmode? = @binmode
 
-  def external_encoding = @current ? @current.external_encoding : Encoding.default_external
+  def external_encoding = @current ? encoded.external_encoding : Encoding.default_external
 
-  def internal_encoding = @current ? @current.internal_encoding : Encoding.default_external
+  def internal_encoding = @current ? encoded.internal_encoding : Encoding.default_external
 
   # argf_set_encoding: the encodings hold for each file the walk opens.
   def set_encoding(*args, **options)
     raise ArgumentError, +"no stream to set encoding" unless next_argv
 
-    @current.set_encoding(*args, **options)
-    @encodings = [@current.external_encoding, @current.internal_encoding]
+    if generic?
+      @current.__send__(:set_encoding, *args, **options)
+    else
+      @current.set_encoding(*args, **options)
+      @encodings = [@current.external_encoding, @current.internal_encoding]
+    end
     self
   end
 
@@ -171,7 +175,7 @@ stream = Class.new do
     while true
       return nil unless next_argv
 
-      line = @current.gets(*args, **options)
+      line = generic? ? @current.public_send(:gets, *args, **options) : @current.gets(*args, **options)
       if line.nil? && @next != -1 && !generic?
         close_current
         @next = 1
@@ -185,20 +189,37 @@ stream = Class.new do
     end
   end
 
-  def readline(*args, **options) = gets(*args, **options) || raise(EOFError, +"end of file reached")
+  def readline(*args, **options)
+    raise EOFError, +"end of file reached" unless next_argv
+    return @current.public_send(:readline, *args, **options) if generic?
+
+    gets(*args, **options) || raise(EOFError, +"end of file reached")
+  end
 
   def getc = each_read(:getc)
 
   def getbyte = each_read(:getbyte)
 
-  def readchar = getc || raise(EOFError, +"end of file reached")
+  # argf_readchar: the end of standard input is nil, and only the end of
+  # the last file raises.
+  def readchar
+    char = each_read(:getc)
+    raise EOFError, +"end of file reached" if char.nil? && @next != -1
 
-  def readbyte = getbyte || raise(EOFError, +"end of file reached")
+    char
+  end
+
+  def readbyte
+    return nil unless next_argv
+    return @current.public_send(:readbyte) if generic?
+
+    getbyte || raise(EOFError, +"end of file reached")
+  end
 
   # argf_read: a length reads on into the next files until it is met;
   # none reads every file.
-  def read(length = nil, buffer = nil)
-    length = Integer.send(:int_operand, length) unless length.nil?
+  def read(length = (none = true; nil), buffer = (bare = true; nil))
+    length = Primitive.zr_index_operand_m(length) unless length.nil?
     unless buffer.nil?
       buffer = Primitive.zr_str_operand(buffer)
       buffer.clear
@@ -208,7 +229,12 @@ stream = Class.new do
       return text unless next_argv
 
       want = length && (length - (text ? text.bytesize : 0))
-      piece = want ? @current.read(want) : @current.read
+      piece = if !generic? then @current.read(want)
+              elsif none then @current.public_send(:read)
+              elsif bare then @current.public_send(:read, want)
+              else @current.public_send(:read, want, nil)
+              end
+      piece = Primitive.zr_str_operand(piece) unless piece.nil?
       if text.nil?
         text = piece
       elsif piece
@@ -236,20 +262,20 @@ stream = Class.new do
     return to_enum(:each_line, *args, **options) unless block_given?
 
     while next_argv
-      counted = @current.lineno
       current = @current
+      counted = current.lineno unless generic?
       broke = false
-      @current.each_line(*args, **options) do |line|
+      current.__send__(:each_line, *args, **options) do |*line|
         # The program's ARGF counts the lines its file counts; another
         # counts every piece, and leaves `$.` alone.
         if !equal?(ARGF)
           @lineno += 1
-        elsif @current.lineno != counted
-          counted = @current.lineno
+        elsif counted && current.lineno != counted
+          counted = current.lineno
           @lineno += 1
           $. = @lineno
         end
-        yield line
+        yield(*line)
         # argf_block_call_i: a block that closed or skipped the file, or
         # moved ARGF to another, ends this file's walk.
         if @init == -1 || !current.equal?(@current)
@@ -275,8 +301,12 @@ stream = Class.new do
     lineno = @lineno
     lines = []
     while next_argv
-      lines.concat(@current.readlines(*args, **options))
-      close_current unless generic?
+      if generic?
+        lines.concat(@current.public_send(:readlines, *args, **options))
+      else
+        lines.concat(@current.readlines(*args, **options))
+        close_current
+      end
       @next = 1
       @lineno = lineno + lines.size
       $. = @lineno if equal?(ARGF)
@@ -287,41 +317,30 @@ stream = Class.new do
 
   alias to_a readlines
 
-  # argf_eof: at the end of the current file, before the walk moves on.
-  def eof?
-    next_argv
-    return false unless @current
-    return true if @init.zero?
+  def eof? = at_end(:eof?)
 
-    next_argv
-    @current.eof?
-  end
+  def eof = at_end(:eof)
 
-  alias eof eof?
+  def pos = place(:pos)
 
-  def pos
-    raise ArgumentError, +"no stream to tell" unless next_argv
-
-    @current.pos
-  end
-
-  alias tell pos
+  def tell = place(:tell)
 
   def pos=(offset)
     raise ArgumentError, +"no stream to set position" unless next_argv
 
-    @current.pos = offset
+    generic? ? @current.public_send(:pos=, offset) : @current.pos = offset
   end
 
-  def seek(offset, whence = IO::SEEK_SET)
+  def seek(*args)
     raise ArgumentError, +"no stream to seek" unless next_argv
 
-    @current.seek(offset, whence)
+    generic? ? @current.public_send(:seek, *args) : @current.seek(*args)
   end
 
   # argf_rewind: the lines of the current file no longer count.
   def rewind
     raise ArgumentError, +"no stream to rewind" unless next_argv
+    return @current.public_send(:rewind) if generic?
 
     before = @current.lineno
     result = @current.rewind
@@ -330,19 +349,65 @@ stream = Class.new do
     result
   end
 
-  def write(*texts) = to_write_io.write(*texts)
-  def print(*args) = to_write_io.print(*args)
-  def printf(*args) = to_write_io.printf(*args)
-  def putc(c) = to_write_io.putc(c)
-  def puts(*args) = to_write_io.puts(*args)
+  # argf_write: a stream that is no IO writes to itself.
+  def write(*texts) = IO.writev(@current && generic? ? @current : to_write_io, texts)
+
+  # rb_io_print, rb_io_printf, rb_io_putc and rb_io_puts send ARGF's own
+  # `write`.
+  def print(*objects) = IO.print_to(self, objects)
+
+  def printf(*args)
+    write(Kernel.format(*args))
+    nil
+  end
+
+  def putc(char) = IO.put_char(self, char)
+
+  def puts(*objects) = IO.c_puts(self, objects)
 
   private
 
-  # ARGF_GENERIC_INPUT_P: standard input that is not an IO, which ARGF
-  # reads through its own methods.
+  # ARGF_GENERIC_INPUT_P: a stream that is not an IO, as a program's own
+  # $stdin. It answers a call of ARGF's method with its own public method
+  # of that name (ARGF_FORWARD).
   def generic?
     Primitive.attr! :hidden
-    @current.equal?($stdin) && !$stdin.is_a?(IO)
+    !@current.is_a?(IO)
+  end
+
+  # argf_fileno, for `fileno` and `to_i`.
+  def descriptor(name)
+    Primitive.attr! :hidden
+    raise ArgumentError, +"no stream" unless next_argv
+
+    generic? ? @current.public_send(name) : @current.fileno
+  end
+
+  # argf_tell, for `pos` and `tell`.
+  def place(name)
+    Primitive.attr! :hidden
+    raise ArgumentError, +"no stream to tell" unless next_argv
+
+    generic? ? @current.public_send(name) : @current.pos
+  end
+
+  # argf_eof, for `eof?` and `eof`: at the end of the current file, before
+  # the walk moves on.
+  def at_end(name)
+    Primitive.attr! :hidden
+    next_argv
+    return false unless @current
+    return true if @init.zero?
+
+    next_argv
+    generic? ? @current.public_send(name) : @current.eof?
+  end
+
+  # The stream whose encodings are ARGF's: an IO, or what the stream
+  # converts to (rb_io_check_io).
+  def encoded
+    Primitive.attr! :hidden
+    IO.try_convert(@current) || raise(FrozenError.new("can't modify frozen NilClass: nil", receiver: nil))
   end
 
   # argf_next_argv: whether there is a stream to read, opening the next
@@ -439,7 +504,7 @@ stream = Class.new do
     @write_io = nil
     return if @current.nil? || @current.equal?($stdin)
 
-    @current.close unless @current.closed?
+    IO.send(:closing, @current)
     @init = -1
   end
 
@@ -449,7 +514,10 @@ stream = Class.new do
     while true
       return nil unless next_argv
 
-      got = @current.public_send(name)
+      got = if generic? then @current.public_send(name)
+            elsif name == :getc then @current.getc
+            else @current.getbyte
+            end
       if got.nil? && @next != -1 && !generic?
         close_current
         @next = 1
@@ -467,8 +535,8 @@ stream = Class.new do
     while next_argv
       current = @current
       broke = false
-      @current.public_send(name) do |part|
-        yield part
+      @current.__send__(name) do |*part|
+        yield(*part)
         # argf_block_call_i: a block that closed or skipped the file, or
         # moved ARGF to another, ends this file's walk.
         if @init == -1 || !current.equal?(@current)
@@ -489,7 +557,15 @@ stream = Class.new do
       raise EOFError, +"end of file reached"
     end
     got = begin
-      nonblock ? @current.read_nonblock(length, buffer, exception: exception) : @current.readpartial(length, buffer)
+      if !generic?
+        nonblock ? @current.read_nonblock(length, buffer, exception: exception) : @current.readpartial(length, buffer)
+      else
+        # argf_forward_call drops what a stream that is no IO reads, so the
+        # read finds its end.
+        asked = buffer.nil? ? [length] : [length, buffer]
+        nonblock && !exception ? @current.public_send(:read_nonblock, *asked, exception: false) : @current.public_send(nonblock ? :read_nonblock : :readpartial, *asked)
+        nil
+      end
     rescue EOFError
       nil
     end

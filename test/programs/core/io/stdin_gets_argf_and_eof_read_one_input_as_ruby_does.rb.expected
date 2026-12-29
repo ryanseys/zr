@@ -4,3 +4,31 @@
 "of\ninput\n"
 true
 "-"
+"gets!"
+"gets!"
+"readline!"
+[:readlines]
+"gets!"
+"readline!"
+"getc!"
+"getc!"
+"getbyte!"
+"readbyte!"
+"read!"
+"read!"
+[:readlines]
+"eof?!"
+"eof!"
+"pos!"
+"tell!"
+"seek!"
+"rewind!"
+"fileno!"
+"to_i!"
+"to_io!"
+"binmode!"
+"closed?!"
+5
+#<EOFError: end of file reached>
+[1, 2]
+[[:gets], [:gets, "", [:chomp, true]], [:readline], [:gets], [:readline, 3], [:getc], [:getc], [:getbyte], [:readbyte], [:read], [:read, 4], [:eof?], [:eof], [:pos], [:tell], [:seek, 1, :SET], [:rewind], [:fileno], [:to_i], [:to_io], [:binmode], [:closed?], [:pos=, 5], [:readpartial, 6]]

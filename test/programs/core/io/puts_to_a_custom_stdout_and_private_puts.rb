@@ -12,6 +12,8 @@ class Recorder
     @calls << objects
     nil
   end
+
+  def putc(char) = @calls << char
 end
 
 recorder = Recorder.new
@@ -21,6 +23,7 @@ puts "one"
 puts "a", "b"
 puts ["x", ["y"]]
 puts nil
+putc "ab"
 $stdout = STDOUT
 p recorder.calls
 
@@ -41,7 +44,17 @@ puts "one"
 puts "two\n", 3
 puts
 puts []
+putc "ab"
+putc 65
+:shown.display
 $stdout = STDOUT
+$stderr = writer
+begin
+  abort "gone"
+rescue SystemExit => e
+  p e.message
+end
+$stderr = STDERR
 p writer.parts
 
 reader, out = IO.pipe

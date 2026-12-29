@@ -586,11 +586,13 @@ class IO
   # already closed is no error.
   def self.closing(io)
     Primitive.attr! :hidden
-    return if io.__send__(:closed?)
+    return if Primitive.zr_check_call(io, :closed?)
 
-    io.__send__(:close)
-  rescue IOError => e
-    raise unless e.message == "closed stream"
+    begin
+      io.__send__(:close)
+    rescue IOError => e
+      raise unless e.message == "closed stream"
+    end
   end
   private_class_method :closing
 
@@ -2202,7 +2204,7 @@ class IO
     exception = exception_flag(exception)
     check_writable
     set_nonblock(true) unless nonblock_flag?
-    text = buf.is_a?(String) ? buf : buf.to_s
+    text = Primitive.zr_obj_as_string(buf)
     if would_block?(WRITABLE)
       return :wait_writable unless exception
 
@@ -2221,9 +2223,13 @@ class IO
 
   # rb_io_putc: a String's first character, or the byte NUM2CHR makes of
   # anything else.
-  def putc(c)
-    write(c.is_a?(String) ? c[0, 1] : (IO.send(:c_int, c) & 0xff).chr)
-    c
+  def putc(c) = IO.put_char(self, c)
+
+  # rb_io_putc: `char` written to any stream, through its `write`.
+  def self.put_char(out, char)
+    Primitive.attr! :hidden
+    out.write(char.is_a?(String) ? char[0, 1] : (IO.send(:c_int, char) & 0xff).chr)
+    char
   end
 
   # The byte that setup_narg writes after a buffer, which the result must
@@ -3832,9 +3838,9 @@ module Kernel
   # rb_f_gets: a call of ARGF's own gets, which a program may redefine.
   def gets(*args, **options) = ARGF.__send__(:gets, *args, **options)
 
-  def readline(*args, **options) = ARGF.readline(*args, **options)
+  def readline(*args, **options) = ARGF.__send__(:readline, *args, **options)
 
-  def readlines(*args, **options) = ARGF.readlines(*args, **options)
+  def readlines(*args, **options) = ARGF.__send__(:readlines, *args, **options)
 
   # rb_f_open: an object that responds to `to_open` opens itself, and
   # the block's stream closes after the block. Any other object is a

@@ -393,7 +393,7 @@ module FFI
       else
         raise ArgumentError, ":pointer argument is not a valid pointer" unless value.respond_to?(:to_ptr)
 
-        pointer = value.to_ptr
+        pointer = value.__send__(:to_ptr)
         raise ArgumentError, "to_ptr returned an invalid pointer" unless pointer.is_a?(AbstractMemory)
 
         keep << pointer

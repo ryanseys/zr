@@ -708,12 +708,14 @@ module Zr::Kern
   # it is the file that is loading now.
   #: () -> bool
   def zr_hidden_now
-    if zr_loading_hidden()
-      return true
-    end
-    if zr_walking_now()
-      return false
-    end
+    zr_loading_hidden() || (!zr_walking_now() && zr_hidden_caller_p())
+  end
+
+  # The second case of zr_hidden_now alone. A method that walked code
+  # calls has a frame of that code below it, so this is also right for the
+  # methods that eval support calls while a walk runs.
+  #: () -> bool
+  def zr_hidden_caller_p
     rec = zr_asking_frame()
     if rec == 0 || FrameMeta[Frame[rec].meta].hidden == 0
       return false

@@ -128,10 +128,8 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
       raise SystemExit.new(1, +"exit")
     end
 
-    message = Primitive.zr_str_operand(args[0])
-
-    Primitive.zr_warn_line(message)
-    raise SystemExit.new(1, message)
+    IO.c_puts($stderr, [Primitive.zr_str_operand(args[0])])
+    raise SystemExit.new(1, args[0])
   end
 
   # A literal name is resolved when the program is compiled. A computed
@@ -1459,8 +1457,12 @@ class Module
 end
 
 module Kernel
-  # rb_f_putc: $stdout's own putc, which adds no `$\`.
-  def putc(char) = $stdout.putc(char)
+  # rb_f_putc: a call of $stdout's own putc, which a program may define;
+  # when $stdout is the receiver, its write takes the character.
+  def putc(char)
+    out = $stdout
+    out.equal?(self) ? IO.put_char(out, char) : out.__send__(:putc, char)
+  end
 
   PRETTY_PRINTER = []
   private_constant :PRETTY_PRINTER
@@ -1539,7 +1541,7 @@ module Kernel
   end
 
   def display(port = $>)
-    port.write(to_s)
+    port.write(self)
     nil
   end
 

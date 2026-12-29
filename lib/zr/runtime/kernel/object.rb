@@ -1255,7 +1255,7 @@ module Zr::Kern
     e = zr_find_method(klass, mid)
     if e == 0 || (zr_entry_hidden_p(e) && !zr_stand_in_p(mid))
       # Eval support asks for a helper of an extension (Eval.covering).
-      return Machine.value(QTRUE) if all && zr_hidden_now() && zr_search_own_method(klass, mid) != 0
+      return Machine.value(QTRUE) if all && zr_hidden_caller_p() && zr_search_own_method(klass, mid) != 0
       return zr_respond_to_missing(recv, mid, zr_bool(all))
     end
     if MEntry[e].fn == Machine.addr(:zr_f_notimplement)

@@ -207,22 +207,24 @@ module Zr
           def send_mode(node, s)
             return SEND_CORE | SEND_INTERNAL if node.recv.is_a?(Hir::Core) && node.name != :new
 
+            private_too = @funcalls[node]
             mode = if node.vcall then 1
-                   elsif node.recv && !node.recv.is_a?(Hir::SelfRef) && !@funcalls.key?(node) then 2
+                   elsif private_too.nil? ? node.recv && !node.recv.is_a?(Hir::SelfRef) : !private_too then 2
                    else 0
                    end
             # A literal `send` in the core is rb_funcall: the program's own
             # method answers it, as any send from CRuby's C does.
-            mode |= SEND_CORE if core_send?(node.name, s) && !@funcalls.key?(node)
+            mode |= SEND_CORE if core_send?(node.name, s) && private_too.nil?
             mode |= SEND_INTERNAL if c_stand_in?(s)
             mode |= SEND_USING if node.using
             mode
           end
 
           # A send's paths with no send: an operator with one argument
-          # (`operator`), and the core's range check of its own integers.
+          # (`operator`), and the core's range check of its own integers. A
+          # by-name send has none (`Sends#funcall?`).
           def fast_paths(node, s, splat)
-            return [nil, false] if splat || node.block || node.kwargs || node.vcall || node.using == :owner || s.unit.traced
+            return [nil, false] if splat || node.block || node.kwargs || node.vcall || node.using == :owner || s.unit.traced || @funcalls.key?(node)
 
             case node.args.size
             when 1 then [operator(node.name, s, [node.recv, node.args.first]), false]
@@ -296,10 +298,10 @@ module Zr
           end
 
           # In the core, `recv.send(:name, ...)` is rb_funcall in CRuby's C: a
-          # direct call of `name`, private permitted, and never a class's own
-          # `send` (`Sends#kernel_send?`).
+          # direct call of `name`, private permitted but for `public_send`,
+          # and never a class's own `send` (`Sends#kernel_send`).
           def kernel_send?(node, s)
-            return false unless s.internal? && %i[send __send__].include?(node.name)
+            return false unless s.internal? && %i[send __send__ public_send].include?(node.name)
 
             first = node.args.first
             first.is_a?(Hir::Literal) && first.value.is_a?(Symbol) && !%i[send __send__ public_send].include?(first.value)
@@ -320,7 +322,7 @@ module Zr
             @funcall_of[node] ||= node.dup.tap do |n|
               n.name = node.args.first.value
               n.args = node.args.drop(1)
-              @funcalls[n] = true
+              @funcalls[n] = node.name != :public_send
             end
           end
 

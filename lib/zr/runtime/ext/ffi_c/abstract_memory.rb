@@ -205,7 +205,7 @@ module FFI
 
     def type_size = @type_size || 0
 
-    def [](index) = self + (FFI.ulong_value(index) * type_size) % 2**64
+    def [](index) = __send__(:+, (FFI.ulong_value(index) * type_size) % 2**64)
 
     def __copy_from__(src, length)
       Primitive.zr_ffi_copy(ffi_address, FFI.typed(src, AbstractMemory).ffi_address, FFI.int_value(length))
@@ -351,7 +351,7 @@ module FFI
       else
         raise ArgumentError, "value is not a pointer" unless value.respond_to?(:to_ptr)
 
-        typed(value.to_ptr, AbstractMemory).ffi_address
+        typed(value.__send__(:to_ptr), AbstractMemory).ffi_address
       end
     end
 
