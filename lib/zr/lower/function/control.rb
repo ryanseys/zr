@@ -311,7 +311,7 @@ module Zr
         # program keeps the chain, so each `===` gives its events.
         #: (Hir::Case node) -> bool
         def class_case?(node)
-          return false if node.subject.nil? || traced?
+          return false if node.subject.nil? || traced? || one_time?
 
           values = node.clauses.flat_map(&:first)
           values.size >= CLASS_CASE_MIN && values.all? { |v| constant_path?(v) }

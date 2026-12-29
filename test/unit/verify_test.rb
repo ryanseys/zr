@@ -47,6 +47,18 @@ class VerifyTest < Minitest::Test
     assert_match(/iadd takes v\d+ \(i32\) where i64 is wanted/, refused(f))
   end
 
+  def test_an_instruction_stands_in_one_place
+    f = function(%w[i64], "i64") do |f, a|
+      f.store(a, a)
+      f.jump(last = f.label)
+      f.switch(last)
+      f.ret(a)
+    end
+    f.blocks[1].insts.unshift(f.blocks[0].insts[0])
+
+    assert_match(/instruction that stands in another place too/, refused(f))
+  end
+
   def test_a_shift_takes_any_integer_amount
     f = function(%w[i64 i32], "i64") do |f, a, b|
       f.ret(f.binop(:ishl, a, b))

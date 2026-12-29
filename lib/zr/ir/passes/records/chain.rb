@@ -26,9 +26,10 @@ module Zr
           # when one gets its address before.
           #: (Function f, Hash[String, Array[untyped]] steps) -> bool
           def self.linked(f, steps)
-            into = flow(f, :below, ->(a, b) { a == b ? a : :mixed }) do |name|
-              last = steps[name]&.reverse_each&.find { |kind,| kind == :link || kind == :unlink }
-              last && (last[0] == :link ? :linked : :below)
+            into = flow(f, :below, ->(_, _) { :mixed }) do |name|
+              list = steps[name]
+              last = list&.rindex { |kind,| kind == :link || kind == :unlink }
+              last && (list[last][0] == :link ? :linked : :below)
             end
             steps.all? do |name, list|
               state = into.fetch(name)
@@ -53,18 +54,18 @@ module Zr
 
           # The state at the start of each block. The block gives the state
           # that a block of the function leaves, or nil for one that leaves
-          # the state it got. `meet` joins two states.
+          # the state it got. `meet` joins two states that differ.
           #: (Function f, Symbol start, ^(Symbol, Symbol) -> Symbol meet) { (String) -> Symbol? } -> Hash[String, Symbol]
           def self.flow(f, start, meet)
             into = { f.entry_block.name => start }
-            order = f.analysis.rpo
-            left = order.to_h { |b| [b.name, yield(b.name)] } #: Hash[String, Symbol?]
             loop do
               changed = false
-              order.each do |b|
-                state = left[b.name] || into.fetch(b.name)
+              f.analysis.rpo.each do |b|
+                state = yield(b.name) || into.fetch(b.name)
                 b.insts.last.targets&.each do |to, _|
                   was = into[to]
+                  next if was == state
+
                   now = was ? meet.call(was, state) : state
                   next if now == was
 
@@ -72,7 +73,7 @@ module Zr
                   changed = true
                 end
               end
-              return into unless changed
+              return into unless changed && f.analysis.cyclic?
             end
           end
 
@@ -84,11 +85,7 @@ module Zr
           # A path with the record linked can meet one without. No call
           # relies on the link there, because its own link dominates it. So
           # the first path unlinks the record before the join.
-          MEET = lambda do |a, b|
-            next a if a == b
-
-            %i[in out].include?(a) && %i[in out].include?(b) ? :out : :any
-          end
+          MEET = ->(a, b) { %i[in out].include?(a) && %i[in out].include?(b) ? :out : :any }
 
           #: (Function f, Hash[String, Array[untyped]] steps, Placement placement, Integer top) -> void
           def initialize(f, steps, placement, top)
@@ -96,7 +93,7 @@ module Zr
             @steps = steps
             @placement = placement
             @top = top
-            @link = steps.values.flatten(1).find { |kind,| kind == :link }&.[](1)
+            steps.each_value { |list| list.each { |kind, i| @link ||= i if kind == :link } }
           end
 
           # What stands in the place of each link and unlink, what goes at the
@@ -126,7 +123,7 @@ module Zr
                 state = :in
               end
               @steps[b.name]&.each do |step|
-                kind, i, = step
+                kind, i = step
                 case kind
                 when :link then @replaced[i] = @placement.kept.key?(i) ? link(state) : []
                 when :unlink then @replaced[i] = unlink(state, i)

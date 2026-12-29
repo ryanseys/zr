@@ -17,15 +17,26 @@ module Zr
         # block from its own up to the block of the write. A walk from the
         # readers up the dominator tree selects: one store in this block, or
         # the ones already selected below it, whichever runs less.
+        #
+        # A block is its index in `Analysis#rpo` here, and an edge that can get
+        # a block has a number after the ones of all blocks. So a block has a
+        # higher number than each one that dominates it.
         class Placement
           # @rbs @f: Function
           # @rbs @top: Integer
           # @rbs @frequency: Frequency
-          # @rbs @up: Hash[String, String?]
-          # @rbs @position: Hash[String, Integer]
-          # @rbs @cost: Hash[String, Float]
+          # The name, the immediate dominator, and the cost of a store, for
+          # each number.
+          # @rbs @names: Array[String]
+          # @rbs @up: Array[Integer]
+          # @rbs @cost: Array[Float]
           # @rbs @edges: Hash[[String, String], Block]
-          # @rbs @places: Hash[[String, Array[String]], Array[String]]
+          # @rbs @numbers: Hash[Block, Integer]
+          # @rbs @places: Hash[[Integer, Array[Integer]], Array[Integer]]
+          # What `choose` knows of a number: the cost of the stores in it and
+          # below it, or nil, and whether one store there is the best.
+          # @rbs @below: Array[untyped]
+          # @rbs @taken: Array[bool?]
 
           # What one more copy of a store costs, in runs of it for one call of
           # the function. Without it, a function with many slow paths gets a
@@ -45,35 +56,35 @@ module Zr
             @f = f
             @top = top
             @frequency = Frequency.new(f)
-            @up = f.analysis.idom.dup
-            @position = {}
-            @cost = {}
-            f.analysis.rpo.each_with_index do |b, k|
-              @position[b.name] = 2 * k
-              @cost[b.name] = @frequency.of(b.name) + COPY
-            end
+            @names = f.analysis.rpo.map(&:name)
+            @up = f.analysis.dominator_positions.dup
+            @cost = @names.map { |name| @frequency.of(name) + COPY }
             @edges = {}
+            @numbers = {} #: Hash[Block, Integer]
+                       .compare_by_identity
             @places = {}
+            @below = []
+            @taken = []
             @kept = {} #: Hash[Inst, bool]
                     .compare_by_identity
             @starts = {}
             @links = {}
           end
 
-          # The name of a block on the edge from `b`, which has other targets
+          # The number of a block on the edge from `b`, which has other targets
           # too, to the block `to`. `run` puts it in the function if it gets a
           # store.
-          #: (Block b, String to) -> String
+          #: (Block b, String to) -> Integer
           def edge(b, to)
-            side = @edges[[b.name, to]] ||= begin
+            @numbers.fetch(@edges[[b.name, to]] ||= begin
               made = side(b, to)
               runs = @frequency.of(b.name) * (made.cold && !@frequency.cold?(b.name) ? Frequency::COLD : 1.0 / b.insts.last.targets.size)
-              @up[made.name] = b.name
-              @position[made.name] = @position.fetch(b.name) + 1
-              @cost[made.name] = [runs, @frequency.of(to)].min + COPY
+              @numbers[made] = @names.size
+              @names << made.name
+              @up << @f.analysis.positions.fetch(b.name)
+              @cost << ([runs, @frequency.of(to)].min + COPY)
               made
-            end
-            side.name
+            end)
           end
 
           # Selects the places of all writes, and adds the blocks on edges that
@@ -83,8 +94,10 @@ module Zr
             writes.each do |w|
               next if w.sinks.empty?
 
-              places(w.block, w.sinks.uniq).each do |name|
-                if name == w.block && w.inst then @kept[w.inst] = true
+              places(w.block, w.sinks).each do |n|
+                name = @names.fetch(n)
+                store = w.inst if n == w.block
+                if store then @kept[store] = true
                 elsif w.word == @top then @links[name] = w
                 else (@starts[name] ||= []) << w
                 end
@@ -118,34 +131,53 @@ module Zr
 
           private
 
-          # The blocks where a store covers the readers in `sinks`, for a
-          # write in the block `from`.
-          #: (String from, Array[String] sinks) -> Array[String]
+          # The numbers of the blocks where a store covers the readers in
+          # `sinks`, for a write in the block `from`. The walk that finds the
+          # readers comes to `from` first.
+          #: (Integer from, Array[Integer] sinks) -> Array[Integer]
           def places(from, sinks)
-            return [from] if sinks.include?(from)
+            sinks[0] == from ? [from] : @places[[from, sinks]] ||= choose(from, sinks)
+          end
 
-            @places[[from, sinks]] ||= begin
-              reads = sinks.to_h { |name| [name, true] } #: Hash[String, bool]
-              between = {} #: Hash[String, bool]
-              sinks.each do |name|
-                until name == from || between.key?(name)
-                  between[name] = true
-                  name = @up.fetch(name) #: String
-                end
+          #: (Integer from, Array[Integer] sinks) -> Array[Integer]
+          def choose(from, sinks)
+            between = [] #: Array[Integer]
+            sinks.each do |n|
+              until n == from || @below[n]
+                @below[n] = 0.0
+                between << n
+                n = @up.fetch(n)
               end
-              cost = Hash.new(0.0) #: Hash[String, Float]
-              chosen = Hash.new { |h, name| h[name] = [] } #: Hash[String, Array[String]]
-              between.keys.sort_by { |name| -@position.fetch(name) }.each do |name|
-                own = @cost.fetch(name)
-                if reads.key?(name) || cost[name] >= own
-                  cost[name] = own
-                  chosen[name] = [name]
-                end
-                up = @up.fetch(name) #: String
-                cost[up] += cost[name]
-                chosen[up].concat(chosen[name])
+            end
+            # A reader needs the store in its own block or above it.
+            sinks.each { |n| @below[n] = Float::INFINITY }
+            between.sort!
+            @below[from] = 0.0
+            between.reverse_each do |n|
+              own = @cost.fetch(n)
+              below = @below.fetch(n)
+              if below >= own
+                @taken[n] = true
+                below = own
               end
-              cost[from] >= @cost.fetch(from) ? [from] : chosen[from]
+              @below[@up.fetch(n)] += below
+            end
+            found = @below.fetch(from) >= @cost.fetch(from) ? [from] : highest(from, between)
+            between.each { |n| @below[n] = @taken[n] = nil }
+            @below[from] = nil
+            found
+          end
+
+          # The numbers of `between` that are taken and have no other one above
+          # them, which covers them.
+          #: (Integer from, Array[Integer] between) -> Array[Integer]
+          def highest(from, between)
+            between.select do |n|
+              up = @up.fetch(n)
+              next @taken[n] unless up != from && @taken[up]
+
+              @taken[n] = true
+              false
             end
           end
         end

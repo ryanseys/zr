@@ -18,6 +18,31 @@ class ResidentTest < Minitest::Test
     assert_in_delta bytes / (1 << 20), Resident.of(Process.pid), 4
   end
 
+  # A child has its parent's pages in its resident size from the start,
+  # so a page that it copies does not make that size grow. The limit on a
+  # worker's growth must see the copies.
+  def test_a_forked_process_is_charged_for_the_pages_that_it_copies
+    skip "this system gives no memory for a process" unless Resident.charged_to(Process.pid) && Process.respond_to?(:fork)
+
+    text = "x" * (64 << 20)
+    r, w = IO.pipe
+    pid = fork do
+      r.close
+      began = Resident.charged_to(Process.pid)
+      text.setbyte(0, 1)
+      (0...text.bytesize).step(4096) { |at| text.setbyte(at, 2) }
+      w.write([Resident.charged_to(Process.pid) - began].pack("q"))
+      w.close
+      exit!(0)
+    end
+    w.close
+    grown = r.read.unpack1("q")
+    Process.wait(pid)
+
+    assert_operator grown, :>=, 60 << 20
+    assert_operator grown, :<, 200 << 20
+  end
+
   def test_a_process_that_is_gone_has_no_size
     pid = Process.spawn(RbConfig.ruby, "-e", "")
     Process.wait(pid)

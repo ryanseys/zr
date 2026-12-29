@@ -3,6 +3,8 @@
 # part at all: neither its encoding nor an append counts.
 require "objspace"
 
+def `(command) = "ran #{command}"
+
 def known(text) = "#{text.encoding} #{ObjectSpace.dump(text)[/"coderange":"(\w+)"/, 1]}"
 
 bad = "\xfe"

@@ -120,6 +120,12 @@ module Zr
         #: (String text, ?String fn, ?gate: String?) -> String
         def shared_literal(text, fn = "zr_str_literal_cell", gate: nil)
           cell = @f.symbol_value(@f.symbol(@l.cache_cell("lit", 8)))
+          make = lambda do
+            made = kernel(fn, cell, @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize), imm(ENCODING_INDEX.fetch(text.encoding)))
+            gate ? checked(made) : made
+          end
+          return make.call if one_time?
+
           hit = @f.label
           miss = @f.label
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
@@ -129,8 +135,7 @@ module Zr
           switch(hit)
           @f.jump(merge, [word])
           switch(miss)
-          made = kernel(fn, cell, @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize), imm(ENCODING_INDEX.fetch(text.encoding)))
-          @f.jump(merge, [gate ? checked(made) : made])
+          @f.jump(merge, [make.call])
           switch(merge)
           result
         end
@@ -427,6 +432,12 @@ module Zr
           return refined_text(node) if node.using
 
           v = expr(node.value)
+          made = lambda do
+            at_node(node) if @l.node_id(node) != 0
+            checked(kernel("zr_interp_text", v))
+          end
+          return made.call if one_time?
+
           cell = @f.label
           kept = @f.label
           other = @f.label
@@ -438,8 +449,7 @@ module Zr
           switch(kept)
           @f.jump(merge, [v])
           switch(other)
-          at_node(node) if @l.node_id(node) != 0
-          @f.jump(merge, [checked(kernel("zr_interp_text", v))])
+          @f.jump(merge, [made.call])
           switch(merge)
           result
         end

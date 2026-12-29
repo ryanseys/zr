@@ -246,34 +246,59 @@ module Zr
         inbox << [pid]
       end
 
-      # A worker stops taking items when it has grown by this much since
-      # its fork, and the parent forks a new one for the rest (`collected`).
-      # A worker's collections are minor (`minor_only`), so each object
-      # that it promotes stays until it ends: three workers that each made
-      # 158 of eval support's pieces swapped on the 7 GB macOS runner, and
-      # took 607 s where four on a 16 GB Linux runner took 28 s.
-      RETIRE_BYTES = 1 << 30
+      # How much a worker has grown since its fork.
+      #
+      # A worker stops taking items when it has grown by RETIRE_BYTES, and
+      # the parent forks a new one for the rest (`collected`). A worker's
+      # collections are minor (`minor_only`), so each object that it
+      # promotes stays until it ends: three workers that each made 158 of
+      # eval support's pieces swapped on the 7 GB macOS runner, and took
+      # 607 s where four on a 16 GB Linux runner took 28 s.
+      #
+      # The measure is `Resident.charged_to`, not the resident size. That
+      # stops growing when macOS starts to swap, so a worker on the 7 GB
+      # runner did not retire, took 16 GB and was killed. On Linux it does
+      # not count the copies of the parent's pages: three workers on eval
+      # support's wasm prelude each copied 3 GB, and the 16 GB runner
+      # stopped.
+      class Growth
+        # @rbs @began: Integer?
+        # @rbs @looked: Float
 
-      # Whether this worker, which had `began` bytes at its fork, has
-      # grown past RETIRE_BYTES. False where the system does not give a
-      # process's memory. The measure is `Resident.charged_to`: a resident
-      # size stops growing when macOS starts to swap, so a worker on the
-      # 7 GB runner did not retire, took 16 GB and was killed.
-      #: (Integer? began) -> bool
-      def retire?(began)
-        now = began && Resident.charged_to(Process.pid)
-        !now.nil? && !began.nil? && now - began > RETIRE_BYTES
+        RETIRE_BYTES = 1 << 30
+
+        # The seconds between two looks. On Linux a look takes 45 ms in a
+        # process of 6.6 GB.
+        LOOK_SECONDS = 1.0
+
+        #: () -> void
+        def initialize
+          @began = Resident.charged_to(Process.pid)
+          @looked = Timing.now
+        end
+
+        # Whether the worker has grown past RETIRE_BYTES. False where the
+        # system does not give a process's memory, and between two looks.
+        #: () -> bool
+        def retire?
+          began = @began
+          return false if began.nil? || Timing.now - @looked < LOOK_SECONDS
+
+          now = Resident.charged_to(Process.pid)
+          @looked = Timing.now
+          !now.nil? && now - began > RETIRE_BYTES
+        end
       end
 
       # Yields `ITEM, index, seconds, result` for each item, then `DONE`
       # with the worker's `Timing.tallies`. For the first item that raises,
       # it yields `RAISED, index` with the error's class name and message
       # instead and stops; the other workers take the rest. A worker that
-      # has grown too much (`retire?`) stops after its item, and a new one
+      # has grown too much (`Growth`) stops after its item, and a new one
       # takes the rest.
       #: [Item] (Array[Item] items, IO queue, ^(Item) -> untyped work) { (Integer, Integer, Float, untyped) -> void } -> void
       def answered(items, queue, work)
-        grown_from = Resident.charged_to(Process.pid)
+        growth = Growth.new
         while (word = queue.read(4))
           i = word.unpack1("L") #: Integer
           began = Timing.now
@@ -283,7 +308,7 @@ module Zr
             return yield RAISED, i, 0.0, [e.class.name, e.message]
           end
           yield ITEM, i, Timing.now - began, answer
-          next unless retire?(grown_from)
+          next unless growth.retire?
 
           yield RETIRED, 0, 0.0, nil
           break
@@ -295,7 +320,7 @@ module Zr
       # answer's bytes at its index, adds each worker's tallies to this
       # process's, and returns the failures as `[index, class name,
       # message]`. Only the header is read here, so a worker's write never
-      # waits on a Marshal.load. When a worker that retired (`retire?`)
+      # waits on a Marshal.load. When a worker that retired (`Growth`)
       # ends with items left and none failed, `start` forks one in its
       # place.
       # @rbs workers: Array[[Integer, Thread]]

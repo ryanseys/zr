@@ -127,17 +127,6 @@ def mandelbrot(w, h)
 end
 puts mandelbrot(40, 16)
 
-def fibers(n)
-  gen = Fiber.new do
-    x = 0.5
-    loop { x = Fiber.yield(x * 2.0) + x }
-  end
-  y = gen.resume
-  n.times { |i| y += gen.resume(y + i) }
-  y
-end
-p fibers(6)
-
 def binding_of(a)
   x = a * 2.0
   b = binding

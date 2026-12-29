@@ -18,6 +18,7 @@ module Zr
         #: (Hir::Send node) -> bool
         def operator_site?(node)
           return false if node.block || node.kwargs || node.write || node.vcall || node.safe || owner_using?(node) || traced?
+          return false if one_time? && !native_operators?
 
           case node.args.size
           when 0 then UNARY.key?(node.name) && explicit?(node)

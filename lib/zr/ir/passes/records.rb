@@ -65,6 +65,10 @@ module Zr
         # @rbs @blocks: Hash[String, Block]
         # @rbs @writes: Hash[Inst, Write?]
         # @rbs @meets: Hash[String, Array[Meet]]
+        # The blocks before each join, in the order of `Meet#from`.
+        # @rbs @before: Hash[String, Array[String]]
+        # The index of the block of a walk in `Analysis#rpo`.
+        # @rbs @here: Integer
         # @rbs @wants: Hash[String, Array[[Inst, Integer]]]
         # @rbs @placement: Placement
         # The free words and the still ones at the start of each block.
@@ -79,24 +83,63 @@ module Zr
         # @rbs @pending: Integer
         # @rbs @blank: Integer
 
-        # One write of a word: its number, the block that it is in, and the
-        # value that it leaves. `inst` is the store, or nil for a write at
-        # the start of a block where equal writes meet. `sinks` are the
-        # blocks that need the value in memory.
-        # @rbs skip
-        Write = Struct.new(:word, :block, :inst, :value, :sinks)
+        # One write of a word. A write is equal only to itself.
+        class Write
+          # The number of the word.
+          attr_reader :word #: Integer
+          # The index in `Analysis#rpo` of the block that it is in.
+          attr_reader :block #: Integer
+          # The store, or nil for a write at the start of a block where equal
+          # writes meet.
+          attr_reader :inst #: Inst?
+          # What it leaves in the word: a value, or the instruction for the
+          # top of the chain.
+          attr_reader :value #: untyped
+          # The blocks that need the value in memory, in the order of the walk
+          # (`Placement#run`).
+          attr_reader :sinks #: Array[Integer]
+
+          #: (Integer word, Integer block, Inst? inst, untyped value) -> void
+          def initialize(word, block, inst, value)
+            @word = word
+            @block = block
+            @inst = inst
+            @value = value
+            @sinks = []
+          end
+        end
+
+        # The state of a word where different writes meet.
+        class Meet
+          # The number of the word, and the block that is the join.
+          attr_reader :word #: Integer
+          attr_reader :block #: String
+          # The state that each block before the join leaves, in the order of
+          # `@before`.
+          attr_reader :from #: Array[Write | Meet]
+          # What it comes to (`settle`): one of the writes, a write at the
+          # start of the join, or STORED.
+          attr_accessor :found #: Write?
+          # The answers of `holds?`, and the ones that need them to be yes.
+          attr_reader :known #: Hash[Write | String, bool]
+          attr_reader :users #: Hash[Write | String, Array[[Meet, Write | String]]]
+
+          #: (Integer word, String block) -> void
+          def initialize(word, block)
+            @word = word
+            @block = block
+            @from = []
+            @found = nil
+            @known = {}
+            @users = {}
+          end
+        end
+
         # The state of a word that is in memory already: a call wrote it, or
         # each way to a join stores it.
-        STORED = Write.new.freeze
+        STORED = Write.new(-1, 0, nil, nil).freeze
         # The state of a word that nothing wrote.
-        BLANK = Write.new.freeze
-        # The state of a word where different writes meet: one for each block
-        # before the join (`from`). `found` is what it comes to (`settle`):
-        # one of the writes, a write at the start of the join, or STORED.
-        # `known` has the answers of `holds?`, and `users` the answers that
-        # need one of them to be yes.
-        # @rbs skip
-        Meet = Struct.new(:word, :block, :from, :found, :known, :users)
+        BLANK = Write.new(-1, 0, nil, nil).freeze
 
         # The highest slot that a mask has a bit for: the bit above the mask
         # stays 0, so the word is not negative.
@@ -117,18 +160,15 @@ module Zr
           @words = RecordWords.new(@f)
           return @f unless @words.usable? && number && read_steps
 
-          @children = Hash.new { |h, name| h[name] = [] }
+          @children = {}
           @blocks = {}
           @f.analysis.rpo.each do |b|
             @blocks[b.name] = b
             up = @f.analysis.idom[b.name]
-            @children[up] << b.name if up
+            (@children[up] ||= []) << b.name if up
           end
           find_free
-          asked, set = summaries
-          ways = Variables.new(@f, asked, set, {})
-          @joins = ways.joins
-          @lost = ways.meets((2 << @top) - 1)
+          find_joins
           gather
           settle
           place
@@ -175,92 +215,85 @@ module Zr
         # Answers false when the lowering does something else.
         #: () -> bool
         def read_steps
+          @constants = @words.constants
+          @steps = {}
           relinks = @f.callees.filter_map { |c| c.fn if @record.relinks.include?(c.symbol) }
           dropped = [0, (@words.index.fetch(@record.live) unless @counted)]
-          @constants = {}
-          @steps = {}
-          linked = false
+          link = nil #: Inst?
           @f.analysis.rpo.each do |b|
-            events = @words.events[b.name] || []
-            k = 0
-            steps = [] #: Array[untyped]
-            b.insts.each_with_index do |i, at|
-              if (kind, _, n, writes, = events[k]) && events[k][4] == at
-                k += 1
-                case kind
-                when :load
-                  return false if dropped.include?(n)
+            steps = @words.events[b.name] || []
+            links = @words.links[b.name]
+            if links
+              steps.concat(links.map { |i, at| [i.flags == Inst::LINK ? :link : :unlink, i, nil, 0, at] })
+              steps.sort_by! { |step| step[4] }
+            end
+            next if steps.empty?
 
-                  steps << [:load, i, n]
-                when :store
-                  @empty ||= @constants[i.args[0]] if i.flags == Inst::CLEAR
-                  steps << [:store, i, n]
-                else
-                  argv = writes & ~@words.written
-                  sees = n == @words.all
-                  writes |= 1 << @top if relinks.include?(i.callee)
-                  given = i.args.any? { |a| (offset = @words.at[a]) && offset < @record.values }
-                  steps << [:call, i, argv, sees ? writes : argv, sees, given]
-                end
-              elsif i.op == :store && i.flags == Inst::LINK
-                @rec = i.args[0]
-                linked = true
-                steps << [:link, i, false]
-              elsif i.op == :store && i.flags == Inst::UNLINK then steps << [:unlink, i]
-              elsif i.op == :iconst then @constants[i.results[0]] = i.args[0]
+            @steps[b.name] = steps
+            steps.each do |step|
+              kind, i, n = step
+              case kind
+              when :load then return false if dropped.include?(n)
+              when :store then @empty ||= @constants[i.args[0]] if i.flags == Inst::CLEAR
+              when :call then called(step, relinks)
+              when :link then link = i
               end
             end
-            @steps[b.name] = steps unless steps.empty?
           end
-          linked && Chain.linked(@f, @steps)
+          return false unless link
+
+          @rec = link.args[0]
+          Chain.linked(@f, @steps)
+        end
+
+        # Turns the event of a call (`RecordWords#events`) into its step.
+        #: (untyped event, Array[String] relinks) -> void
+        def called(event, relinks)
+          _, i, reads, writes = event
+          argv = writes & ~@words.written
+          sees = reads == @words.all
+          writes |= 1 << @top if relinks.include?(i.callee)
+          event[2] = argv
+          event[3] = sees ? writes : argv
+          event[4] = sees
+          event[5] = i.args.any? { |a| (offset = @words.at[a]) && offset < @record.values }
         end
 
         # Finds the words that are free on each way to a block, and those that
         # are still: the value there is not a cell, so no collector needs it.
         #: () -> void
         def find_free
-          @free_at = on_each_way do |steps, mask|
-            steps.reduce(mask) { |free, (kind, i, n)| kind == :store ? put(free, n, frees?(i, n)) : free }
-          end
-          @still_at = on_each_way do |steps, mask, name|
-            free = @free_at.fetch(name)
-            steps.reduce(mask) do |still, (kind, i, n, writes)|
-              case kind
-              when :store
-                free = put(free, n, frees?(i, n))
-                put(still, n, still?(i))
-              when :call then still & ~(writes & ~free)
-              else still
-              end
-            end
-          end
-        end
-
-        # The bits that are set on each way to a block, for all blocks. The
-        # caller tells what the steps of a block make of a mask; each bit is
-        # set there, or cleared, or stays.
-        #: () { (Array[untyped] steps, Integer mask, String name) -> Integer } -> Hash[String, Integer]
-        def on_each_way
-          all = (2 << @top) - 1
-          out = @steps.to_h { |name, steps| [name, [yield(steps, 0, name), yield(steps, all, name)]] }
-          into = { @f.entry_block.name => 0 }
+          entry = @f.entry_block.name
+          @free_at = { entry => 0 }
+          @still_at = { entry => 0 }
           loop do
             changed = false
             @f.analysis.rpo.each do |b|
-              mask = into.fetch(b.name)
-              set, kept = out[b.name]
-              mask = (mask & kept) | set if set && kept
+              free = @free_at.fetch(b.name)
+              still = @still_at.fetch(b.name)
+              @steps[b.name]&.each do |kind, i, n, writes|
+                if kind == :store
+                  free = put(free, n, frees?(i, n))
+                  still = put(still, n, still?(i))
+                elsif kind == :call then still &= ~(writes & ~free)
+                end
+              end
               b.insts.last.targets&.each do |to, _|
-                was = into[to]
-                now = was ? was & mask : mask
-                next if now == was
-
-                into[to] = now
-                changed = true
+                changed = true if narrow(@free_at, to, free)
+                changed = true if narrow(@still_at, to, still)
               end
             end
-            return into unless changed
+            return unless changed && @f.analysis.cyclic?
           end
+        end
+
+        # One more way to the block `name` has the bits of `mask`. The bits that
+        # each way to it has, or nil when this changes nothing.
+        #: (Hash[String, Integer] into, String name, Integer mask) -> Integer?
+        def narrow(into, name, mask)
+          was = into[name]
+          mask &= was if was
+          into[name] = mask unless mask == was
         end
 
         # `mask` with the bit `n` as `on` says.
@@ -275,6 +308,21 @@ module Zr
         #: (Inst i) -> bool
         def still?(i) = i.flags == Inst::PLAIN || @constants.key?(i.args[0])
 
+        # Finds the blocks where different writes of a word can meet: `@lost`
+        # has the words, and `@joins` those that something reads later.
+        #: () -> void
+        def find_joins
+          asked, set = summaries
+          ways = Variables.new(@f, asked, set, {})
+          live = ways.live
+          @lost = ways.meets((2 << @top) - 1)
+          @joins = {}
+          @lost.each do |name, words|
+            words &= live.fetch(name)
+            @joins[name] = words unless words.zero?
+          end
+        end
+
         # For each block, the words that it reads before it writes them, and
         # the words that it writes. A call that sees the record reads all
         # words that are not free.
@@ -286,17 +334,17 @@ module Zr
           @steps.each do |name, steps|
             reads = writes = 0
             free = @free_at.fetch(name)
-            steps.each do |kind, i, a, clobbered, sees|
+            steps.each do |kind, i, n, clobbered, sees|
               case kind
-              when :load then reads |= (1 << a) & ~writes
+              when :load then reads |= (1 << n) & ~writes
               when :store
-                writes |= 1 << a
-                free = put(free, a, frees?(i, a))
+                writes |= 1 << n
+                free = put(free, n, frees?(i, n))
               when :call
-                reads |= (sees ? a | seen : a) & ~free & ~writes
+                reads |= (sees ? n | seen : n) & ~free & ~writes
                 writes |= clobbered & ~free
               else
-                reads |= (1 << @top) & ~writes if a
+                reads |= (1 << @top) & ~writes if n
                 writes |= 1 << @top
               end
             end
@@ -310,13 +358,16 @@ module Zr
         # masks have the state of the words there, and the block changes them.
         #: () { (Block) -> void } -> void
         def descend
+          positions = @f.analysis.positions
           work = [[@f.entry_block.name, Array.new(@top + 1, BLANK), 0, (2 << @top) - 1]] #: Array[untyped]
           while (name, current, @pending, @blank = work.pop)
-            @current = current.dup
+            # Most blocks do nothing to the record.
+            @current = @steps.key?(name) || @lost.key?(name) ? current.dup : current
+            @here = positions.fetch(name)
             @free = @free_at.fetch(name)
             @still = @still_at.fetch(name)
             yield @blocks.fetch(name)
-            @children[name].reverse_each { |child| work << [child, @current, @pending, @blank] }
+            @children[name]&.reverse_each { |child| work << [child, @current, @pending, @blank] }
           end
         end
 
@@ -328,25 +379,30 @@ module Zr
           @writes = {} #: Hash[Inst, Write?]
                     .compare_by_identity
           @meets = {}
-          passed = Hash.new { |h, name| h[name] = [] } #: Hash[String, Array[untyped]]
+          @before = {}
+          passed = {} #: Hash[String, Array[untyped]]
           descend do |b|
             joins = @joins.fetch(b.name, 0)
-            words = Variables.bits(joins)
-            # Nothing reads one of these words before the next write of it.
+            # Nothing reads one of the other words before the next write of it.
             # So it needs no Meet, but its state is not known.
             Variables.bits(@lost.fetch(b.name, 0) & ~joins).each { |n| @current[n] = BLANK }
-            @meets[b.name] = words.map { |n| @current[n] = Meet.new(n, b.name, {}, nil, {}, {}) } unless words.empty?
-            @steps[b.name]&.each { |step| note(b, step) }
-            b.insts.last.targets&.each { |to, _| passed[to] << [b.name, @current] if @joins.key?(to) }
+            @meets[b.name] = Variables.bits(joins).map { |n| @current[n] = Meet.new(n, b.name) } unless joins.zero?
+            @steps[b.name]&.each { |step| note(step) }
+            b.insts.last.targets&.each do |to, _|
+              next unless @joins.key?(to)
+
+              (@before[to] ||= []) << b.name
+              (passed[to] ||= []) << @current
+            end
           end
           @meets.each do |name, meets|
-            passed.fetch(name).each { |from, current| meets.each { |m| m.from[from] = current[m.word] } }
+            passed.fetch(name).each { |current| meets.each { |m| m.from << current[m.word] } }
           end
         end
 
         # The state after one step, in the first walk.
-        #: (Block b, untyped step) -> void
-        def note(b, step)
+        #: (untyped step) -> void
+        def note(step)
           kind, i, n, writes, = step
           case kind
           when :store
@@ -355,8 +411,8 @@ module Zr
             # A write of what the word has already is not needed.
             return @writes[i] = nil if was.is_a?(Write) && was.value == i.args[0]
 
-            @current[n] = @writes[i] = Write.new(n, b.name, i, i.args[0], [])
-          when :link, :unlink then @current[@top] = @writes[i] = Write.new(@top, b.name, i, i, [])
+            @current[n] = @writes[i] = Write.new(n, @here, i, i.args[0])
+          when :link, :unlink then @current[@top] = @writes[i] = Write.new(@top, @here, i, i)
           # A call writes only the slots that are in use.
           when :call then Variables.bits(writes & ~@free).each { |w| @current[w] = STORED }
           end
@@ -371,59 +427,72 @@ module Zr
         # and so do the Meets before it. The answer agrees with that way.
         #: () -> void
         def settle
-          @f.analysis.rpo.each do |b|
+          @f.analysis.rpo.each_with_index do |b, position|
             @meets[b.name]&.each do |m|
               m.found = STORED
-              from, state = m.from.find { |_, s| !s.is_a?(Meet) || s.found } #: [String, untyped]
+              from = m.from.index { |state| !state.is_a?(Meet) || state.found } #: Integer
+              state = m.from[from]
               write = state.is_a?(Meet) ? state.found : state #: Write
               next if write.equal?(STORED) || write.equal?(BLANK)
-              next m.found = write if holds?(m, write.object_id)
+              next m.found = write if holds?(m, write)
 
               names = [write.value]
-              given = @blocks.fetch(from).insts.last.targets[0][1]
+              given = arguments(m, from)
               b.params.each_with_index { |(v, _), k| names << v if given[k] == write.value }
               value = names.find { |v| holds?(m, v) } or next
-              m.found = Write.new(m.word, m.block, nil, value, [])
+              m.found = Write.new(m.word, position, nil, value)
             end
           end
         end
 
-        # Whether each way to the Meet `m` brings the same: the write with the
-        # object id `what`, or the value `what`. A parameter of the block
-        # stands for what each way gives it.
+        # The arguments that the block of the Meet `m` gets on its way `from`.
+        #: (Meet m, Integer from) -> Array[untyped]
+        def arguments(m, from) = @blocks.fetch(@before.fetch(m.block).fetch(from)).insts.last.targets[0][1]
+
+        # Whether each way to the Meet `m` brings the write or the value `what`.
+        # A parameter of the block stands for what each way gives it.
         #
         # An answer needs the ones of the Meets before it, and in a loop
         # itself. So each is yes until a way says no, which takes back the
         # answers that need it.
-        #: (Meet m, untyped what) -> bool
+        #: (Meet m, Write | String what) -> bool
         def holds?(m, what)
-          return m.known.fetch(what) if m.known.key?(what)
+          known = m.known[what]
+          return known unless known.nil?
 
           m.known[what] = true
-          work = [[m, what]] #: Array[[Meet, untyped]]
-          wrong = [] #: Array[[Meet, untyped]]
+          work = [[m, what]] #: Array[[Meet, Write | String]]
+          wrong = [] #: Array[[Meet, Write | String]]
           while (question = work.pop)
-            at, asked = question
-            k = @blocks.fetch(at.block).params.index { |v, _| v == asked }
-            yes = at.from.all? do |name, state|
-              part = k ? @blocks.fetch(name).insts.last.targets[0][1][k] : asked
-              state.is_a?(Meet) ? assume?(state, part, question, work) : brings?(state, part)
-            end
-            wrong << question unless yes
+            wrong << question unless agreed?(question, work)
           end
           while (denied = wrong.pop)
             meet, value = denied
             next unless meet.known.fetch(value)
 
             meet.known[value] = false
-            wrong.concat(meet.users.fetch(value, []))
+            users = meet.users[value]
+            wrong.concat(users) if users
           end
           m.known.fetch(what)
         end
 
-        # The same for the Meet `m` before the one of `question`: what is known
-        # of it, or yes for now. Then `work` gets the new question.
-        #: (Meet m, untyped what, [Meet, untyped] question, Array[[Meet, untyped]] work) -> bool
+        # Whether no way says no to `question`, as far as is known now. `work`
+        # gets the questions about the Meets before it.
+        #: ([Meet, Write | String] question, Array[[Meet, Write | String]] work) -> bool
+        def agreed?(question, work)
+          m, what = question
+          k = @blocks.fetch(m.block).params.index { |v, _| v == what }
+          m.from.each_with_index do |state, from|
+            part = k ? arguments(m, from)[k] : what
+            return false unless state.is_a?(Meet) ? assume?(state, part, question, work) : brings?(state, part)
+          end
+          true
+        end
+
+        # What is known of `what` at the Meet `m` before the one of `question`,
+        # or yes for now. Then `work` gets the new question.
+        #: (Meet m, Write | String what, [Meet, Write | String] question, Array[[Meet, Write | String]] work) -> bool
         def assume?(m, what, question, work)
           return true if brings?(m.found || STORED, what)
 
@@ -435,8 +504,8 @@ module Zr
           m.known.fetch(what)
         end
 
-        #: (Write write, untyped what) -> bool
-        def brings?(write, what) = what.is_a?(Integer) ? write.object_id == what : write.value == what
+        #: (Write write, Write | String what) -> bool
+        def brings?(write, what) = what.is_a?(Write) ? write.equal?(what) : write.value == what
 
         # The second walk: finds the readers of each write, then puts the
         # stores in their places.
@@ -445,6 +514,7 @@ module Zr
           @placement = Placement.new(@f, @top)
           @wants = {}
           stored = @meets.transform_values { |meets| meets.sum { |m| m.found.equal?(STORED) ? 1 << m.word : 0 } }
+          stored.delete_if { |_, words| words.zero? }
           descend do |b|
             @meets[b.name]&.each do |m|
               found = m.found #: Write
@@ -454,10 +524,8 @@ module Zr
             @steps[b.name]&.each { |step| pass(b, step) }
             targets = b.insts.last.targets
             targets&.each do |to, _|
-              words = stored.fetch(to, 0)
-              next if words.zero?
-
-              targets.size == 1 ? read(b.name, words) : sink(@placement.edge(b, to), words)
+              words = stored[to] or next
+              targets.size == 1 ? read(words) : sink(@placement.edge(b, to), words)
             end
           end
           joined = @meets.values.flatten(1).filter_map(&:found).reject { |w| w.inst || w.equal?(STORED) }
@@ -470,7 +538,7 @@ module Zr
         def pass(b, step)
           kind, i, n, writes, sees = step
           case kind
-          when :load then read(b.name, 1 << n)
+          when :load then read(1 << n)
           when :store
             @free = put(@free, n, frees?(i, n))
             @still = put(@still, n, still?(i))
@@ -478,12 +546,12 @@ module Zr
             write(n, w) if w
           when :call
             in_use = n & ~@free
-            read(b.name, in_use | (sees ? @header | (1 << @top) | seen(b, i, in_use) : 0))
+            read(in_use | (sees ? @header | (1 << @top) | seen(b, i, in_use) : 0))
             writes &= ~@free
             @still &= ~writes
             Variables.bits(writes).each { |w| write(w, STORED) }
           else
-            read(b.name, 1 << @top) if n
+            read(1 << @top) if n
             w = @writes.fetch(i) #: Write
             write(@top, w)
           end
@@ -537,19 +605,24 @@ module Zr
           @blank = put(@blank, n, false)
         end
 
-        # The block `name` needs the words of the mask in memory, and so has
-        # them for the blocks that it dominates.
-        #: (String name, Integer words) -> void
-        def read(name, words)
-          sink(name, words)
+        # The block of the walk needs the words of the mask in memory, and so
+        # has them for the blocks that it dominates.
+        #: (Integer words) -> void
+        def read(words)
+          sink(@here, words)
           @pending &= ~words
         end
 
-        #: (String name, Integer words) -> void
-        def sink(name, words)
-          raise "#{@f.name}: #{name} reads a word of the record that nothing wrote" if words.anybits?(@blank)
+        # `at` is the index of a block, or the number of an edge
+        # (`Placement#edge`).
+        #: (Integer at, Integer words) -> void
+        def sink(at, words)
+          raise "#{@f.name}: a block reads a word of the record that nothing wrote" if words.anybits?(@blank)
 
-          Variables.bits(words & @pending).each { |n| @current[n].sinks << name }
+          Variables.bits(words & @pending).each do |n|
+            sinks = @current[n].sinks
+            sinks << at unless sinks.last == at
+          end
         end
 
         # Takes out the stores that are not in their place, and puts in the
@@ -558,15 +631,19 @@ module Zr
         def rewrite(chain)
           live = live_stores
           @f.analysis.rpo.each do |b|
-            out = stores(@placement.starts[b.name]).concat(chain.starts.fetch(b.name, []))
             steps = @steps[b.name]
-            if steps
-              put = steps.to_h { |kind, i,| [i, replacement(kind, i, live, chain)] }.compare_by_identity
-              b.insts.each { |i| put.key?(i) ? out.concat(put.fetch(i)) : out << i }
-            else
-              next if out.empty? && !chain.ends.key?(b.name)
+            next unless steps || @placement.starts.key?(b.name) || chain.starts.key?(b.name) || chain.ends.key?(b.name)
 
-              out.concat(b.insts)
+            out = stores(@placement.starts[b.name]).concat(chain.starts.fetch(b.name, []))
+            n = 0
+            b.insts.each do |i|
+              step = steps && steps[n]
+              if step && step[1].equal?(i)
+                n += 1
+                replacement(step[0], i, live, chain, out)
+              else
+                out << i
+              end
             end
             out.insert(-2, *chain.ends.fetch(b.name, []))
             b.insts.replace(out)
@@ -575,14 +652,18 @@ module Zr
           @placement.split(chain.edges)
         end
 
-        # What stands in the place of the instruction `i` of a step.
-        #: (Symbol kind, Inst i, Hash[Inst, Inst] live, Chain chain) -> Array[Inst]
-        def replacement(kind, i, live, chain)
+        # Adds to `out` what stands in the place of the instruction `i` of a
+        # step.
+        #: (Symbol kind, Inst i, Hash[Inst, Inst] live, Chain chain, Array[Inst] out) -> void
+        def replacement(kind, i, live, chain, out)
           case kind
-          when :store then @placement.kept.key?(i) ? [i] : []
-          when :link, :unlink then chain.replaced.fetch(i)
-          when :call then [live[i], i].compact
-          else [i]
+          when :store then out << i if @placement.kept.key?(i)
+          when :link, :unlink then out.concat(chain.replaced.fetch(i))
+          when :call
+            store = live[i]
+            out << store if store
+            out << i
+          else out << i
           end
         end
 
@@ -635,7 +716,7 @@ module Zr
                 changed = true
               end
             end
-            return into unless changed
+            return into unless changed && @f.analysis.cyclic?
           end
         end
       end

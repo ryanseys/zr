@@ -49,6 +49,11 @@ module Zr
       attr_reader :events #: Hash[String, Array[untyped]]
       # `{ value => offset }` for each value that is an address in the record.
       attr_reader :at #: Hash[String, Integer]
+      # `{ value => number }` for each constant of the function.
+      attr_reader :constants #: Hash[String, Integer]
+      # `{ block name => [[inst, at], ...] }`: the stores that put the record
+      # in its chain, or take it out (`Inst::LINK`, `Inst::UNLINK`).
+      attr_reader :links #: Hash[String, Array[[Inst, Integer]]]
       # The words that a call which sees frames can write, as a mask.
       attr_reader :written #: Integer
       # The words that have a double each, as a mask.
@@ -61,6 +66,8 @@ module Zr
         @record = f.record #: Record
         @usable = true
         @effects = f.callees.to_h { |c| [c.fn, c.effects] }
+        @constants = {}
+        @links = {}
         @at = addresses
         @events = {}
         @offsets = []
@@ -90,7 +97,7 @@ module Zr
       # The values that are the record's address plus a constant.
       #: () -> Hash[String, Integer]
       def addresses
-        const = {} #: Hash[String, Integer]
+        const = @constants
         at = {} #: Hash[String, Integer]
         sums = [] #: Array[Inst]
         @f.blocks.each do |b|
@@ -137,7 +144,11 @@ module Zr
               note(at + i.offset, i.type, words, refused)
               into << [:load, i, at + i.offset, 0, k]
             when :store
-              at = @at[i.args[1]] or next
+              at = @at[i.args[1]]
+              if at.nil?
+                (@links[b.name] ||= []) << [i, k] if i.flags == Inst::LINK || i.flags == Inst::UNLINK
+                next
+              end
               note(at + i.offset, type(at + i.offset), words, refused)
               into << [:store, i, at + i.offset, 0, k]
             when :call, :call_indirect

@@ -51,11 +51,13 @@ module Zr
           #: (Hash[Integer, fact] one, Hash[Integer, fact] other) -> Hash[Integer, fact]
           def self.meet(one, other)
             one, other = other, one if other.size < one.size
-            one.each_with_object({}) do |(t, fact), both| #$ Hash[Integer, fact]
+            both = {} #: Hash[Integer, fact]
+            one.each do |t, fact|
               held = other[t] or next
               same = fact.equal?(held) ? fact : common(fact, held)
               both[t] = same if same
             end
+            both
           end
 
           #: (fact one, fact other) -> fact?
@@ -82,10 +84,17 @@ module Zr
             first = list[0]
             return first if list.size == 1
 
-            list.each(&:settle)
-            values = list.map(&:values).reduce { |one, other| meet(one, other) }
-            words = list.map(&:words).reduce { |one, other| meet(one, other) }
-            Facts.new(terms, values, words, written: list.reduce(0) { |bits, facts| bits | facts.written }, shown: first.shown)
+            first.settle
+            values = first.values
+            words = first.words
+            written = first.written
+            list.drop(1).each do |facts|
+              facts.settle
+              values = meet(values, facts.values)
+              words = meet(words, facts.words)
+              written |= facts.written
+            end
+            Facts.new(terms, values, words, written: written, shown: first.shown)
           end
 
           # The facts about terms that are made of values only.
@@ -100,12 +109,13 @@ module Zr
           # What the branches showed, for a caller that asks for it.
           attr_accessor :shown #: Shown?
 
-          #: (Terms terms, ?Hash[Integer, fact] values, ?Hash[Integer, fact] words, ?written: Integer, ?shown: Shown?) -> void
-          def initialize(terms, values = {}, words = {}, written: 0, shown: nil)
+          # @rbs (Terms terms, ?Hash[Integer, fact] values, ?Hash[Integer, fact] words, ?now: Hash[String, Integer],
+          #       ?written: Integer, ?shown: Shown?) -> void
+          def initialize(terms, values = {}, words = {}, now: {}, written: 0, shown: nil)
             @terms = terms
             @values = values
             @words = words
-            @now = {}
+            @now = now
             @written = written
             @shown = shown
             @seen = {}
@@ -113,11 +123,7 @@ module Zr
 
           # The same facts again, for one side of a branch.
           #: () -> Facts
-          def copy
-            facts = Facts.new(@terms, @values.dup, @words.dup, written: @written, shown: @shown)
-            facts.now.update(@now)
-            facts
-          end
+          def copy = Facts.new(@terms, @values.dup, @words.dup, now: @now.dup, written: @written, shown: @shown)
 
           # Moves what is known of each loaded value from its word to the
           # value itself, where ways meet that can have read different words.
@@ -149,11 +155,11 @@ module Zr
           # What is known of `t`, or nil.
           #: (Integer t) -> fact?
           def known(t)
-            return @seen[t] if @seen.key?(t)
-
-            fact = held(t)
-            fact = Facts.both(fact, derived(t)) unless fact && fact[2]
-            @seen[t] = fact
+            @seen.fetch(t) do
+              fact = held(t)
+              fact = Facts.both(fact, derived(t)) unless fact && fact[2]
+              @seen[t] = fact
+            end
           end
 
           # Whether `t` is other than zero, or nil.

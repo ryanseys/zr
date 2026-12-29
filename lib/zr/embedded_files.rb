@@ -17,9 +17,9 @@ module Zr
   module EmbeddedFiles
     # The reads whose first argument names the file.
     READS = %i[read binread readlines foreach].freeze
-    # The text that a file with such a read has, which most files lack, so
-    # few files are parsed.
-    MENTIONS = /\b(?:File|IO)\.(?:read|binread|readlines|foreach)\b/
+    # The texts that a file with such a read has: the read, and the file's
+    # own directory. Most files lack one of them, so few files are parsed.
+    MENTIONS = [/\b(?:File|IO)\.(?:read|binread|readlines|foreach)\b/, /__dir__|__FILE__/].freeze
 
     module_function
 
@@ -46,14 +46,15 @@ module Zr
       rescue SystemCallError
         return []
       end
-      return [] unless text.match?(MENTIONS)
+      return [] unless MENTIONS.all? { |mention| text.match?(mention) }
 
-      Session.current.memo([:embedded_reads, path, Digest::SHA256.hexdigest(text)]) { scan(text, path) }
+      Session.current.memo([:embedded_reads, path, Digest::SHA256.hexdigest(text)]) { scan(text.force_encoding(Encoding.default_external), path) }
     end
 
     # The reads in `text`, the source of the file at `path`, in order: a
     # local that a path is written to stands for that path where a read
-    # takes it.
+    # takes it. The loader parsed the file with the same options, so the
+    # parse cache has its tree.
     #: (String text, String path) -> Array[String]
     def scan(text, path)
       found = [] #: Array[String]
@@ -73,7 +74,7 @@ module Zr
         end
         node.compact_child_nodes.each(&walk)
       end
-      walk.call(Prism.parse(text, filepath: path).value)
+      walk.call(Zr.parse(text, filepath: path, line: 1).value)
       found.uniq
     end
 
