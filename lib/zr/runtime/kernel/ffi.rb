@@ -490,7 +490,7 @@ module Zr::Kern
 
   #: (ptr, ptr, ptr) -> void
   def zr_ffi_closure_call(ret, args, user)
-    argv = Machine.slot(24)
+    argv = Machine.roots(3)
     Machine.store64(argv, 0, Machine.word(zr_fix(Machine.word(user))))
     Machine.store64(argv, 8, Machine.word(zr_ffi_addr(ret)))
     Machine.store64(argv, 16, Machine.word(zr_ffi_addr(args)))

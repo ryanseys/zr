@@ -787,7 +787,7 @@ module Zr::Kern
       zr_memcpy(label, meta, FrameMeta.size)
       FrameMeta[label].name = new_id
     end
-    told = Machine.slot(TOLD_SIZE)
+    told = Machine.roots(TOLD)
     r = zr_method_copy_put(klass, new_id, e, MEntry[e].meta, vis, true, told)
     return r if r == QUNDEF
     copy = zr_find_method_at(zr_origin(klass), new_id)
@@ -811,7 +811,7 @@ module Zr::Kern
   #: (ptr) -> value
   def zr_alias_deprecated(b)
     zr_buf_push(b, Machine.bytes(" is deprecated and will be removed in Ruby 4.3"), 46)
-    slot = Machine.slot(8)
+    slot = Machine.roots(1)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     found = Task[zr_task()].found
     r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
@@ -1763,7 +1763,7 @@ module Zr::Kern
       end
       zr_coverage_method_claim(single, mid, owned)
     end
-    told = Machine.slot(TOLD_SIZE)
+    told = Machine.roots(TOLD)
     r = zr_method_put(klass, mid, fn, arity, meta, cref, vis | core | (kind << ROW_KIND), told)
     # The compiled frame records the site's own meta, which names the
     # first class; this class's frames show the copy (zr_frame_label_meta).
@@ -1883,7 +1883,7 @@ module Zr::Kern
     zr_buf_push(b, Machine.bytes(" may be ignored\n"), 16)
     t = zr_task()
     kw = zr_kw_own(Task[t].kw)
-    slot = Machine.slot(24)
+    slot = Machine.roots(3)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     Machine.store64(slot, 8, Machine.word(relaxed ? Machine.value(QTRUE) : Machine.value(QFALSE)))
     Machine.store64(slot, 16, Machine.word(zr_sym(FrameMeta[meta].name)))
@@ -2080,7 +2080,7 @@ module Zr::Kern
   # (zr_method_put, zr_method_told).
   #: (value, word, ptr, word, word, ptr, value, word) -> value
   def zr_method_add_row(klass, mid, fn, arity, kind, meta, cref, vis)
-    told = Machine.slot(TOLD_SIZE)
+    told = Machine.roots(TOLD)
     r = zr_method_put(klass, mid, fn, arity, meta, cref, vis | (kind << ROW_KIND), told)
     return r if r == QUNDEF
     zr_method_told(klass, mid, told)
@@ -2089,10 +2089,11 @@ module Zr::Kern
   # How far the kind of an entry is shifted in the `row` of zr_method_put.
   ROW_KIND = 9
 
-  # What rb_method_entry_make has to say about a new entry: the text about
-  # a redefinition, the one about a name that ruby itself depends on (each
-  # a String or nil), and 1 for a basic operator of the core.
-  TOLD_SIZE = 24
+  # What rb_method_entry_make has to say about a new entry, in words of the
+  # caller's root frame: the text about a redefinition, the one about a name
+  # that ruby itself depends on (each a String or nil), and 1 for a basic
+  # operator of the core.
+  TOLD = 3
 
   # Writes a method entry, and finds what there is to warn about. As in
   # ruby 4.1's rb_method_entry_make, no warning comes here, where the entry
@@ -2893,7 +2894,7 @@ end
   # about it. Undef when one raised.
   #: (value, word, ptr, ptr, word, bool) -> value
   def zr_method_copy(klass, mid, e, meta, vis, found)
-    told = Machine.slot(TOLD_SIZE)
+    told = Machine.roots(TOLD)
     r = zr_method_copy_put(klass, mid, e, meta, vis, found, told)
     return r if r == QUNDEF
     zr_method_told(klass, mid, told)

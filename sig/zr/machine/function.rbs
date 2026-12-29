@@ -17,8 +17,10 @@ module Zr
         attr_accessor count: IR::Inst
         attr_accessor fill_at: Integer
         attr_accessor prev: String
+        attr_accessor given: Hash[Integer, true]
 
-        def self.new: (slot: String, addr: String, n: Integer, zero: String, ?count: IR::Inst, ?fill_at: Integer, ?prev: String) -> instance
+        def self.new: (slot: String, addr: String, n: Integer, zero: String, given: Hash[Integer, true], ?count: IR::Inst, ?fill_at: Integer,
+                       ?prev: String) -> instance
       end
 
       class Exit < Struct[untyped]

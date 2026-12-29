@@ -40,7 +40,7 @@ module Zr::Kern
 
   #: (ptr) -> value
   def zr_capi_eval(text)
-    arg = Machine.slot(8)
+    arg = Machine.roots(1)
     Machine.store64(arg, 0, Machine.word(zr_str_new(text, zr_cstr_len(text))))
     zr_send(zr_global(G_MAIN), Machine.id(:eval), 1, arg)
   end

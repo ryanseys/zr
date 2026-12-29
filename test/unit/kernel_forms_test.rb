@@ -314,6 +314,33 @@ class KernelFormsTest < Minitest::Test
     assert_equal 42, Zr::IR::Interp.new(unit.functions, data: unit.data).answer("call", [])
   end
 
+  # A callee can put an object into such a word. So the call that gets its
+  # address names it to the collector, although the caller wrote nothing
+  # there. A word that the call does not get stays free: here the first.
+  def test_a_call_names_the_words_of_machine_roots_that_it_gets
+    unit = unit(<<~RUBY)
+      module Zr::Kern
+        collects :mask
+        any_thread :mask
+
+        #: (ptr) -> word
+        def mask(words)
+          frame = Machine.ptr(Machine.load64(Machine.static(:kroots, 8), 0))
+          Machine.load64(frame, 8)
+        end
+
+        #: () -> word
+        def call
+          Machine.roots(1)
+          mask(Machine.roots(2))
+        end
+      end
+    RUBY
+    unit.functions.each { |f| Zr::IR::Passes.prepare(f, strict: true) }
+
+    assert_equal 0b1101, Zr::IR::Interp.new(unit.functions, data: unit.data).answer("call", [])
+  end
+
   def test_machine_roots_needs_a_root_frame
     assert_match(/f has no root frame for Machine.roots/, refusal("#: () -> ptr\ndef f\n  Machine.roots(1)\nend"))
   end

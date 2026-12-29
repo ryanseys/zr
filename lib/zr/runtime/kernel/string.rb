@@ -2389,7 +2389,7 @@ module Zr::Kern
       zr_buf_str(b, created)
       zr_buf_push(b, Machine.bytes(": info: the string was created here"), 35)
     end
-    slot = Machine.slot(8)
+    slot = Machine.roots(1)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
     # The check that called this returns true or false, so a warning that

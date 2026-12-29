@@ -314,7 +314,7 @@ module Zr::Kern
       end
       # Thread.pass would leave a sleeping maker asleep: a tick of sleep
       # lets the scheduler wake it.
-      tick = Machine.slot(8)
+      tick = Machine.roots(1)
       Machine.store64(tick, 0, Machine.word(zr_float_new(Machine.f64(ONCE_WAIT_BITS))))
       r = zr_send(zr_fiber_current(), Machine.id(:sleep), 1, tick)
       return r if r == QUNDEF
@@ -378,7 +378,7 @@ module Zr::Kern
     if re != QNIL
       return re
     end
-    slot = Machine.slot(24)
+    slot = Machine.roots(3)
     Machine.store64(slot, 0, Machine.word(zr_str_fstring(bytes, len, ENC_UTF8)))
     Machine.store64(slot, 8, Machine.word(zr_fix(options)))
     Machine.store64(slot, 16, Machine.word(pinned < 0 ? Machine.value(QNIL) : zr_fix(pinned)))

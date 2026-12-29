@@ -931,7 +931,7 @@ module Zr::Kern
     zr_buf_push(b, Machine.bytes("::"), 2)
     zr_buf_sym(b, id)
     zr_buf_push(b, Machine.bytes(" is deprecated"), 14)
-    slot = Machine.slot(8)
+    slot = Machine.roots(1)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
   end

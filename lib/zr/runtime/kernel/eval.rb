@@ -289,7 +289,7 @@ module Zr::Kern
           return r if r == QUNDEF
         end
         owned = zr_meta_owned_by(MEntry[e].meta, recv)
-        told = Machine.slot(TOLD_SIZE)
+        told = Machine.roots(TOLD)
         r = zr_method_copy_put(recv, mid, e, owned, zr_definition_vis(mid, home), false, told)
         return r if r == QUNDEF
         # A frame shows the module that defined the method (#22197), but a

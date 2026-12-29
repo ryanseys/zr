@@ -36,10 +36,11 @@ module Zr
       # The root frame of a def: its stack `slot` and the `addr` of it, the
       # number `n` of Value slots made so far, a zero constant `zero`, the
       # constant instruction `count` that holds the slot count, the index
-      # `fill_at` in the entry block where the zero fill goes, and the
-      # frame `prev` before it.
+      # `fill_at` in the entry block where the zero fill goes, the frame
+      # `prev` before it, and the numbers of the slots that a callee can
+      # write (`given`).
       # @rbs skip -- typed in sig/zr/machine/function.rbs
-      Roots = Struct.new(:slot, :addr, :n, :zero, :count, :fill_at, :prev)
+      Roots = Struct.new(:slot, :addr, :n, :zero, :count, :fill_at, :prev, :given)
 
       # The exit of an inlined body: the `type` of its def, the `block`
       # after the body (nil until the first `return`), and the `value`, the
@@ -86,7 +87,7 @@ module Zr
       def enter_roots
         # @type ivar @roots: Roots
         slot = @f.slot(16)
-        @roots = Roots.new(slot: slot, addr: @f.stack_addr(slot), n: 0, zero: @f.iconst("i64", 0))
+        @roots = Roots.new(slot: slot, addr: @f.stack_addr(slot), n: 0, zero: @f.iconst("i64", 0), given: {})
         @head = @f.symbol_value(@f.symbol("zr_static_#{Lower::ROOTS}"))
         @roots.prev = @f.fetch("i64", @head)
         @f.store(@roots.prev, @roots.addr, 0)
@@ -110,8 +111,12 @@ module Zr
           @f.record = IR::Record.new(slot: @roots.slot, values: 16, live: 8, sees: IR::Effects::ROOTS, shared: [], written: [], held: [],
                                      named: [], relinks: [], doubles: 0...0)
         end
+        # A slot is free until the def writes it, and no call names a free
+        # slot to the collector. But a word of `Machine.roots` is in use at
+        # once: the callee that gets its address puts an object there.
         fill = (0...n).map do |i|
-          IR::Inst.new(:store, args: [@roots.zero, @roots.addr], offset: 16 + (8 * i), flags: IR::Inst::CLEAR)
+          mark = @roots.given.key?(i) ? IR::Inst::ACCESS : IR::Inst::CLEAR
+          IR::Inst.new(:store, args: [@roots.zero, @roots.addr], offset: 16 + (8 * i), flags: mark)
         end
         @f.entry_block.insts.insert(@roots.fill_at, *fill)
       end
@@ -134,6 +139,7 @@ module Zr
         refuse(node, "#{@d.name} has no root frame for Machine.roots") unless @roots
 
         at = 16 + (8 * @roots.n)
+        n.times { |i| @roots.given[@roots.n + i] = true }
         @roots.n += n
         @f.iadd(@roots.addr, @f.iconst("i64", at))
       end

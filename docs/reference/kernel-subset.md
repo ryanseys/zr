@@ -199,6 +199,10 @@ zr checks these rules:
 - In a def that can collect, every `value` is in a frame slot that the
   collector reads: parameters, locals, and the result of a call that
   goes to another call.
+- The collector does not read the memory of `Machine.slot`. So a new
+  object that only such memory holds is gone after the next collection:
+  the argument words of a send go into `Machine.roots`.
+  `test/unit/kernel_slots_test.rb` finds a def that breaks this rule.
 
 zr does not check these rules. Obey them:
 

@@ -133,6 +133,9 @@ can change the command line or the environment variables.
   a method that `define_method` made under `module_function`, or of a copy
   of any `define_method` method: one in a `Method`, or one in a subclass
   that changes its visibility.
+- A warning about a redefined method could crash when a collection ran
+  while zr made its text. So could the warnings of `alias`, of an unused
+  block and of a deprecated constant, and `Complex.polar` with Floats.
 - `GC::Profiler.raw_data` could give wrong rows, or crash, when a
   collection ran while it made them.
 - `"#{a}#{b}"` turns `a` to text before it runs `b`, as ruby does, and a

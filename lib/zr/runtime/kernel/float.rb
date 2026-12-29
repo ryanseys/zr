@@ -215,7 +215,7 @@ module Zr::Kern
   def zr_complex_polar_pi(abs, ang)
     whole = Machine.trunc(ang)
     fr = ang - whole
-    pair = Machine.slot(16)
+    pair = Machine.roots(2)
     half_turn = Machine.f64(4602678819172646912)
     if fr == half_turn || fr == Machine.f64(0) - half_turn
       # An odd number of quarter turns is on the imaginary axis.

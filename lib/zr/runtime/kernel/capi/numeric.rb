@@ -397,7 +397,7 @@ module Zr::Kern
   # their C type instead (`kind` 1 and 2).
   #: (value, word) -> void
   def zr_capi_float_range(v, kind)
-    argv = Machine.slot(16)
+    argv = Machine.roots(2)
     Machine.store64(argv, 0, Machine.word(zr_str_new(Machine.bytes("%-.10g"), 6)))
     Machine.store64(argv, 8, Machine.word(v))
     text = zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:format), 2, argv))

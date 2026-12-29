@@ -685,8 +685,9 @@ module Zr::Kern
     i = 0
     while i < RArray[names].len
       id = zr_sym2id(zr_ary_at(names, i))
+      v = zr_ivar_get(obj, id)
       Machine.store64(argv, 0, zr_capi_id(id))
-      Machine.store64(argv, 8, Machine.word(zr_ivar_get(obj, id)))
+      Machine.store64(argv, 8, Machine.word(v))
       Machine.store64(argv, 16, arg)
       r = zr_call_c(fn, argv, 3)
       if r == QUNDEF
