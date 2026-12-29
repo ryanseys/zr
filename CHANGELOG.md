@@ -258,6 +258,14 @@ can change the command line or the environment variables.
   such a program could run for minutes. What `Thread#kill`, `Thread#raise`
   or `Timeout` sends to a thread while a collection runs finalizers there
   arrives after them. It got lost.
+- A `Timeout`, `Thread#raise` or signal that ended a `map` or `select` of
+  an Array left two frames of it on the stack. When the program then ran
+  the same line again, the next garbage collection or backtrace could run
+  forever.
+- A program whose main thread sleeps while its other threads wait for work
+  runs on until a signal ends the `sleep`, as in ruby. zr ended it with
+  "No live threads left. Deadlock?". A deadlock is now only what ruby calls
+  one: each thread waits for another thread.
 - A thread that sleeps in its `ensure` clause no longer keeps the program
   from its end. `Thread.handle_interrupt` with Object or Integer holds a kill
   back too, and a `sleep` under a mask goes on to its end.

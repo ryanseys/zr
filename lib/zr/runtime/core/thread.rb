@@ -401,7 +401,7 @@ class Thread
 
     # Runs the next thread that can run: the run queue's head, else the
     # sleeper whose deadline comes first once it passes. With neither,
-    # a deadly wait is a deadlock, and a plain sleep waits forever.
+    # a deadly wait can be a deadlock, and a plain sleep waits forever.
     def switch(deadly = false)
       # The scheduler's own frame is the runtime's, not the program's, so
       # a thread parked here shows the line that waited, as CRuby shows.
@@ -429,7 +429,7 @@ class Thread
 
     # The thread that runs next: the run queue's head, else the sleeper
     # whose deadline comes first once it passes. With neither, a deadly
-    # wait is a deadlock, and a plain sleep waits forever. :returned when
+    # wait can be a deadlock, and a plain sleep waits forever. :returned when
     # the switch is over (a deadlock raised, or the GVL went free and came
     # back to `from`).
     def next_to_run(from, deadly)
@@ -440,6 +440,7 @@ class Thread
           poll_waiters
           wake_due
         elsif @sleepers.empty?
+          stuck = deadly && deadlocked?
           @switching = false
           # Threads that run C without the GVL may come back to wake this
           # one: the GVL goes free until one does.
@@ -452,7 +453,7 @@ class Thread
             @switching = true
             next
           end
-          if deadly && !@ignore_deadlock
+          if stuck
             deadlock
             return :returned
           end
@@ -465,6 +466,16 @@ class Thread
         signal_wakes_main
       end
       to
+    end
+
+    # rb_check_deadlock: whether every live thread waits for another one to
+    # wake it. A signal can end a plain `sleep`, so the program goes on
+    # with a thread in one, and with a signal whose command has not run.
+    def deadlocked?
+      Primitive.attr! :hidden
+      return false if @ignore_deadlock || Primitive.zr_trap_pending(Signal.send(:quiet_signal))
+
+      @threads.all? { |thread| !thread.alive? || thread.send(:stuck?) }
     end
 
     # Back in `from` after a switch.
@@ -1046,7 +1057,14 @@ class Thread
     head = "#{head}@#{@name}" if @name
     place = @block&.source_location
     head = "#{head} #{place.join(":")}" if place
-    "#{head} #{@forever && sleeping? && !@ended ? 'sleep_forever' : status || 'dead'}>"
+    "#{head} #{stuck? && !@ended ? 'sleep_forever' : status || 'dead'}>"
+  end
+
+  # THREAD_STOPPED_FOREVER: whether only another thread can end this one's
+  # wait.
+  def stuck?
+    Primitive.attr! :hidden
+    @forever && sleeping?
   end
 
   # The threads that wait in a join of this one.

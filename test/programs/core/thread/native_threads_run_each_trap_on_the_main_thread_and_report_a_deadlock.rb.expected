@@ -3,6 +3,8 @@
 :while_sleeping
 [:trapped, true]
 2000000
+RuntimeError: the signal
+RuntimeError: the signal
 fatal
 No live threads left. Deadlock?
 3
