@@ -44,3 +44,5 @@ p idle.first(3).map(&:resume)
 count = GC.count
 40.times { Fiber.new { Fiber.yield }.resume }
 p GC.count > count
+# zr-test: env RUBY_SHARED_FIBER_POOL_MAXIMUM_COUNT=3
+# zr-test: needs fibers

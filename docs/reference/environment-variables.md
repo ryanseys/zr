@@ -137,7 +137,7 @@ To select tests by name, give minitest's own options (`-i`, `-e`) to
 | `ZR_TEST_RECYCLE_MB` | megabytes | 600 | How much a worker can grow after its fork before the tier stops it and forks a new one. |
 | `ZR_TEST_SECONDS` | seconds | 60 | The time limit for a program that a test runs. A ruby run of a program test gets two times this limit, and a `zr build` of a test below `test/programs/cli/` five times. |
 | `ZR_TEST_BUILD_MB` | megabytes | 2048 | The memory limit for a build, summed over its process group, and for a program that a test runs through `Checks` (`test/test_helper.rb`). A program test below `test/programs/cli/` can have a higher limit with `build_mb=` in its `.rb.limits` file. |
-| `ZR_TEST_RUN_MB` | megabytes | 1024 | The memory limit for a run. A program test can have a higher limit with `run_mb=` in its `.rb.limits` file. |
+| `ZR_TEST_RUN_MB` | megabytes | 1024 | The memory limit for a run. A program test can have a higher limit with `# zr-test: limits run_mb=N`. |
 | `ZR_TEST_HOST` | flag | off | The program tests run on CRuby over zr's kernel (`test/support/host_program.rb`), not as binaries. `test/programs_test.rb` then starts ruby again with large stacks and `--yjit`. The baseline is `test/baselines/host.txt`. |
 | `ZR_TEST_FRESH` | flag | off | The run builds and runs each program test, also one that passed before with the same inputs, which the result cache (`test/support/result_cache.rb`) otherwise passes at once. |
 | `ZR_TEST_EXEC` | command words | unset | The program tiers run each binary through these words, with the binary and its arguments after them, in the test's directory and environment: a wrapper that runs it on a host of the target (`ZR_TARGET`), such as a container. |

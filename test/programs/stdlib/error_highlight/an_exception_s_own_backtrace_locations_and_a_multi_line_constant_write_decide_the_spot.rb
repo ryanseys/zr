@@ -43,3 +43,4 @@ p ErrorHighlight.spot(f)
 g = RuntimeError.new("x")
 def g.backtrace_locations = []
 p ErrorHighlight.spot(g)
+# zr-test: limits run_mb=3072

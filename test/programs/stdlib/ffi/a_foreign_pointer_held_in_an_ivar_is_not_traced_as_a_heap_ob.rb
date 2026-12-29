@@ -33,3 +33,4 @@ end
 puts "ok #{holders.length}"
 
 holders.each { |h| F.free(h.p) }
+# zr-test: needs dlopen

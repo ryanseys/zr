@@ -15,3 +15,4 @@ sleep 0.3
 s.join
 Thread.pass until ran.last == :usr1
 p ran.last, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started >= 0.29
+# zr-test: needs fibers

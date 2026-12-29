@@ -66,3 +66,4 @@ t(:io_inspect) { File.open("a.txt") { _1.inspect } }
 t(:io_closed_inspect) { f = File.open("a.txt"); f.close; f.inspect }
 t(:io_path) { [File.open("a.txt", &:path), STDOUT.path, IO.pipe[0].path] rescue $!.class }
 t(:io_to_path) { File.open("a.txt") { _1.to_path } }
+# zr-test: needs pipes processes

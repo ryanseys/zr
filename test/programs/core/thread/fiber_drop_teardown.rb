@@ -26,3 +26,4 @@ end
 t.join
 
 puts "done"
+# zr-test: needs fibers

@@ -51,3 +51,4 @@ begin
 rescue NameError => e
   puts e.message
 end
+# zr-test: needs ffi

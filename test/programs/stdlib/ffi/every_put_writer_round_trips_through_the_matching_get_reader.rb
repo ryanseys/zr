@@ -20,3 +20,4 @@ puts buf.get_int32(0)
 buf.put_pointer(8, buf)           # store the buffer's own address
 puts(buf.get_pointer(8) != nil)
 puts(buf.get_pointer(16) == nil)
+# zr-test: needs ffi

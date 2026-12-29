@@ -17,10 +17,11 @@ module Zr
       #   zr-dev expect benchmark/bm_so_lists.rb      a benchmark, which runs from the root
       #   zr-dev expect --check                       write nothing; list what differs
       #
-      # A test gets `foo.rb.expected` (stdout), and `foo.rb.err.expected` and
-      # `foo.rb.status` only when stderr is not empty or the status is not
-      # `exit 0`. Those come from macOS. On Linux, the stdout and the stderr
-      # go to `foo.rb.linux-gnu.expected` and `foo.rb.linux-gnu.err.expected`
+      # A test gets `foo.rb.expected` (stdout), `foo.rb.err.expected` when
+      # stderr is not empty, and a `# zr-test: exit N` comment at the end of
+      # the program when the status is not `exit 0`. Those come from macOS.
+      # On Linux, the stdout and the stderr go to
+      # `foo.rb.linux-gnu.expected` and `foo.rb.linux-gnu.err.expected`
       # (`linux-musl` under musl) when they are not macOS's, and the status
       # stays. When ruby does not finish, the old files stay.
       class Expect < Command
@@ -78,21 +79,32 @@ module Zr
 
           want = files_for(test, answer)
           changed = want.reject { |suffix, bytes| test.read(suffix) == bytes }
-          return nil if changed.empty?
-          return "differs: #{changed.keys.join(", ")}" if @check
+          status = [answer.code, answer.signal] unless linux? || test.status == [answer.code, answer.signal]
+          return nil if changed.empty? && !status
 
+          what = [*changed.keys, *("status" if status)].join(", ")
+          return "differs: #{what}" if @check
+
+          write_status(test, answer) if status
           changed.each do |suffix, bytes|
             bytes ? File.binwrite(test.beside(suffix), bytes) : File.delete(test.beside(suffix))
           end
-          "wrote #{changed.keys.join(", ")}"
+          "wrote #{what}"
         end
 
-        # `{ suffix => bytes }` for each sidecar of `answer`; nil removes one.
+        # Writes the status into the program. The program is then newer than
+        # its output, which is still its output (`stale?`).
+        def write_status(test, answer)
+          status = answer.signal ? "signal #{answer.signal}" : "exit #{answer.code}"
+          Test::ProgramSettings.write_status(test.path, (status unless status == "exit 0"))
+          FileUtils.touch(test.beside("expected")) if test.read("expected")
+        end
+
+        def linux? = RUBY_PLATFORM.include?("linux")
+
+        # `{ suffix => bytes }` for each file of `answer`; nil removes one.
         def files_for(test, answer)
-          status = answer.signal ? "signal #{answer.signal}\n" : "exit #{answer.code}\n"
-          out = { "err.expected" => (answer.stderr unless answer.stderr.empty?),
-                  "status" => (status unless status == "exit 0\n") }
-          return out.merge("expected" => answer.stdout) unless RUBY_PLATFORM.include?("linux")
+          return { "expected" => answer.stdout, "err.expected" => (answer.stderr unless answer.stderr.empty?) } unless linux?
 
           name = Zr::Target.host_triple.end_with?("-musl") ? "linux-musl" : "linux-gnu"
           { "#{name}.expected" => (answer.stdout unless answer.stdout == test.read("expected")),

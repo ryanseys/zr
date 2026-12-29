@@ -21,3 +21,4 @@ end
 
 PP.pp(Plain.new, +"")
 puts "done"
+# zr-test: env ZR_TEST_RT_LEAKCHECK=1

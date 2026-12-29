@@ -14,3 +14,4 @@ end
 f.resume   # sets :n = 1
 f.resume   # bumps to 2, yields
 f.resume   # bumps to 3, prints 3
+# zr-test: needs fibers

@@ -91,3 +91,4 @@ p en.to_a
 
 p(loop { break 42 })
 p(loop { raise StopIteration })
+# zr-test: needs fibers

@@ -25,3 +25,4 @@ puts arr[7]                   # 70 (F)
 puts File.binread(path)[0, 2] # AB
 
 File.delete(path) if File.exist?(path)
+# zr-test: needs processes

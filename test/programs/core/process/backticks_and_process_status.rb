@@ -21,3 +21,4 @@ name = "zr"
 print `echo hi #{name}`
 print `echo a; echo b`
 puts $?.exited?
+# zr-test: needs processes

@@ -33,3 +33,4 @@ tm = LibC::Tm.new(ptr)
 p tm[:tm_year] + 1900
 p tm[:tm_mday]
 puts "still running"
+# zr-test: needs dlopen

@@ -31,3 +31,4 @@ IO.popen({ "POPEN_PROBE" => "seen" }, "echo $POPEN_PROBE") { |io| puts io.read }
 
 # The block's value is the call's answer.
 p(IO.popen("true") { |io| io.pid.is_a?(Integer) })
+# zr-test: needs processes

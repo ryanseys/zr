@@ -34,3 +34,4 @@ puts bif.resume(4)
 bicur = ::Fiber.current
 puts bicur.alive?
 
+# zr-test: needs fibers

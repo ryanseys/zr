@@ -9,3 +9,4 @@ VERSION_COPY = RUBY_VERSION
 box = Ruby::Box.new
 box.eval("p RUBY_VERSION == #{RUBY_VERSION.dump}")
 box.eval("begin; p VERSION_COPY; rescue NameError; puts 'invisible'; end")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

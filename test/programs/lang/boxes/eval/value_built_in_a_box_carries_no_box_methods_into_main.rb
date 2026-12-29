@@ -10,3 +10,4 @@ a = b.eval("[1, 2]")
 p a
 p a.class == Array
 p(begin; a.mine; rescue NoMethodError; :nome; end)
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

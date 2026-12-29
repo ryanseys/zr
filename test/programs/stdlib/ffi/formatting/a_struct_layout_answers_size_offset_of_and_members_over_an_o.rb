@@ -23,3 +23,4 @@ end
 puts Mixed.size
 puts Mixed.offset_of(:count)
 puts Mixed.offset_of(:ratio)
+# zr-test: needs ffi

@@ -54,3 +54,4 @@ end
 # The one shape that DOES work, so a fix must not regress it.
 $stderr.reopen(IO::NULL)
 p :devnull_ok
+# zr-test: needs pipes

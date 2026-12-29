@@ -85,3 +85,4 @@ Dir.mktmpdir do |dir|
     show { f.pos }
   end
 end
+# zr-test: needs pipes

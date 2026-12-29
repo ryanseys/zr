@@ -39,3 +39,4 @@ p tm[:tm_mday]
 p tm[:tm_hour]
 p LibC.timegm(tm)
 puts "still running"
+# zr-test: needs dlopen

@@ -28,3 +28,5 @@ p RbConfig::CONFIG["LIBRUBY_SO"].start_with?("lib#{RbConfig::CONFIG["RUBY_SO_NAM
 p RbConfig::CONFIG["INSTALL_DATA"].end_with?("-m 644")
 # The build host chooses its mkdir (a GNU one is gmkdir).
 p RbConfig::CONFIG["MKDIR_P"].end_with?("mkdir -p")
+# The keys of a darwin or Linux ruby (LIBPATHENV, COROUTINE_TYPE).
+# zr-test: needs macos linux

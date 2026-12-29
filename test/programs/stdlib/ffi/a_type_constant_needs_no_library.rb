@@ -23,3 +23,4 @@ cell[:wide] = 65_535
 cell[:tall] = 4_294_967_295
 cell[:deep] = 42
 p [cell[:wide], cell[:tall], cell[:deep]]
+# zr-test: needs ffi

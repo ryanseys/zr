@@ -38,3 +38,4 @@ MD
 puts doc.accept(RDoc::Markup::ToHtml.new)
 p RDoc::Markup::ToTableOfContents.to_toc.convert(RDoc::Markup.parse("= A\n== B\n= C\n")).map(&:text)
 p RDoc::VERSION
+# zr-test: limits run_mb=5120

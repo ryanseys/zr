@@ -48,3 +48,4 @@ Dir.mktmpdir do |dir|
     Encoding.default_internal = nil
   end
 end
+# zr-test: needs byte_paths

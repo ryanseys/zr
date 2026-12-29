@@ -70,3 +70,5 @@ t(:special_gvars) { "abc" =~ /(b)/; [$~[0], $1, $`, $', $+, $&, $LAST_MATCH_INFO
 t(:dollar_bang) { begin; raise "x"; rescue; [$!.message, $@.class]; end }
 t(:dollar_semicolon) { $; = ","; "a,b".split } 
 t(:obsolete_gvar) { $= }
+# zr-test: needs processes
+# zr-test: limits build_mb=2048 run_mb=2048

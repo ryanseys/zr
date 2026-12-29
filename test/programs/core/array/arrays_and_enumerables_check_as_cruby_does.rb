@@ -44,3 +44,4 @@ show(25) { require "set"; Class.new(Set).then { |c| [1].each.to_set(c).class.sup
 conv = Object.new; def conv.to_enum(*) = [9].each; def conv.each = raise("no")
 show(26) { [1].zip(conv) }
 show(27) { [1].each.zip(conv) }
+# zr-test: needs fibers

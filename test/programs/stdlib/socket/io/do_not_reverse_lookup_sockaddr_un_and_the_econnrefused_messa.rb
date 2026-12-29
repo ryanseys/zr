@@ -17,3 +17,4 @@ show do
   ghost.close
   TCPSocket.new("127.0.0.1", port)
 end
+# zr-test: needs sockets

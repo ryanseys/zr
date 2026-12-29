@@ -113,3 +113,4 @@ begin
 rescue ArgumentError => err
   p err.message
 end
+# zr-test: needs dlopen

@@ -22,3 +22,4 @@ puts LibM.sqrt(16.0).to_i
 puts LibM.pow(2.0, 10.0).to_i
 puts LibC.strlen("hello, world")
 puts(LibC.getpid > 0 ? "pid_ok" : "pid_bad")
+# zr-test: needs dlopen

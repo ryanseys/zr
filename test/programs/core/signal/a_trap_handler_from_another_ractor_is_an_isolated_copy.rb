@@ -115,3 +115,4 @@ p(Ractor.new do
   Signal.trap(:USR2, "p :command")
   Signal.trap(:USR2, "DEFAULT")
 end.value)
+# zr-test: needs fibers

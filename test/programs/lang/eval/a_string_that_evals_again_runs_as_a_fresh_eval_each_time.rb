@@ -38,3 +38,4 @@ end
 before = rss_kb
 500_000.times { eval("") }
 p rss_kb - before < 20_000
+# zr-test: needs processes

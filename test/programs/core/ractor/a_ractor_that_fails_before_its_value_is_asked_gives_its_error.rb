@@ -21,3 +21,5 @@ value_of(:returns, Ractor.new { :done })
 joined(:join_raises, Ractor.new { raise IOError, "closed" })
 joined(:join_returns, Ractor.new { 42 })
 4.times { |i| value_of(i, Ractor.new(i) { |n| raise "ractor #{n}" if n.odd?; n }) }
+# zr-test: env ZR_GVL_STRESS=1
+# zr-test: needs fibers

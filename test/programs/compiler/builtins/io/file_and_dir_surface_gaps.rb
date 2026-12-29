@@ -15,3 +15,4 @@ p File.open("#{d}/a1") { |f| f.lstat.class }
 r = (begin; File.exists?("#{d}"); rescue => e; e.class; end); p r
 File.delete("#{d}/a1"); File.delete("#{d}/a2"); File.delete("#{d}/.hid"); File.delete(fifo)
 Dir.rmdir(d)
+# zr-test: needs pipes

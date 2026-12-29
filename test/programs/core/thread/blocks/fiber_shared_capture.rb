@@ -56,3 +56,4 @@ end
 p e.next            # 1
 p e.next            # 2
 p calls             # 2
+# zr-test: needs fibers

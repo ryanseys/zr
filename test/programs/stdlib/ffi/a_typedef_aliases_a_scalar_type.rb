@@ -12,3 +12,4 @@ module L
   attach_function :abs, [:myint2], :myint
 end
 puts L.abs(-5)
+# zr-test: needs dlopen

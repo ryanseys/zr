@@ -33,3 +33,4 @@ at_exit { puts "two"; exit 4 }
 at_exit { raise "in handler" }
 puts "body"
 raise "boom"
+# zr-test: exit 4

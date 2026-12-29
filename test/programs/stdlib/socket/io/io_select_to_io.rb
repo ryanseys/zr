@@ -42,3 +42,4 @@ begin
 rescue TypeError => e
   puts "TypeError: #{e.message}"
 end
+# zr-test: needs pipes

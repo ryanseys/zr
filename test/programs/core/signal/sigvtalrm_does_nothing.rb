@@ -12,3 +12,4 @@ pid = fork { sleep 0.3; puts "child alive" }
 Process.kill(:VTALRM, pid)
 Process.wait(pid)
 p $?.success?
+# zr-test: needs processes

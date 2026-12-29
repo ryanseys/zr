@@ -49,3 +49,4 @@ p Socket.unpack_sockaddr_in(addr.to_sockaddr)[0] == port
 sock.close
 peer.close
 server.close
+# zr-test: needs sockets

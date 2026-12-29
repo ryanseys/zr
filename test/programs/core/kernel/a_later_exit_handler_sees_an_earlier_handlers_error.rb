@@ -5,3 +5,4 @@ at_exit { puts "at_exit: #{$!.message}" }
 END { puts "END: #{$!.message}" }
 at_exit { raise "second" }
 at_exit { raise "first" }
+# zr-test: exit 1

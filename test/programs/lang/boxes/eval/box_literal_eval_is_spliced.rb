@@ -7,3 +7,4 @@ begin
 rescue RuntimeError => e
   p e.backtrace.first(2)
 end
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

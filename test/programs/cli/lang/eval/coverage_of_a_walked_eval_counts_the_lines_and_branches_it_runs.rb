@@ -15,3 +15,5 @@ CODE
 result = Coverage.result
 p value
 p result["walked.rb"]
+# zr-test: env ZR_EVAL=walk
+# zr-test: limits build_mb=6144 run_mb=3072

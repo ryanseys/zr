@@ -24,3 +24,5 @@ p EvalStruct.size
 # which the golden harness runs with `RUBY_BOX=1`.)
 eval "module EvalRef; refine(String) { def shout = upcase + '!' }; end"
 p eval("using EvalRef; 'hi'.shout")
+# zr-test: needs dlopen
+# zr-test: ruby -W:no-experimental

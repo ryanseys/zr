@@ -30,3 +30,4 @@ rescue Exception => e
 end
 p Ruby::Box.respond_to?(:root)
 p Ruby::Box.method_defined?(:root?)
+# zr-test: ruby -W:no-experimental

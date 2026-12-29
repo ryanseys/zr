@@ -50,3 +50,4 @@ n = Fiber.new do
   end
 end
 p n.resume
+# zr-test: needs fibers

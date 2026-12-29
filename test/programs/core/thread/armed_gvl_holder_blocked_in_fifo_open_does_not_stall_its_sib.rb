@@ -11,3 +11,5 @@ sleep 0.2
 File.open(fifo, "w") { |f| f.puts "through the fifo" }
 p reader.value
 File.delete(fifo)
+# zr-test: env ZR_TEST_GVL=1
+# zr-test: needs processes fibers

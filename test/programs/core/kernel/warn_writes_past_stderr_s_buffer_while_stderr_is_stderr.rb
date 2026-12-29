@@ -42,3 +42,5 @@ warn "w3", uplevel: 0
 $stdout.write("d" * 70_000)
 puts
 throw :nowhere
+# zr-test: exit 1
+# zr-test: needs pipes

@@ -105,7 +105,7 @@ module Zr
       end
 
       # Builds with `zr build` in its own process, from the run directory.
-      # A ZR_EVAL in the test's .env picks the back end of its eval support,
+      # A ZR_EVAL in the test's `env` picks the back end of its eval support,
       # as it picks it for a user's build, and a ZR_WASM_SPLIT the form of
       # a wasm module. Returns nil, or `[:build, why]`.
       def cli(test, run, bin, runner)

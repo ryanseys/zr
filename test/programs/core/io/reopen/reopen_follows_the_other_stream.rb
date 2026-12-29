@@ -50,3 +50,4 @@ Dir.mktmpdir do |dir|
     p e.message
   end
 end
+# zr-test: needs pipes

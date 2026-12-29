@@ -29,3 +29,4 @@ p m.try_lock
 m.unlock
 p m.try_lock
 m.unlock
+# zr-test: needs fibers

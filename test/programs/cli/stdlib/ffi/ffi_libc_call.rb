@@ -14,3 +14,5 @@ puts Libc.abs(-42)
 buf = FFI::MemoryPointer.new(:char, 8)
 buf.put_bytes(0, "abcdefg\0")
 puts buf.read_string
+# zr-test: needs dlopen
+# zr-test: limits build_mb=4096 run_mb=3072

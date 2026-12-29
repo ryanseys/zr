@@ -18,3 +18,4 @@ p first == 768, first == 768.0, first == 768r, first == 2.5, first != 768
 p first == "x", first == nil, first == :sym, first != "x"
 p first == Word.new(768), first == Word.new(0)
 p third == 0, third == 0.0, third == second
+# zr-test: needs processes

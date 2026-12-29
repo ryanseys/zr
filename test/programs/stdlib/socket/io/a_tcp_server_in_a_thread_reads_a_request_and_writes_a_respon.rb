@@ -16,3 +16,4 @@ p body.include?("ok")
 sock.close
 p t.value
 server.close
+# zr-test: needs sockets

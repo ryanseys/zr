@@ -51,3 +51,4 @@ puts "back to: #{Net.sp_net_poll_registered}"
 # Removing the last one empties it.
 puts "unregister: #{Net.sp_net_poll_unregister(1)}"
 puts "registered: #{Net.sp_net_poll_registered}"
+# zr-test: exit 1

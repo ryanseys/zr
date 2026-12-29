@@ -62,3 +62,4 @@ p [killed.status, killed.alive?]
 p [raised.status, raised.alive?]
 
 [running, stopped].each(&:kill)
+# zr-test: needs fibers

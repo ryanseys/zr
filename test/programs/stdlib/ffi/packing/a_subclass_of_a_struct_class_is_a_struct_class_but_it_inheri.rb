@@ -39,3 +39,4 @@ p Lib.gettimeofday(s, nil)
 p s[:sec] > 0
 p Lib::Stamp.size
 p s.summary
+# zr-test: needs dlopen

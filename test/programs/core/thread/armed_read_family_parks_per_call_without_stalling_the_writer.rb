@@ -19,3 +19,5 @@ p first
 p rest
 r.close
 w.close
+# zr-test: env ZR_TEST_GVL=1
+# zr-test: needs pipes

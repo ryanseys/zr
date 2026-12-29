@@ -18,3 +18,4 @@ t { String.new(capacity: 1 << 60) }
 t { "ab" * (1 << 59) }
 
 "y" * (1 << 61)
+# zr-test: exit 1

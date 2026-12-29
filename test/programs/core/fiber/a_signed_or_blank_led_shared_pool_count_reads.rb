@@ -5,3 +5,5 @@ held = Array.new(2) { Fiber.new { Fiber.yield }.tap(&:resume) }
 p((Fiber.new { 1 }.resume rescue $!.message))
 held.each(&:resume)
 p Fiber.new { 2 }.resume
+# zr-test: env RUBY_SHARED_FIBER_POOL_MINIMUM_COUNT=-3 'RUBY_SHARED_FIBER_POOL_MAXIMUM_COUNT=	+2'
+# zr-test: needs fibers

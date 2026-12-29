@@ -15,3 +15,4 @@ p g.next
 p g.next
 r = (g.next rescue $!.class)
 p r
+# zr-test: needs fibers

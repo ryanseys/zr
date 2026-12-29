@@ -4,3 +4,4 @@ at_exit { puts :second }
 at_exit { raise "x" }
 puts 1
 
+# zr-test: exit 1

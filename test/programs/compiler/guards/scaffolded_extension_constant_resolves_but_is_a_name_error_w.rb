@@ -3,3 +3,4 @@
 # ones -- scaffolding changes only what the METHODS do, not the gate.
 
 puts JSON.generate([1])
+# zr-test: exit 1

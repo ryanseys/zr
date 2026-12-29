@@ -34,3 +34,4 @@ end
 str2 = "a".dup
 str2.setbyte(0, 98)
 puts str2  # "b" (heap, mutates)
+# zr-test: exit 1

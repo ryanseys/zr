@@ -14,3 +14,4 @@ begin
 rescue RuntimeError => e
   puts "valued error: #{e.send(:message)}"
 end
+# zr-test: needs fibers

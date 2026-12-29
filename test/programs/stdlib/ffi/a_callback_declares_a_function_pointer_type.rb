@@ -13,3 +13,4 @@ module L
 end
 p L.abs(-5)
 p L.my_len("hello")
+# zr-test: needs dlopen

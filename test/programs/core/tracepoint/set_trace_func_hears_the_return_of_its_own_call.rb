@@ -21,3 +21,4 @@ other.set_trace_func(nil)
 other.kill.join
 # nil sets no hook and hears nothing.
 p set_trace_func(nil)
+# zr-test: needs fibers

@@ -22,3 +22,4 @@ rescue RuntimeError
   x = 1
 end
 puts g.resume
+# zr-test: needs fibers

@@ -20,3 +20,4 @@ t = Thread.new { sleep 0.05; :done }
 a = Thread.new { t.value }
 b = Thread.new { t.value }
 puts "joins: #{a.value} #{b.value}"
+# zr-test: needs fibers

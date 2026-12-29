@@ -12,3 +12,4 @@ e = "hi".each_char
 p e.next
 p e.next
 p e.to_a
+# zr-test: needs fibers

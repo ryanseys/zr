@@ -4,3 +4,4 @@ puts w.class
 w.write("hello")
 w.close
 puts r.read
+# zr-test: needs pipes

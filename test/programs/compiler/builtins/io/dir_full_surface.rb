@@ -39,3 +39,4 @@ p Dir.glob(["#{d001}/*.txt", "#{d001}/sub/*.txt"]).sort.map { |x| x.sub("#{d001}
 p Dir.glob("#{d001}/*", File::FNM_DOTMATCH).sort.map { |x| x.sub("#{d001}/", "") }
 File.delete("#{d001}/top.txt"); File.delete("#{d001}/sub/deep.txt")
 Dir.rmdir("#{d001}/sub"); Dir.rmdir(d001)
+# zr-test: needs users

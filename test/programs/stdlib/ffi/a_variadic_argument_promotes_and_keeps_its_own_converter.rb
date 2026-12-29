@@ -34,3 +34,4 @@ puts buf.read_string
 L.snprintf(buf, 128, "%llu %u %d", :uint64, 2**64 - 1, :uint8, -1, :int8, 200)
 puts buf.read_string
 
+# zr-test: needs dlopen

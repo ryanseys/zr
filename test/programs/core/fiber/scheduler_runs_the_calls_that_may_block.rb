@@ -45,3 +45,4 @@ Thread.new do
 end.join
 
 
+# zr-test: needs fibers

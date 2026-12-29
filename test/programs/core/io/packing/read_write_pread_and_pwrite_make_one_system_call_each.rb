@@ -28,3 +28,4 @@ Dir.mktmpdir do |dir|
 end
 
 
+# zr-test: needs pipes

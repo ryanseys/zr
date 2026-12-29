@@ -50,3 +50,4 @@ begin
 rescue => e
   p [e.class, e.message]
 end
+# zr-test: needs fibers

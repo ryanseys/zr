@@ -46,3 +46,4 @@ Dir.mktmpdir do |d|
   p File.read(path)
 end
 
+# zr-test: needs pipes

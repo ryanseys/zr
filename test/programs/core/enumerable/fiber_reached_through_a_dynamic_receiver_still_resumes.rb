@@ -6,3 +6,4 @@ p holder[0].resume
 p holder[0].alive?
 p holder[0].resume
 p holder[0].alive?
+# zr-test: needs fibers

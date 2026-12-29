@@ -13,3 +13,4 @@ begin
 rescue TypeError
   puts "TypeError"
 end
+# zr-test: needs dlopen

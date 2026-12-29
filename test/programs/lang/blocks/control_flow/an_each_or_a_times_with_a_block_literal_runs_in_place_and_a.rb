@@ -63,3 +63,4 @@ class Array; def each = :redefined; end
 p [1].each { |x| raise }
 class Integer; def times = :redefined; end
 p 3.times { raise }
+# zr-test: needs fibers

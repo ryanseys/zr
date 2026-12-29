@@ -40,3 +40,4 @@ begin
 rescue Errno::ENOENT
   puts "enoent=yes"
 end
+# zr-test: needs processes

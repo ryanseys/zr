@@ -15,3 +15,4 @@ p ready.map { |list| list.map(&:class) }
 p reader.read_nonblock(1)
 [reader, writer].each(&:close)
 
+# zr-test: needs pipes

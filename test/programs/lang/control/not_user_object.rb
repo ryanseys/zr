@@ -5,3 +5,4 @@ p(!Obj.new)
 p(not Obj.new)
 o = Obj.new
 p(!o)
+# zr-test: exit 1

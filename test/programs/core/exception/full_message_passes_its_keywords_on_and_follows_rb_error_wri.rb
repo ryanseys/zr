@@ -17,3 +17,4 @@ class D < StandardError
   def detailed_message(**) = raise("inner")
 end
 raise D, "x"
+# zr-test: exit 1

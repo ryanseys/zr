@@ -29,3 +29,4 @@ conn.close
 server.close
 File.unlink(path)
 p :done
+# zr-test: needs sockets

@@ -38,3 +38,4 @@ end
   run_case(:kill, how)
   run_case(:raise, how)
 end
+# zr-test: needs fibers

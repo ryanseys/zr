@@ -11,3 +11,4 @@ puts buf.read_string
 buf2 = FFI::MemoryPointer.new(:char, 16)
 C.snprintf(buf2, 16, "plain")
 puts buf2.read_string
+# zr-test: needs dlopen

@@ -71,3 +71,4 @@ busy = 0
 p workers.each(&:join).size
 p 3.times.map { results.pop }.sum
 p busy > 0
+# zr-test: needs fibers

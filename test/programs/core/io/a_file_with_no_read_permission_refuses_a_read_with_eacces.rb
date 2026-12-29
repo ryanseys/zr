@@ -8,3 +8,4 @@ begin
 rescue SystemCallError => e
   p [e.class, e.message]
 end
+# zr-test: needs nonroot modes

@@ -36,3 +36,4 @@ Thread.pass                 # all three reach cv3.wait
 m3.synchronize { go = true; cv3.broadcast }
 ws.each(&:join)
 p done.sort                 # [1, 2, 3]
+# zr-test: needs fibers

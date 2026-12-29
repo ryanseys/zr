@@ -18,3 +18,4 @@ p Gem.loaded_specs.key?("json")
 rescue Gem::LoadError => e
   puts "#{args.inspect}: #{e.class.ancestors.include?(Gem::LoadError)} #{e.name}"
 end
+# zr-test: limits build_mb=4096 run_mb=3072

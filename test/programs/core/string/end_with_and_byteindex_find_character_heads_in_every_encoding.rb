@@ -11,3 +11,4 @@ p "abc".force_encoding("internal").encoding
 Encoding.default_internal = "US-ASCII"
 p "abc".force_encoding("internal").encoding
 Encoding.default_internal = nil
+# zr-test: exit 1

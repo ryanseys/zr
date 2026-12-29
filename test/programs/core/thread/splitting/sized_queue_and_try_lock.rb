@@ -36,3 +36,4 @@ p m.try_lock               # false (already held)
 m.unlock
 p m.try_lock               # true again
 m.unlock
+# zr-test: needs fibers

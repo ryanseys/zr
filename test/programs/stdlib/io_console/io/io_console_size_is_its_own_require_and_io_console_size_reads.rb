@@ -29,3 +29,4 @@ r, w = IO.pipe
 p r.respond_to?(:echo?)
 r.close
 w.close
+# zr-test: needs pipes

@@ -22,3 +22,4 @@ a[:s_addr] = 0x0100007F
 puts Net.inet_ntoa(a)
 a[:s_addr] = 0xFFFFFFFF
 puts Net.inet_ntoa(a)
+# zr-test: needs dlopen

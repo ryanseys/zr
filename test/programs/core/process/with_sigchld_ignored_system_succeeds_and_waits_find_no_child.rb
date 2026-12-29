@@ -61,3 +61,4 @@ Signal.trap(:CHLD) { }
 p [system("exit 6"), $?.exitstatus]
 Signal.trap(:CHLD, "DEFAULT")
 p outcome { system("exit 7", exception: true) }
+# zr-test: needs processes

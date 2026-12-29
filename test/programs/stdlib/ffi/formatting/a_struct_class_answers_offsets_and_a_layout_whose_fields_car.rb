@@ -56,3 +56,4 @@ p l[:c].get(s.pointer).class
 
 # A name this layout has no field for answers nil, not an error.
 p l[:nope]
+# zr-test: needs dlopen

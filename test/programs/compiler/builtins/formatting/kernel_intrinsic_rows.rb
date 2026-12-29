@@ -66,3 +66,4 @@ show("fork runs the child") do
   pid = send(:fork) { exit 7 }
   Process.wait2(pid)[1].exitstatus
 end
+# zr-test: needs processes

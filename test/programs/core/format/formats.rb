@@ -22,3 +22,4 @@ begin; 1.to_s(1); rescue => e; puts "#{e.class}: #{e.message}"; end
 begin; 1.to_s(37); rescue => e; puts "#{e.class}: #{e.message}"; end
 printf("%d-%s\n", 1, "two")
 printf
+# zr-test: exit 1

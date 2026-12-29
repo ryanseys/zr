@@ -88,3 +88,4 @@ p Registry.count
 p Registry.names.length
 p Registry.names.first, Registry.names.last.start_with?("t")
 p Thread.new { Registry.count }.value
+# zr-test: needs fibers

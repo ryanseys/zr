@@ -36,3 +36,4 @@ s = +"hello world"
 p s.slice!(0), s, s.slice!(1, 3), s, s.slice!("wor"), s, s.slice!(20), s.slice!(-2..), s, s.slice!("zzz"), s.slice!(1..1), s
 a = [1, 2, 3, 4, 5]
 p a.slice!(1), a, a.slice!(1, 2), a, a.slice!(0..0), a, a.slice!(9), a
+# zr-test: needs macos linux

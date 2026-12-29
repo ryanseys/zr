@@ -47,3 +47,4 @@ BigDecimal.save_exception_mode { BigDecimal.mode(BigDecimal::EXCEPTION_ALL, true
 p BigDecimal.mode(BigDecimal::EXCEPTION_ALL)
 BigDecimal.save_limit { BigDecimal.limit(1) }
 p BigDecimal.limit
+# zr-test: needs fibers

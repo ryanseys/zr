@@ -19,3 +19,4 @@ p Random.new(5).bytes(16).unpack1("H*")
 [0, 1, 7, 12345, 2**31, 2**32 - 1].each { |s| p [s, Random.new(s).rand(1000)] }
 p Random.urandom(8).bytesize, Random.urandom(8).class, Random.random_number(3).class
 p [1, 2, 3].combination(Two.new).to_a, [1, 2, 3].permutation(Two.new).to_a.size
+# zr-test: needs macos linux

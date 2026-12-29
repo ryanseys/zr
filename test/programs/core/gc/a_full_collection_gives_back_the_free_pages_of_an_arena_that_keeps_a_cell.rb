@@ -35,3 +35,4 @@ while cell
 end
 p n
 p keep.all? { |c| c[0].nil? && c[1] % 8192 == 0 }
+# zr-test: needs processes

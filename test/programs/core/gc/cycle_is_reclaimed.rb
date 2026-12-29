@@ -308,3 +308,4 @@ p live.tag
 GC.start
 p live.tag
 p live.peer.equal?(live)
+# zr-test: env ZR_TEST_GC=1

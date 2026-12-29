@@ -41,3 +41,4 @@ t(:argv0) { [$0, $PROGRAM_NAME, __FILE__, __dir__.class] }
 t(:setproctitle) { Process.setproctitle("zz") }
 t(:last_status) { system("exit 5"); Process.last_status.exitstatus }
 t(:pty) { require "pty"; PTY.spawn("echo ptyout") { |r, w, pid| [r.gets, Process.wait(pid).class] } }
+# zr-test: needs processes

@@ -10,3 +10,4 @@ end
 puts g.resume(5)
 puts g.resume(6)
 puts g.resume(7)
+# zr-test: needs fibers

@@ -54,3 +54,4 @@ p srv2.setsockopt(Socket::SOL_SOCKET, Socket::SO_KEEPALIVE, 1)
 p srv2.getsockopt(Socket::SOL_SOCKET, Socket::SO_KEEPALIVE).int != 0
 srv2.close
 r = (Socket::BOGUS_XYZ rescue $!.class); p r
+# zr-test: needs sockets

@@ -18,3 +18,4 @@ p (Ractor.make_shareable(sub.new) rescue $!.class)
 p (Ractor.make_shareable(Zlib::GzipWriter.new(StringIO.new)) rescue $!.class)
 p (Ractor.make_shareable([1, "two", StringScanner.new("x")]) rescue [$!.class, $!.message[0, 40]])
 p Ractor.shareable?(Ractor.make_shareable(OpenSSL::Config.new))
+# zr-test: needs libssl

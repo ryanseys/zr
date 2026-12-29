@@ -9,3 +9,4 @@ puts Etc.sysconf(Etc::SC_OPEN_MAX) > 0
 puts(Etc.confstr(Etc::CS_PATH).is_a?(String) || Etc.confstr(Etc::CS_PATH).nil?)
 # nprocessors agrees with the sysconf value.
 puts(Etc.nprocessors == Etc.sysconf(Etc::SC_NPROCESSORS_ONLN))
+# zr-test: needs rlimits

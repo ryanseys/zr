@@ -12,3 +12,4 @@ outer
 
 
 
+# zr-test: exit 1

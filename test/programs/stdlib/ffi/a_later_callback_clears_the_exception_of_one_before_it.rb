@@ -30,3 +30,4 @@ end
 calls = 0
 p(catch(:out) { Lib.qsort(list, 4, 4, proc { |*| calls += 1; throw :out, :thrown }) })
 p calls
+# zr-test: needs dlopen

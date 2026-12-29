@@ -35,3 +35,4 @@ puts Win::Box.offset_of(:q)
 puts Win::Box.size
 puts Win.respond_to?(:helper_marker)
 puts Win.helper_marker
+# zr-test: needs dlopen

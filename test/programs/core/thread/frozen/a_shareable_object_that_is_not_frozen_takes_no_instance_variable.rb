@@ -70,3 +70,4 @@ try("make io shareable") { Ractor.make_shareable(File.open(__FILE__)) }
 try("make an array of io shareable") { Ractor.make_shareable([$stderr]) }
 try("at_exit in a ractor") { Ractor.new { at_exit {}; 1 }.value }
 try("at_exit in main") { at_exit {}; :ok }
+# zr-test: needs fibers

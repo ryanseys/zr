@@ -15,3 +15,4 @@ w.write("ab\n")
 w.close
 p r.gets(0), r.gets(-1), r.gets(0)
 File.delete(path)
+# zr-test: needs pipes

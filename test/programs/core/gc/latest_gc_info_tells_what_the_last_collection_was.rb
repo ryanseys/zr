@@ -84,3 +84,4 @@ GC.start
 GC.start
 p GC.latest_gc_info(:weak_references_count) <= full - 1000 + 100
 p GC.latest_gc_info(:retained_weak_references_count) <= GC.latest_gc_info(:weak_references_count)
+# zr-test: exit 1

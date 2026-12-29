@@ -8,3 +8,4 @@ d = [Ruby::Box.new].first
 d.eval("RUNTIME_BOX_CONST = 7")
 p d.eval("RUNTIME_BOX_CONST")
 p defined?(RUNTIME_BOX_CONST)
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

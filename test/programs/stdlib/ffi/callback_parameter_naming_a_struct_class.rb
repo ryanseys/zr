@@ -36,3 +36,4 @@ L.qsort(buf, 2, 8, compare)
 
 p seen
 p((0...4).map { |i| buf.get_int32(i * 4) })
+# zr-test: needs dlopen

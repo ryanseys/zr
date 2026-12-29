@@ -28,3 +28,4 @@ p "aé".each_codepoint.size, "".each_codepoint.to_a
 seen = []
 s = +"abc"
 p s.codepoints { |c| seen << c; s << "d" if seen.size == 1 }.equal?(s), seen
+# zr-test: needs fibers

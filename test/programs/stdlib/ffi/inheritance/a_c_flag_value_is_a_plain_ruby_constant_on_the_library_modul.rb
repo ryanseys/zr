@@ -15,3 +15,4 @@ puts Flags::WRITE
 puts Flags::EXEC
 puts Flags::MASK
 puts(Flags::READ | Flags::WRITE | Flags::EXEC)
+# zr-test: needs ffi

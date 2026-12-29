@@ -12,3 +12,4 @@ p e.next
 buf = []
 "p\nq".each_line { |l| buf << l }
 p buf
+# zr-test: needs fibers

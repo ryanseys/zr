@@ -14,3 +14,5 @@ w.close
 t.join
 p lines
 r.close
+# zr-test: env ZR_TEST_GVL=1
+# zr-test: needs pipes fibers

@@ -37,3 +37,4 @@ p Marshal.load(Marshal.dump(r)).source
 p Regexp.new(r).source
 p Regexp.new("d+", nil).source
 
+# zr-test: exit 1

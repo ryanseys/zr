@@ -88,3 +88,4 @@ expired.add_cert(root)
 expired.time = Time.utc(2040, 1, 1)
 p expired.verify(leaf), expired.error == OpenSSL::X509::V_ERR_CERT_HAS_EXPIRED
 
+# zr-test: needs libssl

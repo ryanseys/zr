@@ -24,3 +24,4 @@ ended = (1..40).count do |i|
   done && done.last.success?
 end
 p ended
+# zr-test: needs processes fibers

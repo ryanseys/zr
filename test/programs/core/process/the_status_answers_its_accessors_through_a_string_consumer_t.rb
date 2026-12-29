@@ -30,3 +30,4 @@ st = res[1]
 puts "exit #{st.exitstatus}"
 puts "pid=#{st.pid}" == "pid=#{pid}"
 
+# zr-test: needs processes

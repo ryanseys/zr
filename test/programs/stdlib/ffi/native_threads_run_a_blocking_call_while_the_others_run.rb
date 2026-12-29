@@ -53,3 +53,4 @@ p sleeper.status, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started < 4
 
 ticker.kill
 ticker.join
+# zr-test: needs dlopen

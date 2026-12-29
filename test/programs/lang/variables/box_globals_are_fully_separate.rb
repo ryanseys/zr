@@ -9,3 +9,4 @@ p box.eval("$g")
 box.eval("$g = 'box value'")
 p $g
 p box.eval("$g")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

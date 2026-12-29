@@ -22,3 +22,4 @@ p r.wait_readable(1).equal?(r)
 p w.wait_writable(1).equal?(w)
 r.close
 w.close
+# zr-test: needs pipes

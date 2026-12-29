@@ -26,3 +26,4 @@ p [1, 2].each.inspect
 
 # ...and the bulk lazy operations are fine.
 p (1..Float::INFINITY).lazy.select(&:even?).first(3)
+# zr-test: needs fibers

@@ -71,3 +71,4 @@ p OpenSSL::SSL::SSLError.superclass
 p OpenSSL::SSL::SSLError.ancestors.include?(OpenSSL::OpenSSLError)
 p OpenSSL::X509::Certificate.superclass
 
+# zr-test: needs libssl

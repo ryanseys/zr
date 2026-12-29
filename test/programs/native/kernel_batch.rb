@@ -100,3 +100,4 @@ p A2.new([1]).dup.instance_variable_get(:@c), A2.new([1]).dup.class
 str = "q"
 str.instance_variable_set(:@q, 1)
 p str.dup.instance_variable_get(:@q), str.dup.frozen?, "y".freeze.dup.frozen?, "y".freeze.clone.frozen?
+# zr-test: needs macos linux

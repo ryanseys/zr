@@ -88,3 +88,4 @@ w = Thread.new { p box.take }
 sleep 0.05
 box.put(:handoff)
 w.join
+# zr-test: needs fibers

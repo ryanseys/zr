@@ -44,3 +44,4 @@ p (q || 2).inspect.start_with?("#<Thread::Queue:")
 # a falsy left keeps the left, and a nil-valued handle reads falsy
 p (nil && q).nil?
 p (nil || q).class
+# zr-test: needs fibers

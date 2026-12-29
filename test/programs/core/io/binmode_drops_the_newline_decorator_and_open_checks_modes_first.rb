@@ -33,3 +33,4 @@ p try { open("t.txt", "r") { |f| f.binmode; f.set_encoding("iso-2022-jp"); f.ext
 p try { open("t.txt", "rt") { |f| f.binmode; f.set_encoding("iso-2022-jp"); f.external_encoding } }
 p try { open("t.txt", "r", binmode: true) { |f| [f.external_encoding, f.set_encoding("iso-2022-jp")] && :ok } }
 p try { open("t.txt", "rb", binmode: true) { |f| f.set_encoding("iso-2022-jp") } }
+# zr-test: needs pipes

@@ -51,3 +51,4 @@ p b.eval("$LOAD_PATH.class.to_s")
 b.eval("$LOAD_PATH.unshift('/only-in-the-box')")
 p b.eval("$LOAD_PATH.first")
 p $LOAD_PATH.include?("/only-in-the-box")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

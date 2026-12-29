@@ -59,3 +59,4 @@ File.open(__FILE__) do |f|
     puts "pread#{args.inspect}: #{e.class}"
   end
 end
+# zr-test: needs pipes

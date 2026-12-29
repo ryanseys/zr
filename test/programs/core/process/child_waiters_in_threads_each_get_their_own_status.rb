@@ -43,3 +43,4 @@ p(begin
 rescue Errno::ECHILD => e
   e.class
 end)
+# zr-test: needs processes

@@ -42,3 +42,4 @@ p n.to_a
 p n.sort
 def via_param(o); o.sum; end
 p via_param(Nums.new(7, 8))
+# zr-test: needs fibers

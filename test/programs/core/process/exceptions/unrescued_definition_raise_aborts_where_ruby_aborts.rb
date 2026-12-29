@@ -13,3 +13,4 @@ class Sub < Other
 end
 
 puts "after"
+# zr-test: exit 1

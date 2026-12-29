@@ -39,3 +39,4 @@ c2.write("first\r\nsecond")
 c2.close
 puts t2.value
 srv2.close
+# zr-test: needs sockets

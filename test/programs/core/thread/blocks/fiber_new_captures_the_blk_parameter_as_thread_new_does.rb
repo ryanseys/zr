@@ -12,3 +12,4 @@ module F
 end
 F.h { |i| puts "fib #{i}" }            # fib 3
 
+# zr-test: needs fibers

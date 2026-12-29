@@ -17,3 +17,4 @@ CODE
 p $stdout.equal?(STDOUT), $stderr.equal?(STDERR)
 puts "main out"
 p b.eval('require "stringio"')
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

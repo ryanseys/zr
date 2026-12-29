@@ -27,3 +27,4 @@ p ERB::Util.html_escape("<b>"), ERB::Util.url_encode("a b")
 
 "hello world" =~ /o (w\w+)/
 p $MATCH, $PREMATCH, $POSTMATCH, $LAST_PAREN_MATCH, $LAST_MATCH_INFO[1]
+# zr-test: needs macos linux

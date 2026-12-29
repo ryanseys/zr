@@ -37,3 +37,4 @@ p l[:rem]
 # A scalar return on the same tier is unchanged.
 p L.labs(-3)
 puts "still running"
+# zr-test: needs dlopen

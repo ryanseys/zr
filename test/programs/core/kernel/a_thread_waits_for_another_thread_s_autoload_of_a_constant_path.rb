@@ -36,3 +36,4 @@ Dir.mktmpdir do |dir|
   end
   p failures
 end
+# zr-test: needs fibers

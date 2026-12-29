@@ -19,3 +19,4 @@ u = Queue.new
 p u.is_a?(SizedQueue), u.instance_of?(Queue), u.is_a?(Queue)
 p SizedQueue.superclass, Queue.superclass, Mutex.superclass
 p Fiber.ancestors.first(2)
+# zr-test: needs fibers

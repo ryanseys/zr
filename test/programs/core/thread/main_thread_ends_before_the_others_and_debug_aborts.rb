@@ -30,3 +30,4 @@ ensure
   puts "#{main.alive?} #{main.status.inspect} #{main.stop?} #{Thread.current.status}"
 end
 q.pop
+# zr-test: needs fibers

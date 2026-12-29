@@ -32,3 +32,4 @@ p File.readlines("/tmp/sp_io4.txt", "o")
 File.open("/tmp/sp_io4.txt") { |f| p f.readlines("o") }
 File.open("/tmp/sp_io4.txt") { |f| p f.readlines(chomp: true) }
 File.delete("/tmp/sp_io4.txt", "/tmp/sp_io4b.txt")
+# zr-test: needs pipes

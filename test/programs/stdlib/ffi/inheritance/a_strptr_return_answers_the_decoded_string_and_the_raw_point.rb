@@ -14,3 +14,4 @@ puts s
 puts s.class
 puts p.class
 puts p.null?
+# zr-test: needs dlopen

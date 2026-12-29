@@ -63,3 +63,4 @@ w.write("b")
 t("pipe after empty read") { r.read(1) }
 w.close
 t("pipe at the end") { [r.read, r.read, r.gets, r.eof?, (r.readpartial(1) rescue $!.class)] }
+# zr-test: needs pty

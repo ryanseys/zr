@@ -42,3 +42,4 @@ end
 
 p Tagged.superclass
 
+# zr-test: needs libssl

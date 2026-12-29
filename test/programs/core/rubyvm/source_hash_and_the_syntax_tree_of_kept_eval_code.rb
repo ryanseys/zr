@@ -33,3 +33,4 @@ p RubyVM::InstructionSequence.compile("").source_hash
 try(:line) { eval("
 
 def third = 3", binding, "(e3)", 7); method(:third).syntax_tree.then { [_1.type, _1.location.start_line] } }
+# zr-test: limits run_mb=3072

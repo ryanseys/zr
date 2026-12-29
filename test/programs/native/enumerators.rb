@@ -59,3 +59,4 @@ begin
 rescue => err
   puts err.backtrace
 end
+# zr-test: needs macos linux

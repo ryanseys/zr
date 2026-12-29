@@ -34,3 +34,4 @@ p LibC.free(d)
 p LibC.strtoul("18446744073709551615", nil, 10)
 p LibC.access("/no/such/path", 0), LibC.access("/", 0), LibC.toupper("a".ord).chr
 p LibM.fabs(-2.5), LibM.fabsf(-1.5)
+# zr-test: needs dlopen

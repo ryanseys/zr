@@ -33,3 +33,4 @@ mutex.synchronize do
 end
 worker.join
 puts "done"
+# zr-test: needs fibers

@@ -15,3 +15,4 @@ w.close
 p r.read
 r.close
 
+# zr-test: needs pipes

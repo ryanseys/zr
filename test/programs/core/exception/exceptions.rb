@@ -117,3 +117,4 @@ begin
 rescue TypeError => e
   p e
 end
+# zr-test: exit 1

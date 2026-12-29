@@ -18,3 +18,4 @@ p((pipe("ab").gets("b".encode("utf-16le")) rescue $!))
 p((pipe("ab").gets("é".encode("iso-8859-1")) rescue $!))
 p pipe("aéb").gets("é")
 p pipe("\x82\x40\x40x", "shift_jis").gets("@")
+# zr-test: needs pipes

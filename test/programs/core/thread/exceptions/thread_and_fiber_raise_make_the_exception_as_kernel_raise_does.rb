@@ -63,3 +63,4 @@ begin
 rescue => e
   p e.backtrace_locations.map(&:to_s) == l.map(&:to_s)
 end
+# zr-test: needs fibers

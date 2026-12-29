@@ -36,3 +36,4 @@ x = Thread.new { }
 x.priority = 42
 p x.priority, (x.priority = -9; x.priority), t { x.priority = "a" }
 x.join
+# zr-test: needs fibers

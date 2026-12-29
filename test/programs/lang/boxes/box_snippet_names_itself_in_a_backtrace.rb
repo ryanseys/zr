@@ -16,3 +16,5 @@ K = 5
 b = Ruby::Box.new
 src = ["K", ""].first
 p b.eval(src)
+# zr-test: exit 1
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

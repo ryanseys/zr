@@ -11,3 +11,4 @@ class Box
   end
 end
 Box.new.check
+# zr-test: exit 1

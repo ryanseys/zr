@@ -23,3 +23,4 @@ begin
 rescue TypeError => e
   puts e.class
 end
+# zr-test: needs ffi

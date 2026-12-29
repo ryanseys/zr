@@ -37,3 +37,4 @@ end
 seen.each { |name, places| puts "#{name}: #{places.inspect}" }
 p in_other["autoload?"]
 p Places.autoload?(:Assigned)
+# zr-test: needs fibers

@@ -11,3 +11,4 @@ t = Thread.new do
   a + b
 end
 puts t.value
+# zr-test: needs fibers

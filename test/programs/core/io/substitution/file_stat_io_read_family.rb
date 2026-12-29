@@ -32,3 +32,4 @@ p IO.read(path, 5)
 p IO.readlines(path)
 File.delete(path)
 puts "done"
+# zr-test: needs pipes

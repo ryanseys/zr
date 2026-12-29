@@ -22,3 +22,4 @@ p g.peek
 p g.peek
 p g.next
 p g.next
+# zr-test: needs fibers

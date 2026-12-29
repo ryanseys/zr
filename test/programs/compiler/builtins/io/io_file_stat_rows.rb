@@ -72,3 +72,4 @@ r.ioctl(0x4004667F, buf)
 puts "fionread: #{buf.unpack1("l!")}"
 r.close
 w.close
+# zr-test: needs macos

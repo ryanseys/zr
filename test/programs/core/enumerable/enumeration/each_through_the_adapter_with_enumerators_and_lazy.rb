@@ -29,3 +29,4 @@ h = { a: 1, b: 2 }
 p h.each_with_index.to_a, h.min_by { |k, v| v }, h.find { |k, v| v == 2 }, h.select { |k, v| v > 1 }, h.map { |k, v| k }, h.each_entry.to_a
 p (1..Float::INFINITY).lazy.map { |v| v * 2 }.select { |v| v % 3 == 0 }.first(3), (1..4).each_slice(3).to_a, (1..4).inject { |a, b| a * b }
 
+# zr-test: needs fibers

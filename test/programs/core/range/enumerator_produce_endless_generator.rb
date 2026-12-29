@@ -9,3 +9,4 @@ p g.next
 p g.next
 e = Enumerator.produce { |n| (n || 0) + 1 }
 p e.take(3)
+# zr-test: needs fibers

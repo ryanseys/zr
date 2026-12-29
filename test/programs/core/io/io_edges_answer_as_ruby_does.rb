@@ -51,3 +51,4 @@ t(:pathname) { require "pathname"; p = Pathname("/a/b/../c.rb"); [p.cleanpath, p
 t(:argf) { ARGF.class }
 t(:io_buffer) { b = IO::Buffer.new(8); b.set_value(:U32, 0, 0xdeadbeef); [b.get_value(:U32, 0), b.size, b.get_string(0, 4).bytes, IO::Buffer.for("abc").get_string] }
 t(:io_buffer_rw) { r, w = IO.pipe; b = IO::Buffer.for(+"hey"); b.write(w); w.close; b2 = IO::Buffer.new(3); b2.read(r); b2.get_string }
+# zr-test: needs pipes

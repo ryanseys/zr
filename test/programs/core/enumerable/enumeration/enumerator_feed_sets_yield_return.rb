@@ -16,3 +16,4 @@ begin
 rescue => e
   p e.message
 end
+# zr-test: needs fibers

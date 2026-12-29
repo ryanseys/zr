@@ -14,3 +14,4 @@ $\ = nil
 putc 66
 putc "cd"
 p(putc(67.9))
+# zr-test: needs pipes

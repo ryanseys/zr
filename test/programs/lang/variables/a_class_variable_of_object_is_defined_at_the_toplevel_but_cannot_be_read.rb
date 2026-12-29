@@ -19,3 +19,4 @@ p "x".instance_eval("defined?(@@oo)")
 p String.class_eval("defined?(@@oo)")
 p String.class_eval("@@oo")
 p(begin; "x".instance_eval("@@oo"); rescue => e; e; end)
+# zr-test: needs macos linux

@@ -72,3 +72,4 @@ t("inspect raw") { FFI::Pointer.new(4096).inspect }
 t("inspect null") { FFI::Pointer::NULL.inspect }
 t("inspect slice") { m.slice(0, 4).inspect }
 t("to_s is inspect") { m.to_s == m.inspect }
+# zr-test: needs ffi

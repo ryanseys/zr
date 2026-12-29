@@ -4,3 +4,4 @@
 threads = 3.times.map { |i| Thread.new { i * 10 } }
 threads.each(&:join)
 p threads.map(&:value)
+# zr-test: needs fibers

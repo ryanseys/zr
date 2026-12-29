@@ -27,3 +27,4 @@ e = Box.new.each
 p [e.take(1), e.drop(1), e.first(2)]
 en = Enumerator.new { |y| y << 4; y << 5; y << 6 }
 p [en.take(2), en.drop(2)]
+# zr-test: needs fibers

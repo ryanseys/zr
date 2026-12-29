@@ -92,3 +92,4 @@ show("by serial") { crl.by_serial(5).then { |r| [r.class, r.serial.to_i] } }
 show("by bn") { crl.by_serial(OpenSSL::BN.new(2**70)).serial.to_i }
 show("missing") { crl.by_serial(4) }
 show("type") { crl.by_serial("5") }
+# zr-test: needs libssl

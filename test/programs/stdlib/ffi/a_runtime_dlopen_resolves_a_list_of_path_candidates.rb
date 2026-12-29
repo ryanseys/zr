@@ -10,3 +10,4 @@ module M
   attach_function :pow, [:double, :double], :double
 end
 puts M.pow(2.0, 8.0)
+# zr-test: needs dlopen

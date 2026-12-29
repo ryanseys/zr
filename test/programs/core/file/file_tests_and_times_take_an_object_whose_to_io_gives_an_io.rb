@@ -60,3 +60,4 @@ t("to_io not an IO") { File.atime(ToIO.new(1)) }
 t("closed") { io = File.open(__FILE__); io.close; File.mtime(io) }
 t("symlink? takes no IO") { File.symlink?(here) }
 t("missing path") { File.mtime("/nonexistent/zr-file") }
+# zr-test: needs pipes

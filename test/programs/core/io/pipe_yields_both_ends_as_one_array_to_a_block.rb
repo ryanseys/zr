@@ -8,3 +8,4 @@ p IO.pipe { it.size }
 pair = IO.pipe
 p pair.size
 pair.each(&:close)
+# zr-test: needs pipes

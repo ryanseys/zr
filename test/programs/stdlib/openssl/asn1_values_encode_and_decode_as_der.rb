@@ -74,3 +74,4 @@ rescue TypeError => e
   puts "TypeError #{e.message}"
 end
 
+# zr-test: needs libssl

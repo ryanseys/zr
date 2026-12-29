@@ -7,3 +7,4 @@ r, w = IO.pipe
 begin; r.read_nonblock(1); rescue => e; p e.message, e.class, e.detailed_message; end
 begin; IO.new(r.fileno, autoclose: false).read_nonblock(1); rescue => e; p e.message; end
 
+# zr-test: needs pipes

@@ -47,3 +47,4 @@ t("fwd3") { Class.new(Above) { def greet(*) = [1].map { eval("super(*)") } }.new
 t("fwd4") { Class.new(Above) { def greet(*, **, &) = [1].map { eval("[2].map { super(*, **, &) }") } }.new.greet(3, k: 4) { :blk2 } }
 t("own block") { Class.new(Above) { def greet(n) = [1].map { eval("super { :own }") } }.new.greet(3) }
 t("own super in a def in eval") { Class.new(Above) { [1].each { eval("def greet(q) = [1].map { |q| eval('super') }") } }.new.greet(3) }
+# zr-test: needs macos linux

@@ -53,3 +53,4 @@ show("answers nil") { f = fresh(path); v = f.ungetc("Z"); f.close; v }
 
 require "fileutils"
 FileUtils.remove_entry(dir)
+# zr-test: needs pipes

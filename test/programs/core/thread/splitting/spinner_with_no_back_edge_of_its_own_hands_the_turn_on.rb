@@ -18,3 +18,4 @@ p worker.value
 spinners.each(&:kill).each(&:join)
 p spinners.map(&:alive?)
 
+# zr-test: needs fibers

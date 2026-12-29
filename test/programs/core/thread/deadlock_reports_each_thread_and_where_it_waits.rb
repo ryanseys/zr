@@ -17,3 +17,4 @@ rescue Exception => e # rubocop:disable Lint/RescueException
   puts e.message.gsub(/0x\h+/, "X").gsub(/native:\S+/, "native:X").gsub(%r{[\w./-]*/(?=\w+\.rb)}, "")
 end
 
+# zr-test: needs fibers

@@ -43,3 +43,4 @@ sock2.close
 p wrote2
 p t2.value.bytesize
 srv2.close
+# zr-test: needs sockets

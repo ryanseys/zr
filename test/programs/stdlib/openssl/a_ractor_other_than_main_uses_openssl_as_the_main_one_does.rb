@@ -53,3 +53,4 @@ p(Ractor.new(port, pem) do |pt, text|
   [answer, sock.closed?]
 end.value)
 serving.join
+# zr-test: needs libssl

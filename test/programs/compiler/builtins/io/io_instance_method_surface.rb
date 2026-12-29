@@ -26,3 +26,4 @@ File.write("/tmp/sp_e2e_io2_#{Process.pid}.tmp", "other")
 File.open(pth) { |f| File.open("/tmp/sp_e2e_io2_#{Process.pid}.tmp") { |g| f.reopen(g); p f.read } }
 File.open(pth) { |f| cps = []; f.each_codepoint { |c| cps << c }; p cps }
 File.delete(pth); File.delete("/tmp/sp_e2e_io2_#{Process.pid}.tmp")
+# zr-test: needs pipes

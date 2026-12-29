@@ -18,3 +18,4 @@ b = Box.new(+"payload")
 sink.send(b)
 out = sink.value
 p [out, b.v]
+# zr-test: needs fibers

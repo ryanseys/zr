@@ -9,3 +9,4 @@ m = Fiber.new do
 end
 v = m.resume
 puts v
+# zr-test: needs fibers

@@ -8,3 +8,4 @@
 
 
 require_relative "box_eval/main"
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

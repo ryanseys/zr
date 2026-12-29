@@ -17,3 +17,4 @@ end
 p 4.times.map { port.receive }
 r.join
 p ENV['zr_test'], ENV['zr_test'].frozen?
+# zr-test: needs fibers

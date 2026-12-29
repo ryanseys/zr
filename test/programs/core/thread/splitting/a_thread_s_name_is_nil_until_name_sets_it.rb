@@ -9,3 +9,4 @@ t.join
 p Thread.main.name            # nil
 Thread.current.name = "main-thread"
 p Thread.current.name         # "main-thread"
+# zr-test: needs fibers

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "program_settings"
+
 module Zr
   module Test
     # One program test: a plain Ruby file and the files beside it that say
@@ -14,20 +16,15 @@ module Zr
     #
     # and zr's, in the same style:
     #
-    #   foo.rb.status          `exit N` or `signal N`; no file means `exit 0`
-    #   foo.rb.env             `NAME=value` lines, added to its environment
     #   foo.rb.files/          files that the run directory holds (fixtures)
-    #   foo.rb.needs           what the machine must have, one per line:
-    #                          `libssl`, `nonroot`, `argv0`, `dlopen`, or a
-    #                          platform (`macos`, `linux`, `linux-gnu`,
-    #                          `linux-musl`, `wasi`)
-    #   foo.rb.ruby            options for ruby only, such as -W:no-experimental
-    #   foo.rb.limits          `build_mb=N` and `run_mb=N` lines
     #   foo.rb.<recording>.expected      stdout on that platform, when it
     #   foo.rb.<recording>.err.expected  differs; and stderr. A recording
     #                                    is `macos`, `wasi`, or on Linux
     #                                    the libc's (`linux-gnu`,
     #                                    `linux-musl`; Runner#recording)
+    #
+    # The rest (its status, its environment, what it needs) is in comments
+    # at the end of the program (ProgramSettings).
     #
     # `root` is the directory that the program runs in; `rel` is the
     # program's path below it, as the command line gives it. A run copies
@@ -71,24 +68,21 @@ module Zr
 
       # `[code, signal]`: a process that a signal stopped has no code.
       def status
-        text = read("status")&.strip
-        return [0, nil] if text.nil? || text.empty?
-
-        kind, number = text.split
-        kind == "signal" ? [nil, Integer(number)] : [Integer(number), nil]
+        signal = setting("signal").first
+        signal ? [nil, Integer(signal)] : [Integer(setting("exit").first || 0), nil]
       end
 
       def args = read("args")&.split || []
 
       def stdin = read("stdin")
 
-      def env = lines("env").to_h { |line| line.split("=", 2) }
+      def env = pairs("env")
 
-      def needs = lines("needs")
+      def needs = setting("needs")
 
-      def ruby_options = read("ruby")&.split || []
+      def ruby_options = setting("ruby")
 
-      def limits = lines("limits").to_h { |line| line.split("=", 2).then { |name, value| [name.to_sym, Integer(value)] } }
+      def limits = pairs("limits").to_h { |name, value| [name.to_sym, Integer(value)] }
 
       # The directory of files that the run directory holds, or nil.
       def files = File.directory?(beside("files")) ? beside("files") : nil
@@ -107,7 +101,9 @@ module Zr
 
       private
 
-      def lines(suffix) = (read(suffix) || "").lines(chomp: true).reject { |line| line.empty? || line.start_with?("#") }
+      def setting(name) = ProgramSettings.of(path).fetch(name, [])
+
+      def pairs(name) = setting(name).to_h { |word| word.split("=", 2) }
     end
   end
 end

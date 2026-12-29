@@ -16,3 +16,4 @@ p $.
 p r.gets, $.
 r.close
 
+# zr-test: needs pipes

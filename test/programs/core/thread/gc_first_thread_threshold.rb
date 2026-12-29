@@ -40,3 +40,5 @@ p GC.stat["bytes"] < before * 4
 
 p keep.length
 p keep[0].length
+# zr-test: exit 1
+# zr-test: needs fibers

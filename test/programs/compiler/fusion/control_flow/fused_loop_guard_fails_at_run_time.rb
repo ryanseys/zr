@@ -38,3 +38,4 @@ Array.send(:define_method, :each) do |&b|
 end
 
 p sum_of([1, 2, 3])
+# zr-test: env ZR_TEST_RT_LEAKCHECK=1

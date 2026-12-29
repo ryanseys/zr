@@ -8,3 +8,4 @@ opt = proc { |a, b = 5| [a, b] }
 p Fiber.new(&opt).resume([7, 8])
 k = proc { |a, b = 5, k: 0| [a, b, k] }
 p Fiber.new(&k).resume([7, 8], k: 2)
+# zr-test: needs fibers

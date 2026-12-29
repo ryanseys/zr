@@ -35,3 +35,4 @@ f = File.open(IO::NULL, "w")
 g = File.open(IO::NULL, "w")
 g.reopen(STDERR)
 STDERR.puts [o.sync, f.sync, g.sync].inspect
+# zr-test: needs pipes

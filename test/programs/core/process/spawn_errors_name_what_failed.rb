@@ -26,3 +26,4 @@ Dir.mktmpdir do |dir|
   end
   p fds - before
 end
+# zr-test: needs processes

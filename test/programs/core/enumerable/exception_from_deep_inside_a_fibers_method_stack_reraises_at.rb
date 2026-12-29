@@ -11,3 +11,4 @@ begin
 rescue RuntimeError => e
   puts "resumer caught: #{e.send(:message)}"
 end
+# zr-test: needs fibers

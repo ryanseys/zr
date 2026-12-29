@@ -36,3 +36,4 @@ p((1..4).each.map { |x| x * 2 })
 p((1..6).each.select(&:even?))
 p((1..4).each.sum)
 p((1..5).each.reduce(:+))
+# zr-test: needs fibers

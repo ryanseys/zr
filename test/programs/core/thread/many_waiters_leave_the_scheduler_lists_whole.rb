@@ -19,3 +19,4 @@ p threads.sum(&:value)
 r2, _w2 = IO.pipe
 p r2.wait_readable(0.1)
 p IO.select([r2], nil, nil, 0.1)
+# zr-test: needs pipes

@@ -69,3 +69,4 @@ p t.abort_on_exception
 t.abort_on_exception = true
 p t.abort_on_exception
 p Thread.current.abort_on_exception
+# zr-test: needs fibers

@@ -15,3 +15,4 @@ r = pipe("ab")
 p [r.ungetbyte(0x141), r.getc, r.ungetbyte(nil), r.ungetbyte("xy"), r.read]
 _, w = IO.pipe
 p((w.ungetc("a") rescue $!))
+# zr-test: needs pipes

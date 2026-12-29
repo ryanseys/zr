@@ -7,3 +7,4 @@
 
 UNDEF += 1
 
+# zr-test: exit 1

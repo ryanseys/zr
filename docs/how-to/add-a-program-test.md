@@ -32,7 +32,8 @@ This guide writes `zr-dev` for `bin/zr-dev`; see
 
    `zr-dev expect` writes `upcase_keeps_the_receivers_encoding.rb.expected`.
    If the program also writes to stderr or exits with a status that is
-   not 0, it also writes `.rb.err.expected` and `.rb.status`.
+   not 0, it also writes `.rb.err.expected`, and the status in a
+   `# zr-test: exit N` comment at the end of the program.
 
 4. Run the test:
 
@@ -49,14 +50,15 @@ do it, add the test to the target's baseline (see
 
 ## Give the program arguments, input or an environment
 
-Write the files beside the program before you run `zr-dev expect`:
+Before you run `zr-dev expect`, write the files beside the program, or
+the comments at its end:
 
 | To give | Write |
 |---|---|
 | arguments | `foo.rb.args`: the arguments, separated by white space |
 | stdin | `foo.rb.stdin`: the bytes |
-| environment variables | `foo.rb.env`: one `NAME=value` on each line |
-| options for ruby only | `foo.rb.ruby`, such as `-W:no-experimental` |
+| environment variables | `# zr-test: env NAME=value`, with one or more of them |
+| options for ruby only | `# zr-test: ruby -W:no-experimental` |
 
 `zr-dev expect` writes only a test whose program is newer than its
 `.expected`. After you change one of these files alone, give `--all`:
@@ -87,10 +89,11 @@ and make each `foo.rb.files` a relative link to that directory
 
 ## A test that only some machines can run
 
-Write `foo.rb.needs`, with one item on each line. A platform
+Write `# zr-test: needs`, with the items after it, at the end of the
+program. A platform
 (`macos`, `linux`, `wasi`) limits the test to those platforms. Another
 item, such as `libssl`, is something that the machine must have
-(`Zr::Harness::Needs`). A machine that does not meet it skips the test
+(`Zr::Harness::Requirements`). A machine that does not meet it skips the test
 with the reason.
 
 ## When the correct output is different on a platform

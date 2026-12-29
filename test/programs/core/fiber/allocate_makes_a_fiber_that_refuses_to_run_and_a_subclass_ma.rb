@@ -24,3 +24,4 @@ p Fiber.new(blocking: true) { Fiber.current.blocking? }.resume, Fiber.new(pool: 
 p Fiber.instance_method(:initialize).owner, Fiber.singleton_methods.include?(:new), Fiber.respond_to?(:new)
 p Fiber.new { 1 }.dup.alive? rescue p $!
 
+# zr-test: needs fibers

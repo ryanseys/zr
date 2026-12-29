@@ -29,3 +29,4 @@ r3 = (f.accept rescue $!.class); p r3
 f.close
 File.delete(path)
 Dir.rmdir(dir)
+# zr-test: needs sockets fibers

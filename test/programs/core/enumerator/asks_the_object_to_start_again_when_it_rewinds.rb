@@ -30,3 +30,4 @@ quiet.each.rewind
 p quiet.rewound
 
 p [1, 2].each.rewind.next
+# zr-test: needs fibers

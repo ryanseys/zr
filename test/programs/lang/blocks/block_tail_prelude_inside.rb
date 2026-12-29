@@ -44,3 +44,4 @@ r = File.open(path) { |f| acc["n"] += f.read.length }
 puts r
 puts acc["n"]
 File.delete(path)
+# zr-test: needs fibers

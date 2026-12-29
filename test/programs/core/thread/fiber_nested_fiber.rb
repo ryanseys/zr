@@ -63,3 +63,4 @@ combo = Fiber.new do
 end
 p combo.resume
 p combo.resume
+# zr-test: needs fibers

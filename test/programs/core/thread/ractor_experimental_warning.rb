@@ -23,3 +23,4 @@ Warning[:experimental] = true
 
 # Still silent -- the notice is once per process, not once per setting.
 puts Ractor.new { 4 }.value
+# zr-test: needs fibers

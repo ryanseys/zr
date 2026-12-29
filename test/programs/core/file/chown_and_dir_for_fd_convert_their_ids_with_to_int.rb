@@ -23,3 +23,4 @@ t("chown string") { File.chown("x", nil, __FILE__) }
 t("chown float") { File.chown(uid.to_f, nil, __FILE__) }
 t("dir for_fd") { d = Dir.new("."); x = Dir.for_fd(ToInt.new(d.fileno)).class; d.close; x }
 t("dir for_fd string") { Dir.for_fd("x") }
+# zr-test: needs modes

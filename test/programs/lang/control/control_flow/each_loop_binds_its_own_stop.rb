@@ -33,3 +33,4 @@ end
 puts first.inspect
 
 puts local_variables.grep(/__loop/).length
+# zr-test: needs fibers

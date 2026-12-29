@@ -44,3 +44,4 @@ p d.class
 p d.label
 p d.hexdigest("abc")
 
+# zr-test: needs libssl

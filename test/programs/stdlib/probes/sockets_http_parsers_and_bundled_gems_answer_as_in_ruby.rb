@@ -34,3 +34,9 @@ t("getoptlong") { ARGV.replace(%w[--name x -v rest]); o = GetoptLong.new(["--nam
 t("resolv hosts") { Resolv::Hosts.new("/dev/null").getaddresses("localhost") }
 t("open-uri file") { Dir.mktmpdir { |d| f = File.join(d, "x.txt"); File.write(f, "hey"); URI.open(f, &:read) } }
 t("ipsocket") { Socket.getaddrinfo("127.0.0.1", 80, nil, :STREAM).first.values_at(0, 1, 3) }
+# getlogin(3) reads LOGNAME on musl, and ruby reads USER when
+# getlogin finds no login (no terminal), so Etc.getlogin is a String
+# on every host.
+# zr-test: env USER=zr LOGNAME=zr
+# zr-test: needs sockets
+# zr-test: limits run_mb=2048

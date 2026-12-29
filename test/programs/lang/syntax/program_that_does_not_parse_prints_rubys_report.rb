@@ -4,3 +4,4 @@ puts "never printed"
 class O; def s=(v) = @s = v; end
 # The two lines after the error are in the report, so the recording
 # below never is.
+# zr-test: exit 1

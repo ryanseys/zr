@@ -9,3 +9,4 @@ begin
 rescue Ractor::RemoteError => e
   puts "rescued: #{e.send(:message)} / #{e.cause.class} / #{e.cause.send(:message)}"
 end
+# zr-test: needs fibers

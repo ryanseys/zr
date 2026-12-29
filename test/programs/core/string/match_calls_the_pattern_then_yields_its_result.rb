@@ -7,3 +7,4 @@ p "foo".match(o, "bar", "baz") { |y| x = y }, x
 y = nil
 p :foo.match(o, "bar", "baz") { |z| y = z }, y
 p "foobar".match(/bar/) { |m| m[0].upcase }, "a".match(/z/) { 1 }
+# zr-test: exit 1

@@ -16,3 +16,4 @@ end
 
 f = spawn_for(42)
 f.resume
+# zr-test: needs fibers

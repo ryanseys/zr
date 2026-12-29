@@ -71,3 +71,5 @@ p Holder.peek
 p Holder.autoload?(:Late)
 Kernel.autoload(:Kmod, "kmod")
 p Kmod
+# zr-test: exit 1
+# zr-test: needs macos linux

@@ -34,3 +34,4 @@ p File.open(IO::NULL).instance_variables.include?(:@closer)
 
 log = File.open(File.join(Dir.tmpdir, "zr-fd-#{Process.pid}"), "w")
 ObjectSpace.define_finalizer(Object.new, proc { log.puts "written at exit"; log.flush; puts File.read(log.path); File.delete(log.path) })
+# zr-test: needs macos linux

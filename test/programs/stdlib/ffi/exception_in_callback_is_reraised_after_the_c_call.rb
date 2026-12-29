@@ -12,3 +12,4 @@ begin
 rescue => e
   puts "rescued: #{e.message}"
 end
+# zr-test: needs dlopen

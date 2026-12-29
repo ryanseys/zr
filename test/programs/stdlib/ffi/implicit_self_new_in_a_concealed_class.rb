@@ -12,3 +12,4 @@ p FFI::LibraryPath.wrap("m").class
 p FFI::LibraryPath.wrap("m").name
 p FFI::LibraryPath.wrap("/usr/lib/libm.dylib")
 p FFI::LibraryPath.wrap(FFI::LibraryPath.new("z")).name
+# zr-test: needs ffi

@@ -46,3 +46,4 @@ pid = fork { shared.set_string("z") }
 Process.wait(pid)
 p shared.get_string(0, 1)
 p shared.free.null?
+# zr-test: needs processes

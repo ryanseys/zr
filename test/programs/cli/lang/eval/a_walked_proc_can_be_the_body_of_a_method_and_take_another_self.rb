@@ -50,3 +50,6 @@ made = eval("proc { |a| a }")
 p made.to_proc.equal?(made), made.dup == made, made.clone.call(3), lambda(&eval("lambda { 1 }")).lambda?
 class Sub < Proc; end
 p Sub.new(&made).then { |sub| [sub.class, sub.arity, sub.parameters, sub.call(1)] }
+# zr-test: env ZR_EVAL=walk
+# zr-test: needs macos linux
+# zr-test: limits build_mb=6144 run_mb=3072

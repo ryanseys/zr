@@ -48,3 +48,4 @@ end
 p ended_by(Signal.list.fetch("TERM"))
 p(free.nil? || ended_by(free) == [true, true, "signal #{free}"])
 p(free.nil? || Process.last_status.inspect.match?(/\A#<Process::Status: pid \d+ signal #{free}>\z/))
+# zr-test: needs processes

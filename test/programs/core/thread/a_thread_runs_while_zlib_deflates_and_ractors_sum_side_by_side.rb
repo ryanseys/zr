@@ -8,3 +8,4 @@ th.join
 puts ticks
 r = 4.times.map { |i| Ractor.new(i) { |n| s = 0; 3_000_000.times { s += n }; s } }.map(&:value)
 puts r.sum
+# zr-test: needs fibers

@@ -20,3 +20,4 @@ nums.write_array_of_int([10, 20, 30])
 puts nums.read_array_of_int(3).inspect
 puts (nums + 4).read_int
 puts nums.size
+# zr-test: needs dlopen

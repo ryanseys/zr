@@ -27,3 +27,4 @@ pid = fork { exec("sh", "-c", "echo to-err >&2", err: :out) }
 Process.wait(pid)
 p (open("|echo hi") rescue $!.class)
 
+# zr-test: needs processes

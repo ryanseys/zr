@@ -15,3 +15,4 @@ def k(a, b = 2, *r, c:, **o, &blk)
 end
 trap(:USR1, "p binding.local_variables.sort, a, c, d, r, o")
 p k(1, c: 3)
+# zr-test: needs processes

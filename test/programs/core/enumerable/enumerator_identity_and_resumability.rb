@@ -14,3 +14,4 @@ loop do
   break if v == 2
 end
 p g.next
+# zr-test: needs fibers

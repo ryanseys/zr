@@ -39,3 +39,4 @@ begin
 rescue SystemExit => e
   p e.status
 end
+# zr-test: needs fibers

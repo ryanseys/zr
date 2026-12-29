@@ -35,3 +35,4 @@ p q3.size             # 3
 p q3.empty?           # false
 p q3.pop              # "a"
 p q3.size             # 2
+# zr-test: needs fibers

@@ -66,3 +66,4 @@ p Time.at(0).utc.iso8601, Time.at(0).utc.deconstruct_keys(nil)[:zone]
 p GC.total_time.is_a?(Integer), GC.measure_total_time, GC.auto_compact, GC.config
 p GC.compact.keys, GC.stat_heap(0).keys.first, GC.verify_internal_consistency
 p 12.34.display, $>.equal?($stdout)
+# zr-test: needs macos linux

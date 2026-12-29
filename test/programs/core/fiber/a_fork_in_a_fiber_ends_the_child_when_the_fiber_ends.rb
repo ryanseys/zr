@@ -47,3 +47,4 @@ r = Fiber.new do
 end.resume
 Process.wait(r)
 p [:parent4, $?.exitstatus]
+# zr-test: needs fibers

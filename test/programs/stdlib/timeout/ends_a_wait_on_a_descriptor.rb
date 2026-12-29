@@ -16,3 +16,4 @@ rescue Timeout::Error => e
   p e.class
 end
 
+# zr-test: needs pipes

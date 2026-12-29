@@ -19,3 +19,4 @@ t2 = Thread.new do
   end
 end
 puts t2.value
+# zr-test: needs fibers

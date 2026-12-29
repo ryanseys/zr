@@ -7,3 +7,4 @@
   GC.start
 end
 p :ok
+# zr-test: needs fibers

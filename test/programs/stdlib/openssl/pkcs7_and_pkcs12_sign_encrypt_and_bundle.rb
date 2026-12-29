@@ -64,3 +64,4 @@ end
 bare = OpenSSL::PKCS12.create(nil, nil, key, cert, nil, nil, nil, nil, nil, nil)
 p OpenSSL::PKCS12.new(bare.to_der).certificate == cert
 
+# zr-test: needs libssl

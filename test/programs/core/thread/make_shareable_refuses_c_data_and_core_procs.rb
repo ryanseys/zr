@@ -75,3 +75,4 @@ share("Complex") { Complex(1, 2) }
 share("Exception") { RuntimeError.new("x") }
 share("Struct") { Struct.new(:a).new([1]) }
 share("Data") { Data.define(:a).new([1]) }
+# zr-test: needs pipes

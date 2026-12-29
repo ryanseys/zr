@@ -69,3 +69,4 @@ puts "current locations: #{me.backtrace_locations.first.class}"
 
 # A trace func is refused rather than accepted and never called.
 puts "set_trace_func nil: #{me.set_trace_func(nil).inspect}"
+# zr-test: needs fibers

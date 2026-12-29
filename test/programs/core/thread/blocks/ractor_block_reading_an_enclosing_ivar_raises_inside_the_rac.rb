@@ -12,3 +12,4 @@ class Holder
   end
 end
 Holder.new.go
+# zr-test: needs fibers

@@ -33,3 +33,4 @@ p Glyph.size
 p g[:id]
 p g[:ok]
 puts "still running"
+# zr-test: needs dlopen

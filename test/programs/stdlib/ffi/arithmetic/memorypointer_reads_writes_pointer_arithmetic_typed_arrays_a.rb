@@ -23,3 +23,4 @@ begin
 rescue IndexError
   puts "IndexError"
 end
+# zr-test: needs ffi

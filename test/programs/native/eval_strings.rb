@@ -28,3 +28,4 @@ rescue ArgumentError => e
 end
 
 p eval("[1, 2, 3].sum") + eval("4")
+# zr-test: needs macos linux

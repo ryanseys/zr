@@ -26,3 +26,4 @@ begin
 rescue SystemCallError => e
   p e.class
 end
+# zr-test: needs pipes

@@ -12,3 +12,4 @@ end
 show { system("false", exception: true) }
 show { system("definitely_not_a_cmd_xyz", exception: true) }
 show { spawn("definitely_not_a_cmd_xyz") }
+# zr-test: needs processes

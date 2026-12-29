@@ -19,3 +19,4 @@ b.resume
 
 # Parent's storage still reads "parent" — neither child leaked back.
 puts Fiber[:tag]
+# zr-test: needs fibers

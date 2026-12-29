@@ -68,3 +68,4 @@ p Time.utc(2024, 5, 6, 7, 8, 9).hash.class, Time.utc(2024, 5, 6).frozen?, Time.u
 gc = 20.times.map { |i| Time.utc(2000 + i, 1, 1) + i * 0.001 }
 GC.start
 p gc.map(&:year).sum, gc.last.nsec, gc.map(&:to_i).minmax
+# zr-test: needs macos linux

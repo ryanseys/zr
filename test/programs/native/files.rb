@@ -71,3 +71,4 @@ p sink.got
 $stdout = STDOUT
 p Kernel.respond_to?(:puts), STDOUT.respond_to?(:puts), IO.instance_method(:puts).owner, File.superclass, File.ancestors.include?(Enumerable), IO::SEEK_SET, IO::SEEK_CUR, IO::SEEK_END, File::RDONLY, File::WRONLY, File::RDWR, File::APPEND, File::CREAT, File::TRUNC, File::EXCL
 p File.open("/dev/null").read, File.open("/dev/null", "w") { |g| g.write("gone") }, File.read("/dev/null"), File.exist?("/dev/null"), File.file?("/dev/null"), File.directory?("/tmp"), File.size("/dev/null")
+# zr-test: needs macos linux

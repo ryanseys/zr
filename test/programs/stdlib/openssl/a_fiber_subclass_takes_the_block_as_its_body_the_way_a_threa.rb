@@ -35,3 +35,4 @@ p f.resume
 p f.resume
 p f.alive?
 
+# zr-test: needs libssl

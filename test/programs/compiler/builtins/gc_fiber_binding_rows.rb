@@ -68,3 +68,4 @@ begin
 rescue NameError => e
   puts "implicit_parameter_get: #{e.message.split(' for ').first}"
 end
+# zr-test: needs fibers

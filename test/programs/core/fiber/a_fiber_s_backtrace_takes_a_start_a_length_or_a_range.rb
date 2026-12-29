@@ -18,3 +18,4 @@ t("range") { [f.backtrace(0..1) == all[0..1], f.backtrace(1..) == all[1..], f.ba
 t("locations") { [f.backtrace_locations(0, 1).map(&:to_s) == all.take(1), f.backtrace_locations(0..1).map(&:to_s) == all[0..1]] }
 f.resume
 t("dead") { [f.backtrace, f.backtrace_locations] }
+# zr-test: needs fibers

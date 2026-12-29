@@ -23,3 +23,4 @@ sentinel = FFI::Pointer.new(-1)
 puts(sentinel.null? ? "sentinel_null" : "sentinel_non_null")
 
 puts "ok"
+# zr-test: needs dlopen

@@ -6,3 +6,4 @@ d = Marshal.dump(s)
 p d == Marshal.dump(s), d.sub(/pidi.*\z/m, "")
 t = Marshal.load(d)
 p t.class, t == s, t.pid == s.pid, t.exitstatus, t.inspect == s.inspect
+# zr-test: needs processes

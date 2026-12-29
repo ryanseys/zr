@@ -5,3 +5,4 @@ p((io.close_on_exec = true))
 r, = IO.pipe
 p [1, 1.2, 3r, nil].map { |v| [r.send(:timeout=, v).equal?(r), r.timeout] }
 p((r.timeout = 5))
+# zr-test: needs pipes

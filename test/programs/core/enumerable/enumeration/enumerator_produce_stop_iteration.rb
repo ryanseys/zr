@@ -26,3 +26,4 @@ src = [1, 2].each
 n = 0
 loop { src.next; n += 1 }
 p n
+# zr-test: needs fibers

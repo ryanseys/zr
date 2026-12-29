@@ -109,3 +109,4 @@ t("for_fd bad") { BasicSocket.for_fd(0) }
 t("dnrl") { [BasicSocket.do_not_reverse_lookup, TCPSocket.do_not_reverse_lookup] }
 t("new basic") { BasicSocket.new(1) }
 
+# zr-test: needs sockets

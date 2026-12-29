@@ -3,3 +3,5 @@
 at_exit { puts :handler }
 raise Interrupt
 
+# zr-test: signal 2
+# zr-test: needs processes

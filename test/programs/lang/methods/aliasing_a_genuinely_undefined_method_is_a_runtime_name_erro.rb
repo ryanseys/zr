@@ -9,3 +9,4 @@
 class Foo
   alias bar undefined_method
 end
+# zr-test: exit 1

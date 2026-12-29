@@ -21,3 +21,4 @@ p b.eval("$LOADED_FEATURES.grep(/counter/).map { File.basename(it) }")
 p $LOADED_FEATURES.grep(/counter/).map { File.basename(it) }
 p b.require("json")
 p b::JSON.generate([1])
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

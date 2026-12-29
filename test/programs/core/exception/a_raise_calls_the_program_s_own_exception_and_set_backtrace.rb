@@ -73,3 +73,4 @@ p raise_ignored
   t.join
   p [extra, got.equal?(exc), got.message == (extra.first || "Logged"), exc.log]
 end
+# zr-test: needs fibers

@@ -7,3 +7,4 @@ consumer = Thread.new { q.pop }
 producer = Thread.new { q.push 42 }
 puts consumer.value
 producer.join
+# zr-test: needs fibers

@@ -30,3 +30,4 @@ c.eval("class Array; include Comparable; end")
 p c.eval("[1] < [2]")
 p c.eval("[1].send(:<, [2])")
 p ([1] < [2] rescue $!.class.to_s)
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

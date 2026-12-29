@@ -40,3 +40,4 @@ p File.dirname("a/b/c", 2)
 p File.dirname("a/b/c", 0)
 p File.dirname("/a/b", 5)
 
+# zr-test: needs pipes

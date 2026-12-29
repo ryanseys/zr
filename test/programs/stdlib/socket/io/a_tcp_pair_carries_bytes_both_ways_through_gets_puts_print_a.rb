@@ -16,3 +16,4 @@ p c.read
 c.close
 server.close
 p :done
+# zr-test: needs sockets

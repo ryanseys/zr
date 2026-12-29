@@ -30,3 +30,4 @@ def forward(...) = rest(...)
 p forward(*names).size
 GC.start
 p :done
+# zr-test: env ZR_GC_STRESS=1
