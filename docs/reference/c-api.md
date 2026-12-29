@@ -218,7 +218,7 @@ The C API's Strings.
 
 ## struct
 
-The C API's Structs, through Struct's own methods: a Struct here is not CRuby's RStruct, so C reaches its members only through calls.
+The C API's Structs, through Struct's own methods: a Struct here does not have the layout of CRuby's RStruct, so C reaches its members only through calls.
 
 `rb_struct_define`, `rb_struct_define_under`, `rb_struct_new`, `rb_struct_aref`, `rb_struct_aset`, `rb_struct_size`, `rb_struct_s_members`, `rb_struct_alloc_noinit`
 
