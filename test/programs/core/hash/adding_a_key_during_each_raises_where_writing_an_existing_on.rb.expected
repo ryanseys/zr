@@ -1,3 +1,6 @@
 insert: can't add a new key into hash during iteration
 false
 99
+#<RuntimeError: can't add a new key into hash during iteration>
+#<RuntimeError: can't add a new key into hash during iteration>
+1

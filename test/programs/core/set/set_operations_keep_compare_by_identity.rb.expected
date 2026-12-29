@@ -35,3 +35,5 @@ subclass classify 1: MySet false 1
 subclass classify 2: MySet false 1
 subclass divide part: MySet true 1
 subclass map!: MySet false 2
+[1, 1, 2, 1]
+[:b]

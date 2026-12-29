@@ -311,6 +311,11 @@ can change the command line or the environment variables.
   in one without a block. `Enumerable#sort_by`, `min(2)`, `Marshal.dump`,
   `Marshal.load` and the methods that walk a Hash raise ruby's error for
   such a call, for example "sort_by reentered".
+- The `inspect` and the `==` of a Hash are iterations of it, so a member's
+  own `inspect` or `==` cannot add a pair: ruby's RuntimeError. A Hash whose
+  members made it longer grew until the memory was full.
+- A copy of a Set (`dup`, `|`, `-`, `replace`) and `Hash#except` do not ask
+  the members for their `hash` again, and `Hash#delete` asks its key once.
 - A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
   that ruby makes of it. So ARGF sends such a `$stdin` the method that the
   program called, for example `readline`, `tell` or `binmode`.

@@ -364,8 +364,8 @@ class Hash
 
   # A plain Hash: the default and default proc are not copied.
   def except(*keys)
-    out = identity_shaped
-    Primitive.zr_hash_foreach(self) { |k, v| out[k] = v }
+    out = Primitive.zr_hash_copy_from({}, self)
+    out.default = nil
     keys.each { |k| out.delete(k) }
     out
   end
@@ -398,7 +398,7 @@ class Hash
   # `delete(key) { |key| }`: the block's return value for a missing key.
   def delete(key)
     Primitive.zr_frozen_error(self) if frozen?
-    return Primitive.zr_hash_delete_m(self, key) if Primitive.zr_hash_key_p_m(self, key) || !block_given?
+    return Primitive.zr_hash_delete_m(self, key) if !block_given? || Primitive.zr_hash_key_p_m(self, key)
 
     yield key
   end

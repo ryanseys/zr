@@ -1081,6 +1081,8 @@ module Zr::Kern
     if zr_guard_enter(recv, Machine.id(:inspect))
       return zr_usascii_str_new(Machine.bytes("{...}"), 5)
     end
+    # The walk is an iteration, so an `inspect` cannot add a pair.
+    zr_hash_iter_enter(recv)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     zr_buf_byte(b, 123)
@@ -1104,7 +1106,7 @@ module Zr::Kern
           s = zr_core_send(key, Machine.id(:key_inspect), 0, 0)
           if s == QUNDEF
             zr_buf_free(b)
-            zr_guard_leave(recv, Machine.id(:inspect))
+            zr_hash_inspected(recv)
             return s
           end
           index = first ? zr_str_encoding_index(s) : zr_enc_append_str(index, ascii, Buf[b].len, s)
@@ -1127,7 +1129,7 @@ module Zr::Kern
           s = zr_inspect(key)
           if s == QUNDEF
             zr_buf_free(b)
-            zr_guard_leave(recv, Machine.id(:inspect))
+            zr_hash_inspected(recv)
             return s
           end
           index = first ? zr_str_encoding_index(s) : zr_enc_append_str(index, ascii, Buf[b].len, s)
@@ -1139,7 +1141,7 @@ module Zr::Kern
         s = zr_inspect(HEntry[e].value)
         if s == QUNDEF
           zr_buf_free(b)
-          zr_guard_leave(recv, Machine.id(:inspect))
+          zr_hash_inspected(recv)
           return s
         end
         index = zr_enc_append_str(index, ascii, Buf[b].len, s)
@@ -1150,8 +1152,19 @@ module Zr::Kern
       i += 1
     end
     zr_buf_byte(b, 125)
-    zr_guard_leave(recv, Machine.id(:inspect))
+    r = zr_hash_inspected(recv)
+    if r == QUNDEF
+      zr_buf_free(b)
+      return r
+    end
     zr_str_set_index(zr_buf_take(b), index)
+  end
+
+  # Ends the walk of `inspect`.
+  #: (value) -> value
+  def zr_hash_inspected(h)
+    zr_guard_leave(h, Machine.id(:inspect))
+    zr_hash_iter_leave(h)
   end
 
   # `==`: the same keys, and each value is `==` to the other.
@@ -1177,8 +1190,12 @@ module Zr::Kern
     if recv == other || zr_guard_enter_paired(recv, other, Machine.id(:==))
       return Machine.value(QTRUE)
     end
+    zr_hash_iter_enter(recv)
     r = zr_hash_eq_entries(recv, other)
     zr_guard_leave(recv, Machine.id(:==))
+    if zr_hash_iter_leave(recv) == QUNDEF
+      return Machine.value(QUNDEF)
+    end
     r
   end
 

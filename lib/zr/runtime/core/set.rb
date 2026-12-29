@@ -51,10 +51,7 @@ class Set
     raise RuntimeError, +"cannot replace set during iteration" if iterating?
     raise TypeError, "wrong argument type #{Primitive.zr_class_name_of(other)} (expected set)" unless other.is_a?(Set)
 
-    source = other.send(:table)
-    copy = source.compare_by_identity? ? {}.compare_by_identity : {}
-    source.each_key { |item| copy[item] = true }
-    Primitive.zr_state_set(self, :__table__, copy)
+    Primitive.zr_state_set(self, :__table__, Primitive.zr_hash_copy_from({}, other.send(:table)))
     self
   end
 
