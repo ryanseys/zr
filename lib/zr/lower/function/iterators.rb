@@ -220,9 +220,9 @@ module Zr
           @line_rec = saved_rec
           @line = nil
           doubles.each { |slot| @doubles.delete(slot) }
+          collect(node, recv, loop, got, base) if step
           @regions.pop
           @loops.pop
-          collect(node, recv, loop, got, base) if step
           switch(out)
           @f.jump(done, [step ? @f.fetch("i64", @rec, made_at) : recv])
           # An unwind from the body: put the caller's frame back on top,
