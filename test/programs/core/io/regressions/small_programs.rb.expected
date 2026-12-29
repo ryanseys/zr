@@ -1,0 +1,71 @@
+# file absolute path is true only for a path that starts at
+true
+false
+false
+# file binread directory error
+Errno::EISDIR
+true
+Errno::EISDIR
+true
+# file birthtime answers a time
+Time
+true
+# file class methods int recv
+true
+Hi!
+false
+# file directory predicates
+true
+true
+false
+true
+false
+false
+false
+# file read directory error
+Errno::EISDIR
+true
+# file write binary string
+3
+65
+0
+66
+true
+# file write directory error
+Errno::EISDIR
+true
+# fileio
+Hello from Spinel!
+Line 2
+true
+false
+false
+done
+# fileopen
+line 1
+line 2
+line 3
+done
+# fileops
+home/user
+file
+true
+false
+5
+10
+hello
+97
+43
+done
+# io stat answers a file stat with the file s size
+File::Stat
+12
+File::Stat
+12
+# lstat reports the link itself where stat follows it
+File::Stat
+3
+"file"
+"link"
+"file"
+File::Stat

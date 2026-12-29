@@ -1,0 +1,54 @@
+# broken and binary strings inspect with hex escapes
+true
+#<Encoding:BINARY (ASCII-8BIT)>
+true
+"\xFF\x80"
+"caf\xE9"
+# carrier character reads as more than one code point
+["SJIS-KDDI", 1, 2, ["U+1F1EA", "U+1F1F8"]]
+["SJIS-SoftBank", 1, 2, ["U+0023", "U+20E3"]]
+["SJIS-DoCoMo", 1, 2, ["U+0023", "U+20E3"]]
+# encode to the same encoding
+[255, 254]
+UTF-8
+ok
+# format binary precision and twos complement negatives
+"00001010"
+"00000101"
+"0b00001010"
+"  000"
+"..1011"
+"..111011"
+"..11111011"
+"0b..111011"
+"-101"
+"-0000101"
+# inspect of a lone shift jis lead byte
+["Shift_JIS", "\"\\xA4\"", "\"a\\x81\""]
+["Windows-31J", "\"\\xA4\"", "\"a\\x81\""]
+["SJIS-DoCoMo", "\"\\xA4\"", "\"a\\x81\""]
+["MacJapanese", "\"\\xA4\"", "\"a\\x81\""]
+["EUC-JP", "\"\\xA4\"", "\"a\\x81\""]
+# issue symbol loses encoding
+latin1	ISO-8859-1 [99, 97, 102, 233, 32, 120]
+binary	ASCII-8BIT [99, 97, 102, 233, 32, 120]
+koi8	KOI8-R [193, 194, 32, 120]
+eucjp	EUC-JP [164, 162, 164, 164, 32, 120]
+# string lshift int codepoint
+"hello!"
+"abあ"
+# string scrub
+?
+a?b
+valid
+[239, 191, 189]
+# symbol inspect nonascii
+:café
+":café"
+:café
+:λ
+:"a b"
+:"1a"
+:😀
+:CAFÉ
+{café: 1}

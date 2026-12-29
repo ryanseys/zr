@@ -1,0 +1,74 @@
+# regexp linear time value
+false
+false
+false
+true
+true
+true
+# reports its dst flag
+false
+false
+# respond to knows time s own readers and no others
+false
+false
+true
+# round floor and ceil with no argument answer whole
+2
+1
+2
+1
+# the argument s type picks plus a number is a time minus a
+1700000060
+1699999940
+60.0
+Float
+Time
+# the civil constructors read a numeric string as a number
+2020
+3
+2021
+# the civil constructors take a rational number of seconds
+(1/2)
+1
+(1/4)
+# the weekday predicates eql and getgm
+false
+true
+false
+true
+false
+false
+2026
+# time at refuses a hash
+TypeError
+# time at takes in as the display offset without shifting
+32400
+-18000
+3600
+# time at takes the sub second part as microseconds
+500000
+(1/2)
+250000000
+# time at takes the unit of its fractional argument
+0.5
+0.0005
+5.0e-07
+1.00025
+["2024", "01"]
+["2024-01-31", "2024"]
+["2024", "01", "31"]
+true
+5.0e-07
+1.0e+20
+# time at with in shows the same instant at the named
+32400
+-18000
+21
+# time new takes in as the offset the same as the seventh
+18000
+-28800
+18000
+"+05:30"
+3600
+# xmlschema prints the instant as an iso 8601 utc stamp
+"2026-07-16T13:45:30Z"

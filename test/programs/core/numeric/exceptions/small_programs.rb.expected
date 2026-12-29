@@ -1,0 +1,88 @@
+# an exception keyword stays a keyword and never counts as
+(1+2i)
+(1+2i)
+(1+2i)
+(1/2)
+(1/2)
+(1/2)
+42
+nil
+1.5
+# complex and its siblings answer nil under exception false
+nil
+nil
+nil
+(1+2i)
+(1/2)
+nil
+255
+nil
+# float division by zero returns infinity not an error
+Infinity
+-Infinity
+# int bit beginless raises
+AE: The beginless range for Integer#[] results in infinity
+AE: The beginless range for Integer#[] results in infinity
+15
+15
+7
+# integer bit reference operator
+1
+0
+1
+6
+15
+15
+0
+1
+0
+1
+The beginless range for Integer#[] results in infinity
+# integer conversion base zero
+5
+26
+15
+15
+42
+control: invalid value for Integer(): "9"
+# integer sqrt is exact including bignums
+0
+2
+3
+10000000000
+1125899906842624
+Numerical argument is out of domain - "isqrt"
+# kernel float strict
+abc: invalid value for Float(): "abc"
+empty: invalid value for Float(): ""
+3.14
+42.5
+7.0
+2.5
+# kernel integer with base
+255
+10
+511
+35
+caught: invalid value for Integer(): "zz"
+caught: invalid value for Integer(): "xyz"
+# math domainerror namespaced
+Math::DomainError: boom
+Math::DomainError
+# size rationalize and the rational and complex constructors
+8
+9
+8
+17
+(3/10)
+(5/2)
+(314159/100000)
+(4/3)
+(5/2)
+(3/1)
+can't convert nil into Complex
+(0.7692389013639721+0.6389612763136348i)
+(6/1)
+(3+4i)
+3
+6

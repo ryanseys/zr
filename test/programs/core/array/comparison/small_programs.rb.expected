@@ -1,0 +1,49 @@
+# bsearch find any mode follows the comparator protocol
+7
+10
+4
+nil
+10
+1
+8
+# bsearch with an integer block follows the comparator
+7
+nil
+nil
+nil
+1
+10
+2
+2.5
+nil
+# compact s poly result compares equal to a typed literal in
+[1, 2]
+true
+false
+true
+true
+true
+true
+false
+true
+done
+# compares by value whatever storage kind each side holds
+true
+true
+true
+false
+# hash keyed by an array hashes structurally not by
+pair
+# nested array eq
+true
+true
+false
+false
+true
+false
+true
+true
+false
+true
+false
+done

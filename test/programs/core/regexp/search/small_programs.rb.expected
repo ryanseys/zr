@@ -1,0 +1,227 @@
+# a backreference under i matches the other case of what the
+true
+false
+true
+true
+true
+"aA"
+"aA"
+0
+true
+# a lookbehind counts characters not bytes
+true
+true
+true
+true
+true
+true
+true
+false
+true
+"aあ-"
+"aあ-あ-"
+true
+"z"
+false
+# a repetition whose body may match empty ends on an empty
+""
+1
+""
+""
+""
+""
+""
+["", "", "b", "", ""]
+[[""], [""], [""]]
+"a"
+"aaa"
+4
+["a", "b"]
+"--"
+# a replacement string reads a group by number or by name
+"a[]"
+"a[]a[]"
+"[]"
+"a[b]"
+"a[b]a[b]"
+"a[b]"
+"a[b]"
+"a[b]"
+"[ba]"
+"a[b]a[b]"
+"b"
+"b"
+# anchor takes a quantifier
+["b"]
+["ab"]
+# case when regex
+starts with h
+contains world
+no match
+# class of a failed match is nilclass not matchdata
+MatchData
+NilClass
+NilClass
+# compilation named captures and unicode classes work in the
+2026
+09
+02
+["café", "niño"]
+"a<1>b<2>c<3>"
+# every literal pattern in a program compiles at startup
+0
+0
+0
+"a"
+# is a against regexp and matchdata
+true
+true
+true
+# k name matches what the group of that name took
+true
+false
+"abcabc"
+"abc"
+true
+false
+true
+false
+true
+true
+# keep escape moves the match but not the search
+0
+1
+"b"
+1
+0
+"aZ"
+0
+2
+["b"]
+["a", "b"]
+# last match named group
+"01"
+"01"
+"2024"
+"2024"
+"01"
+"2024-01"
+"2024-01"
+"01"
+# match answers a matchdata that reads its groups by index
+hello
+hello world
+hello
+world
+nil capture
+nil match
+34
+a
+# match operator non regexp
+NoMethodError
+nil
+NoMethodError
+nil
+# match p works from both the string and the regexp
+true
+false
+true
+# match predicate bindings escape to the enclosing scope
+1
+hi
+# match predicate one liner is a boolean that never raises
+matched
+did not match
+# match takes a start offset and a negative one counts from
+true
+false
+true
+true
+# matchdata hash is value based
+false
+true
+true
+99
+nil
+true
+# matchdata index bounds
+"o"
+"l"
+nil
+"lo"
+"l"
+["lo", "l"]
+["l", "o"]
+["lo", "l"]
+["lo", "l", "o"]
+"a"
+nil
+# matchdata index eq
+"c"
+"b"
+["a", "b"]
+["abc", "a"]
+["b", "c"]
+true
+true
+false
+false
+"ll"
+# matchdata match by name
+"2024"
+"01"
+"15"
+"2024"
+"01"
+4
+2
+"2024"
+"01"
+# matchdata named group access by symbol string and named
+John
+Smith
+John
+Smith
+# matchdata offset names regexp and regexp class methods
+[3, 6]
+[3, 6]
+["a", "b"]
+"a|b"
+"(?!)"
+true
+false
+nil
+# matchdata offsets match and deconstruction
+[0, 5, 6]
+[1, 2]
+"#<MatchData \"abc\" 1:\"a\" 2:\"b\" 3:\"c\">"
+["a", "b", "c"]
+"b"
+[{x: "b"}, {y: "c", x: "b"}, {x: "b", y: "c"}, {}]
+{x: "b", y: "c"}
+# matchdata regexp extended
+[0, 6]
+[0, 3]
+[3, 6]
+[0, 6]
+[3, 6]
+[]
+/([a-z]+)(\d+)/
+[0, 3]
+["letters", "digits"]
+/a\+b|(?-mix:c.d)|e/
+"a\\+b|(?-mix:c.d)|e"
+"x|y"
+"(?!)"
+true
+true
+/x/
+nil
+nil
+# matchdata to a and captures
+hello world
+hello
+world
+---
+hello
+world

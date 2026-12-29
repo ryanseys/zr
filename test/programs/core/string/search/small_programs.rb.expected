@@ -1,0 +1,50 @@
+# count and delete take several char sets and match rindex
+5
+2
+2
+2
+3
+6
+2
+true
+true
+"l"
+["1-", "2-", "3"]
+["a", "b,c"]
+["a", "b"]
+["a", "b", "", ""]
+["a", "b2c3"]
+# each char walks a copy and scan and gsub raise when the
+["a", "b", "c"]
+"string modified"
+"string modified"
+# index nil raises typeerror rather than reporting no match
+TypeError: no implicit conversion of nil into String
+# index takes a start offset counting from either end and
+4
+7
+nil
+nil
+4
+# scan over a long string takes linear time
+50000
+150000
+50000
+# str rindex position
+2
+3
+3
+0
+0
+nil
+3
+3
+3
+2
+nil
+nil
+5
+3
+5
+4
+nil

@@ -1,0 +1,61 @@
+# a backslash in a tr or count character set escapes the
+"***"
+3
+""
+"xxx"
+"a_b"
+1
+3
+"heo"
+"helo"
+"hippo"
+# a blockless gsub is an enumerator and each line takes any
+["a", "a", "a"]
+["1", "2"]
+["1-", "2-", "3"]
+["1-", "2-", "3"]
+["x,", "y"]
+# a character repeated in tr s from takes its last
+"a---b"
+"ybcyy"
+"xxxd"
+# squeeze shrinks the header so length and bytes report what
+3
+[97, 98, 99]
+"abc"
+1
+x
+# str delete count negation
+"heo"
+"ll"
+2
+3
+"abc"
+2
+# str squeeze arg
+"abc"
+"abbbccc"
+"abccc"
+"abc"
+"aaabc"
+"abc"
+"aaa^bbb"
+# str tr negation
+"axx"
+".e..o"
+"hippo"
+".e.o"
+# tr answers nil when nothing moved and the receiver when
+"Hello"
+nil
+"HeLLo"
+# tr squeeze negation split block and chomp paragraph
+"axx"
+".e..o"
+"aaabc"
+"aaa^bbb"
+["A", "B", "C"]
+6
+true
+"hello"
+"hello\r"

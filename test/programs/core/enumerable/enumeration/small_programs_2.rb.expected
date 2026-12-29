@@ -1,0 +1,129 @@
+# enumerator size is lazy and oracle faithful
+3
+3
+5
+8
+2
+3
+nil
+4
+# enumerator wave10
+[1, 2, 3, 4]
+[1, 1, 2, 2, 3, 3]
+[1, -1, 2, -2, 3]
+[2, 6, 10, 14]
+[2, 4]
+[1, 2, 3]
+#<Enumerator: [1, 2, 3]:each>
+"#<Enumerator: [1, 2, 3]:each>"
+#<Enumerator: [4, 5]:reverse_each>
+#<Enumerator: 1..3:each>
+#<Enumerator: [1, 2, 3]:each_slice(2)>
+Enumerator
+[1, 10]
+[2, 11]
+[3, 12]
+[1, 0]
+[2, 1]
+[3, 2]
+[8, 10]
+{4 => 16, 5 => 25}
+# enumerator with index gc
+[[10, 0], [20, 1], [30, 2]]
+[[1, 1], [2, 2], [3, 3], [4, 4]]
+2
+[["a", 0], ["b", 1], ["c", 2]]
+[10, 21, 32, 43]
+# enumerators chain and are enumerable
+Enumerator
+[["a", 0], ["b", 1], ["c", 2]]
+[0, 20]
+[[10, 5], [20, 6]]
+12
+[2, 4, 6]
+[2, 4]
+[2, 4]
+# lazy enumerator
+[2, 4, 6]
+[2, 4, 6]
+[4, 16, 36]
+[1, 4, 9, 16, 25]
+[1, 2, 3, 4, 5]
+[3, 4]
+[1, -1, 2, -2]
+[1, 2, 3]
+[1, 2, 3]
+[5, 6, 7, 8, 9, 10]
+[10, 20, 30, 40]
+"Enumerator::Lazy"
+# lazy enumerator over infinite and finite sources
+[4, 16, 36]
+[2, 3, 4, 5]
+"Enumerator::Lazy"
+# lazy nested chain
+[[1, 2], [1, 2]]
+[[2], [2, 4], [2, 4, 6]]
+[[1], [1, 2], [1, 2, 3]]
+[[4, 5], [5, 6]]
+[2, 4]
+# lazy new constructs a lazy
+[100, 200]
+Enumerator::Lazy
+[1, 3, 5]
+# lazy size
+10
+3
+0
+3
+nil
+2
+3
+2
+Infinity
+Infinity
+3
+[2, 4, 6]
+# max by count tie order
+[["Bob", 92], ["Eve", 92]]
+[["Kim", 95], ["Bob", 92], ["Eve", 92]]
+[]
+[3, 2]
+[1]
+# reduce nil seed
+6
+6
+"ab"
+6
+6
+nil
+6
+6
+(1/2)
+2
+# reduce with a proc block publishes its own arguments on
+10
+10
+20
+24
+6
+16
+"xyz"
+# sort by comparison failure names the operands
+comparison of Float with NaN failed: comparator returned nil
+comparison of String with 1 failed: comparator returned nil
+# sort by with index offset
+["bb", "a", "cccc"]
+["cccc", "a", "bb"]
+["cccc", "a", "bb"]
+["a", "bb", "cccc"]
+[1, 2, 3]
+Enumerator
+Enumerator
+# sort min max block comparator
+[5, 4, 3, 1, 1]
+["c", "b", "a"]
+["cat", "ape", "banana"]
+5
+1
+cat
+banana

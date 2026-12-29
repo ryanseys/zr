@@ -1,0 +1,110 @@
+# a fixed offset time has an offset but no zone name
+nil
+nil
+nil
+nil
+"UTC"
+true
+32400
+32400
+# a hash pattern matches a time through deconstruct keys
+{year: 2024}
+:matched
+:n
+true
+false
+# a negative float epoch floors so the sub second part stays
+-1
+500000000
+-1
+# a time of a day past the month s end is a day of the next
+2
+3
+1772596800
+"2026-07-01 12:00:00 UTC"
+# adding a rational moves the sub second part
+(1/2)
+(1/2)
+(1/4)
+# asctime and ctime print the same fixed width form
+"Thu Jul 16 13:45:30 2026"
+"Thu Jul 16 13:45:30 2026"
+# asctime to a to r round xmlschema and deconstruct keys
+Tue Nov 14 22:13:20 2023
+[20, 13, 22, 14, 11, 2023, 2, 318, false, "UTC"]
+(100/1)
+(153/200)
+2023-11-14T22:13:20.500Z
+{year: 2023, month: 11}
+# between and clamp order times
+true
+2026
+# comparable falls out of and equality and hash go by
+true
+true
+true
+2
+[1, 2, 3]
+true
+true
+true
+"found"
+-1
+nil
+# comparing a time with anything else answers nil rather
+false
+true
+nil
+false
+true
+-1
+true
+nil
+argerr
+# deconstruct keys answers the fields it is asked for
+{year: 2026, month: 7, day: 16}
+{hour: 13, min: 45, sec: 30}
+# interpolating a time calls the time s own to s
+at 2023-11-14 22:13:20 UTC
+2023-11
+String
+# interpolation prints a time the way to s does
+at '1970-01-01 00:00:00 UTC'
+T=1970-01-01 01:01:01 UTC end
+1970-01-01 00:00:00 UTC
+# mktime local and utc are the three names of the civil
+Time
+2025
+1
+15
+10
+30
+2026
+3
+5
+2025
+6
+15
+12
+# numeric and time fractional and rounding coercions
+500500
+500
+2
+2
+3
+-2
+1.23
+0
+2.5
+42
+5
+nil
+# regexp introspection linear time and class backrefs
+true
+false
+true
+true
+false
+false
+true
+true

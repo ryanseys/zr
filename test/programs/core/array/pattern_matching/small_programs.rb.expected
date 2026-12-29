@@ -1,0 +1,9 @@
+# a trailing comma in an array pattern is an implicit rest
+matched
+too short
+# case in array pattern binds pre and rest
+1
+2
+# case in array pattern pre and post splat
+2
+2

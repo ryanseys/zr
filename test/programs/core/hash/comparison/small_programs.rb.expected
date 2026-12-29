@@ -1,0 +1,30 @@
+# a hash inside a container compares by value like every
+true
+true
+false
+true
+true
+# class value hash key
+1
+{Integer => 2}
+true
+{Integer => [1, 2], String => ["a"]}
+{Integer => 2, String => 1}
+[Integer, String]
+"i"
+"none"
+{Integer => 2, String => 1, Symbol => 1}
+# float negative zero hash
+true
+true
+true
+"a"
+true
+# value answers whether any value equals the argument
+true
+false
+true
+true
+false
+true
+false

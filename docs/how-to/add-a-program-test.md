@@ -43,6 +43,27 @@ This guide writes `zr-dev` for `bin/zr-dev`; see
 
 5. Add the program and each file beside it to git.
 
+## Add a small test
+
+Each program costs a build, a link and two files. Many directories have
+a `small_programs.rb`, which holds up to 30 small tests, each in a block
+of its own. If your test is a few lines and defines no class, method,
+constant or global, add it there as a new part, and then get the output
+from ruby as above:
+
+```ruby
+part "upcase keeps the receiver's encoding" do
+  puts "ab".upcase.encoding
+end
+```
+
+The part's name is in the output before its lines, so a failure shows
+which part is wrong. Use a program of its own for a test that can crash
+or end the program, that reads its line numbers or the state of the
+process, or that uses threads, the garbage collector or warnings.
+
+## When zr refuses the program
+
 If zr refuses the program, the test has an error (`E`) and the message
 gives the form. Make zr support the form, or, for a target that cannot
 do it, add the test to the target's baseline (see

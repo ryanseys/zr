@@ -1,0 +1,45 @@
+# array frozen slice bang
+int slice!
+str slice!
+# frozen string double shovel
+"x"
+"x"
+"ab"
+:fz
+true
+# interns by content so two dedups of equal contents answer
+true
+true
+true
+true
+false
+true
+"frozen"
+# is one shared string
+true
+true
+true
+true
+true
+true
+true
+# on a string already frozen answers the receiver itself
+true
+true
+# to f reads underscores clear answers a value byteslice
+1000.5
+3.14
+0.0
+true
+""
+""
+nil
+nil
+"c"
+""
+"ell"
+"llo"
+nil
+false
+true
+false

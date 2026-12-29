@@ -1,0 +1,42 @@
+# a generate and parse round trip holds and symbolize names
+{"name":"zr","tags":["ruby","aot"],"n":42,"ok":true,"nil":null}
+true
+{
+  "a": [
+    1,
+    2
+  ]
+}
+{deep: {list: [1, 2, 3]}}
+# generate parse and pretty generate answer what ruby s json
+{"a":1,"b":[2,3.5,null,true]}
+{"x" => [1, 2, 3]}
+{
+  "k": [
+    1,
+    2
+  ]
+}
+# generate refuses nan and infinity unless allow nan says
+JSON::GeneratorError
+JSON::GeneratorError
+"{\"a\":NaN}"
+# hash variant eq
+true
+true
+false
+Hash
+true
+false
+false
+false
+false
+true
+# input nested too deep raises json nestingerror and max
+JSON::NestingError: nesting of 101 is too deep
+JSON::NestingError: nesting of 3 is too deep
+# parse with freeze true freezes the containers the strings
+true
+true
+true
+true

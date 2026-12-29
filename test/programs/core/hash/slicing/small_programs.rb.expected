@@ -1,0 +1,37 @@
+# min max minmax by flat map and each with object redispatch
+[:a, 1]
+[:c, 2]
+[[:a, 1], [:b, 3]]
+[:a, 1]
+[1, 2, 3, 4]
+[1, 4, 9, 16, 25]
+["a=1", "b=2"]
+# the enumerable rows read a hash as a sequence of pairs
+[:a, 1]
+[[:a, 1]]
+[[:a, 1]]
+[[:b, 2]]
+nil
+[[:b, 2], [:a, 1]]
+[[:a, 1], [:b, 2]]
+"b"
+2
+nil
+true
+1
+true
+true
+# two ranges with the same bounds are one key so a lookup
+:a
+:b
+nil
+true
+false
+:a
+2
+:x
+nil
+1
+true
+true
+true

@@ -1,0 +1,75 @@
+# an escape byte is written 033 e or x1b and matches the
+aredb
+1
+true
+1
+# an octal escape is the byte it names not a backreference
+aredb
+1
+# matchdata in container
+"a"
+["a", "b"]
+"z"
+"hello"
+"world"
+"MatchData"
+"hello world"
+"#<MatchData \"hello world\" 1:\"hello\" 2:\"world\">"
+# matchdata inspect shows groups and regexp string methods
+#<MatchData "llo" 1:"l">
+#<MatchData "2024-01" y:"2024" m:"01">
+true
+false
+2
+3
+# matchdata reports each group s text offsets pre match and
+[0, 11]
+[0, 5]
+[6, 11]
+0
+5
+6
+11
+hello world
+hello
+world
+""
+""
+["hello", " ", "world"]
+["hello world", "hello", " ", "world"]
+3
+5
+""
+""
+true
+# named captures disable numbered groups
+"123bar"
+"bar"
+"bar"
+["tail"]
+["bar"]
+{"tail" => "bar"}
+6
+["123", "bar"]
+# regex unanchored class seq
+0
+0
+[["a", "b"], ["c", " "], ["d", "e"]]
+0
+["aaa"]
+["aaa", "bbb", "ccc"]
+# source inspect to s and options answer through a variable
+"hello\\d+"
+/hello\d+/
+"/hello\\d+/"
+"(?-mix:hello\\d+)"
+"x"
+[/a/, /b/]
+"/abc/"
+"(?-mix:abc)"
+/abc/
+(?-mix:abc)
+/ca.e/mi
+"(?mi-x:ca.e)"
+3
+"pat"

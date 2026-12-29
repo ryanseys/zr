@@ -1,0 +1,117 @@
+# a lone caret in tr is a character
+"axc"
+"abc"
+"ac"
+1
+"a^c"
+"éébbé"
+"xbbx"
+"é"
+"xc"
+"ayx"
+"a+b"
+"b"
+# a long run of digits parses in every base
+2 106 true true true true true
+3 171 true true true true true
+4 223 true true true true true
+5 266 true true true true true
+6 293 true true true true true
+7 332 true true true true true
+8 358 true true true true true
+9 397 true true true true true
+10 429 true true true true true
+11 454 true true true true true
+12 470 true true true true true
+13 478 true true true true true
+14 530 true true true true true
+15 524 true true true true true
+16 573 true true true true true
+17 552 true true true true true
+18 597 true true true true true
+19 642 true true true true true
+20 688 true true true true true
+21 642 true true true true true
+22 683 true true true true true
+23 724 true true true true true
+24 766 true true true true true
+25 809 true true true true true
+26 729 true true true true true
+27 766 true true true true true
+28 803 true true true true true
+29 841 true true true true true
+30 879 true true true true true
+31 917 true true true true true
+32 956 true true true true true
+33 994 true true true true true
+34 860 true true true true true
+35 893 true true true true true
+36 926 true true true true true
+92380518383966202072552006378989561000
+6078832729528464400
+129140162
+387420488
+1237940039285380274899124223
+# answers the receiver itself so the expression value and a
+true
+"ab"
+true
+"abe"
+false
+false
+# catch string tag
+UncaughtThrowError
+# hash strstr merge
+3
+"Low Quality"
+2
+"Override"
+2
+# itself tap and then each answer the receiver
+true
+true
+true
+# lines of a wide string with a broken last character
+["\x41\x42"]
+["\x41\x42"]
+[[65, 66, 67]]
+[[65, 0, 10, 0], [66]]
+# padding a wide encoding counts characters
+["ab   ", 10, #<Encoding:UTF-16LE>, true]
+["   ab", 10, #<Encoding:UTF-16LE>, true]
+["  ab  ", 12, #<Encoding:UTF-16LE>, true]
+["xyabxyx", 14, #<Encoding:UTF-16LE>, true]
+["ab", 4, #<Encoding:UTF-16LE>, true]
+["ab   ", 10, #<Encoding:UTF-16BE>, true]
+["   ab", 10, #<Encoding:UTF-16BE>, true]
+["  ab  ", 12, #<Encoding:UTF-16BE>, true]
+["xyabxyx", 14, #<Encoding:UTF-16BE>, true]
+["ab", 4, #<Encoding:UTF-16BE>, true]
+["ab   ", 20, #<Encoding:UTF-32LE>, true]
+["   ab", 20, #<Encoding:UTF-32LE>, true]
+["  ab  ", 24, #<Encoding:UTF-32LE>, true]
+["xyabxyx", 28, #<Encoding:UTF-32LE>, true]
+["ab", 8, #<Encoding:UTF-32LE>, true]
+Encoding::CompatibilityError
+"incompatible character encodings: UTF-16LE and UTF-8"
+# plain string raise is caught by an explicit runtime error
+caught runtime: just a string
+# ruby engine name
+"ruby"
+true
+false
+# str count multi arg
+5
+2
+0
+2
+# str oct prefix
+255
+5
+63
+63
+8
+# str ord empty
+ArgumentError: empty string
+65
+97

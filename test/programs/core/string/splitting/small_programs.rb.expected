@@ -1,0 +1,84 @@
+# chunk slice float
+[[1.0, 2.0], [4.0, 5.0]]
+[[1.0, 2.0], [4.0]]
+[[1.0, 2.0], [4.0]]
+[[1.0, 2.0], [4.0]]
+[[1.0, [1.0, 1.0]], [2.0, [2.0]]]
+[]
+[]
+# each char with a block answers the receiver and yields
+hello
+["a", "b", "c"]
+5
+["h", "é", "l", "l", "o"]
+# each line takes a separator and yields the pieces with it
+["1-", "2-", "3"]
+["1-", "2-", "3"]
+["a\n", "b\n"]
+# each line yields each line with its newline the last one
+"hello\n"
+"world"
+"a\n"
+"b\n"
+"only"
+0
+# split by a pattern with capture groups splices the
+["hello", " ", "world"]
+["hello", "world"]
+["a", "1", "b", "2", "c", "3", "d"]
+# split keeps leading and embedded empties but drops
+a
+b
+
+c
+---
+
+a
+b
+---
+a
+b
+c
+# split on whitespace keeps nul inside a word
+["a\u0000b"]
+["a\u0000", "b"]
+["a", "b", "c"]
+"a"
+"a"
+"a"
+["x", "y z"]
+["x", "y "]
+["x", "y", ""]
+["one"]
+["a", "b", ""]
+["a", "b", ""]
+[""]
+# str split space dynamic limit
+["one", "two", "three"]
+["one", "two", "three"]
+[" one two  three "]
+["one", "two  three "]
+["one", "two", "three", ""]
+[]
+[""]
+[""]
+["trail", ""]
+["a", "b c "]
+# str split space whitespace
+["hello", "world"]
+["a", "b"]
+["hello", "world"]
+["a", "", "b"]
+# str split trailing empty
+["a", "b", "c"]
+["a", "b", "c"]
+["a", "b", "c"]
+["a", "b", "c", ""]
+["a", "b", "c"]
+["a", "b", "c"]
+["a", "b,c,"]
+# upto walks the succ sequence to its argument inclusive
+5
+xyz
+ay,az,ba,bb,
+a-b-c

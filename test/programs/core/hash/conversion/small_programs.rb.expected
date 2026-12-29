@@ -1,0 +1,32 @@
+# an integer keyed integer valued hash nests boxes and reads
+{1 => {2 => 3}}
+{1 => {2 => 3}, 4 => {5 => 6}}
+{2 => 3}
+3
+[{1 => 2}, {3 => 4}]
+2
+4
+nil
+true
+[[1, 10], [2, 20]]
+true
+[[2, 20], [1, 10]]
+30
+# empty hash receiver call
+0
+true
+true
+0
+# to h maps elements through its block
+{1 => 2, 3 => 4}
+{2 => 1, 4 => 3}
+{1 => :a, 2 => :b}
+{1 => 1, 2 => 4, 3 => 9}
+# to h with block
+{1 => 1, 2 => 4, 3 => 9}
+{"a" => 1, "bb" => 2, "ccc" => 3}
+{"1" => 1, "2" => 2, "3" => 3}
+{a: 10, b: 20}
+{"a" => 0, "b" => 1}
+{1 => 2, 3 => 4}
+3

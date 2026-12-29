@@ -1,0 +1,115 @@
+# a bare digit run is read by its length with no validation
+{year: 2024, mon: 1, mday: 15}
+{year: 2024, mon: 1, mday: 15, hour: 10, min: 30, sec: 0, zone: "Z", offset: 0}
+{year: 2024, mon: 1, mday: 15, hour: 10, min: 30, sec: 0}
+{mon: 20, mday: 0}
+{mday: 24}
+{yday: 12}
+{year: 2012, yday: 345}
+{year: 1234, yday: 567}
+{mday: 3}
+{mday: 15}
+# a clock on its own reads its meridian marker or its zone
+{hour: 10, min: 30}
+{hour: 10, min: 30, sec: 0, sec_fraction: (1/2)}
+{hour: 12, min: 0}
+{hour: 0, min: 0}
+{hour: 13, min: 30}
+{hour: 23, min: 59, sec: 60}
+{zone: "JST", hour: 10, min: 30, offset: 32400}
+{zone: "-0530", hour: 10, min: 30, offset: -19800}
+{zone: "gmt-3", hour: 10, min: 30, offset: -10800}
+{zone: "Eastern Standard Time", hour: 10, min: 30, offset: -18000}
+{hour: 10, min: 30}
+# a datetime keeps its clock through parse strptime and new
+"2024-01-02T03:04:05+00:00"
+"2024-01-02T03:04:05+00:00"
+"2024-01-02T03:04:05+00:00"
+3
+# a dot date reads year first or day first by which part
+{year: 2024, mon: 1, mday: 15}
+{year: 2024, mon: 1, mday: 15}
+{year: 2024, mon: 6, mday: 5}
+{year: 2031, mon: 12, mday: 99}
+{mon: 7, mday: 23}
+{year: 2024, mon: 1}
+{year: 2024, mon: 12}
+{year: 2001, mon: 2, mday: 3}
+# a month name reads in either order with or without a
+{year: 2024, mon: 1, mday: 15}
+{year: 2024, mon: 1, mday: 15}
+{year: 2024, mon: 1, mday: 15}
+{year: 2024, mon: 1, mday: 15}
+{mon: 8, mday: 31}
+{year: 2000, mon: 8}
+{year: 2000, mon: 8, mday: 3}
+{year: 1999, mon: 1}
+{year: 1999, mon: 1, mday: 15}
+{mon: 8}
+# a week date and an ordinal date read as the other
+{cwyear: 2024, cweek: 3, cwday: 1}
+{year: 2024, yday: 15}
+# an iso 8601 timestamp records its fields in the shapes one
+{year: 2024, mon: 1, mday: 15}
+{zone: "Z", hour: 10, min: 30, sec: 0, year: 2024, mon: 1, mday: 15, offset: 0}
+{zone: "+09:00", hour: 10, min: 30, sec: 0, year: 2024, mon: 1, mday: 15, offset: 32400}
+{zone: "+09:00", hour: 10, min: 30, sec: 0, sec_fraction: (1929/15625), year: 2024, mon: 1, mday: 15, offset: 32400}
+{zone: "UTC", hour: 10, min: 30, sec: 0, year: 2024, mon: 1, mday: 15, offset: 0}
+{hour: 10, min: 30, year: 2024, mon: 1, mday: 15}
+{hour: 4, min: 5, sec: 6, sec_fraction: (123456789/1000000000), year: 2001, mon: 2, mday: 3}
+{zone: "Z", hour: 10, min: 30, sec: 0, sec_fraction: (1/2), year: 2024, mon: 1, mday: 15, offset: 0}
+# and move whole months clamping to the last day the month
+"2024-02-29"
+"2025-01-31"
+"2023-12-31"
+"2022-12-31"
+# commentary in parentheses is dropped as rfc 2822 allows
+{hour: 10, min: 30, year: 2024, mon: 1, mday: 15}
+{year: 2024, mon: 1, mday: 15}
+# julian gregorian and start report the reform day the date
+false
+true
+2299161.0
+2361222
+2299161
+"2024-02-29"
+"2024-02-29"
+# next month off the 31st lands on the last day the month
+"2024-02-29"
+"2023-12-31"
+"2025-01-31"
+"2023-01-31"
+"2024-03-31"
+# nothing recognisable answers an empty hash rather than
+{}
+{}
+{wday: 6}
+{wday: 0}
+# rfc3339 httpdate xmlschema and jisx0301 each render the
+"2024-02-29T00:00:00+00:00"
+"Thu, 29 Feb 2024 00:00:00 GMT"
+"2024-02-29"
+"R06.02.29"
+# rfc 2822 and http date record the weekday name they carry
+{wday: 1, zone: "+0900", hour: 10, min: 30, sec: 0, year: 2024, mon: 1, mday: 15, offset: 32400}
+{wday: 5, zone: "GMT", hour: 10, min: 30, sec: 0, year: 2024, mon: 1, mday: 15, offset: 0}
+{wday: 6, zone: "-0000", hour: 4, min: 5, sec: 6, year: 2024, mon: 2, mday: 3, offset: 0}
+{wday: 4, hour: 14, min: 33, sec: 20, year: 2001, mon: 11, mday: 29}
+{wday: 3, year: 2024, mon: 5, mday: 15}
+# the zone table offset is filled from answers each spelling
+["+09:00", 32400]
+["-0530", -19800]
+["UTC", 0]
+["PST", -28800]
+["CEST", 7200]
+["A", 3600]
+["Y", -43200]
+["nowhere", nil]
+# to date to datetime and to time each keep the day they
+"2024-02-29"
+"2024-02-29T00:00:00+00:00"
+"2024-02-29 00:00:00"
+# upto downto and step walk the days between two dates
+["2024-02-27", "2024-02-28", "2024-02-29", "2024-03-01"]
+["2024-03-01", "2024-02-29", "2024-02-28", "2024-02-27"]
+["2024-02-27", "2024-02-29", "2024-03-02", "2024-03-04"]

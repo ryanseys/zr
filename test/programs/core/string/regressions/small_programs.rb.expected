@@ -1,0 +1,111 @@
+# a literal backslash is one character and an escape
+2
+4
+2
+1
+1
+1
+1
+3
+6
+# a nul byte in a literal is one character of the string not
+11
+11
+5
+3
+# a root scoped class constant is the receiver for its own
+true
+false
+true
+true
+true
+# a single integer subscript past the end answers nil
+true
+true
+false
+false
+h
+o
+o
+true
+# a subscript takes an endless or beginless range
+ello
+ello
+lo
+hel
+he
+id
+# an empty pattern matches between every pair of characters
+xhxexlxlxox
+-a-b-c-
+# ascii only is true only when every byte is under 128
+true
+false
+true
+true
+false
+# chomp takes the separator to remove
+"hello"
+"hello"
+"hello"
+"hello"
+"hello"
+# chop removes the last character and a whole crlf
+hell
+hello
+hello
+
+
+ab
+# codepoints answers one number a character
+[104, 101, 108, 108, 111]
+[12354]
+[]
+# delete removes the characters every argument names
+"hello"
+"heo"
+"hello"
+"ho"
+"heo"
+"ll"
+# each line into each with object builds a hash of the split
+{"a" => "b\n", "c" => "d"}
+# empty string to sym
+true
+true
+true
+true
+# flat map flattens one level whatever the block answers
+[2, 4, 6]
+[1, 1, 2, 2, 3, 3]
+[1, 2, 2, 3, 4, 4]
+["A", "B", "C"]
+[2, 3, 4]
+[1, 2]
+# format fills each directive from its one argument
+42
+00007
+3.14
+hello!
+# lines keeps the separator on every line but a last one
+["hello\n", "world\n"]
+["hello\n", "world"]
+["single line"]
+[]
+["\n", "\n", "\n"]
+2
+hello
+world
+# match takes a string pattern and inspect escapes a control
+true
+false
+MatchData
+NilClass
+[92]
+"[a]b"
+"a\\b"
+"\"\\u0002\""
+"\"\\e\""
+"\"\\a\\b\\t\\n\\v\\f\\r\""
+"\"\\u0000\\u001C\\u007F\""
+RangeError

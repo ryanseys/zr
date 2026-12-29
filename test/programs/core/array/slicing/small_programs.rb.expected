@@ -1,0 +1,96 @@
+# a blockless cycle repeated permutation slice before slice
+[1, 2, 1, 2]
+[]
+[[1], [3, 2], [3, 4]]
+[[1, 3], [2, 3], [4]]
+[["x", "y"], ["x"]]
+[1, 2, 3]
+[[1, 1], [1, 2], [2, 1], [2, 2]]
+[[5, 5], [5, 6], [6, 5], [6, 6]]
+[[]]
+# fill over a range counts a negative end from the end and
+[1, 9, 9, 9, 9]
+[1, 2, 9, 9, 9]
+[1, 9, 9, 4, 5]
+[1, 2, 9, 9, 9]
+[1, 9, 9, 4, 5]
+[1, 2, 3, 9, 9]
+[9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+["a", "z", "z"]
+# fill with a value the element type refuses rebuilds the
+[1, "x", "x", 4, 5]
+[1, "x", "x", "x", 5]
+[9, 9, 9]
+[1, 2, "y", 4, 5]
+["a", "z", "z"]
+# first and last on an empty array answer nil
+nil
+nil
+true
+true
+1
+3
+[1, 2]
+[2, 3]
+# float array first last nil
+1.5
+2.5
+false
+nil
+nil
+true
+-6.0
+5.5
+# range bsearch
+42
+1
+100
+nil
+7
+9
+nil
+5
+# range bsearch float
+1.0000000000000002
+4.0
+nil
+0.0
+4
+nil
+6
+# range overlap array flatten depth
+true
+false
+false
+false
+[1, [2, [3, [4]]]]
+[1, 2, [3, [4]]]
+[1, 2, 3, [4]]
+[1, 2, 3]
+[1.5, 2.5, 3.5]
+["a", "b", "c"]
+# safe nav array returning
+nil
+nil
+nil
+["a"]
+[1]
+[["a", 1]]
+["a"]
+1
+["y", "x"]
+nil
+# values at reads a beginless endless or out of range span
+[3, 4, 5]
+[3, 4, 5]
+[1, 2, 3]
+[1, 2]
+[1, 2, 3]
+[2, 3, 4]
+[2, 3, 4, 5, nil, nil, nil, nil, nil]
+[4, 5]
+[nil, nil, nil]
+[1, 3, 4]
+[1, 2, 9, 9, 9]
+["b", "c"]
+["a", "b"]

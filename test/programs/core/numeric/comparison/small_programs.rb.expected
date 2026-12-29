@@ -1,0 +1,80 @@
+# clamp nil open bounds
+5
+1
+5
+9
+5.0
+3.0
+2.0
+1.0
+# comparable between short circuits
+false
+false
+false
+# comparison operators return real booleans
+false
+true
+true
+true
+true
+false
+-1
+0
+1
+# float nan identity
+1
+true
+true
+false
+true
+false
+# float spaceship
+-1
+1
+0
+1
+-1
+[1.5, 2.5, 3.5]
+1.5
+3.5
+[1.5, 3.5]
+[3.5, 1.5]
+# nil hashdefault complex followups
+[]
+(0/1)
+{}
+(0+0i)
+7
+"d"
+true
+false
+false
+false
+true
+nil
+1
+true
+false
+(2/1)
+# nil spaceship variable
+0
+Integer
+# range eq across numeric
+true
+true
+false
+false
+true
+true
+false
+# spaceship incomparable nil
+nil
+nil
+nil
+nil
+-1
+-1
+-1
+-1
+nil
+-1

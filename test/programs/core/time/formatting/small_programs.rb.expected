@@ -1,0 +1,56 @@
+# a fixed instant read in utc answers every civil field the
+2023-11-14 22:13:20 UTC
+[2023, 11, 14, 22, 13, 20]
+[2, 318]
+1700000000
+true
+"UTC"
+0
+[false, true]
+1970-01-01 00:00:00 UTC
+# a negative year pads to four digits after the sign
+"-0001-01-01 00:00:00 UTC"
+"-0001-01-01 00:00:00 UTC"
+"-0012-01-01 00:00:00 UTC"
+"0001-01-01 00:00:00 UTC"
+# a utc string and a numeric 00 00 render alike but disagree
+55
+500000000
+"2000-01-01 20:15:01 UTC"
+32400
+"2021-12-25 10:00:00 +0900"
+true
+"2021-12-25 10:00:00 UTC"
+500000000
+false
+"2021-12-25 10:00:00.5 +0000"
+# a year under four digits zero pads in to s inspect and y
+0001-01-01 00:00:00 UTC | 0001-01-01 00:00:00 UTC | 0001 | 1 | 0001-01-01
+0009-02-03 00:00:00 UTC | 0009-02-03 00:00:00 UTC | 0009 | 9 | 0009-02-03
+0099-03-04 00:00:00 UTC | 0099-03-04 00:00:00 UTC | 0099 | 99 | 0099-03-04
+0999-12-31 00:00:00 UTC | 0999-12-31 00:00:00 UTC | 0999 | 999 | 0999-12-31
+1000-01-01 00:00:00 UTC | 1000-01-01 00:00:00 UTC | 1000 | 1000 | 1000-01-01
+2024-01-01 00:00:00 UTC | 2024-01-01 00:00:00 UTC | 2024 | 2024 | 2024-01-01
+10000-01-01 00:00:00 UTC | 10000-01-01 00:00:00 UTC | 10000 | 10000 | 10000-01-01
+"0001-06-15 12:30:45 UTC"
+"0001/06/15 12:30:45"
+99
+"99"
+"10000"
+"0001-01-01 00:00:00 UTC"
+# inspect shows the sub second digits with the trailing
+2023-11-14 22:13:20.5 UTC
+2023-11-14 22:13:20 UTC
+2023-11-14 22:13:20 UTC
+# strftime arithmetic and the epoch readers answer without a
+2023-11-14 22:13:20 UTC
+Wednesday
+1700000000
+0
+245
+# time new tells an unparseable string from one carrying no
+ArgumentError: can't parse: "garbage"
+ArgumentError: no time information
+# to s renders yyyy mm dd hh mm ss zzzz with no fraction
+2023-11-14 22:13:20 UTC
+true

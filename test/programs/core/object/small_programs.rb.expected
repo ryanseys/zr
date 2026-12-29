@@ -1,0 +1,73 @@
+# bool is a true false
+true
+true
+false
+true
+false
+true
+true
+# collection display
+"[1, [2, \"x\"]]"
+[1, [2, "x"]]
+[1, [2, "x"]]
+interp: [1, [2, "x"]]
+1
+2
+3
+"{a: \"x\", 3 => [1]}"
+h: {a: "x", 3 => [1]}
+{a: "x", 3 => [1]}
+"1..3"
+# enum with object
+Enumerator
+[[1, []], [2, []], [3, []]]
+[2, 4, 6]
+# is a builtin classes
+true
+true
+true
+false
+true
+true
+true
+true
+true
+true
+true
+true
+# is a for nil true and false against their own singleton
+true
+true
+true
+true
+# p of immediates
+nil
+true
+false
+0
+-1
+1.5
+"s"
+1
+2
+
+true
+
+a
+b
+# tap param unread slot
+[[]]
+[["a", 1, 0], ["b", 2, 1]]
+[1]
+[1]
+# tap then expr
+5
+5
+HI
+"hi"
+[1, 2, 3, 4]
+10
+"HI"
+6
+[2, 4, 6, 99]
+[1, 2, 3]

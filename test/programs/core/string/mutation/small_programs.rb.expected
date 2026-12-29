@@ -1,0 +1,104 @@
+# a bang mutator on an empty string answers the receiver not
+""
+""
+""
+"a"
+# array sum concat init
+"abc"
+"a:bc"
+[1, 2, 3]
+[0, 1, 2]
+6.5
+6
+# chomp writes back to the receiver and a frozen literal
+hello
+hi
+ABC
+spaces
+# concat boxed source
+[1, 2, 3, 4]
+[1, 2, 3, 4]
+["a", "b"]
+[1, 2, 3, 4]
+# concat mixes strings and codepoints and no argument at all
+abcd
+greet-world
+nab
+unchanged
+xyz!
+# concat takes any number of arguments and an integer
+abcd
+xyz
+nAB
+keep
+# element assignment splices in place
+"hEllo wörld"
+"日本lo wörld"
+#<Encoding:UTF-8>
+true
+"日本lo !"
+"日本lo ?!?"
+IndexError
+"日本lo ?!?"
+"aabcc"
+"xab0ab1ab2ab3ab4ab5ab6ab7ab8ab9ab10ab11ab12ab13ab14ab15ab16ab17ab18ab19"
+71
+[0, 0, 0, 0, 239, 190, 173, 222, 0, 0, 0, 0, 0, 0, 0, 0]
+Encoding::CompatibilityError
+"ülain"
+#<Encoding:UTF-8>
+FrozenError
+Encoding::CompatibilityError
+"incompatible character encodings: BINARY (ASCII-8BIT) and UTF-8"
+Encoding::CompatibilityError
+"incompatible character encodings: UTF-8 and BINARY (ASCII-8BIT)"
+"heXYllo!heXYllo!"
+"heXYllo!heXYllo!"
+"heXYllo!heXYllo!"
+"a"
+IndexError
+"index 5 out of string"
+[97, 0]
+# lines splits on a given separator and prepend inserts
+["one\n", "two\n", "three"]
+["one", "two", "three"]
+["a", "b"]
+["a|", "b|", "c"]
+["RED", "GREEN", "BLUE"]
+"hello, dear world"
+# lines with chomp strips a crlf and each line yields the
+["a\n", "b\n", "c"]
+["a", "b", "c"]
+["a", "b", "c"]
+["a-", "b-", "c"]
+["x", "y"]
+"hello big world"
+# str chomp paragraph mode
+"hello"
+"hello"
+"hello"
+"hello\r\n"
+"hello"
+"hello"
+"hello"
+"hello\r"
+"hello"
+# strip nul
+[104, 105]
+[104, 105, 0]
+[0, 104, 105]
+[104, 0, 105]
+"hi"
+"x"
+"ab"
+"ab"
+# upcase answers nil when nothing changed and sum and chr
+"ABC"
+"ABC"
+nil
+"hi"
+"olleh"
+"a-b-c"
+"ba"
+532
+"h"

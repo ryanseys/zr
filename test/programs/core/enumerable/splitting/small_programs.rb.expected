@@ -1,0 +1,23 @@
+# chunk answers one pair per run so a repeated key opens a
+[[1, 2], [2, 3], [3, 1]]
+# chunk first class
+[[1, [1, 1]], [2, [2]], [3, [3, 3]]]
+[[0, [1]], [1, [2]], [0, [3]], [1, [4]]]
+[[1, [1, 1, 1]]]
+[[5, [5]]]
+[[1, 2], [2, 6], [3, 3]]
+3
+"[[1, [1, 1]], [2, [2]]]"
+# chunk while without block
+ArgumentError
+ArgumentError
+# partition boxed predicate
+[[1, 2], [nil]]
+[[2, 3], [1]]
+[[1], [nil, false]]
+[["a"], [nil]]
+# the chunk family groups consecutive elements by a block
+[[1, 2], [2, 1], [3, 3], [1, 1]]
+[[true, [2, 4]], [false, [5, 7]], [true, [8]]]
+[[1, 2], [4, 5, 6], [9]]
+[[1, 2], [4], [9, 10, 11, 12], [0]]

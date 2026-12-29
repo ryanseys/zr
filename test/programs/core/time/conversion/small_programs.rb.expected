@@ -1,0 +1,58 @@
+# a sub second argument past its unit s range carries into
+2
+0
+2
+500000
+2.5
+500
+# asctime to a to r round floor ceil and deconstruct keys
+Tue Nov 14 22:13:20 2023
+[20, 13, 22, 14, 11, 2023, 2, 318, false, "UTC"]
+(3400000001/2)
+(100/1)
+0
+(153/200)
+(19/25)
+(77/100)
+(0/1)
+2023-11-14T22:13:20Z
+2023-11-14T22:13:20.500Z
+{year: 2023, month: 11, day: 14}
+{year: 2023, month: 11, day: 14, yday: 318, wday: 2, hour: 22, min: 13, sec: 20, subsec: (1/2), dst: false, zone: "UTC"}
+# gmtime and localtime flip the presentation flag leaving
+2000
+3
+3
+4
+3
+2000
+true
+true
+# time time is a typeerror and between with a non time bound
+TypeError
+ArgumentError
+ArgumentError
+60
+true
+86400
+# to a answers the civil parts with the zone and to r the
+[30, 45, 13, 16, 7, 2026, 4, 197, false, "UTC"]
+(1784209530/1)
+# tv sec and to r answer on a time read out of an array or a
+1577923200
+(1577923200/1)
+1577923200
+1577923200
+(1577923200/1)
+1577923200
+2020
+# utc usec nsec and tv sec read the fields the instant
+true
+true
+false
+1
+500000
+500000
+500000000
+500000000
+false

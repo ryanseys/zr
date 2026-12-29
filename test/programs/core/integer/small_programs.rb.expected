@@ -1,0 +1,109 @@
+# a power of two raised is a shift
+80000001
+true
+-32
+64
+512
+1
+0
+true
+(1/64)
+"exponent is too large"
+# arithmetic and compare
+3
+-3
+42
+3
+-4
+1
+1024
+9
+true
+false
+true
+false
+true
+false
+true
+true
+true
+false
+true
+# bignum math
+1606938044258990275541962092341162602522202993782792835301376
+490526260041787497808264155611
+158
+86
+# chr checks its range before its argument count
+[RangeError, "bignum out of char range"]
+[ArgumentError, "wrong number of arguments (given 2, expected 0..1)"]
+[RangeError, "-1 out of char range"]
+[ArgumentError, "wrong number of arguments (given 2, expected 0..1)"]
+[RangeError, "bignum out of char range"]
+[RangeError, "300 out of char range"]
+"\xC8"
+"A"
+"あ"
+# overflow to bignum
+9223372036854775808
+18446744073709551614
+-18446744073709551614
+9223372036854775807
+# pow checks and float powers follow ruby s order
+[0, ["1.0", "1.0", "0.0", "Infinity", "0.0", "0.0"]]
+[1, ["1.0", "1.0", "1.0", "1.0", "1.0", "1.0"]]
+[-1, ["1.0", "1.0", "NaN+NaN*i", "-1.0", "0.0+1.0i", "1.0"]]
+[2, ["1.0", "1.0", "NaN", "0.5", "1.4142135623730951", "Infinity"]]
+[-2, ["1.0", "1.0", "NaN+NaN*i", "-0.5", "0.0+1.4142135623730951i", "Infinity"]]
+[1180591620717411303424, ["1.0", "1.0", "NaN", "8.470329472543003e-22", "34359738368.0", "Infinity"]]
+[0, 2, 0, ZeroDivisionError, "divided by 0"]
+[0, 0, 0, ZeroDivisionError, "divided by 0"]
+[3, 2, 0, ZeroDivisionError, "divided by 0"]
+[3, -1, [], RangeError, "Integer#pow() 1st argument cannot be negative when 2nd argument specified"]
+[3, 1.5, 2, TypeError, "Integer#pow() 2nd argument not allowed unless a 1st argument is integer"]
+[0, -1, 0, RangeError, "Integer#pow() 1st argument cannot be negative when 2nd argument specified"]
+[2, 2, -3, -2]
+[3, 2, 1180591620717411303424, 9]
+[-2, 3, 0, ZeroDivisionError, "divided by 0"]
+[3, -1, 0, RangeError, "Integer#pow() 1st argument cannot be negative when 2nd argument specified"]
+# shift by 64 or more moves every bit
+0
+-1
+0
+-1
+0
+2
+0
+0
+-1
+0
+-1
+2
+0
+-1
+# size counts the bytes of a bignum s magnitude
+0: 8
+7: 8
+-1: 8
+4611686018427387903: 8
+-4611686018427387904: 8
+4611686018427387904: 8
+-4611686018427387905: 8
+9223372036854775807: 8
+9223372036854775808: 8
+-9223372036854775808: 8
+-9223372036854775809: 8
+18446744073709551615: 8
+18446744073709551616: 9
+-18446744073709551616: 9
+-18446744073709551615: 8
+-18446744073709551617: 9
+1267650600228229401496703205376: 13
+-1267650600228229401496703205376: 13
+340282366920938463463374607431768211456: 17
+-340282366920938463463374607431768211456: 17
+1606938044258990275541962092341162602522202993782792835301376: 26
+-1606938044258990275541962092341162602522202993782792835301377: 26
+[9, 8, 9, 8, 17]
+8
+8

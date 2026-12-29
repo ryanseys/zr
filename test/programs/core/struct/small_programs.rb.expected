@@ -1,0 +1,17 @@
+# a struct class held in a local types its members the same
+[-1.0, 4.5]
+[Float, Float]
+["aa", 3]
+[1, nil]
+11.5
+[9.5, 2.0]
+true
+# anonymous struct mints a native class at runtime
+#<struct a=1, b=2>
+1
+[1, 2]
+[:a, :b]
+9
+# struct new with a leading name defines the class under
+1
+"Struct::Named"

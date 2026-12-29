@@ -1,0 +1,44 @@
+# strftime case flags
+"JANUARY"
+"JAN"
+"THURSDAY"
+"THU"
+"am"
+"AM"
+"utc"
+"001"
+"THU"
+"JANUARY"
+# time strftime directives
+"pm"
+"123"
+"123456"
+"THURSDAY"
+"030"
+"%+"
+"0000002026"
+"+00:00"
+# time strftime directives 2
+2023-11-14 22:13:20
+2023-11-14 22:13:20
+Tue Tuesday Nov November
+318 2 2 PM 10
++0000 UTC
+23 20 1700000000
+100% literal
+%Q
+01|1| 1
+# time strftime epoch zone
+"+0000"
+"1784209530"
+1784209530
+# time strftime z minimal
+"+00:00"
+"+00:00:00"
+"+00"
+"+05:30"
+"+05"
+"-08"
+"+0000"
+"+0530"
+"-0800"

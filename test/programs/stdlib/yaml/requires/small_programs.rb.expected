@@ -1,0 +1,18 @@
+# a plain scalar resolves by yaml 1 1 rules so yes is a
+["y", "Y", true, true, true, "n", false, false, false, true, true, false, true, false]
+[nil, nil, nil, nil, ""]
+[15, 26, 1000, 5]
+{"t" => 3723}
+["1.0e3", 0.5, 5.0, "1E2"]
+[false, true]
+# object to yaml
+"---\nx: 1\n"
+"---\n- 1\n- 2\n"
+"--- s\n"
+# psych load file and stream
+[{"name" => "alice", "role" => "admin"}, {"name" => "bob", "role" => "user"}]
+["alice", "bob"]
+{"fruits" => ["apple", "banana"], "count" => 2}
+# yaml s octal is 017 so the ruby spelling 0o17 loads as a
+{"w" => "0o17"}
+{"v" => 15}

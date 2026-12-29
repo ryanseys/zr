@@ -1,0 +1,80 @@
+# a and a render a float in hexadecimal
+"0x1p+0"
+"0x1p-1"
+"0X1P+1"
+"0x1.ffp+7"
+# a star width or precision takes the next argument and a
+    3
+3    |
+3    |
+3.14
+0003.142
+42
+00042
+42
+x-9
+1.23
+KeyError
+# kernel array format negx wave10
+(2+3i)
+(1/6)
+[10, (1/6)]
+10
+10.5
+(21/2)
+(1/6)
+[1, 2, 3]
+[[:a, 1]]
+[]
+"..f"
+"..70"
+"ff"
+"-1"
+"..F"
+"..f00"
+"100"
+# nf rounds the way ruby rounds and a precision past the
+2.68
+0.2
+2.68 1.00 8.84 0.14 1.12 2.34 3.04 1.26 0.62 4.98
+0.2 0.2 0.4 0.4 0.6 0.6 0.8 0.8
+-2.68 -2.34 -0.15
+0.10000000000000000555
+2.67499999999999982
+-0002.68
++2.68
+      2.68|
+2.68      |
+2 4 0
+0.333333
+0.01
+2.68e+00 2.68
+2.68 2.34
+2.68
+# printf percent b
+1010
+00000101|
+0b101 101
+x=7 b=111 s=ok
+"11111111"
+"000000110"
+# prints nonfinite floats with ruby casing
+Inf
+-Inf
+NaN
+Inf
+# sprintf long interp
+5002
+[
+]
+# string format polyarr
+age is 25
+pi: 3.14
+[   42] hi        
+ff
+a   b
+# string format scalar operands
+"x="
+"0.33"
+"true!"
+"5"

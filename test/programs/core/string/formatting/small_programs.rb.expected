@@ -1,0 +1,53 @@
+# empty symbol literal
+0
+true
+true
+false
+3
+0
+a
+true
+done
+# repeat the justify family and the character walk all keep
+[97, 0, 98, 97, 0, 98]
+[97, 0, 98]
+[45, 45, 97, 0, 98, 45, 45]
+[97, 0, 98, 45, 45, 45]
+[45, 45, 45, 97, 0, 98]
+[32, 32, 97, 0, 98, 32, 32]
+[97, 0, 98, 32, 32, 32]
+[32, 32, 32, 97, 0, 98]
+[[97], [0], [98]]
+[[97], [0], [98]]
+3
+[0, 0, 0]
+3
+[0, 120, 120]
+[97, 0, 98, 122]
+# str int hash missing key nil
+nil
+true
+"nil"
+42
+true
+7
+1
+false
+2
+12
+# symbol id2name ruby desc minmax
+"hello"
+"foo_bar"
+String
+String
+[1, 10]
+[1, 9]
+[5, 5]
+# undump is the inverse of dump so the pair round trips
+true
+true
+true
+true
+true
+hi
+there

@@ -1,0 +1,129 @@
+# a hash literal whose values are all empty arrays still
+{"empty" => []}
+{"a" => [1], "empty" => []}
+{1 => []}
+{"x" => [5], "y" => []}
+# a lazy select or reject over an endless range answers its
+[1, 3, 5, 7, 9]
+[3, 6, 9, 12]
+[1, 3, 5, 7, 9]
+[1, 2, 3]
+[10, 12, 14]
+[7, 14, 21]
+6
+# a proc fills its missing parameters with nil
+a=1 b=nil
+a=1 b=2
+x=10 y= z=
+x=10 y=20 z=
+x=10 y=20 z=30
+# a string mutated through a container read shows through
+["HELLO", "world!"]
+"vaLue"
+"derahs"
+["x", "derahs"]
+"y"
+["key"]
+"key-mut"
+# a string range enumerates by succ carrying into the next
+["a", "b", "c"]
+["A", "B", "C", "D"]
+["aa", "ab", "ac"]
+["az", "ba", "bb"]
+[1, 2, 3]
+# an each block s k and v carry the hash s own key and value
+a: 1
+b: 2
+# comparable clamp string
+b
+c
+b
+# delete compacts the insertion order so keys and values
+["a", "c"]
+[1, 3]
+2
+[:a, :c]
+[1, 3]
+[:b, :c]
+[:a, :b]
+# fetch answers on an integer keyed hash with and without a
+10
+20
+-1
+42
+done
+# h k rhs answers rhs on a miss not the value type s zero
+fallback
+fallback
+-1
+got it
+# hash to proc answers a proc that looks a key up
+1
+2
+10
+20
+# kernel string coercion
+42
+""
+true
+hi
+sym
+3.14
+# merge between two hashes whose value types differ widens
+1
+"x"
+1
+"x"
+ok
+# nil to h
+{}
+0
+true
+# nil to h is an empty hash and compares equal to one
+true
+true
+true
+false
+false
+true
+false
+# sort min max and sort by answer for a hash read out of a
+[[3, 1], [20, 2]]
+[3, 1]
+[20, 2]
+[[3, 1], [20, 2]]
+[[3, 1], [20, 2]]
+# sym int hash key value
+:b
+true
+false
+true
+# symbol name
+hello
+3
+# the comparison operators min max invert values at and
+true
+true
+true
+false
+nil
+nil
+[nil, nil]
+{a: 1, b: 2}
+[]
+[0, 0]
+7
+9
+{}
+0
+5
+{a: 1, b: 2}
+# time subtraction returns float
+true
+Float
+# transform values answers a hash in whatever type the block
+{"a" => 8.5}
+{"a" => "1", "b" => "2"}
+{"a" => 2}
+{"a" => [1, 1]}
+{1 => 2.5}

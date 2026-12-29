@@ -1,0 +1,239 @@
+# a pattern interpolates into a string as its flags source
+"v: (?x-mi:abc)"
+"w: (?-mix:abc)"
+x: (?mi-x:a.c)
+# a pattern is never equal to a string a number or nil
+false
+false
+false
+false
+true
+false
+true
+# a pattern key is found by its source and flags never by
+"y"
+"i"
+"m"
+"o"
+nil
+4
+true
+false
+true
+true
+true
+[/a/, /b/]
+true
+# ab and ab i hash apart so they take two slots in a hash
+false
+true
+false
+true
+2
+1
+2
+# an unknown character property raises regexperror on one
+invalid character property name {Nope}: /\p{Nope}/
+# equality covers the flags so ab and ab i are two patterns
+false
+false
+false
+false
+true
+true
+true
+true
+true
+false
+false
+true
+# interpolated regexp literal shares the enclosing scope
+true
+world
+# invalid interpolated pattern raises a catchable regexp
+regexp error
+# matchdata constant
+MatchData
+"MatchData"
+MatchData
+true
+"MatchData"
+# matchdata frozen query
+false
+false
+true
+# matchdata values at range
+["l", "l"]
+["llo"]
+["l", "o"]
+["l", "l"]
+["l", "l", "o", nil, nil, nil, nil, nil, nil]
+# posix bracket validation and regexp error messages
+["Hi"]
+"invalid POSIX bracket type: /[[:bogus:]]/"
+"premature end of char-class: /[invalid/"
+true
+# regex hex shorthand
+0
+nil
+nil
+nil
+nil
+0
+0
+nil
+0
+nil
+0
+0
+# regexp compile and regexp new take a regexp and copy its
+"ab"
+1
+"cd"
+"ab"
+0
+# regexp escape regexp options complex rect and range
+"a\\.b\\*c"
+"1\\+1"
+1
+4
+0
+(3+4i)
+(3+0i)
+4
+40
+nil
+# regexp escape writes a control character as its letter
+"a\\nb"
+"a\\tb"
+"a\\rb"
+"a\\ b"
+"a\\.b"
+"a\\fb"
+"a\\vb"
+"a\\*b\\+c"
+0
+# regexp last match 1 and 2 give the groups of the last
+"abc"
+"123"
+# regexp last match takes a variable index and answers nil
+johndoe@example
+johndoe
+example
+johndoe
+nil
+nil
+abc
+# regexp new and an equal literal are eql and share a hash
+true
+true
+true
+1
+# regexp new raises a catchable regexperror and the program
+caught: RegexpError: premature end of char-class: /[invalid/
+after rescue
+true
+# source is the pattern text and answers whether the string
+2
+foo
+true
+false
+# split named backref rindex and match position
+["a", "b", "c"]
+["a", "b", "c", ""]
+f[oo]bar
+IndexError
+7
+["hello12", "3", "world"]
+false
+true
+# split with no match returns the whole string unsplit
+abc
+# stage 1 utf 8 source byte length
+ok
+# stage 2 utf 8 character class
+ok1
+ok2
+ok3
+ok4
+ok5
+ok6
+ok7
+ok8
+ok9
+ok10
+11
+ok11
+# stage 5 utf 8 quantifier
+abcNdef
+abcNdef
+3
+ok2
+ok3
+1
+3
+ok7
+# string partition regex and puts
+hello
+ 
+world
+["hell", "o", " world"]
+["hello", ",", "world"]
+["no-sep", "", ""]
+# string rpartition regex
+["hello12", "3", "world"]
+["foo1bar", "2", "baz"]
+["", "", "no digits here"]
+["a.b", ".", "c"]
+["", "", "abc"]
+# to s keeps the options a group gives
+"(?x-mi:a)"
+"/a/x"
+false
+"(?-mix:a)"
+"(?ix-m:a)"
+"/(?i)a/x"
+false
+"(?i-mx:a)"
+"(?ix-m:a)"
+"/(?i:a)/x"
+false
+"(?i-mx:a)"
+"(?mix:a)"
+"/(?mix:a)/x"
+false
+"(?mix:a)"
+"(?x-mi:a)"
+"/(?-i:a)/x"
+false
+"(?-mix:a)"
+"(?ix-m:a|b)"
+"/(?i-m:a|b)/x"
+false
+"(?i-mx:a|b)"
+"(?x-mi:(?i:a)b)"
+"/(?i:a)b/x"
+false
+"(?-mix:(?i:a)b)"
+end pattern with unmatched parenthesis: /(?i:a/x
+"(?x-mi:a)"
+"/(?:a)/x"
+false
+"(?-mix:a)"
+"(?m-ix:(b))"
+"/(?m-ix:(b))/x"
+false
+"(?m-ix:(b))"
+"(?x-mi:a\\/b)"
+"/a\\/b/x"
+false
+"(?-mix:a\\/b)"
+"(?x-mi:\n)"
+"/\n/x"
+false
+"(?-mix:\n)"
+"(?x-mi:(?<n>a))"
+"/(?<n>a)/x"
+false
+"(?-mix:(?<n>a))"
+/(?i-mx:a)|b\.|(?mx-i:c)/

@@ -1,0 +1,46 @@
+# an encode result is valid without a scan as in ruby
+["Big5-HKSCS", ["61", "88", "6d", "a4", "e9"], true, true, true]
+["Big5-UAO", ["61", "a0", "c1", "a4", "e9"], true, true, true]
+["CP951", ["61", "88", "6d", "a4", "e9"], true, true, true]
+["Big5", Encoding::UndefinedConversionError]
+["EUC-JP", ["61", "8f", "ab", "b1", "c6", "fc"], true, true, true]
+["Shift_JIS", Encoding::UndefinedConversionError]
+false
+true
+true
+true
+# force encoding symbol argument
+TypeError
+# string append as bytes int
+"abcde"
+"xyz"
+"HI"
+# string encode newline option
+"a\rb"
+"a\r\nb"
+"a\r\nb"
+"a\nb"
+# string encoding
+UTF-8
+UTF-8
+ASCII-8BIT
+Encoding
+UTF-8
+# string plus concatenates raw bytes under the compatibility
+#<Encoding:BINARY (ASCII-8BIT)>
+[181, 10]
+#<Encoding:US-ASCII>
+#<Encoding:UTF-8>
+#<Encoding:BINARY (ASCII-8BIT)>
+# string replace adopts the sources bytes and encoding
+["ASCII-8BIT", [104, 195, 169]]
+["ASCII-8BIT", [104, 105]]
+["UTF-8", 6]
+["hé", [104, 195, 169]]
+# string scrub with a block
+"a<ff>b"
+"[195](ok"
+# string shovel appends bytes and codepoints in the
+[181]
+6
+[180, 5]

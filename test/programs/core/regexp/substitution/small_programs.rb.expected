@@ -1,0 +1,73 @@
+# a sub or gsub result reports the bytes written not the
+"heLLo"
+5
+"hell0 w0rld"
+11
+"heLlo"
+5
+"bbbbbb"
+6
+"Times FontName"
+4
+# a sub or gsub result that outgrows the initial buffer
+200
+"zzzzzzzz"
+200
+200
+500
+true
+# gsub and sub block forms
+heLLo
+heLlo
+# gsub and sub with a string replacement including numbered
+hell0 w0rld
+hell0 world
+Smith John
+# gsub sub block
+"AbC"
+"hell0 w0rld"
+"aaaaaa"
+"aBc"
+"x_y_z"
+"no match here"
+"XYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZXYZ"
+# regex local gsub split
+"Aa"
+"<A>abc"
+["a", "b", "c"]
+["a", "b,c,d"]
+["x", "y", "z"]
+"h*ll* w*rld"
+# regex sub backref
+hello_up world
+hello! world!
+a[b]c
+bar:foo
+\
+a-b-
+# ruby s e lowers to x1b and source still shows the e that
+RED
+\e\[[0-9;]*m
+# string gsub block
+HELLO
+5 5
+aBc
+[ab]
+# string sub hash replacement
+heXlo
+XXX bar baz
+heXlo
+heXXo
+# sub hash default
+"he?lo"
+"h3llo"
+"he??o"
+"helo"
+"h3llo"
+# sub prematch backref
+"hehelo"
+"helolo"
+"hehehelo"
+"he[he|l|']lo"
+"hello"
+"helol"

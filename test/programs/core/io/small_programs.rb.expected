@@ -1,0 +1,62 @@
+# file expand path
+/tmp/test
+/a/b/c
+/a/x
+/a/b/y
+/root/b/c
+/tmp
+/
+/base/r
+# file join collapses separators
+a/b/c
+a/b
+a/b
+a/b
+/a/b
+a/b/c
+true
+false
+# file pure path family
+notes.md
+notes
+notes
+b
+/
+/home/user
+.
+/
+".gz"
+""
+"."
+""
+["/a/b", "c.rb"]
+# file unlink rename
+false
+true
+false
+# io buffer new answers its size and prints no experimental
+8
+# next value select
+[2, 3, 4]
+[3]
+[1, 3]
+["a", "ccc"]
+[1, 2, 3, 4]
+[]
+[1, 2, 3]
+[1, 2, 3, 4]
+[3, 4]
+[1, 3]
+# puts nil
+
+
+end
+# reading a write only handle raises ioerror before the
+IOError: not opened for reading
+IOError: not opened for writing
+# stdout answers tty chains and reports its fileno
+false
+false
+abc
+1
+2

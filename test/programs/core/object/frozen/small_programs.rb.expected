@@ -1,0 +1,30 @@
+# clone honors the freeze keyword
+true
+false
+true
+false
+true
+# dup and clone on collections follow the frozen rule
+2
+1
+false
+true
+# freeze is shallow so a frozen containers elements stay
+99
+true
+# frozen predicate flips after freeze and freeze returns
+false
+true
+true
+# repeated freeze is a silent no op
+true
+# value type frozen
+true
+true
+true
+true
+true
+true
+true
+true
+true

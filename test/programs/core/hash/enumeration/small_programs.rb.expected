@@ -1,0 +1,68 @@
+# a blockless each value or each key is an enumerator that
+[1, 2]
+[:a, :b]
+[2, 4]
+["a", "b"]
+[10]
+["x"]
+# an empty literal answers the object queries and a block
+false
+false
+true
+true
+false
+{}
+[nil, nil]
+[nil, nil]
+[:a, :b]
+# each entry yields one pair at a time and returns the
+{}
+{a: 1, b: 2}
+{"a" => 1}
+[[:a, 1], [:b, 2]]
+{a: 1, b: 2}
+[]
+[1, 2]
+# inject folds the boxed elements that values and map
+6
+6
+6
+6
+3
+# map over a symbol keyed hash builds an array from the
+[10, 20]
+["a=1", "b=2"]
+# merge between two hashes of different key and value kinds
+[14, 39]
+nil
+1
+{1 => 2, "a" => "b"}
+{a: 1, "x" => 2}
+{1 => 2, 3 => "s"}
+# next skips an entry break answers a value and a delete
+ok
+[:a, :c]
+[:a, :c, 2, 3]
+2
+{b: 2, c: 3}
+:b
+# reduce inject and each with index bind acc k v over the
+6
+6
+106
+0:a=1
+1:b=2
+2:c=3
+12
+20
+3
+# reduce no init hash merge
+{a: 2}
+{a: 1, b: 2}
+{a: 3}
+{a: 2}
+{"n" => 2, "m" => 3}
+3
+{"n" => 2, "m" => 3}
+[1, 2, 3]
+6

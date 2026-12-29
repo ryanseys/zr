@@ -1,0 +1,128 @@
+# a predicate s block may take no parameter at all
+false
+true
+true
+true
+true
+false
+true
+true
+false
+true
+# array new takes a size a default and a block and a bare
+[0, 2, 4]
+["x", "x"]
+[nil, nil, nil]
+[]
+# block that changes its array sees crubys walk
+[1, 2, 3]
+[1, 2, 3]
+[1, 2, 3, 9]
+[3]
+[2, 4, 6, 18, 18]
+[2, 4]
+[1, 3]
+[1, 3, 5, 5]
+[2, 3, 4]
+[1, 2, 3, 7]
+[0, 1, 2, 1, 1]
+[1, 2, 3, 4, 5]
+[3, 1, 2, 9, 9]
+[1, 2, 3]
+"no"
+[1, 3, 4, 5]
+[2, 4, 5]
+[1, 2, 3]
+[1, 2, 3]
+nil
+nil
+nil
+nil
+[2, 3]
+[2, 3]
+[2, 3]
+# bsearch rejects a non numeric block result
+wrong argument type String (must be numeric, true, false or nil)
+# bsearch without block
+Enumerator
+Enumerator
+Enumerator
+# combination chain in destructured block
+[3, 4, 5]
+[3]
+[[3, 5]]
+# combination with a block yields each combination without
+6
+[3, 4, 5]
+# empty array tap block
+[]
+[]
+[]
+[1]
+[1]
+[1]
+0
+{}
+{}
+# flat map with a scalar block value is exactly map and an
+[1, 2, 3]
+[1, 1, 2, 2, 3, 3]
+[10, 20, 30]
+["AB", "CD"]
+[2, 3, 4]
+[1, 2, 3]
+[1]
+# minmax honours a two parameter comparator block instead of
+[3, 1]
+[1, 3]
+[1, 9]
+[9, 1]
+["a", "ccc"]
+["ccc", "a"]
+[42, 42]
+[1, 3]
+# proc call array autosplat
+"1-2-3"
+"1-2-3"
+9
+9
+"xy"
+[1, "two"]
+# sum over floats compensates so 0 1 0 2 0 3 is 0 6
+0.6
+1.6
+6.0
+true
+1.0
+6
+1.2
+1.6
+12
+# the blockless predicates read a value typed array where no
+true
+true
+false
+false
+true
+true
+true
+false
+true
+true
+true
+# to h builds a hash from pairs and sort sorts in place by
+1
+3
+3
+10
+20
+"one"
+"two"
+[5, 4, 3, 1, 1]
+[1, 1, 3, 4, 5]
+["a", "bb", "ccc"]
+# zip block tuples
+nil
+[[1, 4], [2, 5], [3, 6]]
+[["a", 1], ["b", 2]]
+[8, 10]
