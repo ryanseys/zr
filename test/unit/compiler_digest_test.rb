@@ -63,6 +63,14 @@ class CompilerDigestTest < Minitest::Test
     refute_equal Zr::Digests.code(plain), Zr::Digests.code(plain.sub("x\nend", "x + 1\nend"))
   end
 
+  # A C locale reads each source as US-ASCII.
+  def test_the_code_of_a_file_does_not_depend_on_the_locale
+    source = "# café\nx = \"é\" # é\n"
+
+    assert_equal Zr::Digests.code(source), Zr::Digests.code(source.dup.force_encoding(Encoding::US_ASCII))
+    assert_equal Zr::Digests.code(source, lines: true), Zr::Digests.code(source.dup.force_encoding(Encoding::US_ASCII), lines: true)
+  end
+
   # Eval support compiles the compiler's files and holds their line
   # numbers. So a comment edit that keeps every line keeps its key, and
   # one that adds a line does not. A file that a binary holds as it is
