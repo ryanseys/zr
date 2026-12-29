@@ -107,7 +107,7 @@ class Hash
     # rb_hash_select walks a copy and deletes from it, so the block can
     # change the receiver.
     out = table_copy
-    Primitive.zr_hash_foreach(out) { |k, v| Primitive.zr_hash_delete_m(out, k) unless yield(k, v) }
+    Primitive.zr_hash_delete_where(out) { |k, v| !yield(k, v) }
     out
   end
   alias filter select
@@ -116,7 +116,7 @@ class Hash
     return to_enum(:reject) { size } unless block_given?
 
     out = table_copy
-    Primitive.zr_hash_foreach(out) { |k, v| Primitive.zr_hash_delete_m(out, k) if yield(k, v) }
+    Primitive.zr_hash_delete_where(out) { |k, v| yield(k, v) }
     out
   end
 
@@ -125,7 +125,7 @@ class Hash
 
     before = Primitive.zr_hash_len_m(self)
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_foreach(self) { |k, v| Primitive.zr_hash_delete_m(self, k) unless yield(k, v) }
+    Primitive.zr_hash_delete_where(self) { |k, v| !yield(k, v) }
     Primitive.zr_hash_len_m(self) == before ? nil : self
   end
   alias filter! select!
@@ -134,7 +134,7 @@ class Hash
     return to_enum(:keep_if) { size } unless block_given?
 
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_foreach(self) { |k, v| Primitive.zr_hash_delete_m(self, k) unless yield(k, v) }
+    Primitive.zr_hash_delete_where(self) { |k, v| !yield(k, v) }
     self
   end
 
@@ -143,7 +143,7 @@ class Hash
 
     before = Primitive.zr_hash_len_m(self)
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_foreach(self) { |k, v| Primitive.zr_hash_delete_m(self, k) if yield(k, v) }
+    Primitive.zr_hash_delete_where(self) { |k, v| yield(k, v) }
     Primitive.zr_hash_len_m(self) == before ? nil : self
   end
 
@@ -151,7 +151,7 @@ class Hash
     return to_enum(:delete_if) { size } unless block_given?
 
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_foreach(self) { |k, v| Primitive.zr_hash_delete_m(self, k) if yield(k, v) }
+    Primitive.zr_hash_delete_where(self) { |k, v| yield(k, v) }
     self
   end
 
@@ -258,8 +258,8 @@ class Hash
   def transform_values
     return to_enum(:transform_values) { size } unless block_given?
 
-    out = identity_shaped
-    Primitive.zr_hash_foreach(self) { |k, v| out[k] = yield(v) }
+    out = table_copy
+    Primitive.zr_hash_replace_values(out) { |_, v| yield(v) }
     out
   end
 
@@ -267,12 +267,7 @@ class Hash
     return to_enum(:transform_values!) { size } unless block_given?
 
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_foreach(self) do |k, v|
-      v = yield(v)
-      # The block may freeze the receiver; the store then raises.
-      Primitive.zr_frozen_error(self) if frozen?
-      Primitive.zr_hash_store(self, k, v)
-    end
+    Primitive.zr_hash_replace_values(self) { |_, v| yield(v) }
     self
   end
 
@@ -411,14 +406,14 @@ class Hash
   # The whole Hash copied, as rb_hash_compact copies it, less the nils.
   def compact
     out = Primitive.zr_hash_dup_m(self)
-    Primitive.zr_hash_foreach(out) { |k, v| Primitive.zr_hash_delete_m(out, k) if v.nil? }
+    Primitive.zr_hash_delete_where(out) { |_, v| v.nil? }
     out
   end
 
   def compact!
     Primitive.zr_frozen_error(self) if frozen?
     before = Primitive.zr_hash_len_m(self)
-    Primitive.zr_hash_foreach(self) { |k, v| Primitive.zr_hash_delete_m(self, k) if v.nil? }
+    Primitive.zr_hash_delete_where(self) { |_, v| v.nil? }
     Primitive.zr_hash_len_m(self) == before ? nil : self
   end
 
@@ -449,11 +444,7 @@ class Hash
 
   def shift
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_foreach(self) do |k, v|
-      Primitive.zr_hash_delete_m(self, k)
-      return [k, v]
-    end
-    nil
+    Primitive.zr_hash_shift(self)
   end
 
   # The same two Hashes compared again inside their own comparison is a

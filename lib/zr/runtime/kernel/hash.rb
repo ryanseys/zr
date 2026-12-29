@@ -5,7 +5,8 @@ module Zr::Kern
   # maps a hash code to an entry. A String key is kept as a frozen copy, as
   # in CRuby. `gen` counts the rebuilds of the entries or the bins. Thus a
   # probe that ran a key's own `eql?` can see that the table changed
-  # (CRuby's st "rebuilt" check).
+  # (CRuby's st "rebuilt" check). No entry before `first` is live
+  # (zr_hash_first).
   class RHash < Layout
     attr_reader :basic #: RBasic
     attr_accessor :entries #: ptr
@@ -18,6 +19,7 @@ module Zr::Kern
     attr_accessor :nbins #: word
     attr_accessor :iter #: word
     attr_accessor :gen #: word
+    attr_accessor :first #: word
   end
 
   class HEntry < Layout
@@ -54,6 +56,7 @@ module Zr::Kern
     RHash[h].nbins = 0
     RHash[h].iter = 0
     RHash[h].gen = 0
+    RHash[h].first = 0
     h
   end
 
@@ -602,6 +605,7 @@ module Zr::Kern
     zr_sized_xfree(RHash[h].entries, RHash[h].cap * HEntry.size)
     RHash[h].entries = entries
     RHash[h].len = j
+    RHash[h].first = 0
     RHash[h].cap = cap
     zr_hash_rebins(h)
   end
@@ -824,10 +828,39 @@ module Zr::Kern
     zr_sized_xfree(RHash[h].bins, RHash[h].nbins * 8)
     RHash[h].entries = 0
     RHash[h].len = 0
+    RHash[h].first = 0
     RHash[h].cap = 0
     RHash[h].bins = 0
     RHash[h].nbins = 0
     RHash[h].gen = RHash[h].gen + 1
+  end
+
+  # The index of the first live entry of `h`, or `len`. Deleted entries
+  # stay in their places until the table grows, so a program that takes
+  # its pairs from the front would go over all of them each time. `first`
+  # keeps how far the last search came, as st's entries_start does.
+  #: (value) -> word
+  def zr_hash_first(h)
+    i = RHash[h].first
+    while i < RHash[h].len && HEntry[RHash[h].entries + (i * HEntry.size)].live == 0
+      i += 1
+    end
+    RHash[h].first = i
+    i
+  end
+
+  # rb_hash_shift: takes the first pair out and returns it, or nil. The
+  # entry goes without a lookup, so also when its key changed after it was
+  # stored.
+  #: (value) -> value
+  def zr_hash_shift(h)
+    i = zr_hash_first(h)
+    if i == RHash[h].len
+      return Machine.value(QNIL)
+    end
+    pair = zr_hash_assoc(RHash[h].entries + (i * HEntry.size))
+    zr_hash_remove(h, RHash[h].entries + (i * HEntry.size))
+    pair
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -910,7 +943,7 @@ module Zr::Kern
     end
     pairless = zr_block_takes_pair(blk)
     RHash[recv].iter = RHash[recv].iter + 1
-    i = 0
+    i = zr_hash_first(recv)
     while i < RHash[recv].len
       e = RHash[recv].entries + (i * HEntry.size)
       if HEntry[e].live != 0
@@ -931,6 +964,65 @@ module Zr::Kern
   #: (value, value) -> value
   def zr_hash_foreach(h, blk)
     zr_hash_each(h, 0, 0, Machine.value(QNIL), blk)
+  end
+
+  # rb_hash_foreach with a callback that gives ST_DELETE: yields the key
+  # and the value of each pair, and takes the pair out when the block's
+  # value is true.
+  #: (value, value) -> value
+  def zr_hash_delete_where(h, blk)
+    zr_hash_walk(h, blk, false)
+  end
+
+  # transform_values_foreach_replace: yields the key and the value of each
+  # pair, and puts the block's value in the place of the pair's.
+  #: (value, value) -> value
+  def zr_hash_replace_values(h, blk)
+    zr_hash_walk(h, blk, true)
+  end
+
+  # Both change the entry in its place, with no lookup: a key's own `hash`
+  # and `eql?` do not run, and a key that changed after it was stored is
+  # found too.
+  #: (value, value, bool) -> value
+  def zr_hash_walk(h, blk, replace)
+    RHash[h].iter = RHash[h].iter + 1
+    r = h
+    i = zr_hash_first(h)
+    while r != QUNDEF && i < RHash[h].len
+      e = RHash[h].entries + (i * HEntry.size)
+      if HEntry[e].live != 0
+        r = zr_yield2(blk, HEntry[e].key, HEntry[e].value)
+        if r != QUNDEF && (replace || (r != QFALSE && r != QNIL))
+          r = zr_hash_walk_change(h, i, r, replace)
+        end
+      end
+      i += 1
+    end
+    RHash[h].iter = RHash[h].iter - 1
+    if RHash[h].live == 0 && RHash[h].iter == 0
+      zr_hash_release(h)
+    end
+    r == QUNDEF ? r : h
+  end
+
+  # Changes the entry `i` of `h` after the block gave `v` for it. The block
+  # may have frozen `h`, or changed its table.
+  #: (value, word, value, bool) -> value
+  def zr_hash_walk_change(h, i, v, replace)
+    if zr_modify_frozen_p(h)
+      return zr_frozen_error(h)
+    end
+    e = RHash[h].entries + (i * HEntry.size)
+    if i < RHash[h].len && HEntry[e].live != 0
+      if replace
+        HEntry[e].value = v
+        zr_write_barrier(h, v)
+      else
+        zr_hash_remove(h, e)
+      end
+    end
+    h
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -1627,6 +1719,7 @@ module Zr::Kern
       i += 1
     end
     RHash[h].len = 0
+    RHash[h].first = 0
     RHash[h].live = 0
     RHash[h].gen = RHash[h].gen + 1
     i = 0
@@ -1733,6 +1826,7 @@ module Zr::Kern
     RHash[h].entries = RHash[from].entries
     RHash[h].bins = RHash[from].bins
     RHash[h].len = RHash[from].len
+    RHash[h].first = 0
     RHash[h].live = RHash[from].live
     RHash[h].cap = RHash[from].cap
     RHash[h].nbins = RHash[from].nbins
@@ -1740,6 +1834,7 @@ module Zr::Kern
     RHash[from].entries = 0
     RHash[from].bins = 0
     RHash[from].len = 0
+    RHash[from].first = 0
     RHash[from].live = 0
     RHash[from].cap = 0
     RHash[from].nbins = 0

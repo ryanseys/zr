@@ -51,6 +51,7 @@ module Zr::Kern
       RHash[copy].nbins = 0
       RHash[copy].iter = 0
       RHash[copy].gen = 0
+      RHash[copy].first = 0
     elsif t == T_EXCEPTION
       if RException[orig].rows != 0
         rows = zr_xmalloc(RException[orig].nrows * BtRow.size)
@@ -204,6 +205,7 @@ module Zr::Kern
       end
     end
     RHash[recv].len = RHash[other].len
+    RHash[recv].first = 0
     RHash[recv].live = RHash[other].live
     RHash[recv].cap = RHash[other].cap
     RHash[recv].nbins = RHash[other].nbins

@@ -163,7 +163,7 @@ class Set
     check_frozen
     return self if table.empty?
 
-    iterating? ? walk { |item| table.delete(item) } : table.clear
+    iterating? ? walk(true) { true } : table.clear
     self
   end
 
@@ -205,7 +205,7 @@ class Set
     return enum_for(:delete_if) { size } unless block_given?
 
     check_frozen
-    walk { |item| table.delete(item) if yield(item) }
+    sweep { |item| yield(item) }
     self
   end
 
@@ -313,7 +313,7 @@ class Set
     return enum_for(:keep_if) { size } unless block_given?
 
     check_frozen
-    walk { |item| table.delete(item) unless yield(item) }
+    keep { |item| yield(item) }
     self
   end
 
@@ -343,7 +343,7 @@ class Set
 
     check_frozen
     before = size
-    walk { |item| table.delete(item) if yield(item) }
+    sweep { |item| yield(item) }
     before == size ? nil : self
   end
 
@@ -371,7 +371,7 @@ class Set
 
     check_frozen
     before = size
-    walk { |item| table.delete(item) unless yield(item) }
+    keep { |item| yield(item) }
     before == size ? nil : self
   end
   alias filter! select!
@@ -783,16 +783,39 @@ class Set
   end
 
   # set_iter: each member, the Set counted as iterating unless frozen.
-  def walk(&block)
+  # With `deleting`, a member goes from its place in the table when the
+  # block's value is true.
+  def walk(deleting = false, &block)
     Primitive.attr! :hidden
     return if table.empty?
     return table.each_key(&block) if frozen?
 
     Primitive.zr_state_set(self, :__level__, Primitive.zr_hidden_get(self, :__level__).to_i + 1)
     begin
-      table.each_key(&block)
+      deleting ? table.delete_if(&block) : table.each_key(&block)
     ensure
       Primitive.zr_state_set(self, :__level__, Primitive.zr_hidden_get(self, :__level__) - 1)
+    end
+  end
+
+  # set_delete_if_i: a member that changed after it was added goes too.
+  def sweep
+    Primitive.attr! :hidden
+    walk(true) do |item|
+      gone = yield(item)
+      check_frozen if gone
+      gone
+    end
+  end
+
+  # set_keep_if_i, which looks the member up to delete it.
+  def keep
+    Primitive.attr! :hidden
+    walk do |item|
+      next if yield(item)
+
+      check_frozen
+      table.delete(item)
     end
   end
 
