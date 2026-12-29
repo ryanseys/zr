@@ -651,13 +651,14 @@ module Zr
 
         # `Name ||= value`: the constant if it is set and truthy.
         def const_or_write(node, ctx)
-          base = const_base(node, ctx) if node.scope
-          set = base ? World.const_defined_at?(ctx, node.line, base, node.name) : World.const_defined?(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
+          scoped = !node.scope.nil?
+          base = const_base(node, ctx) if scoped
+          set = scoped ? World.const_defined_at?(ctx, node.line, base, node.name) : World.const_defined?(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
           if truthy?(set)
-            current = base ? World.const_get_at(ctx, node.line, base, node.name) : World.const_get(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
+            current = scoped ? World.const_get_at(ctx, node.line, base, node.name) : World.const_get(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
             return current if truthy?(current)
           end
-          const_store(node, base || const_base(node, ctx), walk(node.value, ctx), ctx)
+          const_store(node, scoped ? base : const_base(node, ctx), walk(node.value, ctx), ctx)
         end
 
         # The scope of a constant write: the scope before `::`, else the
