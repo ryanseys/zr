@@ -117,7 +117,8 @@ module Zr
         when Hir::Embedded
           node.using ? [staging(node.value, base + 1), staging(text_send(node, base), base + 1)].max : staging(node.value, base)
         when Hir::Assign, Hir::IvarWrite, Hir::GvarWrite, Hir::CvarWrite then staging(node.value, base)
-        when Hir::IvarRun then row(node.writes.filter_map { |w| w.value unless Function::Ivars.leaf?(w.value) }, base)
+        # A local can need a slot too (`Ivars#ivar_run`).
+        when Hir::IvarRun then row(node.writes.filter_map { |w| w.value if w.value.is_a?(Hir::Local) || !Function::Ivars.leaf?(w.value) }, base)
         when Hir::ConstWrite
           held_scope?(node.scope) ? [base + 1, staging(node.scope, base + 1), staging(node.value, base + 1)].max : staging(node.value, base)
         when Hir::Not then gathered([node.value], base)

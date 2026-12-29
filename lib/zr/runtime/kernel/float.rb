@@ -16,11 +16,13 @@ module Zr::Kern
   # The flonum +0.0, 0x8000000000000002, as a signed Word.
   FLONUM_ZERO = -9223372036854775806
   INF_BITS = 9218868437227405312
+  # The bits of C's nan("").
+  F64_NAN = 0x7FF8_0000_0000_0000
   # The bits of Float::EPSILON (2.0**-52) and of 0.5.
   F64_EPSILON = 0x3CB0_0000_0000_0000
   F64_HALF = 0x3FE0_0000_0000_0000
-  # The gates of the Float operators that compiled code inlines for
-  # flonums (`float_path` in the lowering). The Integer gates are in
+  # The gates of the Float operators that compiled code does itself on
+  # doubles (`Sends#float_operator` in the lowering). The Integer gates are in
   # lib/zr/runtime/kernel/integer.rb.
   GATE_FLO_PLUS = 4194304
   GATE_FLO_MINUS = 8388608
@@ -142,7 +144,17 @@ module Zr::Kern
     out = Machine.slot(8)
     r = zr_float_operand(recv, Machine.value(Machine.load64(argv, 0)), out, Machine.id(:/), 0)
     return r if r != QNIL
-    zr_float_new(zr_float_value(recv) / Machine.f64(Machine.load64(out, 0)))
+    zr_float_new(zr_float_div(zr_float_value(recv), Machine.f64(Machine.load64(out, 0))))
+  end
+
+  # x / y as CRuby's double_div_double: 0.0 / 0.0 is the NaN of C's nan(),
+  # whose sign is clear. A processor can make the other one.
+  #: (f64, f64) -> f64
+  def zr_float_div(x, y)
+    if x == Machine.f64(0) && y == Machine.f64(0)
+      return Machine.f64(F64_NAN)
+    end
+    x / y
   end
 
   # CRuby's flodivmod: the modulo takes the divisor's sign.

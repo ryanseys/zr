@@ -227,7 +227,7 @@ class NativeSplitTest < Minitest::Test
     f = function("recorded", ["i64"], "i64") do |f, x|
       slot = f.slot(32)
       f.record = Zr::IR::Record.new(slot: slot, values: 8, live: nil, sees: Zr::IR::Effects::FRAMES, shared: [], written: [], held: [],
-                                    named: nil, relinks: [])
+                                    named: [], relinks: [], doubles: 0...0)
       rec = f.stack_addr(slot)
       f.store(rec, f.symbol_value(f.symbol("top")))
       f.store(x, rec, 8)
@@ -240,6 +240,24 @@ class NativeSplitTest < Minitest::Test
     assert_equal [8], loads.map(&:offset)
     assert_equal 1, f.slots.size
     assert_equal 2, ops(f.blocks[0]).count(:store)
+  end
+
+  # `Verify` in `split` refuses a double that comes back as an integer.
+  def test_a_double_in_the_record_is_loaded_as_one
+    f = function("recorded", ["f64"], "f64") do |f, x|
+      slot = f.slot(32)
+      f.record = Zr::IR::Record.new(slot: slot, values: 8, live: nil, sees: Zr::IR::Effects::FRAMES, shared: [], written: [], held: [],
+                                    named: [], relinks: [], doubles: 24...32)
+      rec = f.stack_addr(slot)
+      f.store(rec, f.symbol_value(f.symbol("top")))
+      f.store(x, rec, 24)
+      r = f.call_val(f.callee("g", [], "f64"))
+      f.ret(f.fbinop(:fadd, r, x))
+    end
+    split(f)
+    loads = f.blocks[0].insts.select { |i| i.op == :load }
+
+    assert_equal([["f64", 24]], loads.map { |i| [i.type, i.offset] })
   end
 
   # Each part between two calls makes the address and the wide constant

@@ -27,6 +27,7 @@ module Zr
       # Env), no binding, no super, no def.
       module Iterators
         # @type instance: Function
+        # @rbs @doubles: Hash[Integer, Integer]
         # @rbs @f: IR::Function
         # @rbs @inline_scope: Iterators::InlineScope?
         # @rbs @l: Lower
@@ -163,6 +164,7 @@ module Zr
           base = reserve(Scope.loop_slots(node))
           index_at = value_offset(base + block.locals.size)
           slots = block.locals.each_with_index.to_h { |name, i| [name, base + i] }
+          doubles = keep_doubles(block, slots)
           param = block.params.required.first
           @f.store(kind == :range ? @f.fetch("i64", ends, 0) : imm(1), @rec, index_at, mark: IR::Inst::PLAIN)
           # `map` and `select` make an Array as their builtins do (the
@@ -196,6 +198,7 @@ module Zr
             @f.store(v, @rec, value_offset(slots.fetch(param)), mark: kind == :array ? IR::Inst::ACCESS : IR::Inst::PLAIN)
           end
           slots.each { |name, slot| clear(slot, slot + 1) unless name == param }
+          clear_doubles(doubles)
           @f.jump(body)
           switch(body)
           saved_scope = @inline_scope
@@ -203,11 +206,12 @@ module Zr
           @inline_scope = InlineScope.new(slots)
           @line_rec = block_rec
           @line = nil
-          last = block.body ? expr(block.body) : @qnil
-          unless @f.terminated?
-            if step
-              @f.jump(step, [last])
-            else
+          if step
+            last = block.body ? expr(block.body) : @qnil
+            @f.jump(step, [last]) unless @f.terminated?
+          else
+            unused(block.body, popped: false) if block.body
+            unless @f.terminated?
               preempt
               @f.jump(head)
             end
@@ -215,6 +219,7 @@ module Zr
           @inline_scope = saved_scope
           @line_rec = saved_rec
           @line = nil
+          doubles.each { |slot| @doubles.delete(slot) }
           @regions.pop
           @loops.pop
           collect(node, recv, loop, got, base) if step

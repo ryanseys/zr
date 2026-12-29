@@ -500,7 +500,8 @@ module Zr
         def load_of(t, s, stored)
           if s.word
             homes = @homes #: Homes
-            return IR::Inst.new(:load, type: "i64", args: [address(homes.slot)], offset: s.word, flags: IR::Inst::ACCESS, region: :slot)
+            return IR::Inst.new(:load, type: homes.type(s.word), args: [address(homes.slot)], offset: s.word, flags: IR::Inst::ACCESS,
+                                       region: :slot)
           end
 
           types = @types ||= IR::Types.of(@f)

@@ -94,6 +94,10 @@ module Zr
           record.slot
         end
 
+        # The type of the values that the word at `offset` holds.
+        #: (Integer offset) -> String
+        def type(offset) = @words.type(offset)
+
         private
 
         # The values to follow: `names`, and each value that an edge passes

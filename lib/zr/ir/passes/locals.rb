@@ -41,7 +41,7 @@ module Zr
           return @f unless @words.usable? && @words.events.any? { |_, events| events.any? { |kind,| kind == :load } }
 
           asked, set = summaries
-          values = Variables.new(@f, asked, set, @rename)
+          values = Variables.new(@f, asked, set, @rename, @words.types)
           reads = walk(values)
           values.settle
           reads.each { |i, v| @rename[i.results[0]] = v if v && values.known?(v) }

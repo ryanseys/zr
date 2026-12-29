@@ -39,12 +39,13 @@ module Zr
     # any time (the slots of an Env). `written`: the offsets of the words
     # that a call that sees the record can also write. `held`: the offsets
     # of the words before the slots that keep a Value alive. `named`: the
-    # range of the slots whose reader wants the value itself, not only the
-    # cell that it keeps alive, or nil. `relinks`: the names of the calls
-    # that leave a frame of their own at the top of the chain. See
-    # `RecordWords` and `Passes::Records`.
+    # ranges of the words whose reader wants the value itself, not only the
+    # cell that it keeps alive. `relinks`: the names of the calls that leave
+    # a frame of their own at the top of the chain. `doubles`: the range of
+    # the words after the slots that have a double each, which `live` never
+    # names. See `RecordWords` and `Passes::Records`.
     # @rbs skip
-    Record = Data.define(:slot, :values, :live, :sees, :shared, :written, :held, :named, :relinks)
+    Record = Data.define(:slot, :values, :live, :sees, :shared, :written, :held, :named, :relinks, :doubles)
 
     # A basic block: its parameters as `[value, type]` pairs, and its
     # instructions in order.
@@ -134,6 +135,12 @@ module Zr
       def slot(bytes)
         @slots << Slot.new(bytes, 8)
         "ss#{@slots.size - 1}"
+      end
+
+      # Gives the stack slot `slot` another size.
+      #: (String slot, Integer bytes) -> void
+      def resize(slot, bytes)
+        @slots.fetch(slot.delete_prefix("ss").to_i).bytes = bytes
       end
 
       # The global value that refers to `symbol`.

@@ -8,6 +8,7 @@ require_relative "../../bytes"
 require_relative "../../ir/frequency"
 require_relative "../../ir/inst"
 require_relative "../../ir/types"
+require_relative "../../ir/verify"
 
 module Zr
   module Backend
@@ -116,6 +117,7 @@ module Zr
           @frequency = IR::Frequency.new(@f)
           Sink.run(@f, @frequency)
           Split.run(@f, pools, @frequency, short: ->(k) { materialized(k) == 1 }, symbols: symbol_register?)
+          IR::Verify.check(@f, strict: true) if Config.current.verify?
         end
 
         # The register of each value (`@reg`), and the values that a call on

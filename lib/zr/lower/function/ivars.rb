@@ -214,13 +214,14 @@ module Zr
         # the writes are done.
         #: (Hir::IvarRun node) -> String
         def ivar_run(node)
-          made = node.writes.map(&:value).reject { |v| Ivars.leaf?(v) }
-          base = reserve(made.size)
-          made.each_with_index { |v, i| @f.store(expr(v), @rec, value_offset(base + i)) unless @f.terminated? }
+          # A local that is a double becomes an object when it is read.
+          held = node.writes.map(&:value).reject { |v| Ivars.leaf?(v) && plain_read?(v, false) }
+          base = reserve(held.size)
+          held.each_with_index { |v, i| @f.store(expr(v), @rec, value_offset(base + i)) unless @f.terminated? }
           return @qnil if @f.terminated?
 
-          slots = made.each_index.map { |i| @f.fetch("i64", @rec, value_offset(base + i)) }
-          values = node.writes.map { |w| Ivars.leaf?(w.value) ? expr(w.value) : slots.shift }
+          slots = held.each_index.map { |i| @f.fetch("i64", @rec, value_offset(base + i)) }
+          values = node.writes.map { |w| held.any? { |v| v.equal?(w.value) } ? slots.shift : expr(w.value) }
           at_node(node.writes[0])
           v = ivar_run_write(node.writes, values)
           release(base)

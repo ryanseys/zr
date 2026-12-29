@@ -97,11 +97,6 @@ module Zr
           :< => ["lt", "GATE_FLO_LT"], :<= => ["le", "GATE_FLO_LE"], :> => ["gt", "GATE_FLO_GT"], :>= => ["ge", "GATE_FLO_GE"],
           :== => ["eq", "GATE_FLO_EQ"]
         }.freeze #: Hash[Symbol, [IR::op | String, String]]
-        # The bits of +0.0 as a flonum, and of the double that the rotation
-        # cannot represent (lib/zr/runtime/kernel/float.rb).
-        FLONUM_ZERO = 9223372036854775810 - (1 << 64) #: Integer
-        FLONUM_HOLE = 3458764513820540928
-
         # The names that CRuby's C sends by name, even to instances of its
         # own classes, so a method that a program defines is called: the
         # conversions, equality, hashing and ordering, iteration, the object
@@ -171,9 +166,9 @@ module Zr
           return identity(node) if identity?(node)
           return forward_call(node) if @forward_at && Hir::Escape.forward_call?(node)
 
-          recv_node = node.recv || Hir::SelfRef.new(node.line)
-          return direct_operator(node, recv_node) if direct_operands?(node, recv_node)
+          return operated(node) if operator_site?(node) || root?(node)
 
+          recv_node = node.recv || Hir::SelfRef.new(node.line)
           args = node.args + keyword_args(node)
           if args.any?(Hir::Splat)
             staged([recv_node], 2) do |slots, base|
@@ -248,169 +243,6 @@ module Zr
             same = @f.icmp(node.name == :!= ? "ne" : "eq", @f.fetch("i64", @rec, value_offset(base)), @f.fetch("i64", @rec, value_offset(base + 1)))
             @f.csel(same, imm(@l.const("QTRUE")), imm(@l.const("QFALSE")))
           end
-        end
-
-        # An operator site tests its operands directly when no collection
-        # can occur while it holds the receiver's value only in a register:
-        # the argument is a plain read (a local, self, an immediate literal:
-        # nothing that calls or allocates), or the receiver is self or an
-        # immediate literal, which need no root. An argument of operators
-        # and simple calls (`operator_tree?`) can also be direct: then the
-        # receiver waits in its record slot while the argument runs
-        # (`site_operands`). Thus `(a * b) * c`, `1.0 / (a * b)` and
-        # `v - dx * b.mass` keep the intermediate values out of the record. The site stages the
-        # operands in the record only on the send branch, so the fast
-        # branch stores and releases nothing. A unary operator has one
-        # operand, and nothing runs between its read and the test, so any
-        # receiver is permitted. A safe call (`a&.== b`) tests its receiver
-        # for nil first, so it has no fast path here.
-        #: (Hir::Send node, Hir::node recv_node) -> bool
-        def direct_operands?(node, recv_node)
-          return false if node.block || node.kwargs || node.write || node.vcall || node.safe || owner_using?(node) || traced?
-
-          if node.args.size == 1 && OPS.key?(node.name)
-            arg = node.args.first
-            !arg.is_a?(Hir::Splat) && (plain_read?(arg) || rootless?(recv_node) || operator_tree?(arg))
-          else
-            node.args.empty? && UNARY.key?(node.name) && explicit?(node)
-          end
-        end
-
-        # Self, or an immediate literal: a value that needs no root.
-        #: (Hir::node node) -> bool
-        def rootless?(node) = node.is_a?(Hir::SelfRef) || (node.is_a?(Hir::Literal) && plain_read?(node))
-
-        # The two operands of a direct operator site, in order. While an
-        # argument that is not a plain read runs, the receiver waits in the
-        # slot that the send has for it (Scope counts it), so a collection
-        # sees it.
-        #: (Hir::Send node, Hir::node recv_node) -> [Operand, Operand]
-        def site_operands(node, recv_node)
-          arg = node.args.first
-          a = operand_of(node, recv_node)
-          return [a, operand_of(node, arg)] if plain_read?(arg) || rootless?(recv_node)
-
-          base = reserve(1)
-          @f.store(a.value, @rec, value_offset(base))
-          b = operand_of(node, arg)
-          held = @f.fetch("i64", @rec, value_offset(base))
-          release(base)
-          [Operand.new(held, a.bits), b]
-        end
-
-        # Whether `node` is only operators over plain reads and simple
-        # calls, such as `a * (b + 1.0)` or `dx * b.mass`.
-        #: (Hir::node? node) -> boolish
-        def operator_tree?(node)
-          return true if plain_read?(node) || simple_call?(node)
-
-          node.is_a?(Hir::Send) && node.args.size == 1 && OPS.key?(node.name) && node.recv && !node.block &&
-            !node.kwargs && !node.write && !node.safe && operator_tree?(node.recv) && operator_tree?(node.args.first)
-        end
-
-        # A call of a plain read or a constant with plain reads as its
-        # arguments, such as `b.mass`, `a[i]` or `Math.sqrt(x)`.
-        #: (Hir::node? node) -> bool
-        def simple_call?(node)
-          node.is_a?(Hir::Send) && !OPS.key?(node.name) && !node.block && !node.kwargs && !node.write &&
-            (plain_read?(node.recv) || node.recv.is_a?(Hir::ConstRead)) && node.args.all? { |a| plain_read?(a) }
-        end
-
-        #: (Hir::node? node) -> bool
-        def plain_read?(node)
-          case node
-          when Hir::Local, Hir::SelfRef then true
-          when Hir::Literal
-            value = node.value
-            value.nil? || value == true || value == false || value.is_a?(Symbol) ||
-              (value.is_a?(Integer) && value >= -(2**62) && value < 2**62) || (value.is_a?(Float) && flonum_word(value))
-          else false
-          end
-        end
-
-        #: (Hir::Send node, Hir::node recv_node) -> String
-        def direct_operator(node, recv_node)
-          if node.args.empty?
-            recv = expr(recv_node)
-            args = [] #: Array[String]
-          else
-            a, b = site_operands(node, recv_node)
-            return fused_operator(node, a, b, unboxed: false).tap { deactivate(node) } if a.bits || b.bits
-
-            recv = a.value
-            args = [b.value]
-          end
-          slow = -> { sent_directly(node, recv, args) }
-          (args.empty? ? unary(node, recv, nil, &slow) : operator(node, recv, nil, args.first, &slow)).tap { deactivate(node) }
-        end
-
-        # The send of an operator whose operands were read as values. They
-        # are staged in the record only here, on the send branch.
-        #: (Hir::Send node, String recv, Array[String] args) -> String
-        def sent_directly(node, recv, args)
-          staged([recv, *args], evaluate: ->(value) { value }) do |slots|
-            dispatch(node, recv, @f.iadd(slots, imm(8)), imm(args.size))
-          end
-        end
-
-        # Whether a test of `node` branches on the comparison itself: a
-        # comparison of plain reads (`direct_operands?`), unless it is an
-        # identity test (`identity?`).
-        #: (Hir::Send node) -> bool
-        def relation_test?(node)
-          RELATIONS.key?(node.name) && direct_operands?(node, node.recv || Hir::SelfRef.new(node.line)) && !identity?(node)
-        end
-
-        # `a < b` and the other comparisons as a test (`Control#jump_if`).
-        # The fixnum and flonum paths branch on the comparison, so no true
-        # or false is made only to be tested again (for example, fib's
-        # `n < 2` or a loop's `i < n`). The call's result is tested as a
-        # value.
-        #: (Hir::Send node, String yes, String no) -> void
-        def relation_jump(node, yes, no)
-          a, b = site_operands(node, node.recv || Hir::SelfRef.new(node.line))
-          return fused_relation_jump(node, a, b, yes, no) if a.bits || b.bits
-
-          recv = a.value
-          arg = b.value
-          fast = @f.label
-          slow = @f.cold(@f.label)
-          floating = @f.aside(@f.label) if float_path?(node)
-          @f.brif(@f.band(fixnums?(recv, arg), gate_clear(OPS.fetch(node.name))), fast, floating || slow)
-          switch(fast)
-          @f.brif(@f.icmp(RELATIONS.fetch(node.name), recv, arg), yes, no)
-          if floating
-            switch(floating)
-            x, y = doubles(node.name, recv, arg, slow)
-            # A relation's float operation is a compare's condition.
-            cond = FLOAT_OPS.fetch(node.name).first #: String
-            @f.brif(@f.fcmp(cond, x, y), yes, no)
-          end
-          switch(slow)
-          native_equality(node, recv, arg) { |equal| @f.brif(equal, yes, no) }
-          v = sent_directly(node, recv, [arg])
-          deactivate(node)
-          @f.brif(truthy(v), yes, no) unless @f.terminated?
-        end
-
-        # `relation_jump` with an inner float operator's result as one
-        # operand.
-        #: (Hir::Send node, Operand a, Operand b, String yes, String no) -> void
-        def fused_relation_jump(node, a, b, yes, no)
-          fast = @f.label
-          slow = @f.cold(@f.label)
-          floating = @f.aside(@f.label)
-          @f.brif(@f.band(fixnums?(a.value, b.value), gate_clear(OPS.fetch(node.name))), fast, floating)
-          switch(fast)
-          @f.brif(@f.icmp(RELATIONS.fetch(node.name), a.value, b.value), yes, no)
-          switch(floating)
-          x, y = doubles(node.name, a, b, slow)
-          cond = FLOAT_OPS.fetch(node.name).first #: String
-          @f.brif(@f.fcmp(cond, x, y), yes, no)
-          switch(slow)
-          v = sent_fused(node, a, b)
-          deactivate(node)
-          @f.brif(truthy(v), yes, no) unless @f.terminated?
         end
 
         # In the runtime's own Ruby, `recv.send(:name, ...)` is rb_funcall
@@ -537,7 +369,6 @@ module Zr
           !(node.recv.nil? || node.recv.is_a?(Hir::SelfRef))
         end
 
-        # A traced program sends every operator, so a :c_call sees it.
         #: (Hir::Send node, String recv, String argv, String argc) -> String
         def send_staged(node, recv, argv, argc)
           note_eval_using(node) if eval_using?(node)
@@ -545,11 +376,6 @@ module Zr
             iterate(node, recv, argv, argc)
           elsif node.block
             call_with_block(node, recv, argv, argc)
-          # An operator takes one operand only when no splat spreads its arguments.
-          elsif node.args.size == 1 && fixed_args?(node) && OPS.key?(node.name) && !node.vcall && !owner_using?(node) && !traced?
-            operator(node, recv, argv)
-          elsif node.args.empty? && node.kwargs.nil? && UNARY.key?(node.name) && explicit?(node) && !owner_using?(node) && !traced?
-            unary(node, recv, argv)
           elsif node.name == :<=> && node.args.size == 1 && fixed_args?(node) && !node.vcall && native_operators? && !traced?
             native_compare(node, recv, argv)
           elsif node.name == :between? && node.args.size == 2 && fixed_args?(node) && explicit?(node) && native_operators? && !traced?

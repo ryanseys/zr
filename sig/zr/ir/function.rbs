@@ -33,11 +33,12 @@ module Zr
       attr_reader shared: Array[Range[Integer]]
       attr_reader written: Array[Integer]
       attr_reader held: Array[Integer]
-      attr_reader named: Range[Integer]?
+      attr_reader named: Array[Range[Integer]]
       attr_reader relinks: Array[String]
+      attr_reader doubles: Range[Integer]
 
       def self.new: (slot: String, values: Integer, live: Integer, sees: Integer, shared: Array[Range[Integer]], written: Array[Integer],
-                     held: Array[Integer], named: Range[Integer]?, relinks: Array[String]) -> instance
+                     held: Array[Integer], named: Array[Range[Integer]], relinks: Array[String], doubles: Range[Integer]) -> instance
     end
 
     class Callee < Struct[untyped]

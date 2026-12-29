@@ -9,28 +9,21 @@ module Zr
           attr_accessor block: String
           attr_accessor inst: Inst?
           attr_accessor value: untyped
-          attr_accessor free: bool
-          attr_accessor still: bool
           attr_accessor sinks: Array[String]
 
-          def self.new: (?Integer word, ?String block, ?Inst? inst, ?untyped value, ?bool free, ?bool still, ?Array[String] sinks) -> instance
+          def self.new: (?Integer word, ?String block, ?Inst? inst, ?untyped value, ?Array[String] sinks) -> instance
         end
 
         class Meet < Struct[untyped]
           attr_accessor word: Integer
           attr_accessor block: String
           attr_accessor from: Hash[String, untyped]
-          attr_accessor own: Write?
-          attr_accessor rank: Integer
           attr_accessor found: Write?
+          attr_accessor known: Hash[untyped, bool]
+          attr_accessor users: Hash[untyped, Array[[Meet, untyped]]]
 
-          def self.new: (Integer word, String block, Hash[String, untyped] from, Write? own, Integer rank, Write? found) -> instance
-        end
-
-        class After < Struct[untyped]
-          attr_accessor meet: Meet
-
-          def self.new: (Meet meet) -> instance
+          def self.new: (Integer word, String block, Hash[String, untyped] from, Write? found, Hash[untyped, bool] known,
+                         Hash[untyped, Array[[Meet, untyped]]] users) -> instance
         end
       end
     end

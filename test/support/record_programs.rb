@@ -26,6 +26,10 @@ module Zr
     # - `enter` links a record of the caller's on top, as the kernel does
     #   for an inline loop.
     #
+    # Each local can have a double after the slots (`Record#doubles`). The
+    # slot of the local is then HELD, and `observe` reads the double of a
+    # named slot that is.
+    #
     # A pass is correct when a program returns the same value and leaves the
     # same `seen`. A number from CELL on stands for a cell, so a slot that
     # `observe` misses, or a stale one that it reads, changes the set.
@@ -46,6 +50,8 @@ module Zr
       CELL = 1 << 40
       # What `observe` adds to its answer when the caller has to unwind.
       UNWIND = 1 << 50
+      # The word of a slot whose value is in the double of its local.
+      HELD = 36
 
       # The interpreter, with a stack that starts with garbage in each frame.
       class World < IR::Interp
@@ -62,6 +68,7 @@ module Zr
         @shared = @rng.rand(3).zero? ? 1 : 0
         @named = @shared.zero? && @rng.rand(2).zero? ? LOCALS : 0
         @count = @rng.rand(10).zero? ? LONG : LOCALS + STAGED
+        @doubled = @rng.rand(3).positive?
       end
 
       # `[value, seen]` of `main(a, b)` in `functions`.
@@ -124,6 +131,10 @@ module Zr
         f.brif(f.icmp("slt", k, named_of), values, named)
         f.switch(values)
         v = f.csel(live_slot(f, live, counted, k), f.fetch("i64", f.iadd(rec, f.ishl(k, f.iconst("i64", 3))), HEADER), zero)
+        if @doubled
+          double = f.fetch("i64", f.iadd(rec, f.ishl(k, f.iconst("i64", 3))), slot(@count))
+          v = f.csel(f.icmp("eq", v, f.iconst("i64", HELD)), double, v)
+        end
         f.jump(next_value)
         f.switch(next_value)
         f.jump(value_head, [f.iadd(k, one), mix(f, acc, v)])
@@ -199,11 +210,13 @@ module Zr
 
       def main
         @f = f = IR::Function.new("main", %w[i64 i64], "i64")
-        slot = f.slot(HEADER + (8 * @count))
+        doubles = slot(@count)...slot(@count + (@doubled ? LOCALS : 0))
+        slot = f.slot(doubles.end)
         @inner = f.slot(HEADER)
         @rec = f.stack_addr(slot)
         f.record = IR::Record.new(slot: slot, values: HEADER, live: LIVE, sees: E::FRAMES, shared: @shared.zero? ? [] : [HEADER...slot(@shared)],
-                                  written: [SERIAL], held: [OWNER], named: @named.zero? ? nil : (HEADER...slot(@named)), relinks: ["enter"])
+                                  written: [SERIAL], held: [OWNER], named: @named.zero? ? [] : [HEADER...slot(@named), doubles],
+                                  relinks: ["enter"], doubles: doubles)
         @top = f.symbol_addr(f.symbol("top"))
         @cells = f.args.map { |v| cell(f, v) }
         @prev = f.fetch("i64", @top)
@@ -216,6 +229,7 @@ module Zr
         f.store(@cells[0], @rec, OWNER)
         @shared.times { |i| f.store(@cells[1], @rec, slot(i)) }
         clear(@shared)
+        doubles.step(8) { |at| f.store(f.bitcast("f64", @zero), @rec, at, mark: CLEAR) }
         link
         @sp = LOCALS
         @loops = []
@@ -260,13 +274,27 @@ module Zr
         when 3 then assign(local, sees)
         when 4, 5 then assign(local, staged(depth))
         when 6 then assign(local, @f.fetch("i64", @rec, SERIAL))
-        when 7 then assign(local, number, PLAIN)
+        when 7 then @doubled ? hold(local, value) : assign(local, number, PLAIN)
         when 8 then @rng.rand(3).zero? ? jump_out : clear((i = @rng.rand(@shared...LOCALS)), i + 1)
         when 9, 10, 11 then branch(depth - 1)
         when 12, 13 then loop_of(depth - 1)
         when 14 then guarded(depth - 1)
         else inner(depth - 1)
         end
+      end
+
+      # `v` goes to the double of the local `i`.
+      def hold(i, v)
+        assign(i, @f.iconst("i64", HELD))
+        @f.store(@f.bitcast("f64", v), @rec, slot(@count + i), mark: PLAIN)
+      end
+
+      # What the local `i` has, in its slot or in its double.
+      def read(i)
+        v = @f.fetch("i64", @rec, slot(i))
+        return v unless @doubled
+
+        @f.csel(@f.icmp("eq", v, @f.iconst("i64", HELD)), @f.bitcast("i64", @f.fetch("f64", @rec, slot(@count + i))), v)
       end
 
       # A call that sees frames. Its caller unwinds for some answers.
@@ -427,7 +455,7 @@ module Zr
         case @rng.rand(7)
         when 0 then @cells[@rng.rand(2)]
         when 1 then number
-        when 2, 3, 4, 5 then @f.fetch("i64", @rec, slot(@rng.rand(LOCALS)))
+        when 2, 3, 4, 5 then read(@rng.rand(LOCALS))
         else @f.iadd(value, value)
         end
       end

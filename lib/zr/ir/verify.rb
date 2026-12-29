@@ -113,12 +113,14 @@ module Zr
 
         private
 
-        # `RecordWords` takes each store to the record as a store of an i64.
+        # `RecordWords` takes each store to the record as a store of the
+        # type that the word has.
         #: () -> void
         def record
-          at = RecordWords.new(@f).at
+          words = RecordWords.new(@f)
+          at = words.at
           @f.blocks.each do |b|
-            b.insts.each { |i| typed(i, b, i.args[0], "i64") if i.op == :store && at.key?(i.args[1]) }
+            b.insts.each { |i| typed(i, b, i.args[0], words.type(at.fetch(i.args[1]) + i.offset)) if i.op == :store && at.key?(i.args[1]) }
           end
           RecordCheck.new(@f).check
         end

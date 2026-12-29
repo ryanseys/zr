@@ -50,6 +50,7 @@ module Zr
     # @rbs @unit_defs: Hash[Hir::Def, bool]?
     # @rbs @inline_defs: Hash[Symbol, Hir::Def]?
     # @rbs @hints: Hir::Hints?
+    # @rbs @kinds: Hir::Kinds?
     # @rbs @def_names: Hash[Hir::Def, String]
     # @rbs @defined: Hash[Hir::Def, bool]
     # @rbs @block_names: Hash[Hir::Block, String]
@@ -123,11 +124,12 @@ module Zr
     end
 
     # Gives `made` (a node that the lowering builds for `node`) the same
-    # node id as `node`.
+    # node id as `node`, and the same kinds of operands.
     #: [T < Object] (T made, untyped node) -> T
     def noted(made, node)
       ids = @ids
       ids[made] ||= ids[node] if ids&.key?(node)
+      kinds.adopt(made, node)
       made
     end
 
@@ -254,6 +256,7 @@ module Zr
       @unit_defs = nil
       @inline_defs = nil
       @hints = nil
+      @kinds = nil
       @def_names = {} #: Hash[Hir::Def, String]
       @def_names.compare_by_identity
       @defined = {} #: Hash[Hir::Def, bool]
@@ -281,6 +284,11 @@ module Zr
     # What the names in this unit tell of the methods that its calls find.
     #: () -> Hir::Hints
     def hints = @hints ||= Hir::Hints.new(@unit_body)
+
+    # Which kinds of numbers the unit's operators get. The runtime's own
+    # code is not read: its operators count and index.
+    #: () -> Hir::Kinds
+    def kinds = @kinds ||= Hir::Kinds.new((@unit_body unless internal? || support?), hints)
 
     # Whether the def `node` is directly in a `class << self`, so its self is
     # a class or a module.
@@ -435,7 +443,7 @@ module Zr
       places = {} #: Hash[String, Integer]
       fresh = const("LITERAL_NEW")
       written = false
-      words = values.map do |value|
+      words = values.map do |value| #$ Integer | Symbol
         next value unless value.is_a?(Array)
 
         bytes, word = value
@@ -770,10 +778,11 @@ module Zr
     # @rbs parent: String?
     # @rbs params: Hir::Params?
     # @rbs locals: Array[Symbol]
+    # @rbs doubles: Array[Integer]
     # @rbs twin: String?
     # @rbs lexical: String?
     # @rbs return: String
-    def meta(fn, kind, words, name: 0, parent: nil, params: nil, locals: [], twin: nil, lexical: nil)
+    def meta(fn, kind, words, name: 0, parent: nil, params: nil, locals: [], doubles: [], twin: nil, lexical: nil)
       layout = layout("FrameMeta")
       file = file_bytes
       bytes = ("\0" * layout.size).b
@@ -788,7 +797,7 @@ module Zr
       relocs << Obj::Reloc.new(layout.fields.fetch("name").first, :symid, name.to_s) if !name.is_a?(Integer) && !fixed_id(name)
       relocs << Obj::Reloc.new(layout.fields.fetch("parent").first, :abs64, parent) if parent
       relocs << Obj::Reloc.new(layout.fields.fetch("params").first, :abs64, param_table(fn, params)) if params
-      relocs << Obj::Reloc.new(layout.fields.fetch("locals").first, :abs64, local_table(fn, locals))
+      relocs << Obj::Reloc.new(layout.fields.fetch("locals").first, :abs64, local_table(fn, locals, doubles))
       # A scope's captures are known only after its body is lowered, so
       # the caller writes that table later (`captures_table`), by this name.
       relocs << Obj::Reloc.new(layout.fields.fetch("captures").first, :abs64, "zr_captures_#{fn}")
@@ -844,10 +853,12 @@ module Zr
     def nested_scopes = @nested_scopes ||= []
 
     # The scope's locals as data: the count, then one name id for each,
-    # in slot order. An eval and a Binding read the scope's names here.
-    #: (String fn, Array[Symbol] locals) -> String
-    def local_table(fn, locals)
-      id_table("zr_locals_#{fn}", [locals.size, *locals])
+    # in slot order. An eval and a Binding read the scope's names here. A
+    # def that keeps some of them as doubles also has where each double is
+    # (`Function::Numbers#double_offsets`).
+    #: (String fn, Array[Symbol] locals, Array[Integer] doubles) -> String
+    def local_table(fn, locals, doubles)
+      id_table("zr_locals_#{fn}", [locals.size, *locals, *doubles])
     end
 
     # The scope's captures (outer locals) as data: the count, then a name

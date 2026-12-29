@@ -108,7 +108,7 @@ module Zr
         # it at a frame that is not its own.
         unless @unit.sees?(@d.name, IR::Effects::ROOTS)
           @f.record = IR::Record.new(slot: @roots.slot, values: 16, live: 8, sees: IR::Effects::ROOTS, shared: [], written: [], held: [],
-                                     named: nil, relinks: [])
+                                     named: [], relinks: [], doubles: 0...0)
         end
         fill = (0...n).map do |i|
           IR::Inst.new(:store, args: [@roots.zero, @roots.addr], offset: 16 + (8 * i), flags: IR::Inst::CLEAR)

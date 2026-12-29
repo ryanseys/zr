@@ -47,7 +47,7 @@ module Zr
         out << "\n#{function.entry_block.name}#{" t" if function.tagged}#{" 1" if function.once}\n"
         if (r = function.record)
           out << "r#{r.slot},#{r.values},#{r.live},#{r.sees},#{r.shared.join("/")},#{r.written.join("/")},#{r.held.join("/")}," \
-                 "#{r.named},#{r.relinks.join("/")}\n"
+                 "#{r.named.join("/")},#{r.relinks.join("/")},#{r.doubles}\n"
         end
         function.blocks.each do |b|
           out << "b#{b.name}(#{b.params.map { |v, t| "#{v}:#{t}" }.join(",")})#{"c" if b.cold}#{"a" if b.aside}#{"r" if b.rejoined}\n"

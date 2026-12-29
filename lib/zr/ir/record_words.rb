@@ -18,9 +18,11 @@ module Zr
     # calls a word is a variable of the function.
     #
     # A word is eight bytes at a multiple of eight, and each access to it
-    # is a whole i64 at a constant offset. (`Verify::Strict` checks that each
-    # store is one.) A slot in `Record#shared` is not a word here: code with
-    # an Env reads and writes it at any time.
+    # is a whole i64 at a constant offset, or a whole f64 for a word in
+    # `Record#doubles`. (`Verify::Strict` checks that each store is one.) No
+    # call writes a double, and only one that sees frames can read it. A slot
+    # in `Record#shared` is not a word here: code with an Env reads and
+    # writes it at any time.
     #
     # `usable?` is false when the address of the record goes somewhere that
     # this analysis does not follow (a computed offset, a block argument).
@@ -49,6 +51,8 @@ module Zr
       attr_reader :at #: Hash[String, Integer]
       # The words that a call which sees frames can write, as a mask.
       attr_reader :written #: Integer
+      # The words that have a double each, as a mask.
+      attr_reader :doubles #: Integer
 
       #: (Function f) -> void
       def initialize(f)
@@ -62,6 +66,7 @@ module Zr
         @offsets = []
         @index = {}
         @written = 0
+        @doubles = 0
         scan
       end
 
@@ -71,6 +76,14 @@ module Zr
       # The mask of all words.
       #: () -> Integer
       def all = (1 << @offsets.size) - 1
+
+      # The type of each word.
+      #: () -> Array[String]
+      def types = @offsets.map { |at| type(at) }
+
+      # The type of the word at `offset`.
+      #: (Integer offset) -> String
+      def type(offset) = @record.doubles.cover?(offset) ? "f64" : "i64"
 
       private
 
@@ -125,7 +138,7 @@ module Zr
               into << [:load, i, at + i.offset, 0, k]
             when :store
               at = @at[i.args[1]] or next
-              note(at + i.offset, "i64", words, refused)
+              note(at + i.offset, type(at + i.offset), words, refused)
               into << [:store, i, at + i.offset, 0, k]
             when :call, :call_indirect
               given = i.args.filter_map { |a| @at[a] }
@@ -158,7 +171,7 @@ module Zr
       # is refused.
       #: (Integer offset, String? type, Hash[Integer, true] words, Hash[Integer, true] refused) -> void
       def note(offset, type, words, refused)
-        if type == "i64" && (offset % 8).zero?
+        if type == type(offset) && (offset % 8).zero?
           words[offset] = true
         else
           ((offset / 8)..((offset + 7) / 8)).each { |n| refused[n * 8] = true }
@@ -171,6 +184,7 @@ module Zr
         @offsets = words.keys.reject { |at| refused.key?(at) || @record.shared.any? { |r| r.cover?(at) } }.sort
         @offsets.each_with_index { |at, n| @index[at] = n }
         @written = @record.written.sum { |at| (n = @index[at]) ? 1 << n : 0 }
+        @doubles = @offsets.each_with_index.sum { |at, n| @record.doubles.cover?(at) ? 1 << n : 0 }
         @from = {}
         @events.each_value do |events|
           events.reject! do |e|
@@ -194,10 +208,10 @@ module Zr
         sees ? [all, slots | @written] : [slots, slots]
       end
 
-      # The mask of the words at `offset` and after it.
+      # The mask of the slots at `offset` and after it.
       #: (Integer offset) -> Integer
       def from(offset)
-        @from[offset] ||= all & ~((1 << (@offsets.bsearch_index { |at| at >= offset } || @offsets.size)) - 1)
+        @from[offset] ||= all & ~@doubles & ~((1 << (@offsets.bsearch_index { |at| at >= offset } || @offsets.size)) - 1)
       end
     end
   end

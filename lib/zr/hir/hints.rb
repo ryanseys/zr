@@ -12,11 +12,25 @@ module Zr
       # @rbs @accessors: Hash[Symbol, bool]
       # @rbs @methods: Hash[Symbol, bool]
       # @rbs @numeric: Hash[Symbol, bool]
+      # @rbs @floats: bool
 
       # What the calls that define accessors add to each name.
       ACCESSORS = { attr_reader: [""], attr: [""], attr_writer: ["="], attr_accessor: ["", "="] }.freeze #: Hash[Symbol, Array[String]]
       # The classes whose instances can be small Integers.
       NUMERIC = %i[Integer Numeric Comparable Object Kernel BasicObject].freeze #: Array[Symbol]
+      # The calls whose result is a Float, whatever their receiver.
+      FLOATS = %i[
+        to_f fdiv Float clock_gettime sqrt cbrt sin cos tan asin acos atan atan2 sinh cosh tanh exp log log2 log10 hypot erf gamma
+      ].freeze #: Array[Symbol]
+      # The constants of the core that are Floats, by their scope.
+      FLOAT_CONSTANTS = { Float: %i[INFINITY NAN EPSILON MAX MIN], Math: %i[PI E] }.freeze #: Hash[Symbol, Array[Symbol]]
+
+      # Whether `node` reads a constant that is a Float.
+      #: (ConstRead node) -> bool
+      def self.float_constant?(node)
+        scope = node.scope
+        scope.is_a?(ConstRead) && FLOAT_CONSTANTS.fetch(scope.name, []).include?(node.name)
+      end
 
       # `body` is the unit's tree.
       #: (Hir::node? body) -> void
@@ -24,6 +38,7 @@ module Zr
         @accessors = {}
         @methods = {}
         @numeric = {}
+        @floats = false
         read(body, false)
       end
 
@@ -36,6 +51,20 @@ module Zr
 
         :accessor if @accessors.key?(name)
       end
+
+      # Whether the unit defines a method of this name.
+      #: (Symbol name) -> bool
+      def known?(name) = @methods.key?(name) || @accessors.key?(name)
+
+      # Whether `node` makes a class with members: `Struct.new(:x)` or
+      # `Data.define(:x)`.
+      #: (Send node) -> bool
+      def members?(node) = !members(node.recv, node.name).nil?
+
+      # Whether the unit's code makes a Float itself: a literal, a constant
+      # or a call of the core's that always gives one.
+      #: () -> bool
+      def floats? = @floats
 
       # Whether the unit defines `name` in a class of Integer's.
       #: (Symbol name) -> bool
@@ -53,8 +82,11 @@ module Zr
           @numeric[node.name] = true if numeric
         when ClassDef, ModuleDef then numeric = NUMERIC.include?(node.name)
         when SingletonClassDef then numeric = false
+        when Literal then @floats ||= node.value.is_a?(Float)
+        when ConstRead then @floats ||= Hints.float_constant?(node)
         when Send
           accessors(node)
+          @floats ||= FLOATS.include?(node.name) || (node.name == :rand && node.args.empty?)
           return read(node.block, NUMERIC.include?(refined(node))) if node.name == :refine && node.block
         end
         Hir.each_child(node) { |child| read(child, numeric) }

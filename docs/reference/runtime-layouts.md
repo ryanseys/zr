@@ -190,8 +190,10 @@ end
 ```
 
 Slots for Values follow the header: locals, the staging slots of sends,
-and the slots of the prologue. The task's `top` points at the newest
-record, and `prev` links each record to its caller's.
+and the slots of the prologue. After them come the doubles of the locals
+that can hold one: while such a local is a plain double, its own slot
+contains `undef`. The task's `top` points at the newest record, and
+`prev` links each record to its caller's.
 
 | Field | Contains |
 |---|---|

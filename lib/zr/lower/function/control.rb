@@ -38,11 +38,11 @@ module Zr
         # else to `no`. An `&&` or `||` branches on its left side, and
         # evaluates its right side only if the left side does not decide.
         # Its value is never made, so a test with several parts is a chain
-        # of branches with no join. A comparison of plain reads branches
-        # on the comparison (`Sends#relation_jump`). All other nodes are
-        # tested as values.
+        # of branches with no join. A comparison branches on what it compares
+        # (`Sends#relation_jump`). All other nodes are tested as values.
         #: (Hir::node node, String yes, String no) -> void
         def jump_if(node, yes, no)
+          node = Inline.single(node)
           case node
           when Hir::And, Hir::Or
             rest = @f.label
@@ -59,18 +59,26 @@ module Zr
 
         #: (Hir::If node) -> String
         def branch(node)
-          then_b = @f.label
-          else_b = @f.label
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
-          jump_if(node.cond, then_b, else_b)
-          switch(then_b)
-          v = node.yes ? expr(node.yes) : @qnil
-          @f.jump(merge, [v]) unless @f.terminated?
-          switch(else_b, open: !@f.terminated?)
-          v = node.no ? expr(node.no) : @qnil
-          @f.jump(merge, [v]) unless @f.terminated?
+          each_way(node) do |way|
+            v = way ? expr(way) : @qnil
+            @f.jump(merge, [v]) unless @f.terminated?
+          end
           switch(merge)
           result
+        end
+
+        # The test of `node`, then its two ways in turn. The block lowers a
+        # way, which is nil when the code has none.
+        #: (Hir::If node) { (Hir::node?) -> void } -> void
+        def each_way(node)
+          yes = @f.label
+          no = @f.label
+          jump_if(node.cond, yes, no)
+          switch(yes)
+          yield node.yes
+          switch(no, open: !@f.terminated?)
+          yield node.no
         end
 
         # `while`: nil when the condition ends it, else the `break` value.
@@ -89,7 +97,7 @@ module Zr
           switch(out)
           @f.jump(done, [@qnil])
           switch(body)
-          expr(node.body) if node.body
+          unused(node.body) if node.body
           @loops.pop
           unless @f.terminated?
             # A thread that only computes yields to the scheduler at the

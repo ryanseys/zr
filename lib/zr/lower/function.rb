@@ -7,6 +7,7 @@ require_relative "function/expressions"
 require_relative "function/definitions"
 require_relative "function/call_site"
 require_relative "function/loop"
+require_relative "function/numbers"
 require_relative "function/sends"
 require_relative "function/sends/refinements"
 require_relative "function/sends/in_place"
@@ -79,6 +80,8 @@ module Zr
       # @rbs @base: Integer
       # @rbs @nvalues: Integer
       # @rbs @sp: Integer
+      # @rbs @doubles: Hash[Integer, Integer]
+      # @rbs @own_doubles: Integer
       # @rbs @record: String
       # @rbs @rec: String
       # @rbs @task_addr: String
@@ -111,6 +114,7 @@ module Zr
 
       include Expressions
       include Definitions
+      include Numbers
       include Sends
       include Control
       include Regions
@@ -236,6 +240,10 @@ module Zr
         @base = 0
         @nvalues = 0
         @sp = 0
+        # The double of each slot that has one, by its number, and how many
+        # of them are for locals of the scope itself (`Numbers`).
+        @doubles = {}
+        @own_doubles = 0
         @record = ""
         @rec = ""
         @task_addr = ""
@@ -523,7 +531,7 @@ module Zr
       end
 
       # The record: its locals (or its Env), the slots that its sends
-      # stage, and the slots of the prologue.
+      # stage, the slots of the prologue, and the doubles.
       #: () -> void
       def reserve_record
         @base = if stack_env? then 1 + @locals.size
@@ -532,7 +540,10 @@ module Zr
                 end
         @nvalues = @base + [Scope.staging(@body), *default_expressions.map { |e| Scope.staging(e) }].max + prologue_slots
         @sp = @base
-        @record = @f.slot(@frame.size + (8 * @nvalues))
+        @own_doubles = keep_doubles(@def, @slot_of).size unless @has_env
+        slots = value_offset(0)...value_offset(@base)
+        doubles = value_offset(@nvalues)...value_offset(@nvalues + @own_doubles)
+        @record = @f.slot(doubles.end)
         @rec = @f.stack_addr(@record)
         # A block, a binding or an eval reads and writes the slots of the
         # Env, and `zr_env_escape` its first slot. The rest of the record
@@ -543,11 +554,11 @@ module Zr
         # A trap's String command reads the locals of a program's def that
         # has no Env (`zr_trap_binding`). All other code reads the slots only
         # to keep the cells in them alive.
-        named = value_offset(0)...value_offset(@base) if @kind == :def && !@has_env && !@l.internal?
+        named = @kind == :def && !@has_env && !@l.internal? ? [slots, doubles] : [] #: Array[Range[Integer]]
         @f.record = IR::Record.new(slot: @record, values: @frame.size, live: off(@frame, "live"), sees: IR::Effects::FRAMES, shared: env,
                                    written: %w[serial svars].map { |name| off(@frame, name) },
                                    held: %w[self cref blk defined].map { |name| off(@frame, name) },
-                                   named: named, relinks: ["zr_iter_enter"])
+                                   named: named, relinks: ["zr_iter_enter"], doubles: doubles)
         # The frame belongs to one task, so the task is this one whenever
         # the function runs.
         @task_addr = @f.fetch("i64", static("current_task"), 0, region: :fixed)
@@ -597,8 +608,8 @@ module Zr
                                          ruby: attributes.include?(:ruby), cover: method_cover, owns_backref: owns_backref?,
                                          reads_backref: reads_backref?, frameless: frameless_word, blocks: @blocks,
                                          using: own&.using, span: own&.span)
-                  @l.meta(@name, kind, words, name: name, parent: @outer&.meta, params: params, locals: @locals, twin: @twin,
-                                         lexical: @lexical&.meta)
+                  @l.meta(@name, kind, words, name: name, parent: @outer&.meta, params: params, locals: @locals, doubles: double_offsets,
+                                         twin: @twin, lexical: @lexical&.meta)
                 end
         @f.store(@f.symbol_value(@f.symbol(@meta)), @rec, off(@frame, "meta"))
         @line = (line & LINE_MASK) | (node_id << 32)
@@ -674,6 +685,7 @@ module Zr
       #: () -> void
       def clear_slots
         clear(0)
+        clear_doubles(@doubles.keys)
         @f.store(@rec, @task_addr, off(@task, "top"), region: :task, mark: IR::Inst::LINK)
         unused_block if @blocks == @l.const("BLOCKS_UNUSED")
       end
@@ -970,16 +982,20 @@ module Zr
       #: (Integer i, Integer depth, ?Symbol? name) -> String
       def read_local(i, depth, name = nil)
         if @inline_scope
-          return @f.fetch("i64", @rec, value_offset(i)) if depth.zero?
+          return record_local(i) if depth.zero?
 
           depth -= 1
         end
         capture(name, depth, write: false)
-        return @f.fetch("i64", @rec, value_offset(i)) if depth.zero? && !@has_env
+        return record_local(i) if depth.zero? && !@has_env
         return kernel("zr_flip_flop_get", env_at(depth), imm(i)) if depth.positive? && Hir.flip_flop?(name)
 
         @f.fetch("i64", @f.fetch("i64", env_at(depth), off(@env_layout, "slots")), 8 * i)
       end
+
+      # The local in slot `i` of the record.
+      #: (Integer i) -> String
+      def record_local(i) = @doubles.key?(i) ? slot_value(i) : @f.fetch("i64", @rec, value_offset(i))
 
       #: (Integer i, Integer depth, String v, ?Symbol? name) -> String
       def write_local(i, depth, v, name = nil)

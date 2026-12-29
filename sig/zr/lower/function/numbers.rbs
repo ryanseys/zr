@@ -1,0 +1,15 @@
+# The record of lib/zr/lower/function/numbers.rb. IR values are Strings
+# ("v3"). `double` is pure, so a test of it narrows a later read.
+module Zr
+  class Lower
+    class Function
+      class Operand < Data
+        attr_reader value: String
+        %a{pure} attr_reader double: String?
+
+        def self.new: (String value, String? double) -> instance
+                    | (value: String, double: String?) -> instance
+      end
+    end
+  end
+end

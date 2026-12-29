@@ -77,6 +77,9 @@ can change the command line or the environment variables.
   class an object has. A loop tests before it starts what its iterations
   need. The native backends give values that move into each other one
   register, and order the blocks so that the common path has few jumps.
+- Float code takes less than half the time. The result of an operator is a
+  plain double until something needs it as an object, and so are the
+  locals of a method that hold such results.
 
 ### Fixed
 
@@ -143,6 +146,8 @@ can change the command line or the environment variables.
   as in ruby, so `ObjectSpace.dump` shows the same `coderange`. A byte
   above ASCII that `<<` adds to a broken US-ASCII String leaves it
   US-ASCII.
+- `0.0 / 0.0` is a NaN with a clear sign bit on x86-64 too, as in ruby, so
+  `[0.0 / 0.0].pack("G")` gives the same bytes on each processor.
 - Under wasm, a search for a byte in a String with a character past 0x7f
   could give a wrong result.
 

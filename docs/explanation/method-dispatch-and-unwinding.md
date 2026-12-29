@@ -65,10 +65,10 @@ time instead: a word that each change increments.
 
 Some operations do not send while nobody changed them:
 
-- Integer `+ - * < <= > >= ==` and Float arithmetic are inline at the
-  site, behind a *gate*. The gate word is in a register of its own
-  (`x28`), so the test is one bit test. A redefinition of one of these
-  methods on a core class sets its gate for the rest of the run.
+- `+ - * / < <= > >= ==` and the minus sign of Integers and Floats are
+  inline at the site, behind a *gate*. The gate word is in a register of
+  its own (`x28`), so the test is one bit test. A redefinition of one of
+  these methods on a core class sets its gate for the rest of the run.
 - `recv[i]`, `recv[i] = v` and `recv << v` test for a core Array, Hash
   or String at the site.
 - `!` is inline for nil, true and false.
@@ -104,6 +104,32 @@ Some operations do not send while nobody changed them:
   a *maker*, one kernel function that makes the whole object from the
   arguments (`zr_maker`, `lib/zr/runtime/kernel/cache.rb`). A maker that
   gets anything else than plain arguments leaves the call to `new`.
+
+## Floats without objects
+
+A Float that fits is a *flonum*: the Value itself holds the bits. Each
+other Float is an object. To make a Value after each operator and to read
+it again in the next one costs more than the arithmetic. So the lowering
+(`lib/zr/lower/function/numbers.rb`) keeps a double as a double while
+only operators read it: `x * x + y * y > 4.0` makes no Value at all.
+
+The code does not know the classes, but it has a good guess.
+`Hir::Kinds` (`lib/zr/hir/kinds.rb`) reads all the code that is compiled
+together and says for each operand if it can be an Integer or a Float: a
+literal, the result of `Math.sqrt`, an instance variable or a struct
+member that gets such a value, an element of an Array of them. An operator
+with a Float among its operands tests for that way first. A wrong guess
+costs time only, because each operator still tests what it gets, and all
+other operands go to an ordinary send.
+
+A local can be a double too. A local that the program gives the result
+of such an operator has a second word in the frame record, for the
+double. While the double is the local's value, the local's own slot
+contains `undef`. The first read that needs an object makes it and stores
+it in the slot, so `x.equal?(x)` is true, as in ruby. Only a local that no
+block and no binding can see has a second word. (The locals of a block
+that runs in place in its method, as in `n.times { |i| ... }`, count as the
+method's own.)
 
 ## A small def inlined at its site
 

@@ -14,7 +14,7 @@ module Zr
       # that gets its address:
       # - each word of the header has a value,
       # - the word at `live` has a constant that the check knows, and each
-      #   slot that it names has a value,
+      #   slot that it names has a value, and none is a double,
       # - the record is in its chain on all ways, or on none.
       # A load reads a word that has a value, and a return leaves the
       # record out of the chain.
@@ -115,7 +115,9 @@ module Zr
               wrong(b, i, "is called with the record in the chain on some ways only") if state.chain == :mixed
             end
             live = state.live or wrong(b, i, "is called, but the slots in use are not known")
-            stored(b, i, state, Array.new(@record.values / 8) { |n| 8 * n } + slots(live))
+            slots = slots(live)
+            wrong(b, i, "takes a double for a Value") if slots.any? { |offset| @record.doubles.cover?(offset) }
+            stored(b, i, state, Array.new(@record.values / 8) { |n| 8 * n } + slots)
           end
         end
 

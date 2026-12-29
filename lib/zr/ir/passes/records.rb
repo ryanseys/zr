@@ -49,6 +49,7 @@ module Zr
         # @rbs @header: Integer
         # @rbs @slots: Integer
         # @rbs @named: Integer
+        # @rbs @doubles: Integer
         # @rbs @held: Array[Integer]
         # @rbs @first: Integer
         # @rbs @shift: Integer
@@ -66,23 +67,24 @@ module Zr
         # @rbs @meets: Hash[String, Array[Meet]]
         # @rbs @wants: Hash[String, Array[[Inst, Integer]]]
         # @rbs @placement: Placement
-        # The state of each word, and the words that are free, that need no
-        # collector, that only a Write has, and that nothing wrote.
+        # The free words and the still ones at the start of each block.
+        # @rbs @free_at: Hash[String, Integer]
+        # @rbs @still_at: Hash[String, Integer]
+        # The state of each word at a point of a walk, and masks of the words
+        # that are free, that are still, that only a Write has, and that
+        # nothing wrote.
         # @rbs @current: Array[untyped]
         # @rbs @free: Integer
         # @rbs @still: Integer
         # @rbs @pending: Integer
         # @rbs @blank: Integer
-        # @rbs @changed: bool
 
         # One write of a word: its number, the block that it is in, and the
         # value that it leaves. `inst` is the store, or nil for a write at
-        # the start of a block where equal writes meet. `free` says that the
-        # slot holds nothing from there, and `still` that the value is not a
-        # cell, so the collector does not need it. `sinks` are the blocks that
-        # need the value in memory.
+        # the start of a block where equal writes meet. `sinks` are the
+        # blocks that need the value in memory.
         # @rbs skip
-        Write = Struct.new(:word, :block, :inst, :value, :free, :still, :sinks)
+        Write = Struct.new(:word, :block, :inst, :value, :sinks)
         # The state of a word that is in memory already: a call wrote it, or
         # each way to a join stores it.
         STORED = Write.new.freeze
@@ -90,14 +92,11 @@ module Zr
         BLANK = Write.new.freeze
         # The state of a word where different writes meet: one for each block
         # before the join (`from`). `found` is what it comes to (`settle`):
-        # one of the writes, `own` (a write at the start of the join), or
-        # STORED. `rank` counts the answers that `settle` has ruled out.
+        # one of the writes, a write at the start of the join, or STORED.
+        # `known` has the answers of `holds?`, and `users` the answers that
+        # need one of them to be yes.
         # @rbs skip
-        Meet = Struct.new(:word, :block, :from, :own, :rank, :found)
-        # The state of a slot after a call that can write it, when a Meet
-        # came to the call: free if that was free, else STORED.
-        # @rbs skip
-        After = Struct.new(:meet)
+        Meet = Struct.new(:word, :block, :from, :found, :known, :users)
 
         # The highest slot that a mask has a bit for: the bit above the mask
         # stays 0, so the word is not negative.
@@ -125,6 +124,7 @@ module Zr
             up = @f.analysis.idom[b.name]
             @children[up] << b.name if up
           end
+          find_free
           asked, set = summaries
           ways = Variables.new(@f, asked, set, {})
           @joins = ways.joins
@@ -145,17 +145,18 @@ module Zr
           offsets = @words.offsets
           return unless offsets[0] == 0 && @words.index.key?(@record.live)
 
+          @doubles = @words.doubles
           @first = offsets.index { |at| at >= @record.values } || offsets.size
-          slots = offsets.drop(@first)
+          slots = offsets.drop(@first).reject { |at| @record.doubles.cover?(at) }
           return unless slots.each_with_index.all? { |at, i| at == slots[0] + (8 * i) }
 
-          @slots = @words.all & (-1 << @first)
+          @slots = @words.all & ~@doubles & (-1 << @first)
           @shift = slots.empty? ? 0 : (slots[0] - @record.values) / 8
           @fixed = @record.shared.sum { |r| r.step(8).sum { |at| 1 << ((at.to_int - @record.values) / 8) } }
           @counted = @shift + slots.size > LAST + 1 || @fixed >= 2 << LAST
-          @header = @words.all & ~@slots & ~1
+          @header = @words.all & ~@slots & ~@doubles & ~1
           @header &= ~(1 << @words.index.fetch(@record.live)) unless @counted
-          @named = offsets.each_with_index.sum { |at, n| @record.named&.cover?(at) ? 1 << n : 0 }
+          @named = offsets.each_with_index.sum { |at, n| @record.named.any? { |r| r.cover?(at) } ? 1 << n : 0 }
           @held = @record.held.filter_map { |at| @words.index[at] }
           @top = offsets.size
         end
@@ -214,23 +215,86 @@ module Zr
           linked && Chain.linked(@f, @steps)
         end
 
+        # Finds the words that are free on each way to a block, and those that
+        # are still: the value there is not a cell, so no collector needs it.
+        #: () -> void
+        def find_free
+          @free_at = on_each_way do |steps, mask|
+            steps.reduce(mask) { |free, (kind, i, n)| kind == :store ? put(free, n, frees?(i, n)) : free }
+          end
+          @still_at = on_each_way do |steps, mask, name|
+            free = @free_at.fetch(name)
+            steps.reduce(mask) do |still, (kind, i, n, writes)|
+              case kind
+              when :store
+                free = put(free, n, frees?(i, n))
+                put(still, n, still?(i))
+              when :call then still & ~(writes & ~free)
+              else still
+              end
+            end
+          end
+        end
+
+        # The bits that are set on each way to a block, for all blocks. The
+        # caller tells what the steps of a block make of a mask; each bit is
+        # set there, or cleared, or stays.
+        #: () { (Array[untyped] steps, Integer mask, String name) -> Integer } -> Hash[String, Integer]
+        def on_each_way
+          all = (2 << @top) - 1
+          out = @steps.to_h { |name, steps| [name, [yield(steps, 0, name), yield(steps, all, name)]] }
+          into = { @f.entry_block.name => 0 }
+          loop do
+            changed = false
+            @f.analysis.rpo.each do |b|
+              mask = into.fetch(b.name)
+              set, kept = out[b.name]
+              mask = (mask & kept) | set if set && kept
+              b.insts.last.targets&.each do |to, _|
+                was = into[to]
+                now = was ? was & mask : mask
+                next if now == was
+
+                into[to] = now
+                changed = true
+              end
+            end
+            return into unless changed
+          end
+        end
+
+        # `mask` with the bit `n` as `on` says.
+        #: (Integer mask, Integer n, bool on) -> Integer
+        def put(mask, n, on) = on ? mask | (1 << n) : mask & ~(1 << n)
+
+        # Whether the word `n` holds nothing after the store `i`. In a record
+        # with a count of its slots, each call reads all of them.
+        #: (Inst i, Integer n) -> bool
+        def frees?(i, n) = i.flags == Inst::CLEAR && (!@counted || @doubles[n] == 1)
+
+        #: (Inst i) -> bool
+        def still?(i) = i.flags == Inst::PLAIN || @constants.key?(i.args[0])
+
         # For each block, the words that it reads before it writes them, and
-        # the words that it writes. A call that sees the record reads all of
-        # them here: which slots are free is not known yet.
+        # the words that it writes. A call that sees the record reads all
+        # words that are not free.
         #: () -> [Hash[String, Integer], Hash[String, Integer]]
         def summaries
-          seen = @header | @slots | (1 << @top)
+          seen = @header | @slots | (@doubles & @named) | (1 << @top)
           asked = {} #: Hash[String, Integer]
           set = {} #: Hash[String, Integer]
           @steps.each do |name, steps|
             reads = writes = 0
-            steps.each do |kind, _, a, clobbered, sees|
+            free = @free_at.fetch(name)
+            steps.each do |kind, i, a, clobbered, sees|
               case kind
               when :load then reads |= (1 << a) & ~writes
-              when :store then writes |= 1 << a
+              when :store
+                writes |= 1 << a
+                free = put(free, a, frees?(i, a))
               when :call
-                reads |= (sees ? a | seen : a) & ~writes
-                writes |= clobbered
+                reads |= (sees ? a | seen : a) & ~free & ~writes
+                writes |= clobbered & ~free
               else
                 reads |= (1 << @top) & ~writes if a
                 writes |= 1 << @top
@@ -242,17 +306,17 @@ module Zr
           [asked, set]
         end
 
-        # Visits each block after its immediate dominator. `@current` has the
-        # state of each word there, and the block changes it.
-        #: (?Array[Integer] masks) { (Block) -> void } -> void
-        def descend(masks = [0, 0, 0, 0])
-          work = [[@f.entry_block.name, Array.new(@top + 1, BLANK), masks]] #: Array[untyped]
-          while (name, current, masks = work.pop)
+        # Visits each block after its immediate dominator. `@current` and the
+        # masks have the state of the words there, and the block changes them.
+        #: () { (Block) -> void } -> void
+        def descend
+          work = [[@f.entry_block.name, Array.new(@top + 1, BLANK), 0, (2 << @top) - 1]] #: Array[untyped]
+          while (name, current, @pending, @blank = work.pop)
             @current = current.dup
-            @free, @still, @pending, @blank = masks
+            @free = @free_at.fetch(name)
+            @still = @still_at.fetch(name)
             yield @blocks.fetch(name)
-            masks = [@free, @still, @pending, @blank]
-            @children[name].reverse_each { |child| work << [child, @current, masks] }
+            @children[name].reverse_each { |child| work << [child, @current, @pending, @blank] }
           end
         end
 
@@ -271,7 +335,7 @@ module Zr
             # Nothing reads one of these words before the next write of it.
             # So it needs no Meet, but its state is not known.
             Variables.bits(@lost.fetch(b.name, 0) & ~joins).each { |n| @current[n] = BLANK }
-            @meets[b.name] = words.map { |n| @current[n] = Meet.new(n, b.name, {}, nil, 0, nil) } unless words.empty?
+            @meets[b.name] = words.map { |n| @current[n] = Meet.new(n, b.name, {}, nil, {}, {}) } unless words.empty?
             @steps[b.name]&.each { |step| note(b, step) }
             b.insts.last.targets&.each { |to, _| passed[to] << [b.name, @current] if @joins.key?(to) }
           end
@@ -286,93 +350,93 @@ module Zr
           kind, i, n, writes, = step
           case kind
           when :store
+            @free = put(@free, n, frees?(i, n))
             was = @current[n]
-            free = i.flags == Inst::CLEAR && !@counted
             # A write of what the word has already is not needed.
-            return @writes[i] = nil if was.is_a?(Write) && was.value == i.args[0] && was.free == free
+            return @writes[i] = nil if was.is_a?(Write) && was.value == i.args[0]
 
-            still = i.flags == Inst::PLAIN || @constants.key?(i.args[0])
-            @current[n] = @writes[i] = Write.new(n, b.name, i, i.args[0], free, still, [])
-          when :link, :unlink then @current[@top] = @writes[i] = Write.new(@top, b.name, i, i, false, false, [])
-          when :call then Variables.bits(writes).each { |w| @current[w] = after(w) }
+            @current[n] = @writes[i] = Write.new(n, b.name, i, i.args[0], [])
+          when :link, :unlink then @current[@top] = @writes[i] = Write.new(@top, b.name, i, i, [])
+          # A call writes only the slots that are in use.
+          when :call then Variables.bits(writes & ~@free).each { |w| @current[w] = STORED }
           end
         end
 
-        # The state of the word `n` after a call that can write it. A call
-        # that gets the address of a row of slots writes only the ones in use.
-        #: (Integer n) -> (Write | After)
-        def after(n)
-          state = @current[n]
-          return STORED if @slots[n].zero?
-
-          case state
-          when Write then state.free ? state : STORED
-          when Meet then After.new(state)
-          else state
-          end
-        end
-
-        # Finds what each Meet comes to. The first answer that agrees with
-        # all known ways to the join holds until a round shows that it does
-        # not, so a loop that does not write a word does not end its state.
+        # Finds what each Meet comes to: the one write that reaches it, else a
+        # value that the word has on each way, else a parameter of the block
+        # that gets what the word has. When there is none, the word must be in
+        # memory.
+        #
+        # In reverse postorder, one of the blocks before a Meet comes earlier,
+        # and so do the Meets before it. The answer agrees with that way.
         #: () -> void
         def settle
-          meets = @meets.values.flatten(1)
-          loop do
-            @changed = false
-            meets.each { |m| decide(m) }
-            break unless @changed
+          @f.analysis.rpo.each do |b|
+            @meets[b.name]&.each do |m|
+              m.found = STORED
+              from, state = m.from.find { |_, s| !s.is_a?(Meet) || s.found } #: [String, untyped]
+              write = state.is_a?(Meet) ? state.found : state #: Write
+              next if write.equal?(STORED) || write.equal?(BLANK)
+              next m.found = write if holds?(m, write.object_id)
+
+              names = [write.value]
+              given = @blocks.fetch(from).insts.last.targets[0][1]
+              b.params.each_with_index { |(v, _), k| names << v if given[k] == write.value }
+              value = names.find { |v| holds?(m, v) } or next
+              m.found = Write.new(m.word, m.block, nil, value, [])
+            end
           end
         end
 
-        # The answers for `m`, by rank: 0, one write reaches the join on each
-        # way. 1, the writes that reach it leave one value. From 2 on, a
-        # parameter of the block has the value of each way. After these, the
-        # word must be in memory.
-        #: (Meet m) -> void
-        def decide(m)
-          found, was = m.found, m.own&.dup
-          known = m.from.filter_map { |name, state| (s = state_of(state)) && [name, s] } #: Array[[String, Write]]
-          return if known.empty?
+        # Whether each way to the Meet `m` brings the same: the write with the
+        # object id `what`, or the value `what`. A parameter of the block
+        # stands for what each way gives it.
+        #
+        # An answer needs the ones of the Meets before it, and in a loop
+        # itself. So each is yes until a way says no, which takes back the
+        # answers that need it.
+        #: (Meet m, untyped what) -> bool
+        def holds?(m, what)
+          return m.known.fetch(what) if m.known.key?(what)
 
-          b = @blocks.fetch(m.block)
-          m.rank += 1 until answers?(m, known, b)
-          @changed = true unless m.found.equal?(found) && m.own == was
+          m.known[what] = true
+          work = [[m, what]] #: Array[[Meet, untyped]]
+          wrong = [] #: Array[[Meet, untyped]]
+          while (question = work.pop)
+            at, asked = question
+            k = @blocks.fetch(at.block).params.index { |v, _| v == asked }
+            yes = at.from.all? do |name, state|
+              part = k ? @blocks.fetch(name).insts.last.targets[0][1][k] : asked
+              state.is_a?(Meet) ? assume?(state, part, question, work) : brings?(state, part)
+            end
+            wrong << question unless yes
+          end
+          while (denied = wrong.pop)
+            meet, value = denied
+            next unless meet.known.fetch(value)
+
+            meet.known[value] = false
+            wrong.concat(meet.users.fetch(value, []))
+          end
+          m.known.fetch(what)
         end
 
-        #: (Meet m, Array[[String, Write]] known, Block b) -> bool
-        def answers?(m, known, b)
-          states = known.map(&:last).reject { |s| s.equal?(m.own) }
-          if m.rank.zero?
-            m.found = states[0]
-            return states.all? { |s| s.equal?(m.found) }
-          end
-          if m.rank == 2 + b.params.size || states.any? { |s| s.equal?(STORED) || s.equal?(BLANK) }
-            m.rank = 2 + b.params.size
-            m.found = STORED
-            return true
-          end
-          own = m.own ||= Write.new(m.word, m.block, nil, nil, false, false, [])
-          m.found = own
-          own.free = states.all?(&:free)
-          own.still = states.all?(&:still)
-          own.value = m.rank == 1 ? states[0]&.value : b.params[m.rank - 2][0]
-          return states.all? { |s| s.value == own.value } if m.rank == 1
+        # The same for the Meet `m` before the one of `question`: what is known
+        # of it, or yes for now. Then `work` gets the new question.
+        #: (Meet m, untyped what, [Meet, untyped] question, Array[[Meet, untyped]] work) -> bool
+        def assume?(m, what, question, work)
+          return true if brings?(m.found || STORED, what)
 
-          known.all? { |name, s| @blocks.fetch(name).insts.last.targets[0][1][m.rank - 2] == s.value }
+          unless m.known.key?(what)
+            m.known[what] = true
+            work << [m, what]
+          end
+          (m.users[what] ||= []) << question
+          m.known.fetch(what)
         end
 
-        # What a state comes to as far as it is known, or nil.
-        #: (Write | Meet | After state) -> Write?
-        def state_of(state)
-          case state
-          when Meet then state.found
-          when After
-            found = state.meet.found
-            found && !found.free ? STORED : found
-          else state
-          end
-        end
+        #: (Write write, untyped what) -> bool
+        def brings?(write, what) = what.is_a?(Integer) ? write.object_id == what : write.value == what
 
         # The second walk: finds the readers of each write, then puts the
         # stores in their places.
@@ -381,11 +445,11 @@ module Zr
           @placement = Placement.new(@f, @top)
           @wants = {}
           stored = @meets.transform_values { |meets| meets.sum { |m| m.found.equal?(STORED) ? 1 << m.word : 0 } }
-          all = (2 << @top) - 1
-          descend([0, 0, 0, all]) do |b|
+          descend do |b|
             @meets[b.name]&.each do |m|
               found = m.found #: Write
-              write(m.word, found) unless m.rank.zero? && !found.equal?(STORED)
+              # A write before the join is the state here already.
+              write(m.word, found) unless found.inst
             end
             @steps[b.name]&.each { |step| pass(b, step) }
             targets = b.insts.last.targets
@@ -396,7 +460,8 @@ module Zr
               targets.size == 1 ? read(b.name, words) : sink(@placement.edge(b, to), words)
             end
           end
-          @placement.run(@writes.values.compact + @meets.values.flatten(1).filter_map(&:own))
+          joined = @meets.values.flatten(1).filter_map(&:found).reject { |w| w.inst || w.equal?(STORED) }
+          @placement.run(@writes.values.compact + joined)
           rewrite(Chain.new(@f, @steps, @placement, @top).run)
         end
 
@@ -407,12 +472,16 @@ module Zr
           case kind
           when :load then read(b.name, 1 << n)
           when :store
+            @free = put(@free, n, frees?(i, n))
+            @still = put(@still, n, still?(i))
             w = @writes.fetch(i)
             write(n, w) if w
           when :call
             in_use = n & ~@free
             read(b.name, in_use | (sees ? @header | (1 << @top) | seen(b, i, in_use) : 0))
-            Variables.bits((writes & ~@slots) | (writes & in_use)).each { |w| write(w, STORED) }
+            writes &= ~@free
+            @still &= ~writes
+            Variables.bits(writes).each { |w| write(w, STORED) }
           else
             read(b.name, 1 << @top) if n
             w = @writes.fetch(i) #: Write
@@ -421,9 +490,9 @@ module Zr
         end
 
         # The slots that the call `i` finds through the mask of the record,
-        # as a mask of words. A constant is not a cell, and one slot is
-        # enough for a cell that more than one word has. There are two
-        # exceptions:
+        # and the doubles that it can read, as a mask of words. A constant is
+        # not a cell, and one slot is enough for a cell that more than one
+        # word has. There are two exceptions:
         # - The callee can put a new cell in a slot of `argv`, the ones that
         #   it gets the address of (`zr_kw_tab_in` does). So each of them is
         #   there, and it does not stand for another slot.
@@ -432,7 +501,8 @@ module Zr
         #   that is not there.
         #: (Block b, Inst i, Integer argv) -> Integer
         def seen(b, i, argv)
-          return @slots if @counted
+          doubles = @doubles & @named & ~@free
+          return @slots | doubles if @counted
 
           used = @slots & ~@free & ~argv
           found = Variables.bits(used & @named).sum { |n| empty?(@current[n].value) ? 0 : 1 << n }
@@ -452,7 +522,7 @@ module Zr
           found |= argv
           live = @fixed | ((found >> @first) << @shift)
           (@wants[b.name] ||= []) << [i, (live << 1) | 1]
-          found
+          found | doubles
         end
 
         # Whether `value` is the constant that a free slot has.
@@ -462,12 +532,9 @@ module Zr
         # The word `n` has the state `state` from here.
         #: (Integer n, Write state) -> void
         def write(n, state)
-          bit = 1 << n
           @current[n] = state
-          state.free ? @free |= bit : @free &= ~bit
-          state.still ? @still |= bit : @still &= ~bit
-          state.equal?(STORED) ? @pending &= ~bit : @pending |= bit
-          @blank &= ~bit
+          @pending = put(@pending, n, !state.equal?(STORED))
+          @blank = put(@blank, n, false)
         end
 
         # The block `name` needs the words of the mask in memory, and so has

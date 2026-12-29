@@ -22,7 +22,7 @@ class RecordsTest < Minitest::Test
     f = Zr::IR::Function.new("f", params, "i64")
     slot = f.slot(HEADER + (8 * slots))
     f.record = Zr::IR::Record.new(slot: slot, values: HEADER, live: nil, sees: E::FRAMES, shared: [], written: [SERIAL], held: [],
-                                  named: nil, relinks: [], **fields)
+                                  named: [], relinks: [], doubles: 0...0, **fields)
     yield f, f.stack_addr(slot), *f.args
     f
   end
@@ -178,6 +178,36 @@ class RecordsTest < Minitest::Test
     assert_equal [I::LINK, I::UNLINK], stores.map(&:flags) - [I::ACCESS]
   end
 
+  # Each iteration makes a new value for the slot, and the value goes around
+  # both loops in a register. Only the way with the call stores it.
+  def test_a_value_that_goes_around_two_loops_is_stored_for_a_call_only
+    f = linked(1) do |f, arg|
+      put(0, arg)
+      outer, inner, slow, rest, last, out = Array.new(6) { f.label }
+      f.jump(outer)
+      f.switch(outer)
+      f.jump(inner)
+      f.switch(inner)
+      value = f.fetch("i64", @rec, HEADER)
+      f.brif(f.icmp("eq", value, f.iconst("i64", 24)), f.cold(slow), rest)
+      f.switch(slow)
+      sees(f)
+      f.jump(rest)
+      f.switch(rest)
+      put(0, f.iadd(value, f.iconst("i64", 8)))
+      f.brif(f.band(value, f.iconst("i64", 16)), inner, last)
+      f.switch(last)
+      f.brif(f.band(value, f.iconst("i64", 64)), outer, out)
+      f.switch(out)
+      f.fetch("i64", @rec, HEADER)
+    end
+    locals(f)
+    records(f)
+    slow, fast = f.blocks.partition(&:cold).map { |blocks| blocks.flat_map(&:insts).count { |i| i.op == :store && i.offset == HEADER } }
+
+    assert_equal [1, 0], [slow, fast]
+  end
+
   def test_the_mask_names_the_slots_that_hold_a_cell
     f = linked(5) do |f, arg|
       put(0, arg)
@@ -207,7 +237,7 @@ class RecordsTest < Minitest::Test
   end
 
   def test_the_mask_has_each_named_slot_that_is_not_empty
-    f = linked(4, named: HEADER...(HEADER + 32)) do |f, arg|
+    f = linked(4, named: [HEADER...(HEADER + 32)]) do |f, arg|
       put(0, arg)
       put(1, arg)
       put(2, f.iconst("i64", 7))

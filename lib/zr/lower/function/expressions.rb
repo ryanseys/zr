@@ -25,7 +25,7 @@ module Zr
         #: (Hir::node? node) -> String
         def expr(node)
           case node
-          when Hir::Seq then seq(node)
+          when Hir::Seq then seq(node) { |last| expr(last) }
           when Hir::Trace then trace_line(node)
           when Hir::Cover then cover_branch(node)
           when Hir::Literal then literal(node)
@@ -35,7 +35,7 @@ module Zr
           when Hir::Once then once(node)
           when Hir::Send then call(node)
           when Hir::Local then read_local(slot_at(node), node.depth, node.name)
-          when Hir::Assign then write_local(slot_at(node), node.depth, expr(node.value), node.name)
+          when Hir::Assign then assign(node)
           when Hir::MultiAssign then multi_assign(node)
           when Hir::Yield then yield_block(node)
           when Hir::Super then super_call(node)
@@ -294,30 +294,56 @@ module Zr
         end
 
         # A statement whose value is not used. A range literal there makes
-        # no Range, as compile.c drops newrange when it is popped: only its
+        # no Range, as compile.c drops newrange when it is `popped`: only its
         # ends run. An Array literal with no splat likewise makes no Array.
-        # A parenthesized one is a Seq, all of it unused.
-        #: (Hir::node node) -> String
-        def unused(node)
+        # A parenthesized one is a Seq, all of it unused. The value of a
+        # block that runs inline is not popped: the iterator drops it.
+        #: (Hir::node node, ?popped: bool) -> String
+        def unused(node, popped: true)
           case node
+          when Hir::Seq then seq(node) { |last| unused(last, popped: popped) }
+          when Hir::If
+            after = @f.label
+            each_way(node) do |way|
+              unused(way, popped: popped) if way
+              @f.jump(after) unless @f.terminated?
+            end
+            switch(after)
+            @qnil
           when Hir::RangeLit
+            return expr(node) unless popped
+
             [node.low, node.high].each { |part| expr(part) unless @f.terminated? }
             @qnil
           when Hir::ArrayLit
-            return expr(node) if Scope.spread?(node.elements)
+            return expr(node) if !popped || Scope.spread?(node.elements)
 
             node.elements.each { |part| unused(part) unless @f.terminated? }
             @qnil
-          when Hir::Seq then seq(node, used: false)
+          when Hir::Assign
+            slot = double_slot(node) or return assign(node)
+
+            write_number(slot, number(node.value, shared: true))
+            @qnil
           else expr(node)
           end
         end
 
-        #: (Hir::Seq node, ?used: bool) -> String
-        def seq(node, used: true)
+        #: (Hir::Assign node) -> String
+        def assign(node)
+          slot = double_slot(node)
+          return write_local(slot_at(node), node.depth, expr(node.value), node.name) unless slot
+
+          write_number(slot, number(node.value, shared: true))
+          slot_value(slot)
+        end
+
+        # The statements of `node`. The block lowers the last one.
+        #: (Hir::Seq node) { (Hir::node) -> String } -> String
+        def seq(node)
           last = nil #: String?
           node.stmts.each_with_index do |s, i|
-            last = used && i == node.stmts.size - 1 ? expr(s) : unused(s)
+            last = i == node.stmts.size - 1 ? yield(s) : unused(s)
             break if @f.terminated?
           end
           last || @qnil

@@ -54,19 +54,29 @@ module Zr
           # `spread_assign?` found an ArrayLit.
           list = node.value #: Hir::ArrayLit
           elements = list.elements
-          staged(elements) do |_, at|
-            target.lefts.each_with_index do |t, i|
-              assign_target(t, i < elements.size ? @f.fetch("i64", @rec, value_offset(at + i)) : @qnil, prepared)
-            end
-            rest = target.rest
-            unless rest.nil? || rest.is_a?(Symbol)
-              n = [elements.size - target.lefts.size, 0].max
-              assign_target(rest, kernel("zr_ary_of", imm(n), @f.iadd(@rec, imm(value_offset(at + elements.size - n)))), prepared)
-            end
+          at = reserve(elements.size)
+          doubles = elements.each_with_index.map do |element, i|
+            o = target_double(target.lefts[i]) ? number(element, shared: true) : Operand.new(expr(element), nil)
+            @f.store(slot_word(o), @rec, value_offset(at + i))
+            o.double
+          end
+          target.lefts.each_with_index do |t, i|
+            v = i < elements.size ? @f.fetch("i64", @rec, value_offset(at + i)) : @qnil
+            slot = target_double(t)
+            slot ? write_number(slot, Operand.new(v, doubles[i])) : assign_target(t, v, prepared)
+          end
+          rest = target.rest
+          unless rest.nil? || rest.is_a?(Symbol)
+            n = [elements.size - target.lefts.size, 0].max
+            assign_target(rest, kernel("zr_ary_of", imm(n), @f.iadd(@rec, imm(value_offset(at + elements.size - n)))), prepared)
           end
           release(base)
           @qnil
         end
+
+        # The slot of a target that is a local with a double, or nil.
+        #: (Hir::node? target) -> Integer?
+        def target_double(target) = target.is_a?(Hir::Assign) ? double_slot(target) : nil
 
         # Stages the send targets' receivers and arguments into slots. Each
         # send gets a receiver slot, its argument slots, and a value slot.
