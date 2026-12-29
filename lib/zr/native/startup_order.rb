@@ -805,7 +805,7 @@ module Zr
           zr_kernel_method_name zr_kernel_proc zr_kernel_raise zr_key_eql_elements zr_kw_argc zr_kw_argc_lent_yield zr_kw_forward
           zr_kw_missing zr_kw_positional zr_kw_ruby2_out_yield zr_lastline_set zr_lazy_filter_map zr_lazy_stage zr_lazy_stage_block
           zr_level_method_names zr_linux_symbol_defined zr_linux_symtab zr_linux_symtab_index zr_literal_freeze zr_local_names
-          zr_main_define_method zr_make_core_exception zr_mark_backtrace_rows zr_meta_file zr_meta_parameters zr_method_arity
+          zr_main_define_method zr_make_core_exception zr_mark_backtrace zr_meta_file zr_meta_parameters zr_method_arity
           zr_method_arity_of zr_method_block zr_method_call zr_method_defined zr_method_names zr_method_parameters zr_method_removed
           zr_method_rows zr_method_super_start zr_method_to_proc zr_mod_ancestors zr_mod_attr zr_mod_autoload_p zr_mod_class_eval
           zr_mod_class_eval_block_m zr_mod_deprecate_constant zr_mod_prepend_features zr_mod_private_instance_methods

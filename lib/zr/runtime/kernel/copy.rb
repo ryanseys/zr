@@ -48,13 +48,8 @@ module Zr::Kern
       RHash[copy].gen = 0
       RHash[copy].first = 0
     elsif t == T_EXCEPTION
-      if RException[orig].rows != 0
-        rows = zr_xmalloc(RException[orig].nrows * BtRow.size)
-        zr_memcpy(rows, RException[orig].rows, RException[orig].nrows * BtRow.size)
-        RException[copy].rows = rows
-        zr_own(copy)
-        zr_write_barrier_all(copy)
-      end
+      RException[copy].frames = RException[orig].frames
+      zr_write_barrier(copy, RException[orig].frames)
     elsif t == T_FIBER
       # CRuby copies a Fiber's fields but not its machine stack. Thus the
       # copy is a fiber that was never set up: it has no context, no stack

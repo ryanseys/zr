@@ -1327,6 +1327,9 @@ module Zr::Kern
     attr_accessor :top #: ptr
     attr_accessor :pending #: value
     attr_accessor :errinfo #: value
+    # The RBacktrace that the task captured last, or nil: the next one can
+    # share its rows. It does not live because of this (zr_backtrace_prune).
+    attr_accessor :backtrace #: value
     attr_accessor :pending_kind #: word
     attr_accessor :pending_home #: ptr
     attr_accessor :pending_site #: word
@@ -2078,10 +2081,10 @@ module Zr::Kern
   # The types whose cells own memory from the start, or need `zr_release`
   # for something else (`zr_alloc_owner`), as a bit for each. The other
   # types own none, or get it later: the buffer of a long String or Array,
-  # the entries of a Hash, the words of a large Integer, the rows of a
-  # backtrace, and a table of ivars.
+  # the entries of a Hash, the words of a large Integer, and a table of
+  # ivars.
   OWNERS = (1 << T_CLASS) | (1 << T_MODULE) | (1 << T_ICLASS) | (1 << T_CREF) | (1 << T_FIBER) | (1 << T_REGEXP) |
-           (1 << T_ENV) | (1 << T_DATA) | (1 << T_FILE)
+           (1 << T_ENV) | (1 << T_DATA) | (1 << T_FILE) | (1 << T_BACKTRACE)
 
   # ZR_GC_VERIFY: stops at a dead cell that owns memory if no `zr_own` told
   # the sweep of it.
@@ -2098,8 +2101,6 @@ module Zr::Kern
       owns = (flags & FL_EMBED) == 0
     elsif t == T_HASH
       owns = RHash[v].entries != 0
-    elsif t == T_EXCEPTION
-      owns = RException[v].rows != 0
     else
       owns = (first & 1) != 0
     end
@@ -2358,6 +2359,7 @@ module Zr::Kern
     if !major && Heap[h].verify != 0
       zr_verify_minor()
     end
+    zr_backtrace_prune(zr_task())
     zr_fiber_prune()
     zr_weak_prune()
     zr_unprotected_prune()

@@ -273,6 +273,13 @@ can change the command line or the environment variables.
 - A thread that sleeps in its `ensure` clause no longer keeps the program
   from its end. `Thread.handle_interrupt` with Object or Integer holds a kill
   back too, and a `sleep` under a mask goes on to its end.
+- A recursion out of a `rescue` that never ends raises SystemStackError
+  after a fraction of a second. Each of its errors kept a backtrace of the
+  whole stack, so the program took more than 12 GB and ended. An error now
+  shares the backtrace of the calls that go on since the last one. So a
+  `raise` deep in nested calls takes as long as one at the top.
+- `$DEBUG` with a `$stderr` whose `write` raises ends in a SystemStackError,
+  as in ruby, and the report of a `raise` reads `$!` as ruby's does.
 - A Proc from a fiber or a thread that ended raises LocalJumpError at its
   `return` or `break`. When another fiber had taken over the stack, it could
   leave a method there.

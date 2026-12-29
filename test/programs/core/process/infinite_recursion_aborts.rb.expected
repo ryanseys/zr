@@ -2,4 +2,6 @@
 rescued: SystemStackError
 rescued mutual
 rescued lambda
+rescued a rescue
+nil
 still running

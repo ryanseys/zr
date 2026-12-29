@@ -1916,7 +1916,7 @@ module Zr::Kern
   # CRuby keeps as a Thread::Backtrace, and not what set_backtrace gave.
   #: (value) -> value
   def zr_exc_rows_p_m(e)
-    zr_bool(RException[e].rows != 0 && RException[e].bt == QNIL)
+    zr_bool(RException[e].frames != QNIL && RException[e].bt == QNIL)
   end
 
   # The references of an Exception that are not instance variables: its

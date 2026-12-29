@@ -177,6 +177,7 @@ module Zr::Kern
     Task[t].pending = Machine.value(QNIL)
     Task[t].pending_kind = PENDING_RAISE
     Task[t].errinfo = Machine.value(QNIL)
+    Task[t].backtrace = Machine.value(QNIL)
     Task[t].kw = 0
     Task[t].guards = Machine.value(QNIL)
     Task[t].recursive = Machine.value(QNIL)
@@ -802,6 +803,9 @@ module Zr::Kern
       if zr_marked_p(f)
         Machine.store64(FiberList[l].ptr + (kept * 8), 0, Machine.word(f))
         kept += 1
+        if RFiber[f].task != 0
+          zr_backtrace_prune(RFiber[f].task)
+        end
       end
       i += 1
     end

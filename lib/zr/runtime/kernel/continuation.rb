@@ -170,7 +170,10 @@ module Zr::Kern
   def zr_cont_resume(cont)
     s = Machine.ptr(zr_fix2long(zr_hidden_get(cont, zr_sym(Machine.id(:__state__)))))
     ContState[s].resumed = 1
-    zr_memcpy(zr_task(), ContState[s].task, Task.size)
+    t = zr_task()
+    zr_memcpy(t, ContState[s].task, Task.size)
+    # A collection since then can have freed the last backtrace of that time.
+    Task[t].backtrace = Machine.value(QNIL)
     Machine.store64(zr_kroots(), 0, Machine.word(ContState[s].kroots))
     Machine.store64(Machine.static(:cont_op, 8), 0, Machine.word(s))
     Machine.store64(Machine.static(:cont_mode, 8), 0, CONT_RESTORE)

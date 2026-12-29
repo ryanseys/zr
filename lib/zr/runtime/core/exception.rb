@@ -331,15 +331,13 @@ class Exception
     out << "\n" << (highlight ? rest.gsub(/^(.+)$/) { "#{BOLD}#{::Regexp.last_match(1)}#{RESET}" } : rest)
   end
 
-  # setup_exception under $DEBUG: each raise tells $stderr the class,
-  # the place of the raise and the message, rescued or not.
-  # `raised` holds the place of the raise as its first frame.
-  def debug_report(raised)
+  # What $DEBUG writes for each raise, rescued or not: the class, the place
+  # of the raise (`at`, or nil) and the message.
+  def debug_report(at)
     Primitive.attr! :hidden
     text = to_s
     text = Primitive.zr_any_to_s(self) unless text.is_a?(String)
-    at = raised.backtrace_locations&.first
-    Primitive.zr_write_error_m(at ? "Exception '#{self.class}' at #{at.path}:#{at.lineno} - #{text}\n" : "Exception '#{self.class}' - #{text}\n")
+    at ? "Exception '#{self.class}' at #{at} - #{text}\n" : "Exception '#{self.class}' - #{text}\n"
   end
 
   def checked_highlight(value, tty)

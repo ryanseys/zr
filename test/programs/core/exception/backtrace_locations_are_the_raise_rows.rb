@@ -26,3 +26,21 @@ rescue => e2
   p e2.backtrace_locations.size, e2.backtrace
 end
 
+# Errors that calls raise one after the other share the rows of the calls
+# that go on. Each of them has all its rows, also when the others are gone.
+def nest(depth, kept)
+  kept << (raise("in #{depth}") rescue $!)
+  if depth > 0
+    nest(depth - 1, kept)
+    [1].each { kept << (raise("out #{depth}") rescue $!) }
+  end
+  kept << (raise("end #{depth}") rescue $!)
+end
+kept = []
+nest(5, kept)
+kept = kept.values_at(0, 1, 4, 6, 7, 9, -1)
+GC.start
+kept.each do |error|
+  puts "#{error.message}: #{error.backtrace_locations.map { |l| "#{l.lineno} #{l.label}" }.join(", ")}"
+  p error.backtrace == error.backtrace_locations.map(&:to_s)
+end

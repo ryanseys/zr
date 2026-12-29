@@ -1948,7 +1948,7 @@ module Zr::Kern
 
   # Frees the meta copies of a freed class. Each entry that names one
   # keeps the class alive (zr_mark_entry), and so does a backtrace row
-  # (zr_mark_backtrace_rows). A sampling profiler keeps raw meta
+  # (zr_mark_backtrace). A sampling profiler keeps raw meta
   # addresses as its frames (capi/profile.rb), so after the first sample
   # the copies stay.
   #: (ptr) -> void
@@ -3899,7 +3899,9 @@ end
       if RException[v].cause != QUNDEF
         zr_mark(RException[v].cause)
       end
-      zr_mark_backtrace_rows(v)
+      zr_mark(RException[v].frames)
+    elsif t == T_BACKTRACE
+      zr_mark_backtrace(v)
     elsif t == T_CREF
       zr_mark(RCref[v].klass)
       zr_mark(RCref[v].lazy)
@@ -3988,10 +3990,8 @@ end
       zr_release_ivtab(Machine.ptr(ClassExt[ext].iv))
       zr_release_ivtab(Machine.ptr(ClassExt[ext].cv))
       zr_xfree(ext)
-    elsif t == T_EXCEPTION
-      if RException[v].rows != 0
-        zr_xfree(RException[v].rows)
-      end
+    elsif t == T_BACKTRACE
+      zr_xfree(RBacktrace[v].rows)
     elsif t == T_FIBER
       zr_release_fiber(v)
     elsif t == T_REGEXP

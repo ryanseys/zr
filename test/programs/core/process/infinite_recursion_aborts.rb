@@ -55,4 +55,18 @@ rescue SystemStackError
   puts "rescued lambda"
 end
 
+# A recursion out of a rescue keeps the error of each of its calls, and
+# each error keeps the rows of the calls around it.
+def again
+  raise "again"
+rescue
+  again
+end
+begin
+  again
+rescue SystemStackError => e
+  puts "rescued a rescue"
+  p e.cause
+end
+
 puts "still running"
