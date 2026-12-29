@@ -21,6 +21,9 @@ module Zr
           # What the last branch tests, when a part of its condition is known.
           attr_accessor :condition #: String?
 
+          # What most versions decide.
+          NOTHING = Hash.new.freeze #: Hash[String, untyped]
+
           #: (Block block, Symbol kind) -> void
           def initialize(block, kind)
             @block = block
@@ -31,9 +34,22 @@ module Zr
           #: () -> void
           def reset
             @out = []
-            @known = {}
-            @narrowed = {}
+            @known = @narrowed = NOTHING
             @condition = nil
+          end
+
+          # Notes that the result `v` is `number`.
+          #: (String v, Integer number) -> void
+          def know(v, number)
+            @known = {} if @known.frozen?
+            @known[v] = number
+          end
+
+          # Notes that the mask that makes `v` tests only `args`.
+          #: (String v, Array[String] args) -> void
+          def narrow(v, args)
+            @narrowed = {} if @narrowed.frozen?
+            @narrowed[v] = args
           end
         end
 
@@ -69,7 +85,8 @@ module Zr
             @gains = {}
           end
 
-          # Whether the last walk gave the block `name` two versions.
+          # Whether a fast way and a slow one came to the block `name` in the
+          # last walk.
           #: (String name) -> bool
           def twice?(name) = @twice.key?(name)
 
@@ -83,37 +100,27 @@ module Zr
           # `blocks`, or that goes back to the first one: the version that it
           # comes from, the number of the target, and the facts. The block of
           # the caller gives the version that it goes to. Without `general`, it
-          # follows only the fast ways.
+          # follows only the fast ways, and only notes where the slow ones come.
           # @rbs blocks: Array[Block]
           # @rbs starts: Array[[String, Symbol, Facts]]
           # @rbs single: Hash[String, bool]
           # @rbs general: bool
           # @rbs &block: (Version, Integer, Facts) -> Version?
           # @rbs return: void
-          def run(blocks, starts, single, general: true)
+          def run(blocks, starts, single, general: true, &)
             @gains = {}
             @twice = {}
             @general = general
-            inside = blocks.to_h { |b| [b.name, true] }
-            @inside = inside.dup
-            inside.delete(blocks.fetch(0).name)
+            @inside = blocks.to_h { |b| [b.name, true] }
+            first = blocks.fetch(0).name
             @arrived = { fast: {}, general: {} }
             starts.each { |name, kind, facts| arrive(name, kind, facts) }
             blocks.each do |b|
-              @twice[b.name] = true if @arrived.each_value.all? { |lists| lists.key?(b.name) }
-              @arrived.each do |kind, lists|
-                list = lists.delete(b.name) or next
-                visit(version(b.name, kind), Facts.join(@terms, list)) do |from, k, to, args, facts|
-                  if inside.key?(to)
-                    slow = !single.key?(to) && (kind == :general || @slow[b.name]&.[](k))
-                    pass(facts, to, args)
-                    arrive(to, slow ? :general : :fast, facts)
-                    from.out[k] = version(to, slow ? :general : :fast)
-                  else
-                    from.out[k] = yield from, k, facts
-                  end
-                end
-              end
+              fast = @arrived.fetch(:fast).delete(b.name)
+              slow = @arrived.fetch(:general).delete(b.name)
+              @twice[b.name] = true if fast && slow
+              enter(b, :fast, fast, first, single, &) if fast
+              enter(b, :general, slow, first, single, &) if slow
             end
           end
 
@@ -131,9 +138,46 @@ module Zr
 
           private
 
-          #: (String name, Symbol kind, Facts facts) -> void
-          def arrive(name, kind, facts)
-            (@arrived.fetch(kind)[name] ||= []) << facts if @general || kind == :fast
+          # Follows the ways of `kind` through the block `b`, which bring the facts
+          # `list`. `first` is the first block of the walk. The rest is as for
+          # `run`.
+          # @rbs b: Block
+          # @rbs kind: Symbol
+          # @rbs list: Array[Facts]
+          # @rbs first: String
+          # @rbs single: Hash[String, bool]
+          # @rbs &block: (Version, Integer, Facts) -> Version?
+          # @rbs return: void
+          def enter(b, kind, list, first, single)
+            return b.insts.last.targets&.each { |to, _| arrive(to, kind) } if list.empty?
+
+            visit(version(b.name, kind), Facts.join(@terms, list)) do |from, k, to, args, facts|
+              if to == first || !@inside.key?(to)
+                from.out[k] = yield from, k, facts
+              else
+                way = !single.key?(to) && (kind == :general || @slow[b.name]&.[](k)) ? :general : :fast
+                follow(facts, way, to, args)
+                from.out[k] = version(to, way)
+              end
+            end
+          end
+
+          # Goes on with `facts` in the block `to`, unless this walk leaves out the
+          # slow ways.
+          #: (Facts facts, Symbol kind, String to, Array[String] args) -> void
+          def follow(facts, kind, to, args)
+            return arrive(to, kind) unless @general || kind == :fast
+
+            pass(facts, to, args)
+            arrive(to, kind, facts)
+          end
+
+          # Notes a way of `kind` to the block `name`. One with no `facts` is not
+          # followed.
+          #: (String name, Symbol kind, ?Facts? facts) -> void
+          def arrive(name, kind, facts = nil)
+            list = @arrived.fetch(kind)[name] ||= []
+            list << facts if facts
           end
 
           #: (fact? fact) -> fact?
@@ -152,13 +196,13 @@ module Zr
             version.reset
             b = version.block
             here.shown&.place = b.name
-            b.insts.each do |i|
-              here.pass(i)
+            @terms.telling.fetch(b.name).each do |i|
               case i.op
               when :icmp, :fcmp
                 number = here.known(here.term(i.results[0]))&.[](2)
-                version.known[i.results[0]] = number if number
+                version.know(i.results[0], number) if number
               when :band then narrow(version, here, i)
+              else here.pass(i)
               end
             end
             @gains[b.name] = version.known.size if version.kind == :fast
@@ -183,9 +227,13 @@ module Zr
             when true then [here, nil]
             when false then [nil, here]
             else
-              other = here.copy
-              [here, other].each_with_index do |side, k|
-                side.shown = nil if version.kind == :general || @slow[version.block.name]&.[](k) || !@inside.key?(last.targets[k][0])
+              slow = @slow[version.block.name]
+              # A way that is not followed needs no facts of its own.
+              left = @general ? nil : slow&.index(true)
+              [here, left ? here : here.copy].each_with_index do |side, k|
+                next if k == left
+
+                side.shown = nil if version.kind == :general || slow&.[](k) || !@inside.key?(last.targets[k][0])
                 side.learn(t, k.zero?)
               end
             end
@@ -201,8 +249,8 @@ module Zr
             return unless both && both.op == :band && (mask = @terms.number(here.term(b))) && mask <= Facts::LOW
 
             x, y = both.args
-            if has?(here, x, mask) then version.narrowed[i.results[0]] = [y, b]
-            elsif has?(here, y, mask) then version.narrowed[i.results[0]] = [x, b]
+            if has?(here, x, mask) then version.narrow(i.results[0], [y, b])
+            elsif has?(here, y, mask) then version.narrow(i.results[0], [x, b])
             end
           end
 

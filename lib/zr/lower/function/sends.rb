@@ -10,6 +10,7 @@ module Zr
         # The ivars that every file of Sends reads:
         # @rbs @blk: String
         # @rbs @cref: String
+        # @rbs @def: Hir::owner?
         # @rbs @env: String
         # @rbs @f: IR::Function
         # @rbs @funcalls: Hash[Hir::Send, bool]?
@@ -19,6 +20,7 @@ module Zr
         # @rbs @kind: Function::kind
         # @rbs @l: Lower
         # @rbs @locals: Array[Symbol]
+        # @rbs @loops: Array[Loop]
         # @rbs @name: String
         # @rbs @native_each: bool?
         # @rbs @native_operators: bool?
@@ -163,6 +165,7 @@ module Zr
         # flags, then the send.
         #: (Hir::Send node) -> String
         def call(node)
+          @f.often = true if calls_itself?(node)
           return safe_call(node) if node.safe
           if (name = kernel_send(node))
             return call(funcall(node, name))
@@ -592,9 +595,26 @@ module Zr
           end
         end
 
+        # Whether the code here runs one time: the top level of a program, a
+        # class body or an eval's string, outside of loops. A site there
+        # finds its cell empty, so all that it does itself would be code
+        # that no run needs. It only calls the kernel.
+        #: () -> bool
+        def one_time? = @f.once && @loops.empty?
+
+        # Whether `node` calls the method that this def makes, on self or on
+        # any other object, as the methods of a tree do.
+        #: (Hir::Send node) -> bool
+        def calls_itself?(node)
+          d = @def
+          @kind == :def && d.is_a?(Hir::Def) && node.name == d.name
+        end
+
         # Whether `node` is `Math.f(x)` (MATH_CALLS) with one plain argument.
         #: (Hir::Send node) -> bool
         def math_call?(node)
+          return false if one_time?
+
           recv = node.recv
           MATH_CALLS.key?(node.name) && recv.is_a?(Hir::ConstRead) && recv.name == :Math && [nil, :top].include?(recv.scope) &&
             node.args.size == 1 && !Scope.spread?(node.args) && node.block.nil? && node.kwargs.nil? && !owner_using?(node) && !traced?
@@ -641,6 +661,9 @@ module Zr
         #: (Hir::Send node, String recv, String argc, String argv) -> String
         def opt_send(node, recv, argc, argv)
           entry, classes = OPT_ENTRIES.fetch(node.name)
+          core_way = -> { checked(kernel(entry, recv, sym_word(node.name), argc, argv, imm(send_mode(node)))) }
+          return core_way.call if one_time?
+
           owner = in_place_class(node)
           heap = @f.label
           core = @f.label
@@ -667,7 +690,7 @@ module Zr
             @f.brif(classes.map { |g| @f.icmp("eq", klass, global(g)) }.reduce { |a, b| @f.bor(a, b) }, core, other)
           end
           switch(core)
-          @f.jump(done, [checked(kernel(entry, recv, sym_word(node.name), argc, argv, imm(send_mode(node))))])
+          @f.jump(done, [core_way.call])
           switch(other)
           @f.jump(done, [cached_send(node, recv, argc, argv, @qnil)])
           switch(done)
@@ -696,10 +719,16 @@ module Zr
         # @rbs argv: String
         # @rbs blk: String
         # @rbs mode: Integer
-        # @rbs cc: String
+        # @rbs cc: String?
         # @rbs raw: bool
         # @rbs return: String
-        def cached_send(node, recv, argc, argv, blk, mode: send_mode(node), cc: site_cache(node, "ic", "CallCache"), raw: false)
+        def cached_send(node, recv, argc, argv, blk, mode: send_mode(node), cc: nil, raw: false)
+          if one_time?
+            result = kernel("zr_dispatch", imm(0), recv, sym_word(node.name), argc, argv, imm(mode), blk)
+            return raw ? result : checked(result)
+          end
+
+          cc ||= site_cache(node, "ic", "CallCache")
           forms = site_forms(node)
           first = first_form(node, forms)
           slow = -> { kernel("zr_send_cached", cc, recv, sym_word(node.name), argc, argv, blk, imm(mode | site_mode(node, forms, first))) }
@@ -976,7 +1005,7 @@ module Zr
         # fills the cell.
         #: (Hir::Send node, String recv, String argc, String argv, String blk) -> String
         def new_send(node, recv, argc, argv, blk)
-          cc = cache("ic", "CallCache", 2)
+          cc = one_time? ? imm(0) : cache("ic", "CallCache", 2)
           slow = -> { kernel("zr_new_cached", cc, recv, argc, argv, blk, imm(send_mode(node))) }
           return slow.call unless new_in_place?(node)
 
@@ -1022,7 +1051,7 @@ module Zr
         # a frame), not traced, and not in a `refine` block.
         #: (Hir::Send node) -> bool
         def new_in_place?(node)
-          explicit?(node) && node.block.nil? && !@l.internal? && !traced? && !owner_using?(node)
+          explicit?(node) && node.block.nil? && !@l.internal? && !traced? && !owner_using?(node) && !one_time?
         end
 
         # The `initialize` that a `new` site sends to its object: an

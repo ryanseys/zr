@@ -44,6 +44,9 @@ can change the command line or the environment variables.
 - zr compiles the library files of a program at the same time on all
   CPUs, and the functions of a large file too. The first build of a program
   with many libraries takes less than half the time on four CPUs.
+- Code that runs one time, such as the top level of a file and the body of
+  a class, only calls the runtime. A small program has a quarter less
+  machine code and compiles in two thirds of the time.
 - On Linux, zr links with lld when it is installed (mold already), and
   keeps the list of the C API's names between builds. With lld, a small
   program builds in half the time, and one with `eval` in a third.
@@ -91,6 +94,10 @@ can change the command line or the environment variables.
 
 ### Fixed
 
+- `system` and `spawn` with an option that needs a fork (`uid:`, `gid:`,
+  `umask:`, a resource limit) give ruby's answer for a command that could
+  not start, also when a signal arrives at that moment. `system` could
+  give false in place of nil, and `spawn` a pid in place of an error.
 - A signal that arrives while the main thread runs with the signal's
   exception masked (`Thread.handle_interrupt`) is raised where the mask
   ends. The exception was lost until the thread's next wait, so a process

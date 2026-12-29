@@ -133,7 +133,7 @@ module Zr
         # `@name`: nil when self does not have it.
         #: (Hir::IvarRead node) -> String
         def ivar_read(node)
-          return checked(kernel("zr_ivar_get", @self, sym_word(ivar_name(node.name)))) if self_kind == :body
+          return checked(kernel("zr_ivar_get", @self, sym_word(ivar_name(node.name)))) if self_kind == :body || one_time?
 
           place = ivar_place(node.name)
           slow = @f.cold(@f.label)
@@ -165,7 +165,7 @@ module Zr
         #: (Hir::IvarWrite node, String v) -> String
         def ivar_write(node, v)
           at_node(node)
-          return checked(kernel("zr_ivar_set", @self, sym_word(ivar_name(node.name)), v)) if self_kind == :body
+          return checked(kernel("zr_ivar_set", @self, sym_word(ivar_name(node.name)), v)) if self_kind == :body || one_time?
           return ivar_run_write([node], [v]) if initializes?
 
           place = ivar_place(node.name)
@@ -227,9 +227,10 @@ module Zr
         # would take away.
         #: (Hir::Send node) -> String
         def hidden_state(node)
-          obj, name, value = node.args
-          # @type var name: Hir::Literal
+          obj = node.args.fetch(0)
+          name = node.args.fetch(1) #: Hir::Literal
           id = name.value #: Symbol
+          value = node.args[2]
           if obj.is_a?(Hir::SelfRef) && node.name != :zr_state_set && !id.start_with?("@")
             return ivar_read(@l.noted(Hir::IvarRead.new(id, node.line), node)) if value.nil?
 

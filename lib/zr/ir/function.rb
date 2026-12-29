@@ -118,6 +118,10 @@ module Zr
       # Whether the program runs the function one time: a file's toplevel, or
       # a class body. Only a loop in it is worth work on its speed.
       attr_accessor :once #: bool
+      # Whether the function probably runs many times for each call from
+      # outside: a block, which an iterator calls for each element, or a
+      # method that calls itself. All of its code is as good as in a loop.
+      attr_accessor :often #: bool
       # Whether the code itself, and not only a call in it, reads call records
       # or root frames that it did not make (`Effects::FRAMES`, `ROOTS`).
       attr_accessor :peeks #: bool
@@ -718,6 +722,7 @@ module Zr
         @record = nil
         @tagged = false
         @once = false
+        @often = false
         @analysis = nil
       end
 

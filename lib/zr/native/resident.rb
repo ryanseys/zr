@@ -66,11 +66,25 @@ module Zr
         info[FOOTPRINT_AT, 8].unpack1("Q<") #: Integer
       end
 
-      # The memory that a limit on the growth of `pid` must read: its
-      # footprint on macOS, else its resident size. Nil where the system
-      # gives neither.
+      # The bytes that only `pid` holds, on Linux (smaps_rollup's private
+      # pages, and its own share of the swap), or nil. A forked process
+      # starts with all of its parent's pages in its resident size, and a
+      # page that it writes to takes the place of the shared one there, so
+      # that size does not grow by the copies. The system walks the page
+      # table for this: 45 ms for a process of 6.6 GB.
       #: (Integer pid) -> Integer?
-      def self.charged_to(pid) = footprint_of(pid) || bytes_of(pid)
+      def self.private_to(pid)
+        rows = File.foreach("/proc/#{pid}/smaps_rollup").grep(/^(?:Private_\w+|SwapPss):/)
+        rows.sum { |row| row.split.fetch(1).to_i } * 1024
+      rescue SystemCallError
+        nil
+      end
+
+      # The memory that a limit on the growth of `pid` must read: its
+      # footprint on macOS, its private pages on Linux, else its resident
+      # size. Nil where the system gives none of them.
+      #: (Integer pid) -> Integer?
+      def self.charged_to(pid) = footprint_of(pid) || private_to(pid) || bytes_of(pid)
 
       # `proc_listpids(PROC_PGRP_ONLY, pgid, &pids, size)` gives the pids of
       # a process group, 4 bytes each, and returns the bytes that it filled.

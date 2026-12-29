@@ -149,7 +149,7 @@ module Zr
           def wanted(l, shown)
             found = {} #: Hash[Integer, fact]
             shown.each do |t, fact, written|
-              next if @terms.regions[t].anybits?(written) || @terms.leaves[t].any? { |leaf| made_inside?(l, leaf) }
+              next if @terms.regions[t].anybits?(written) || @terms.leaves(t).any? { |leaf| made_inside?(l, leaf) }
 
               held = found[t]
               found[t] = held ? [held[0] | fact[0], held[1] | fact[1], held[2] || fact[2]] : fact
@@ -358,7 +358,7 @@ module Zr
           # `leave`.
           #: (Hash[Integer, fact] facts, Block first, Block enter, Block leave) -> Array[Block]
           def write(facts, first, enter, leave)
-            small, others = facts.partition { |t, fact| fact == SMALL && @terms.leaves[t] == [t] && type(t) == "i64" }
+            small, others = facts.partition { |t, fact| fact == SMALL && @terms.leaves(t) == [t] && type(t) == "i64" }
             tests = small.empty? ? [] : [-> { small(small.map(&:first)) }] #: Array[^() -> String]
             others.each { |t, fact| tests.concat(conditions(t, fact)) }
             blocks = [first]

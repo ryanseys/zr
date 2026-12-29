@@ -8,6 +8,18 @@ module Zr
         # clear, and the number that it is, or nil.
         type fact = [Integer, Integer, Integer?]
 
+        class Terms
+          class Shape < Data
+            attr_reader number: Integer
+            attr_reader op: Symbol
+            attr_reader data: untyped
+            attr_reader region: Integer
+            attr_reader orderless: bool
+
+            def self.new: (Integer number, Symbol op, untyped data, Integer region, bool orderless) -> instance
+          end
+        end
+
         class Guards
           class Guarded < Data
             attr_reader enter: String

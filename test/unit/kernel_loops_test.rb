@@ -99,7 +99,9 @@ class KernelLoopsTest < Minitest::Test
         kind, arg = pick([["s", pick([text(5), :sym, nil, integer])], ["d", integer], ["d", pick([1.5, -7.0])], [pick(%w[x X o b]), rand(512) - 256],
                           ["f", real], ["f", real], [pick(%w[e g G]), real], ["c", pick(["x", 65])]])
         list << arg
-        "#{text(3).delete("%")}%#{pick(["", "", "-", "+", "0", "#", " 0"])}#{pick(["", rand(1..12)])}#{pick(["", ".#{rand(3)}", ".#{rand(9)}"])}#{kind}"
+        width = pick(["", rand(1..12)])
+        precision = pick(["", ".#{rand(3)}", ".#{rand(9)}"])
+        "#{text(3).delete("%")}%#{pick(["", "", "-", "+", "0", "#", " 0"])}#{width}#{precision}#{kind}"
       end.join
       agree("format(#{template.inspect}, *#{list})", @k.zr_format_args(value([template, *list]))) { format(template, *list) }
     end

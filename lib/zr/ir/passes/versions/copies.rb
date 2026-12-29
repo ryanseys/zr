@@ -149,13 +149,19 @@ module Zr
           #: (Version version) -> void
           def write(version)
             names = @names.fetch(version)
-            insts = version.block.insts.map { |i| i.targets ? branch(version, i, names) : instruction(version, i, names) }
-            @blocks.fetch(version).insts.replace(insts)
+            b = @blocks.fetch(version)
+            first = b.equal?(version.block)
+            insts = version.block.insts.map { |i| i.targets ? branch(version, i, names) : instruction(version, i, names, first) }
+            b.insts.replace(insts)
           end
 
-          #: (Version version, Inst i, Hash[String, String] names) -> Inst
-          def instruction(version, i, names)
+          # The instruction `i` in `version`. The first version keeps the ones
+          # that do not change.
+          #: (Version version, Inst i, Hash[String, String] names, bool first) -> Inst
+          def instruction(version, i, names, first)
             result = i.results[0]
+            return i if first && !version.known.key?(result) && !version.narrowed.key?(result)
+
             if (number = version.known[result])
               return Inst.new(:iconst, type: "i8", args: [number], results: [names.fetch(result, result)])
             end
@@ -241,20 +247,25 @@ module Zr
           #: (Block b, String name) { (String) -> String? } -> void
           def reads(b, name, &)
             b.insts.each do |i|
-              other(i.args, name, &)
-              i.targets&.each { |_, args| other(args, name, &) }
+              i.args = other(i.args, name, &)
+              i.targets&.each { |target| target[1] = other(target[1], name, &) }
             end
           end
 
-          #: (Array[untyped] args, String name) { (String) -> String? } -> void
+          # `args`, or a copy with what the block gives in place of some. Two
+          # instructions can share one Array.
+          #: (Array[untyped] args, String name) { (String) -> String? } -> Array[untyped]
           def other(args, name)
-            args.each_with_index do |a, k|
-              home = @home[a]
+            made = args
+            args.each_index do |k|
+              home = @home[args[k]]
               next if home.nil? || home == name
 
-              to = yield a
-              args[k] = to if to
+              to = yield(args[k]) or next
+              made = args.dup if made.equal?(args)
+              made[k] = to
             end
+            made
           end
 
           # Makes the constant or address `v` again, at the end of `into`. Nil

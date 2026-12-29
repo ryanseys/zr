@@ -29,6 +29,8 @@ module Zr
       # @rbs @preds: Hash[String, Array[String]]
       # @rbs @idom: Hash[String, String?]
       # @rbs @order: Array[Block]
+      # @rbs @cyclic: bool
+      # @rbs @joins: Hash[String, Integer]?
       # @rbs @params: Hash[String, Hash[Integer, String]]
       # @rbs @passed: Hash[String, Hash[String, Array[String?]]]
       # @rbs @unknown: Hash[String, true]
@@ -37,19 +39,13 @@ module Zr
       # @rbs @current: Array[String?]
       # @rbs @undo: Array[[Integer, String?]]
 
-      # `{ block => mask }`: the variables whose values meet at the start of
-      # the block, of those that something asks for after it.
-      attr_reader :joins #: Hash[String, Integer]
-
       # The numbers of the bits of `mask`, in rising order.
       #: (Integer mask) -> Array[Integer]
       def self.bits(mask)
         found = [] #: Array[Integer]
-        n = 0
         until mask.zero?
-          found << n if mask.odd?
-          mask >>= 1
-          n += 1
+          found << (mask & -mask).bit_length - 1
+          mask &= mask - 1
         end
         found
       end
@@ -67,18 +63,45 @@ module Zr
         @preds = f.analysis.preds
         @idom = f.analysis.idom
         @order = f.analysis.rpo
-        @joins = find_joins(live)
+        @cyclic = f.analysis.cyclic?
+        @joins = nil
         @params = {}
         @passed = {}
         @unknown = {}
       end
 
-      # `{ block => mask }`: the variables of `mask` that have different
-      # settings on the ways to the block, asked for or not. At any other
+      # `{ block => mask }`: the variables whose values meet at the start of
+      # the block, of those that something asks for after it.
+      #: () -> Hash[String, Integer]
+      def joins = @joins ||= find_joins(live)
+
+      # The same for all variables of `mask`, asked for or not. At any other
       # block, a variable has the value that it had at the end of the
       # immediate dominator.
       #: (Integer mask) -> Hash[String, Integer]
-      def meets(mask) = find_joins(@order.to_h { |b| [b.name, mask] })
+      def meets(mask) = find_joins(Hash.new(mask))
+
+      # `{ block => mask }`: the variables that are asked for after the
+      # block starts and before they are set.
+      #: () -> Hash[String, Integer]
+      def live
+        live = {} #: Hash[String, Integer]
+        order = @order.reverse
+        loop do
+          changed = false
+          order.each do |b|
+            name = b.name
+            mask = 0
+            b.insts.last.targets&.each { |to, _| mask |= live.fetch(to, 0) }
+            mask = (mask & ~@set.fetch(name, 0)) | @asked.fetch(name, 0)
+            next if live[name] == mask
+
+            live[name] = mask
+            changed = true
+          end
+          return live unless changed && @cyclic
+        end
+      end
 
       # Visits each block in dominator order, with the Array of the current
       # values. The caller changes a value with `set`.
@@ -100,11 +123,11 @@ module Zr
           end
           @undo = [] #: Array[[Integer, String?]]
           work << @undo
-          Variables.bits(@joins.fetch(item, 0)).each { |n| set(n, (@params[item] ||= {})[n] = @f.value) }
+          Variables.bits(joins.fetch(item, 0)).each { |n| set(n, (@params[item] ||= {})[n] = @f.value) }
           b = blocks.fetch(item)
           yield b, @current
           b.insts.last.targets&.each do |name, _|
-            mask = @joins[name] or next
+            mask = joins[name] or next
             into = @passed[name] ||= {}
             into[item] ||= Variables.bits(mask).map { |n| @current[n] }
           end
@@ -242,31 +265,6 @@ module Zr
         v
       end
 
-      # `{ block => mask }`: the variables that are asked for after the
-      # block starts and before they are set.
-      #: () -> Hash[String, Integer]
-      def live
-        live = @order.to_h { |b| [b.name, @asked.fetch(b.name, 0)] }
-        work = @order.map(&:name)
-        waiting = work.to_h { |name| [name, true] }
-        while (name = work.pop)
-          waiting.delete(name)
-          mask = live.fetch(name)
-          next if mask.zero?
-
-          @preds.fetch(name).each do |p|
-            was = live[p] or next
-            now = was | (mask & ~@set.fetch(p, 0))
-            next if now == was
-
-            live[p] = now
-            work << p unless waiting[p]
-            waiting[p] = true
-          end
-        end
-        live
-      end
-
       # `{ block => mask }`: the variables that need a parameter there. A
       # setting in a block between a predecessor and the immediate dominator
       # of the join means that different values can meet.
@@ -277,12 +275,12 @@ module Zr
         places = [] #: Array[[String, Array[String]]]
         @order.each do |b|
           from = @preds.fetch(b.name)
-          places << [b.name, from.uniq] if from.size > 1 && !live.fetch(b.name).zero?
+          places << [b.name, from] if from.size > 1 && !live[b.name].zero?
         end
         loop do
           moved = false
           places.each do |name, from|
-            want = live.fetch(name) & ~found.fetch(name, 0)
+            want = live[name] & ~found.fetch(name, 0)
             next if want.zero?
 
             stop = @idom[name]
@@ -310,7 +308,7 @@ module Zr
             set[name] = set.fetch(name, 0) | mask
             moved = true
           end
-          break unless moved
+          break unless moved && @cyclic
         end
         found
       end

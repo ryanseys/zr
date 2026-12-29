@@ -213,6 +213,8 @@ module Zr
         #: (String key, String lookup, String id, ?path: Array[Symbol]?, report_hit: bool) -> (String | [String, String])
         def cached_const(key, lookup, id, path: nil, report_hit: false)
           cc = path ? path_cache(path) : cache("cc", "ConstCache")
+          return checked(kernel(lookup, cc, key, id)) if one_time? && !report_hit
+
           cell = @l.layout("ConstCache")
           fast = @f.label
           slow = @f.label

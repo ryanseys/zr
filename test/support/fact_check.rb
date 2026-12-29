@@ -69,7 +69,7 @@ module Zr
         return true if made.any? { |v| @facts.now.key?(v) }
 
         leaves = made.map { |v| @terms.leaf(v) }
-        [@facts.values, @facts.words].any? { |facts| facts.each_key.any? { |t| @terms.leaves[t].intersect?(leaves) } }
+        [@facts.values, @facts.words].any? { |facts| facts.each_key.any? { |t| @terms.leaves(t).intersect?(leaves) } }
       end
 
       def check(frame, v, op)
