@@ -177,7 +177,9 @@ module Zr::Kern
     high = CharSet[set].high
     rest = CharSet[set].rest
     len = RString[s].len
-    copy = zr_str_set_index(zr_str_room(len), zr_str_encoding_index(s))
+    copy = zr_str_made(len)
+    return copy if copy == QUNDEF
+    zr_str_set_index(copy, zr_str_encoding_index(s))
     from = RString[s].ptr
     to = RString[copy].ptr
     seen = 0
@@ -220,7 +222,9 @@ module Zr::Kern
     low = CharSet[set].low
     high = CharSet[set].high
     len = RString[s].len
-    copy = zr_str_set_index(zr_str_room(len), zr_str_encoding_index(s))
+    copy = zr_str_made(len)
+    return copy if copy == QUNDEF
+    zr_str_set_index(copy, zr_str_encoding_index(s))
     from = RString[s].ptr
     to = RString[copy].ptr
     seen = 0
@@ -267,7 +271,9 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     len = RString[s].len
-    copy = zr_str_set_index(zr_str_room(len), zr_str_encoding_index(s))
+    copy = zr_str_made(len)
+    return copy if copy == QUNDEF
+    zr_str_set_index(copy, zr_str_encoding_index(s))
     from = RString[s].ptr
     to = RString[copy].ptr
     seen = 0

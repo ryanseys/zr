@@ -65,9 +65,14 @@ class CExtJsonTest < Minitest::Test
   OLD_HOME = File.expand_path("../../tmp/gem-homes/json-#{OLD}", __dir__)
 
   def old_json_home
-    unless File.directory?(File.join(OLD_HOME, "gems", "json-#{OLD}"))
-      _, status = Open3.capture2e(RbConfig.ruby, "-S", "gem", "install", "json", "-v", OLD, "--install-dir", OLD_HOME, "--no-document")
-      skip "json #{OLD} could not be installed into #{OLD_HOME}" unless status.success?
+    FileUtils.mkdir_p(OLD_HOME)
+    # Test workers run in parallel; one installs, and the others wait.
+    File.open(File.join(OLD_HOME, "lock"), File::RDWR | File::CREAT) do |lock|
+      lock.flock(File::LOCK_EX)
+      unless File.exist?(File.join(OLD_HOME, "specifications", "json-#{OLD}.gemspec"))
+        _, status = Open3.capture2e(RbConfig.ruby, "-S", "gem", "install", "json", "-v", OLD, "--install-dir", OLD_HOME, "--no-document")
+        skip "json #{OLD} could not be installed into #{OLD_HOME}" unless status.success?
+      end
     end
     OLD_HOME
   end

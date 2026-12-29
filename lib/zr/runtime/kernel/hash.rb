@@ -584,16 +584,20 @@ module Zr::Kern
   end
 
   # Makes room for one more entry. The table doubles, deleted entries are
-  # removed, and the bins are rebuilt.
-  #: (value) -> void
+  # removed, and the bins are rebuilt. False, with nothing changed, when
+  # memory has no room for the entries and at most four bins for each.
+  #: (value) -> bool
   def zr_hash_reserve(h)
     n = RHash[h].len
     if n < RHash[h].cap
-      return
+      return true
     end
     cap = RHash[h].live * 2
     if cap < 8
       cap = 8
+    end
+    if !zr_memory_p(cap * (HEntry.size + 32))
+      return false
     end
     entries = zr_xmalloc(cap * HEntry.size)
     j = 0
@@ -613,6 +617,7 @@ module Zr::Kern
     RHash[h].first = 0
     RHash[h].cap = cap
     zr_hash_rebins(h)
+    true
   end
 
   # Computes the code of each key again and rebuilds the bins, after
@@ -675,7 +680,9 @@ module Zr::Kern
     if RHash[h].live >= HASH_AR_MAX && RHash[h].live >= zr_hash_ar_bound(h)
       RBasic[h].flags = RBasic[h].flags | FL_HASH_ST
     end
-    zr_hash_reserve(h)
+    if !zr_hash_reserve(h)
+      return zr_no_memory()
+    end
     n = RHash[h].len
     e = RHash[h].entries + (n * HEntry.size)
     HEntry[e].key = key
@@ -886,7 +893,8 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_hash_keys(recv, argc, argv, cref, blk)
-    out = zr_ary_new(RHash[recv].live)
+    out = zr_ary_made(RHash[recv].live)
+    return out if out == QUNDEF
     i = 0
     while i < RHash[recv].len
       e = RHash[recv].entries + (i * HEntry.size)
@@ -900,7 +908,8 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_hash_values(recv, argc, argv, cref, blk)
-    out = zr_ary_new(RHash[recv].live)
+    out = zr_ary_made(RHash[recv].live)
+    return out if out == QUNDEF
     i = 0
     while i < RHash[recv].len
       e = RHash[recv].entries + (i * HEntry.size)
@@ -1030,13 +1039,15 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_hash_to_a(recv, argc, argv, cref, blk)
-    out = zr_ary_new(RHash[recv].live)
+    out = zr_ary_made(RHash[recv].live)
+    return out if out == QUNDEF
     i = 0
     while i < RHash[recv].len
       e = RHash[recv].entries + (i * HEntry.size)
       if HEntry[e].live != 0
         zr_ary_push(out, zr_hash_assoc(e))
       end
+      return Machine.value(QUNDEF) if zr_memory_due() == QUNDEF
       i += 1
     end
     out
@@ -1121,8 +1132,9 @@ module Zr::Kern
           end
           if zr_symbol_key_simple_p(key)
             zr_buf_sym(b, zr_sym2id(key))
-          else
-            zr_buf_str_escaped(b, zr_symbol_name_ptr(zr_sym2id(key)), zr_symbol_name_len(zr_sym2id(key)), zr_symbol_tag(zr_sym2id(key)) != 0)
+          elsif !zr_buf_str_escaped(b, zr_symbol_name_ptr(id), zr_symbol_name_len(id), zr_symbol_tag(id) != 0)
+            zr_hash_inspected(recv)
+            return zr_no_memory()
           end
           zr_buf_push(b, Machine.bytes(": "), 2)
         else
@@ -1914,8 +1926,8 @@ module Zr::Kern
     if e != 0
       return Machine.value(QFALSE)
     end
-    zr_hash_append(h, key, code, value)
-    Machine.value(QTRUE)
+    r = zr_hash_append(h, key, code, value)
+    r == QUNDEF ? r : Machine.value(QTRUE)
   end
 
   # set_lookup and set_delete of that Set: unlike a Hash's lookup, they

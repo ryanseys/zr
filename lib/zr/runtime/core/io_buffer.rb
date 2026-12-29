@@ -1134,6 +1134,7 @@ class IO
           if size < self.size
             fields.memory.replace(fields.memory.byteslice(0, size))
           else
+            room!(size, +"rb_io_buffer_resize:realloc")
             fields.memory << ("\0".b * (size - self.size))
           end
           fields.size = size
@@ -1142,6 +1143,7 @@ class IO
         kept = fields.memory.byteslice(fields.offset, [size, self.size].min)
         # mremap (Linux) keeps what the memory is, except a file's.
         remaps = RUBY_PLATFORM.include?("linux") && mapped? && flags & FILE == 0
+        room!(size, +"rb_io_buffer_resize:mremap") if remaps
         allocated(size, remaps ? flags : Buffer.send(:flags_for, size) | (flags & READONLY))
         store(base(0), 0, kept)
         self
@@ -1250,8 +1252,17 @@ class IO
         Primitive.attr! :hidden
         return released if size.zero?
 
+        room!(size, +"io_buffer_map_memory:mmap") if flags & MAPPED != 0
+        raise AllocationError, +"Could not allocate buffer!" unless Primitive.zr_memory_for_p(size)
+
         shared = (flags & (MAPPED | SHARED)) == (MAPPED | SHARED)
         adopted((RawMemory.map(size) if shared) || ("\0".b * size), 0, size, flags, nil, nil)
+      end
+
+      # The system's error where the C function `call` gets no memory.
+      def room!(size, call)
+        Primitive.attr! :hidden
+        raise Errno::ENOMEM, call unless Primitive.zr_memory_for_p(size)
       end
 
       # io_buffer_for_make_instance: the whole of a String, whose bytes

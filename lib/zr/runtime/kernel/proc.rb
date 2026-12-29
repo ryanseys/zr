@@ -796,6 +796,7 @@ module Zr::Kern
       x = Machine.value(Machine.load64(argv, 0))
     elsif argc > 1
       x = zr_ary_of(argc, argv)
+      return x if x == QUNDEF
     end
     zr_yield2(RProc[p].self, x, r)
   end
@@ -812,7 +813,9 @@ module Zr::Kern
     if argc == 0
       return zr_yield2(RProc[p].self, Machine.value(QNIL), Machine.value(QNIL))
     end
-    zr_yield2(RProc[p].self, zr_ary_of(argc, argv), Machine.value(QTRUE))
+    x = zr_ary_of(argc, argv)
+    return x if x == QUNDEF
+    zr_yield2(RProc[p].self, x, Machine.value(QTRUE))
   end
 
   # enum_yield: values that `each` yielded several at a time go to a
@@ -906,6 +909,7 @@ module Zr::Kern
       r = zr_yield1(user, x)
     else
       x = zr_ary_of(argc, argv)
+      return x if x == QUNDEF
       # rb_yield_force_blockarg spreads the values into a lambda of more
       # than one positional parameter, an optional one included.
       if RProc[user].lambda != 0 && zr_block_positional(user) > 1
@@ -1306,12 +1310,14 @@ module Zr::Kern
   end
 
   # Returns the Array `a` as the arguments of a block: rooted at `keep`,
-  # and copied first when the defaults of the block could change it.
+  # and copied first when the defaults of the block could change it. undef
+  # when memory has no room for the copy.
   #: (value, word, ptr, ptr) -> value
   def zr_block_spread(a, spread, argv_out, keep)
     Machine.store64(keep, 0, Machine.word(a))
     if spread == 2
-      a = zr_ary_of(RArray[a].len, RArray[a].ptr)
+      a = zr_ary_copy(a)
+      return a if a == QUNDEF
       Machine.store64(keep, 0, Machine.word(a))
     end
     Machine.store64(argv_out, 0, RArray[a].ptr)
@@ -1760,7 +1766,8 @@ module Zr::Kern
     counted = zr_integer_p(stop) || (zr_float_p(stop) && !zr_nan_p(zr_float_value(stop)))
     if blk == QNIL
       if counted
-        return zr_enum_for(recv, mid, 1, argv, zr_int_walk_size(recv, stop, dir))
+        size = zr_int_walk_size(recv, stop, dir)
+        return size == QUNDEF ? size : zr_enum_for(recv, mid, 1, argv, size)
       end
       # The size compares the two ends when the program asks for it, as
       # ruby_num_interval_step_size does, and most such stops refuse.
@@ -1825,6 +1832,7 @@ module Zr::Kern
       return n < 0 ? zr_fix(0) : zr_big_add(zr_int_from_word(n), zr_fix(1))
     end
     span = dir > 0 ? zr_big_sub(stop, recv) : zr_big_sub(recv, stop)
+    return span if span == QUNDEF
     zr_int_neg_p(span) ? zr_fix(0) : zr_big_add(span, zr_fix(1))
   end
 
@@ -2031,12 +2039,14 @@ module Zr::Kern
     if blk == QNIL
       return zr_enum_for(recv, Machine.id(:map), argc, argv, zr_sym(Machine.id(:__length__)))
     end
-    out = zr_ary_new(RArray[recv].len)
+    out = zr_ary_made(RArray[recv].len)
+    return out if out == QUNDEF
     i = 0
     while i < RArray[recv].len
       r = zr_yield1(blk, zr_ary_at(recv, i))
       return r if r == QUNDEF
-      zr_ary_push(out, r)
+      r = zr_ary_pushed(out, r)
+      return r if r == QUNDEF
       i += 1
     end
     out
@@ -2064,7 +2074,8 @@ module Zr::Kern
       r = zr_yield1(blk, v)
       return r if r == QUNDEF
       if (r != QNIL && r != QFALSE) == keep
-        zr_ary_push(out, keep ? zr_ary_at(recv, i) : v)
+        r = zr_ary_pushed(out, keep ? zr_ary_at(recv, i) : v)
+        return r if r == QUNDEF
       end
       i += 1
     end

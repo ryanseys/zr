@@ -146,6 +146,10 @@ module Zr::Kern
     attr_accessor :freed_pages #: word
     attr_accessor :by_address #: ptr
     attr_accessor :collecting #: word
+    # The memory kept back (zr_memory_keep), and whether an allocation took
+    # it since the last safe point.
+    attr_accessor :kept #: ptr
+    attr_accessor :short #: word
   end
 
   # The bits of Heap#last_info, which GC.latest_gc_info reads: GC.start
@@ -929,18 +933,93 @@ module Zr::Kern
     bytes
   end
 
+  # The bytes that the heap keeps back from the program: some arenas of
+  # the largest cells, or a few buffers that nothing asks for first
+  # (MEMORY_ASKED).
+  MEMORY_KEPT = 1 << 24
+
+  # Keeps back memory that no code uses, if the allocator has it. The
+  # kernel cannot unwind from inside an allocation. So when the allocator
+  # has no more memory, the running code gets this up to its next safe
+  # point, which raises NoMemoryError (zr_memory_due). Each collection
+  # keeps it, so a program that never collects has none.
+  #: () -> void
+  def zr_memory_keep
+    h = zr_heap()
+    if Heap[h].kept == 0
+      Heap[h].kept = Libc.malloc(MEMORY_KEPT)
+    end
+  end
+
+  # Gives the allocator the memory that was kept back. False if there is
+  # none.
+  #: () -> bool
+  def zr_memory_give
+    h = zr_heap()
+    kept = Heap[h].kept
+    if kept == 0
+      return false
+    end
+    Heap[h].kept = Machine.ptr(0)
+    Heap[h].short = 1
+    Libc.free(kept)
+    zr_poll_set()
+    true
+  end
+  slow :zr_memory_give
+
+  # A safe point's question after an allocation had to use the memory kept
+  # back: undef with a NoMemoryError when garbage cannot replace it. A
+  # kernel loop that makes an object for each element of the program's data
+  # asks it too.
+  #: () -> value
+  def zr_memory_due
+    if Heap[zr_heap()].short == 0
+      return Machine.value(QNIL)
+    end
+    zr_memory_settle()
+  end
+  inline :zr_memory_due
+
+  #: () -> value
+  def zr_memory_settle
+    h = zr_heap()
+    Heap[h].short = 0
+    if Heap[h].kept == 0 && Heap[h].disabled == 0
+      zr_gc_for_memory()
+    end
+    zr_memory_keep()
+    if Heap[h].kept != 0
+      return Machine.value(QNIL)
+    end
+    # What the unwinding drops is garbage soon, and the next collection
+    # keeps memory back again.
+    Heap[h].malloc_limit = Heap[h].malloced + (MEMORY_KEPT >> 2)
+    zr_no_memory()
+  end
+  slow :zr_memory_settle
+
+  # Makes an arena that the running code needs now.
+  #: (word) -> void
+  def zr_arena_add(c)
+    if !zr_arena_made_p(c) && !(zr_memory_give() && zr_arena_made_p(c))
+      zr_memory_exhausted()
+    end
+  end
+
   # Makes a new reserved arena of size class `c`: its head written and its
   # bitmaps clear. It does not touch the cells: no cell is read before
   # an allocation gives it out and writes its header. It has no exivar
-  # slots; the first generic ivar in it makes them.
-  #: (word) -> void
-  def zr_arena_add(c)
+  # slots; the first generic ivar in it makes them. False if the allocator
+  # has no memory for it.
+  #: (word) -> bool
+  def zr_arena_made_p(c)
     h = zr_heap()
     zr_arena_table_grow()
     n = Heap[h].arenas
     slot = Machine.slot(8)
     if Libc.posix_memalign(slot, ARENA_BYTES, zr_arena_bytes(c)) != Machine.i32(0)
-      zr_memory_exhausted()
+      return false
     end
     a = Machine.ptr(Machine.load64(slot, 0))
     ArenaHead[a].cell = CELL_MIN << c
@@ -959,6 +1038,7 @@ module Zr::Kern
     ArenaHead[a].gone_high = 0
     Libc.memset(zr_arena_marks(a), Machine.i32(0), MARK_BYTES * ARENA_MAPS)
     zr_arena_reserve(a)
+    true
   end
 
   # ArenaHead#reserved of a reserved arena whose cells' pages went back to
@@ -2459,6 +2539,7 @@ module Zr::Kern
     if GcProfile[zr_gc_profile()].on != 0
       zr_gc_profile_push(started, swept - started, (major ? 1 : 0) | ((why & 16) != 0 ? 2 : 0), marked - started, swept - marked)
     end
+    zr_memory_keep()
   end
 
   #: () -> ptr
@@ -2881,7 +2962,8 @@ module Zr::Kern
       end
       cells = want < most ? want : most
       while SizeClass[sc].arenas * ARENA_CELLS < cells
-        zr_arena_add(c)
+        # Room for later is no reason to use the last memory.
+        return if !zr_arena_made_p(c)
       end
       c += 1
     end
@@ -2964,6 +3046,16 @@ module Zr::Kern
     zr_heap_slow_update()
     zr_data_frees_run()
     zr_finalizers_run()
+  end
+
+  # A major collection for a buffer that the allocator had no memory for.
+  # It runs no finalizer: the caller is inside a method of the core.
+  #: () -> void
+  def zr_gc_for_memory
+    zr_collect_kind(SIZE_CLASSES, true)
+    zr_arenas_release(true)
+    zr_malloc_limit_set()
+    zr_heap_slow_update()
   end
 
   # GC.measure_total_time=: while it is off, collections add nothing to

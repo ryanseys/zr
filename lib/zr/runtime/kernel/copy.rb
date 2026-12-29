@@ -191,8 +191,18 @@ module Zr::Kern
   # Puts the tables, default, default proc and compare_by_identity of
   # `other` in place of the receiver's, and calls no method on either.
   # This is what rb_hash_replace and hash_copy do after their checks.
+  # It gives undef, and changes nothing, when memory has no room for the
+  # tables.
   #: (value, value) -> value
   def zr_hash_copy_from(recv, other)
+    if !zr_memory_made_p((RHash[other].cap * HEntry.size) + (RHash[other].nbins * 8))
+      return zr_no_memory()
+    end
+    zr_hash_tables_copy(recv, other)
+  end
+
+  #: (value, value) -> value
+  def zr_hash_tables_copy(recv, other)
     zr_sized_xfree(RHash[recv].entries, RHash[recv].cap * HEntry.size)
     zr_sized_xfree(RHash[recv].bins, RHash[recv].nbins * 8)
     RHash[recv].entries = 0

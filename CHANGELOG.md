@@ -357,6 +357,14 @@ can change the command line or the environment variables.
   runs `initialize`, and not a `new` that the class defines.
 - A core method that calls itself until the stack is full raises its
   SystemStackError in 0.1 s. An exception whose message is itself took 35 s.
+- A method that needs more memory than there is raises NoMemoryError, which
+  the program can rescue: `[1] * n`, `fill`, `first(n)`, `+`, `map`, `sort`,
+  `join`, `pack`, `unpack`, `format`, `gsub`, `inspect`, `Random.bytes`,
+  arithmetic on large Integers, StringIO, zlib, and the C API's
+  `rb_ary_new_capa`, `ruby_xmalloc` and `rb_str_new`. zr ended the program
+  for most of them. When many small objects fill the memory, the program
+  gets the error too, where ruby ends with "[FATAL] failed to allocate
+  memory".
 
 ## [0.1.0] - 2026-10-20
 

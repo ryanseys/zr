@@ -9,7 +9,7 @@ module Zr
       # Every program enters these, in this order.
       START = %w[
           main zr_os_main zr_main_on_own_stack zr_vm_stack_size zr_os_stack_map zr_switch zr_own_stack_start zr_main zr_boot zr_heap_init
-          zr_arena_add zr_arena_table_grow zr_xmalloc zr_arena_index_add zr_heap_env zr_heap_slow_update zr_fiber_pool_init
+          zr_arena_add zr_arena_made_p zr_arena_table_grow zr_xmalloc zr_arena_index_add zr_heap_env zr_heap_slow_update zr_fiber_pool_init
           zr_fiber_pool_count zr_crash_init zr_os_altstack zr_os_fatal_action zr_mcache_init zr_gvl_debug_init zr_task_init zr_boot_class
           zr_class_boot zr_class_alloc zr_alloc_slow zr_cursor_advance zr_cursor_set zr_arena_pages_taken zr_trace_internal zr_class_rank
           zr_class_ranked zr_module_new zr_boot_name zr_usascii_str_new zr_str_new zr_str_buf_new zr_const_set zr_const_write zr_type

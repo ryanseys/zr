@@ -74,6 +74,11 @@ module Zr::Kern
     end
     # The odd part of `x`, in `m` words.
     m = (bits + 63) >> 6
+    up = zeros * e
+    # Each of the two numbers has room for the power, and for the zero words
+    # on top of a product.
+    room = ((bits * e) >> 6) + 3
+    return zr_no_memory() unless zr_memory_made_p(((5 * room) + (up >> 6)) * 8)
     block = Machine.slot(BIG_ROOM * 8)
     base = zr_big_block(block, m)
     i = 0
@@ -81,10 +86,6 @@ module Zr::Kern
       zr_big_word_set(base + (i * 8), zr_big_bits_at(p, n, zeros + (i * 64)))
       i += 1
     end
-    up = zeros * e
-    # Each of the two numbers has room for the power, and for the zero words
-    # on top of a product.
-    room = ((bits * e) >> 6) + 3
     work = zr_xmalloc(2 * room * 8)
     r = work
     other = work + (room * 8)
@@ -134,10 +135,12 @@ module Zr::Kern
     n = zr_int_size(m)
     d = zr_int_words(m, Machine.slot(8))
     b = zr_big_divide(x, m, BIG_MODULO)
+    return b if b == QUNDEF
     # The rest has the sign of `m`. The one modulo the magnitude of `m` is
     # not below zero.
     if zr_int_neg_p(b)
       b = zr_big_sub(b, m)
+      return b if b == QUNDEF
     end
     p = zr_int_words(e, Machine.slot(8))
     k = zr_int_size(e)
@@ -146,6 +149,7 @@ module Zr::Kern
       r = zr_int_of_word(zr_word_powmod(zr_big_word(zr_int_words(b, Machine.slot(8))), p, k, zr_big_word(d)), false)
     else
       r = zr_big_powmod(b, p, k, d, n)
+      return r if r == QUNDEF
     end
     zr_int_neg_p(m) && r != zr_fix(0) ? zr_big_add(r, m) : r
   end
@@ -207,6 +211,7 @@ module Zr::Kern
     # The block has the table, the shifted divisor, two products, a quotient
     # and the work of a division.
     room = (odd * n) + n + (4 * n) + n + 1 + zr_big_words_divide_room(n)
+    return zr_no_memory() unless zr_memory_made_p(room * 8)
     table = zr_xmalloc(room * 8)
     m = table + (odd * n * 8)
     r = m + (n * 8)
@@ -297,6 +302,7 @@ module Zr::Kern
     # Three numbers, which change places, a quotient, and the work of a
     # division.
     room = (3 * n) + (n + 1) + (n + 1 + n) + zr_big_words_divide_room(m)
+    return zr_no_memory() unless zr_memory_made_p(room * 8)
     a = zr_xmalloc(room * 8)
     size = zr_big_gcd(a, a + (n * 8), a + (2 * n * 8), a + (3 * n * 8), a + (((4 * n) + 1) * 8), x, y)
     # The common divisor is where the count says: its block is the first, the
@@ -446,7 +452,10 @@ module Zr::Kern
     n = zr_big_size(v)
     if n >= BIG_DIGITS_SPLIT && base <= 36
       text = zr_big_to_s(v, base)
+      return text if text == QUNDEF
       i = RString[text].len
+      out = zr_ary_made(i)
+      return out if out == QUNDEF
       while i > 0
         i -= 1
         zr_ary_push(out, zr_fix(zr_digit_value(Machine.u8(Machine.load8(RString[text].ptr + i, 0)))))
@@ -455,6 +464,7 @@ module Zr::Kern
     end
     b = Machine.slot(BigBase.size)
     zr_big_base(b, base)
+    return zr_no_memory() unless zr_memory_made_p(n * 8)
     u = zr_xmalloc(n * 8)
     zr_big_words_copy(u, zr_big_words(v), n)
     s = BigBase[b].shift
@@ -467,7 +477,10 @@ module Zr::Kern
       k = BigBase[b].per
       while size > 0 ? k > 0 : chunk != 0
         q = chunk / base
-        zr_ary_push(out, zr_fix(Machine.word(chunk - (q * base))))
+        if zr_ary_pushed(out, zr_fix(Machine.word(chunk - (q * base)))) == QUNDEF
+          zr_sized_xfree(u, n * 8)
+          return Machine.value(QUNDEF)
+        end
         chunk = q
         k -= 1
       end

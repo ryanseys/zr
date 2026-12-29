@@ -32,6 +32,7 @@ module Zr::Kern
           return text if text == QUNDEF
           if texts == ary
             texts = zr_ary_subseq(ary, 0, n)
+            return texts if texts == QUNDEF
           end
           zr_ary_store(texts, i, text)
         end
@@ -70,7 +71,8 @@ module Zr::Kern
       len += RString[v].len
       i += 1
     end
-    s = zr_str_room(len)
+    s = zr_str_made(len)
+    return s if s == QUNDEF
     zr_str_set_index(s, index)
     zr_str_set_coderange(s, cr)
     to = RString[s].ptr
@@ -142,7 +144,8 @@ module Zr::Kern
       Piece[piece].size = Piece[piece].size + Piece[piece].len
       i += 1
     end
-    s = zr_str_room(Piece[piece].size)
+    s = zr_str_made(Piece[piece].size)
+    return s if s == QUNDEF
     zr_str_set_index(s, Piece[piece].encoding)
     zr_str_set_coderange(s, Piece[piece].known)
     to = RString[s].ptr

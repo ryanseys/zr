@@ -349,9 +349,10 @@ module Zr
       # collector makes such calls for each reference it reads.
       #
       # Only a small body that cannot run the collector, and that has no
-      # `while` or `break`, is inlined. The def also lowers as a function,
-      # so its symbol is available to callers that the kernel does not
-      # see: eval support and `Machine.addr`.
+      # `while` or `break`, is inlined. A slow def is not: a call takes
+      # the least from the code around it. The def also lowers as a
+      # function, so its symbol is available to callers that the kernel
+      # does not see: eval support and `Machine.addr`.
       #: (Def | Import | Raw callee) -> bool?
       def inline?(callee)
         return false unless callee.is_a?(Def)
@@ -362,7 +363,7 @@ module Zr
               tail_collecting?(callee.node.body) or
                 refuse(callee.node, "#{callee.name} is `Machine.inline`, so it may run the collector only in the call that ends an arm")
             else
-              !collects?(callee.name) && (body = callee.node.body) && small?(body, [INLINE_NODES])
+              !collects?(callee.name) && !@slow_paths.slow?(callee.name) && (body = callee.node.body) && small?(body, [INLINE_NODES])
             end
         end
       end

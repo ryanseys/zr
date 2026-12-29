@@ -498,6 +498,43 @@ module Zr::Kern
     zr_fix(((high << 30) | (low >> 2)) & 4611686018427387903)
   end
 
+  # A binary String of `n` random bytes from the system (random_raw_seed).
+  #: (value) -> value
+  def zr_random_str(n)
+    len = zr_fix2long(n)
+    s = zr_str_set_index(zr_str_new(Machine.bytes(""), 0), ENC_BINARY)
+    r = zr_str_reserve_m(s, n)
+    return r if r == QUNDEF
+    if !zr_os_random_fill(RString[s].ptr, len)
+      return zr_raise_msg(zr_core_class(Machine.id(:RuntimeError)), Machine.bytes("failed to get urandom"), 21)
+    end
+    RString[s].len = len
+    Machine.store8(RString[s].ptr + len, 0, Machine.i8(0))
+    zr_str_modified(s)
+    s
+  end
+
+  # Appends the low `n` bytes of the 32 bits of `x` to the String `s`,
+  # least significant first.
+  #: (value, value, value) -> value
+  def zr_str_push_bits(s, x, n)
+    bits = zr_fix2long(x)
+    count = zr_fix2long(n)
+    len = RString[s].len
+    if !zr_str_room_p(s, len + count)
+      return zr_no_memory()
+    end
+    i = 0
+    while i < count
+      Machine.store8(RString[s].ptr + len + i, 0, Machine.i8((bits >> (i * 8)) & 255))
+      i += 1
+    end
+    RString[s].len = len + count
+    Machine.store8(RString[s].ptr + len + count, 0, Machine.i8(0))
+    zr_str_modified(s)
+    s
+  end
+
   module Top
     #: (ptr) -> value
     def self.call(fn) = Machine.indirect

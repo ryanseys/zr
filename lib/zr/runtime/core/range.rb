@@ -34,7 +34,7 @@ class Range
     raise ArgumentError, +"negative array size (or size too big)" if n < 0
     raise ArgumentError, +"array size too big" if n > Primitive.zr_ary_max_size
 
-    out = []
+    out = Primitive.zr_ary_new_m(n)
     each do |v|
       break if out.size >= n
 
@@ -111,7 +111,7 @@ class Range
 
       # The first n of reverse_each, as range_max takes them: a count of
       # zero still starts the walk.
-      top = []
+      top = Primitive.zr_ary_new_m(n)
       send(:reverse_each) do |v|
         break if top.size >= n
 

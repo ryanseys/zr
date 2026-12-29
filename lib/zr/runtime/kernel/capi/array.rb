@@ -113,6 +113,7 @@ module Zr::Kern
     if n > ARY_MAX_SIZE
       zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("array size too big"), 18)
     end
+    zr_capi_memory(n * 8)
   end
 
   # rb_ary_unshift: puts `v` first, and returns the Array.
@@ -295,6 +296,7 @@ module Zr::Kern
 
   #: (word) -> value
   def zr_capi_ary_hidden(capa)
+    zr_capi_ary_check_capa(capa)
     ary = zr_ary_new(capa)
     RBasic[ary].flags = RBasic[ary].flags | FL_CONCEALED
     ary
