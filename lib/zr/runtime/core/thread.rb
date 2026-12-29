@@ -344,6 +344,7 @@ class Thread
       # rb_thread_atfork: the scheduler no longer runs, and is cleared with
       # no close; rb_fiber_atfork: the current fiber, now the root, blocks.
       @current.send(:scheduler=, nil)
+      Primitive.zr_hidden_set(@current, :root, Fiber.current)
       Primitive.zr_hidden_set(Fiber.current, :__blocking__, true)
       Primitive.zr_fiber_after_fork
       Primitive.zr_gvl_after_fork

@@ -367,9 +367,11 @@ module Zr::Kern
     if !zr_threads_native()
       return Machine.value(QNIL)
     end
-    ts = zr_thread_state(RFiber[zr_fiber_current()].home, true)
+    root = zr_fiber_root()
+    ts = zr_thread_state(root, true)
     ThreadState[ts].pthread = Machine.word(Libc.pthread_self())
     ThreadState[ts].tid = zr_os_thread_id()
+    ThreadState[ts].fiber = Machine.word(root)
     zr_thread_states_forked(ts)
     g = Machine.static(:gvl, Gvl.size)
     # The parent's timer thread can have held the mutex.

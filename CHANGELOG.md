@@ -274,6 +274,9 @@ can change the command line or the environment variables.
 - `rb_nogvl` follows its flags `RB_NOGVL_INTR_FAIL` and
   `RB_NOGVL_PENDING_INTR_FAIL`, and `rb_thread_call_without_gvl2` does not
   run its function while an interrupt waits.
+- In the child of a `fork` inside a fiber, the other fibers of the thread
+  can go on, and a thread can run C without the GVL. These raised "fiber
+  called across threads" and a NoMethodError.
 - A program whose main thread sleeps while its other threads wait for work
   runs on until a signal ends the `sleep`, as in ruby. zr ended it with
   "No live threads left. Deadlock?". A deadlock is now only what ruby calls

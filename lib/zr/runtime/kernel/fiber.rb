@@ -520,13 +520,27 @@ module Zr::Kern
     f
   end
 
-  # In a forked child, the fiber that forked is the root fiber, as
-  # rb_fiber_atfork makes it: a transferred fiber that ends, there or in a
-  # fiber it makes, comes back to it, and it has no resumer of its own.
+  # In a forked child, the fiber that forked is the root fiber of its
+  # thread, as rb_fiber_atfork makes it: a transferred fiber of the thread
+  # that ends comes back to it, and it has no resumer of its own. It takes
+  # over the thread's OS thread.
   #: () -> value
   def zr_fiber_after_fork
     f = zr_fiber_current()
-    RFiber[f].home = f
+    old = RFiber[f].home
+    if old != f
+      RFiber[f].native = RFiber[old].native
+      RFiber[old].native = Machine.ptr(0)
+    end
+    l = zr_fiber_list()
+    i = 0
+    while i < FiberList[l].len
+      other = Machine.value(Machine.load64(FiberList[l].ptr + (i * 8), 0) & (0 - 2))
+      if RFiber[other].home == old
+        RFiber[other].home = f
+      end
+      i += 1
+    end
     RFiber[f].prev = Machine.value(QNIL)
     RFiber[f].transferred = 0
     Machine.store64(Machine.static(:root_fiber, 8), 0, Machine.word(f))
