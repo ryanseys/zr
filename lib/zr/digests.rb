@@ -102,6 +102,9 @@ end
     # keeps its line numbers: a comment leaves only its line breaks.
     #: (String bytes, ?lines: bool) -> String
     def code(bytes, lines: false)
+      # In a C locale, a source that File.read gave is US-ASCII, and a
+      # comment with a letter such as é is then not valid text.
+      bytes = bytes.b
       out = String.new(capacity: bytes.bytesize, encoding: Encoding::BINARY)
       kept = 0
       Prism.parse_comments(bytes).each do |comment|
