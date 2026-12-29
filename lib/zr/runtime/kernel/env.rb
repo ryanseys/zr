@@ -743,14 +743,68 @@ module Zr::Kern
   #: () -> ptr
   def zr_asking_frame
     rec = Task[zr_task()].top
-    while rec != 0
-      meta = Frame[rec].meta
-      if FrameMeta[meta].hidden != 0 || (FrameMeta[meta].kind != KIND_BUILTIN && FrameMeta[meta].kind != KIND_HIDDEN)
-        return rec
+    steps = 0
+    while rec != 0 && zr_frame_of_core_p(rec)
+      if steps == ASKING_STEPS
+        return zr_asking_far(rec)
+      end
+      rec = Frame[rec].prev
+      steps += 1
+    end
+    rec
+  end
+
+  # Whether `rec` is a frame of the core library, which works for the code
+  # that called it.
+  #: (ptr) -> bool
+  def zr_frame_of_core_p(rec)
+    meta = Frame[rec].meta
+    FrameMeta[meta].hidden == 0 && (FrameMeta[meta].kind == KIND_BUILTIN || FrameMeta[meta].kind == KIND_HIDDEN)
+  end
+
+  # The core methods that walk deep data call themselves (`inspect`,
+  # `Marshal.dump`), so there can be a hundred thousand of their frames
+  # above the one that asks. A search for it that takes longer than this
+  # many steps leaves what it found for the next ones.
+  ASKING_STEPS = 64
+
+  # The rest of the search, from the core frame `rec`. The task keeps, for
+  # one frame in ASKING_STEPS on the way, the serial of that frame and the
+  # end of the search. A frame has the same end as long as it lives.
+  #: (ptr) -> ptr
+  def zr_asking_far(rec)
+    known = Task[zr_task()].askers
+    from = rec
+    found = Machine.value(QUNDEF)
+    while found == QUNDEF && rec != 0 && zr_frame_of_core_p(rec)
+      if known != QNIL && Frame[rec].serial != 0
+        found = zr_hash_lookup(known, zr_fix(Frame[rec].serial))
       end
       rec = Frame[rec].prev
     end
-    0
+    if found == QUNDEF
+      found = zr_fix(Machine.word(rec))
+    end
+    zr_asking_keep(from, rec, found)
+    Machine.ptr(zr_fix2long(found))
+  end
+
+  #: (ptr, ptr, value) -> void
+  def zr_asking_keep(from, to, found)
+    t = zr_task()
+    steps = 1
+    while from != to
+      if steps == ASKING_STEPS
+        if Task[t].askers == QNIL
+          Task[t].askers = zr_hash_new()
+          RBasic[Task[t].askers].flags = RBasic[Task[t].askers].flags | FL_CONCEALED
+        end
+        zr_hash_store(Task[t].askers, zr_fix(zr_frame_serial(from)), found)
+        steps = 0
+      end
+      from = Frame[from].prev
+      steps += 1
+    end
   end
 
   # Whether the file that is loading now is the Ruby part of a native

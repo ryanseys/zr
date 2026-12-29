@@ -296,9 +296,9 @@ can change the command line or the environment variables.
 - `alias $stdout $log` gives the name to the program's variable for the
   program's code alone, and so for the other variables of ruby. The core
   library read the program's variable too, and `puts` never returned.
-- `Marshal.dump` and `Struct#inspect` of data that is nested thousands of
-  levels deep take a few milliseconds. The time grew with the square of the
-  depth.
+- `inspect`, `==`, `hash` and `Marshal.dump` of data that is nested very
+  deep end soon: with 20,000 levels in 0.1 s, where the time grew with the
+  square of the depth.
 - `$~` and `$_` belong to one call of a method. In a method that calls
   itself, a match in a block of the outer call set the `$~` of the inner
   one. A Binding shows the `$~` of its own call too, also after that

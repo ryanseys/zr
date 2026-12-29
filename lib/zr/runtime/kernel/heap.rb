@@ -1339,6 +1339,9 @@ module Zr::Kern
     # time when the recursion takes too much memory (zr_stack_bound).
     attr_accessor :stack_low #: ptr
     attr_accessor :guards #: value
+    # The number of guards on each object when there are many, or nil
+    # (GUARDS_COUNTED).
+    attr_accessor :guard_counts #: value
     # `Thread.current[:__recursive_key__]` of the fiber (CRuby's
     # local_storage_recursive_hash): nil, or what the program set there,
     # which the guards read too.
@@ -1347,6 +1350,9 @@ module Zr::Kern
     attr_accessor :throw_tag #: value
     attr_accessor :missing #: word
     attr_accessor :found #: value
+    # What long searches for the frame that asks found (zr_asking_far), or
+    # nil. Each collection drops it.
+    attr_accessor :askers #: value
     attr_accessor :refine #: value
     attr_accessor :ractor #: word
     attr_accessor :eval_using #: word
@@ -1985,6 +1991,7 @@ module Zr::Kern
     zr_mark(Task[t].pending)
     zr_mark(Task[t].errinfo)
     zr_mark(Task[t].guards)
+    zr_mark(Task[t].guard_counts)
     zr_mark(Task[t].recursive)
     zr_mark(Task[t].catches)
     zr_mark(Task[t].throw_tag)
@@ -1997,6 +2004,7 @@ module Zr::Kern
     zr_mark(Task[t].parked)
     zr_mark(Task[t].c_unwind)
     zr_mark(Task[t].spread)
+    Task[t].askers = Machine.value(QNIL)
     # C's frames hold Values that no record lists: each C call's range of
     # the stack is read word by word.
     c = Task[t].cframe

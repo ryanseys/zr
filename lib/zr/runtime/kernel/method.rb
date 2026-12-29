@@ -276,6 +276,18 @@ module Zr::Kern
   # called the core method.
   #: (value, word, word, ptr, value) -> value
   def zr_send_for_caller(recv, mid, argc, argv, blk)
+    if zr_trace_sends_p() && zr_called_by_program_p()
+      e = zr_find_method(zr_box_view(zr_class_of(recv)), mid)
+      if e != 0 && zr_trace_c_entry_p(e)
+        return zr_trace_send_invoke(e, recv, mid, argc, argv, blk, zr_kw_take(), TRACE_C_CALL)
+      end
+    end
+    zr_send_blk(recv, mid, argc, argv, blk)
+  end
+
+  # Whether a core method runs that the program called.
+  #: () -> bool
+  def zr_called_by_program_p
     top = Task[zr_task()].top
     rec = top
     # The core's frames have no file. Eval support's own code (the
@@ -283,14 +295,8 @@ module Zr::Kern
     while rec != 0 && (Frame[rec].meta == 0 || FrameMeta[Frame[rec].meta].file_len == 0)
       rec = Frame[rec].prev
     end
-    # With the program's frame on top, the send fires the events itself.
-    if zr_trace_sends_p() && rec != top && rec != 0 && zr_trace_program_frame_p(rec)
-      e = zr_find_method(zr_box_view(zr_class_of(recv)), mid)
-      if e != 0 && zr_trace_c_entry_p(e)
-        return zr_trace_send_invoke(e, recv, mid, argc, argv, blk, zr_kw_take(), TRACE_C_CALL)
-      end
-    end
-    zr_send_blk(recv, mid, argc, argv, blk)
+    # With the program's frame on top, a send fires the events itself.
+    rec != top && rec != 0 && zr_trace_program_frame_p(rec)
   end
 
   # `Primitive.zr_funcall_m(recv, name, arg)`: the core's send of one

@@ -181,11 +181,13 @@ module Zr::Kern
     Task[t].backtrace = Machine.value(QNIL)
     Task[t].kw = 0
     Task[t].guards = Machine.value(QNIL)
+    Task[t].guard_counts = Machine.value(QNIL)
     Task[t].recursive = Machine.value(QNIL)
     Task[t].catches = Machine.value(QNIL)
     Task[t].throw_tag = Machine.value(QNIL)
     Task[t].missing = 0
     Task[t].found = Machine.value(QNIL)
+    Task[t].askers = Machine.value(QNIL)
     Task[t].refine = Machine.value(QNIL)
     Task[t].ractor = 0
     Task[t].eval_using = 0

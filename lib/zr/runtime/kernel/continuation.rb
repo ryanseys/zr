@@ -379,6 +379,7 @@ module Zr::Kern
     s = Machine.ptr(zr_fix2long(zr_hidden_get(cont, zr_sym(Machine.id(:__state__)))))
     ContState[s].resumed = 1
     guards = zr_cont_list(Task[ContState[s].task].guards)
+    counts = zr_guard_counts(guards)
     catches = zr_cont_list(Task[ContState[s].task].catches)
     spread = zr_cont_spread_put(ContState[s].spread)
     t = zr_task()
@@ -386,13 +387,15 @@ module Zr::Kern
     zr_grown_bufs_drop(Machine.word(Task[t].stack_low) - STACK_MARGIN, ContState[s].high)
     zr_memcpy(t, ContState[s].task, Task.size)
     Task[t].guards = guards
+    Task[t].guard_counts = counts
     Task[t].catches = catches
     Task[t].spread = spread
     # The fiber keeps this one, and not the frames.
     Task[t].recursive = recursive
     Task[t].stack_limit = Task[t].stack_low
-    # A collection since then can have freed the last backtrace of that time.
+    # A collection since then can have freed what these had at that time.
     Task[t].backtrace = Machine.value(QNIL)
+    Task[t].askers = Machine.value(QNIL)
     Machine.store64(zr_kroots(), 0, Machine.word(ContState[s].kroots))
     Machine.store64(Machine.static(:cont_op, 8), 0, Machine.word(s))
     Machine.store64(Machine.static(:cont_mode, 8), 0, CONT_RESTORE)
