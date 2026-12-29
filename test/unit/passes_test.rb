@@ -397,7 +397,7 @@ class PassesTest < Minitest::Test
       f.switch(c)
       f.ret(z)
       f.switch(d)
-      f.jump(c)
+      f.ret(f.imul(z, z))
       f.switch(q)
       f.jump(p, [f.iadd(x, x)])
       f.switch(r)
@@ -411,7 +411,7 @@ class PassesTest < Minitest::Test
     returns = f.blocks.index { |blk| blk.insts.last.op == :return }
     assert_operator adds, :<, returns, "the join's instructions stand ahead of the block that reads them"
     assert_equal was, [[1, 0, 5], [0, 1, 5]].map { |args| answer(f, args) }
-    assert_equal [11, 6], was
+    assert_equal [121, 6], was
   end
 
   # The exit of a `begin ... end while` loop: the lowering lays it out
@@ -790,6 +790,62 @@ class PassesTest < Minitest::Test
     end
     assert_equal was, answer_with([f], data, [4, 5])
     assert_equal 88, was
+  end
+
+  # The block that takes what leaves a loop passes on what the one block
+  # before it gives: the loop still names those values, so a later pass
+  # sees that they are the same.
+  def test_the_block_before_a_loop_takes_no_parameters
+    f = function("named", %w[i64 i64], "i64") do |f, n, m|
+      head, (i, acc) = f.block(%w[i64 i64])
+      body = f.label
+      done = f.label
+      f.jump(head, [n, m])
+      f.switch(head)
+      f.brif(f.icmp("sgt", i, f.iconst("i64", 0)), body, done)
+      f.switch(body)
+      f.jump(head, [f.isub(i, f.iconst("i64", 1)), f.iadd(acc, f.imul(m, m))])
+      f.switch(done)
+      f.ret(acc)
+    end
+    was = answer_with([f], [], [3, 5])
+    Zr::IR::LICM.run(f)
+    before = f.blocks.find { |b| b.insts.any? { |i| i.op == :imul } }
+
+    assert_empty before.params
+    assert_equal f.blocks[0].params.map(&:first), before.insts.last.targets[0][1]
+    assert_equal was, answer_with([f], [], [3, 5])
+  end
+
+  # The two ways through a loop have the same product. The block before the
+  # loop has one of them, for both.
+  def test_licm_moves_an_instruction_of_two_ways_once
+    f = function("ways", %w[i64 i64], "i64") do |f, n, m|
+      head, (i, acc) = f.block(%w[i64 i64])
+      body = f.label
+      odd = f.label
+      even = f.label
+      done = f.label
+      f.jump(head, [n, f.iconst("i64", 0)])
+      f.switch(head)
+      f.brif(f.icmp("sgt", i, f.iconst("i64", 0)), body, done)
+      f.switch(body)
+      left = f.isub(i, f.iconst("i64", 1))
+      f.brif(f.band(i, f.iconst("i64", 1)), odd, even)
+      [[odd, :iadd], [even, :isub]].each do |way, op|
+        f.switch(way)
+        square = f.imul(m, m)
+        f.jump(head, [left, f.public_send(op, acc, f.imul(square, m))])
+      end
+      f.switch(done)
+      f.ret(acc)
+    end
+    was = answer_with([f], [], [5, 3])
+    Zr::IR::LICM.run(f)
+
+    assert_equal([2], f.blocks.map { |b| b.insts.count { |i| i.op == :imul } }.reject(&:zero?))
+    assert_equal was, answer_with([f], [], [5, 3])
+    assert_equal 27, was
   end
 
   # Each value that leaves a loop is live through all of it, so `LICM`

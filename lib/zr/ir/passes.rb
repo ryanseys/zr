@@ -49,17 +49,20 @@ module Zr
       # `Statics` runs after `Forward`, so it does not see the slot loads, and
       # before `Chains`, so its gate test splits into the branch chain.
       # `Versions` reads whole tests, so it also comes before `Chains`, and
-      # the passes after it clean up what it leaves. `GVN` runs after these to
-      # number their new values. `LICM` runs last, so a loop has one copy of
-      # each value. `Threads` runs after `Chains`, whose
-      # split tests it can skip. `Switches` runs after both, on the tests
-      # that are left. `Records` runs when no pass changes the paths of the
-      # function any more. `Blocks` drops the blocks that these leave, and
-      # `DCE` the values that no store takes now.
+      # the passes after it clean up what it leaves. `Blocks` is the first of
+      # them: a copy often has one way in, and its parameters are then second
+      # names of values, which `GVN`, `LICM` and `Records` would take for
+      # other ones. `GVN` runs after these to number their new values. `LICM`
+      # runs last, so a loop has one copy of each value. `Threads` runs after
+      # `Chains`, whose split tests it can skip. `Switches` runs after both,
+      # on the tests that are left. `Records` runs when no pass changes the
+      # paths of the function any more. `Blocks` then drops the blocks that
+      # these leave, and `DCE` the values that no store takes now.
       #
-      # With timing on, each pass adds its seconds to its tally, the two
-      # folds to one.
-      PIPELINE = [Fold, Locals, Forward, Statics, Versions, GVN, LICM, Fold, Chains, Threads, Switches, Records, Blocks, DCE].freeze
+      # With timing on, each pass adds its seconds to its tally, the two runs
+      # of a pass to one.
+      PIPELINE = [Fold, Locals, Forward, Statics, Versions, Blocks, GVN, LICM, Fold, Chains, Threads, Switches, Records, Blocks,
+                  DCE].freeze
 
       #: (Function f) -> Function
       def run(f)
