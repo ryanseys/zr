@@ -3133,7 +3133,7 @@ class IO
     raise IOError, +"not opened for writing" unless @writable
 
     # A write takes the stream's write lock, which is a blocking point.
-    Thread.send(:blocking_point)
+    Thread.send(:blocking_point) if Primitive.zr_threaded
     unread
   end
 

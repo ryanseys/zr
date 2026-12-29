@@ -86,7 +86,7 @@ module Zr
         module Signals
           def zr_os_sigaction(signo, fn, old) = self::BOOT.sigaction(signo, fn, old)
 
-          # The preemption timer (os/<os>/stack.rb) is a Ruby thread, not a
+          # The preemption timer (os/posix/gvl.rb) is a Ruby thread, not a
           # C thread: it sets the poll word every 100 ms.
           def zr_os_poll_start = self::BOOT.poll_start
         end

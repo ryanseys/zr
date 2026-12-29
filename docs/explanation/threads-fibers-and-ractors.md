@@ -50,6 +50,20 @@ its own, and `ruby_native_thread_p` reads that mark. An FFI callback from
 a thread without the mark waits in a queue for a Ruby thread that runs
 it.
 
+### POSIX signals
+
+The main thread runs the commands of `trap`, as in ruby. The OS thread that
+holds the GVL takes the signals: its handler counts one and sets the poll
+word, and the next safe point runs the command, or wakes the main thread
+when that one sleeps.
+
+While C runs without the GVL and no thread runs Ruby, nobody holds the GVL.
+Then the timer thread takes it for a moment, every 100 ms, to take the
+signals that came. When a command waits for a main thread that runs C, the
+timer stops that C, with the function that the C gave for this or with a
+`SIGVTALRM` that ends its system call. `Thread#raise` and `Thread#kill`
+stop C the same way.
+
 ### Why a GVL
 
 CRuby also runs one thread at a time, under its GVL. A program that

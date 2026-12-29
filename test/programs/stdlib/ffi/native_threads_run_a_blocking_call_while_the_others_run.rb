@@ -1,7 +1,8 @@
 # With an OS thread for each thread (ZR_THREADS=native in the .env), a
 # blocking FFI call and a Fiddle call run without the GVL: the other
 # threads run meanwhile, a callback takes the GVL back, and a kill ends
-# the call's sleep. A call that keeps the GVL stops the others.
+# the call's sleep. A call that keeps the GVL stops the others. A signal's
+# command does not wait for the call.
 require "ffi"
 require "fiddle"
 
@@ -10,6 +11,7 @@ module C
   ffi_lib FFI::Library::LIBC
   attach_function :usleep, [:uint], :int, blocking: true
   attach_function :usleep_held, :usleep, [:uint], :int
+  attach_function :ualarm, [:uint, :uint], :uint
   callback :compare, [:pointer, :pointer], :int
   attach_function :qsort, [:pointer, :size_t, :size_t, :compare], :void, blocking: true
 end
@@ -53,3 +55,13 @@ p sleeper.status, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started < 4
 
 ticker.kill
 ticker.join
+
+trap(:ALRM) { raise "signal" }
+sleeper = Thread.new { C.usleep(5_000_000) }
+started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+begin
+  C.ualarm(50_000, 0)
+  sleeper.join
+rescue RuntimeError => e
+  p e.message, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started < 4
+end

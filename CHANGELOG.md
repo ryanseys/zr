@@ -266,6 +266,14 @@ can change the command line or the environment variables.
   `IO.select`, `accept`, `Queue#pop`) runs its trap at once, or ends the
   program. zr noticed it only when the wait ended, so now and then a
   server ignored a SIGTERM until its next client came.
+- Ctrl-C and other signals work while a program runs C without the GVL (an
+  ffi function with `blocking: true`, `rb_thread_call_without_gvl`). zr
+  noticed them only when the C returned. A signal stops the C of the main
+  thread, as in ruby, and `Thread#raise` no longer misses C that is only on
+  the way to its system call.
+- `rb_nogvl` follows its flags `RB_NOGVL_INTR_FAIL` and
+  `RB_NOGVL_PENDING_INTR_FAIL`, and `rb_thread_call_without_gvl2` does not
+  run its function while an interrupt waits.
 - A program whose main thread sleeps while its other threads wait for work
   runs on until a signal ends the `sleep`, as in ruby. zr ended it with
   "No live threads left. Deadlock?". A deadlock is now only what ruby calls

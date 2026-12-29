@@ -14,7 +14,10 @@ class CExtThreadTest < Minitest::Test
   SOURCE = <<~C
     #include <ruby.h>
     #include <ruby/thread.h>
+    #include <errno.h>
+    #include <signal.h>
     #include <stdint.h>
+    #include <time.h>
     #include <unistd.h>
 
     static void *nap(void *ms) { usleep((useconds_t)(intptr_t)ms * 1000); return (void *)42; }
@@ -58,6 +61,39 @@ class CExtThreadTest < Minitest::Test
     static VALUE asked_inside(VALUE self) { return INT2FIX((intptr_t)rb_thread_call_without_gvl(ask, NULL, RUBY_UBF_IO, NULL)); }
     static VALUE asked_outside(VALUE self) { return INT2FIX((intptr_t)ask(NULL)); }
 
+    /* C that computes for 150 ms before its system call: what stops it comes
+       too early to end that call. */
+    static void *compute_and_nap(void *arg) {
+      struct timespec from, now;
+      clock_gettime(CLOCK_MONOTONIC, &from);
+      do clock_gettime(CLOCK_MONOTONIC, &now);
+      while ((now.tv_sec - from.tv_sec) * 1000 + (now.tv_nsec - from.tv_nsec) / 1000000 < 150);
+      usleep(5000000);
+      return NULL;
+    }
+    static VALUE sleep_late(VALUE self) {
+      rb_thread_call_without_gvl(compute_and_nap, NULL, RUBY_UBF_IO, NULL);
+      return Qnil;
+    }
+    static VALUE alarm_in(VALUE self, VALUE ms) { ualarm(NUM2INT(ms) * 1000, 0); return Qnil; }
+
+    /* rb_nogvl's flags: whether the C ran, its result and errno, in $got. */
+    static void *note(void *ran) { *(int *)ran = 1; errno = 5; return (void *)3; }
+    static VALUE nogvl(VALUE self, VALUE flags, VALUE signal) {
+      int ran = 0;
+      if (RTEST(signal)) { kill(getpid(), SIGALRM); usleep(50000); }
+      errno = 9;
+      int result = (int)(intptr_t)rb_nogvl(note, &ran, NULL, NULL, NUM2INT(flags));
+      int error = errno;
+      return rb_gv_set("$got", rb_ary_new_from_args(3, INT2FIX(ran), INT2FIX(result), INT2FIX(error)));
+    }
+    static VALUE wait_and_note(VALUE self) {
+      stop_flag = 0;
+      void *r = rb_thread_call_without_gvl2(spin, NULL, unblock, NULL);
+      rb_gv_set("$got", INT2FIX((intptr_t)r));
+      return Qnil;
+    }
+
     void Init_nap(void) {
       VALUE m = rb_define_module("Nap");
       rb_define_module_function(m, "sleep", sleep_without_gvl, 1);
@@ -68,6 +104,10 @@ class CExtThreadTest < Minitest::Test
       rb_define_module_function(m, "call_back", call_back, 1);
       rb_define_module_function(m, "asked_inside", asked_inside, 0);
       rb_define_module_function(m, "asked_outside", asked_outside, 0);
+      rb_define_module_function(m, "sleep_late", sleep_late, 0);
+      rb_define_module_function(m, "alarm", alarm_in, 1);
+      rb_define_module_function(m, "nogvl", nogvl, 2);
+      rb_define_module_function(m, "wait_and_note", wait_and_note, 0);
     }
   C
 
@@ -144,6 +184,75 @@ class CExtThreadTest < Minitest::Test
       p Nap.call_back(-> { catch(:out) { Nap.call_back(-> { throw :out, 2 }) } })
       other.join
       p Nap.sleep(1)
+    RUBY
+    runs.each { |zr| assert_equal [ruby.stdout, ruby.status], [zr.stdout, zr.status], zr.stderr.to_s[0, 2000] }
+  end
+
+  # A signal stops the C of the main thread, in a program with one thread
+  # and in one with more, and it wakes the main thread while only C runs.
+  # C that is not in its system call yet when it is asked to stop stops too.
+  def test_a_signal_stops_the_c_or_wakes_the_main_thread
+    ruby, runs = Zr::Test::CExt.outputs_under(@ext, <<~RUBY, [{}, { "ZR_GC_STRESS" => "1" }, { "ZR_GVL_CHECK" => "1" }])
+      require "nap"
+      $stdout.sync = true
+      def stopped(what)
+        from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        Nap.alarm(50)
+        yield
+        p [what, :not_stopped]
+      rescue RuntimeError => e
+        p [what, e.message, Process.clock_gettime(Process::CLOCK_MONOTONIC) - from < 4]
+      ensure
+        Nap.alarm(0)
+      end
+      trap(:ALRM) { raise "signal" }
+      stopped(:alone) { Nap.wait_for_unblock }
+      stopped(:alone_late) { Nap.sleep_late }
+      stopped(:alone_noted) { Nap.wait_and_note; sleep 4 }
+      p $got
+
+      other = Thread.new { Nap.sleep_late }
+      stopped(:join) { other.join }
+      stopped(:pop) { Queue.new.pop }
+      stopped(:sleep) { sleep }
+      stopped(:unblock) { Nap.wait_for_unblock }
+      stopped(:late) { Nap.sleep_late }
+      other.kill
+      stopped(:kill) { other.join; raise "killed" }
+
+      $got = nil
+      other = Thread.new { Nap.wait_and_note; sleep 4 }
+      other.report_on_exception = false
+      sleep 0.1
+      other.raise("raised")
+      stopped(:noted) { other.join }
+      p $got
+    RUBY
+    runs.each { |zr| assert_equal [ruby.stdout, ruby.status], [zr.stdout, zr.status], zr.stderr.to_s[0, 2000] }
+  end
+
+  # rb_nogvl keeps the C's errno, and its flags keep the C from running
+  # while an interrupt waits: RB_NOGVL_INTR_FAIL (1) one that would arrive
+  # now, RB_NOGVL_PENDING_INTR_FAIL (8) also one that a mask holds back.
+  def test_the_flags_of_rb_nogvl
+    ruby, runs = Zr::Test::CExt.outputs_under(@ext, <<~RUBY, [{}, { "ZR_THREADS" => "green" }])
+      require "nap"
+      trap(:ALRM) { raise "signal" }
+      p [0, 1, 8].map { |flags| Nap.nogvl(flags, false) }
+      begin
+        Thread.handle_interrupt(RuntimeError => :never) do
+          Thread.current.raise "masked"
+          p [1, 8].map { |flags| Nap.nogvl(flags, false) }
+        end
+      rescue RuntimeError => e
+        p e.message
+      end
+      begin
+        Nap.nogvl(1, true)
+        sleep 4
+      rescue RuntimeError => e
+        p [e.message, $got]
+      end
     RUBY
     runs.each { |zr| assert_equal [ruby.stdout, ruby.status], [zr.stdout, zr.status], zr.stderr.to_s[0, 2000] }
   end

@@ -191,12 +191,12 @@ class Thread
       end
     end
 
-    # Where a call that can block starts, as blocking_region_begin: an
-    # exception that waits for a blocking call (:on_blocking) arrives.
+    # Where a call that can block starts or ends, as in rb_nogvl: a
+    # signal's command runs, and an exception that waits for a blocking
+    # call (:on_blocking) arrives.
     def blocking_point
       Primitive.attr! :hidden
-      return unless Primitive.zr_threaded
-
+      Primitive.zr_trap_check
       thread = current
       thread.send(:at_blocking) if thread.pending_interrupt?
     end
@@ -313,12 +313,20 @@ class Thread
       nil
     end
 
-    # rb_thread_interrupted: whether `thread` has an interrupt waiting:
-    # an exception that Thread#raise or #kill sent, or, for the main
-    # thread, a signal whose handler has not run.
+    # rb_thread_interrupted: whether an interrupt would arrive at the next
+    # safe point of `thread`: an exception that Thread#raise or #kill sent,
+    # or, for the main thread, a signal whose handler has not run.
     def interrupted?(thread)
       Primitive.attr! :hidden
-      thread.pending_interrupt? || (thread.equal?(@main) && Primitive.zr_trap_pending(Signal.send(:quiet_signal)))
+      thread.send(:interrupt_due?) || (thread.equal?(@main) && Primitive.zr_trap_pending(Signal.send(:quiet_signal)))
+    end
+
+    # Whether rb_nogvl's flags keep the C from running: `due`, an interrupt
+    # that would arrive at the next safe point, or `pending`, also one that
+    # a mask holds back.
+    def interrupt_waits?(due, pending)
+      Primitive.attr! :hidden
+      (due && interrupted?(@current)) || (pending && @current.pending_interrupt?)
     end
 
     # A forked child has only the thread that forked, which is its main
@@ -382,6 +390,9 @@ class Thread
       # A thread parked on a descriptor wakes when it is ready even while
       # others keep the run queue full, as ruby's timer thread checks.
       atomically { poll_waiters(0) } unless @io_waiters.empty?
+      # An interrupt that came while the thread ran C without the GVL and
+      # did not arrive there (region_leave) arrives here.
+      @current.send(:interrupted)
       return nil if @queue.empty? || !@current.send(:quantum_spent?)
 
       @queue << @current
@@ -423,10 +434,11 @@ class Thread
         unless to.equal?(from)
           handover(from, to)
           to.send(:take_over, from)
+          signal_turn?(from)
         end
-        # Handed the GVL while still asleep (region_enter): this thread
-        # waits for the others' deadlines and descriptors until its own
-        # wait ends.
+        # Handed the GVL while still asleep (region_enter, signal_turn?):
+        # this thread waits for the others' deadlines and descriptors until
+        # its own wait ends.
         break unless from.send(:sleeping?) && Primitive.zr_hidden_get(Thread, :current).equal?(from)
 
         @switching = true
@@ -453,7 +465,7 @@ class Thread
           # Threads that run C without the GVL may come back to wake this
           # one: the GVL goes free until one does.
           unless @regions.empty?
-            if Primitive.zr_gvl_release_idle(Primitive.zr_hidden_get(from, :status) == :dead)
+            if Primitive.zr_gvl_release_idle(Primitive.zr_hidden_get(from, :status) == :dead) && !signal_turn?(from)
               switched(from)
               return :returned
             end
@@ -474,6 +486,17 @@ class Thread
         nap = longer_nap(nap)
       end
       to
+    end
+
+    # Whether `from`, the main thread, has the GVL for a signal that came
+    # while it was free, and not from a switch: it is the running thread
+    # then, asleep until signal_wakes_main.
+    def signal_turn?(from)
+      Primitive.attr! :hidden
+      return false unless Primitive.zr_gvl_for_signal
+
+      Primitive.zr_hidden_set(Thread, :current, from)
+      true
     end
 
     # How long the next nap of a wait is, after one of `nap` nanoseconds.
@@ -511,10 +534,10 @@ class Thread
     # the run queue takes the GVL while this thread runs the C on its own
     # OS thread. Returns the fiber to hand it to, false when it goes free
     # (no thread to run and nothing to watch), or nil when this thread
-    # keeps it (the scheduler is busy).
+    # keeps it: it is the only one, or the scheduler is busy.
     def region_enter
       Primitive.attr! :hidden
-      return nil if @switching || @atomic
+      return nil if @threads.size == 1 || @switching || @atomic
 
       from = @current
       to = @queue.shift
@@ -537,8 +560,8 @@ class Thread
 
     # The C returned and this thread, of root fiber `root`, holds the GVL
     # again: handed back by a switch, or taken while it was free (`took`).
-    # With `check`, an interrupt that came meanwhile arrives now, as
-    # blocking_region_end lets it.
+    # A signal or an interrupt that came meanwhile arrives now with `check`,
+    # as at the end of rb_nogvl, else at the next safe point.
     def region_leave(root, took, check)
       Primitive.attr! :hidden
       thread = @regions.find { |t| Primitive.zr_hidden_get(t, :root).equal?(root) }
@@ -547,7 +570,12 @@ class Thread
         Primitive.zr_thread_event(EVENT_RESUMED, thread)
         thread.send(:take_turn)
       end
-      thread.send(:at_blocking) if check
+      if check
+        Primitive.zr_trap_check
+        thread.send(:at_blocking)
+      elsif interrupted?(thread)
+        Primitive.zr_poll_soon
+      end
       nil
     end
 
@@ -1394,11 +1422,7 @@ class Thread
     Primitive.attr! :hidden
     return unless @armed && !@relocking
 
-    # The interrupts arrive in the order they were sent: an exception
-    # sent before a kill ends the thread as that exception. One sent while
-    # the kill unwinds replaces it, as an exception raised in an ensure
-    # replaces the error that ran it.
-    if @pending && !masked?(@pending) && (!@killed || @raised_first || @aborting)
+    if raise_due?
       e = @pending
       @pending = nil
       # ruby clears the thread's interrupt flag as the error arrives, so a
@@ -1408,7 +1432,28 @@ class Thread
       # rb_threadptr_execute_interrupts calls it.
       Kernel.raise e.exception
     end
-    kill_here if @killed && !@aborting && (@blocking || !@kill_waits) && !masked?(KILL)
+    kill_here if kill_due?
+  end
+
+  # Whether a kill or an exception that another thread sent would take
+  # effect now.
+  def interrupt_due?
+    Primitive.attr! :hidden
+    @armed && !@relocking && (raise_due? || kill_due?)
+  end
+
+  # The interrupts arrive in the order they were sent: an exception sent
+  # before a kill ends the thread as that exception. One sent while the
+  # kill unwinds replaces it, as an exception raised in an ensure replaces
+  # the error that ran it.
+  def raise_due?
+    Primitive.attr! :hidden
+    @pending && !masked?(@pending) && (!@killed || @raised_first || @aborting)
+  end
+
+  def kill_due?
+    Primitive.attr! :hidden
+    @killed && !@aborting && (@blocking || !@kill_waits) && !masked?(KILL)
   end
 
   # Sleep until `wakeup`, or until `deadline` nanoseconds on the
@@ -1458,9 +1503,11 @@ class Thread
   end
 
   # A signal came while another thread ran: the main thread runs its
-  # commands, so it wakes if it sleeps. Whether it did.
+  # commands, so it wakes if it sleeps, and C that it runs without the GVL
+  # stops. Whether it woke.
   def signalled
     Primitive.attr! :hidden
+    Primitive.zr_region_unblock(@root) if Thread.send(:in_region?, self)
     return false unless @status == :sleep
 
     @signalled = true

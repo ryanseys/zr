@@ -53,6 +53,9 @@ module Zr::Kern
   PTHREAD_OBJECT_BYTES = 128
   # RUBY_UBF_IO and RUBY_UBF_PROCESS: no function that unblocks the C.
   UBF_NONE = 0 - 1
+  # rb_nogvl's flags RB_NOGVL_INTR_FAIL and RB_NOGVL_PENDING_INTR_FAIL.
+  NOGVL_INTR_FAIL = 1
+  NOGVL_PENDING_INTR_FAIL = 8
 
   # rb_thread_call_without_gvl: `fn(data)` on a worker, while the other
   # threads run. An interrupt (Thread#raise, #kill, a signal) calls
@@ -61,22 +64,40 @@ module Zr::Kern
   def rb_thread_call_without_gvl(fn, data, ubf, ubf_data)
     Machine.gates_enter
     zr_c_entered()
-    zr_offload_call(fn, data, ubf, ubf_data)
+    zr_offload_call(fn, data, ubf, ubf_data, true)
   end
 
   #: (ptr, ptr, ptr, ptr) -> ptr
   def rb_thread_call_without_gvl2(fn, data, ubf, ubf_data)
     Machine.gates_enter
     zr_c_entered()
-    zr_offload_call(fn, data, ubf, ubf_data)
+    zr_nogvl(fn, data, ubf, ubf_data, NOGVL_INTR_FAIL)
   end
 
-  # rb_nogvl: the same; zr takes no flag into account.
   #: (ptr, ptr, ptr, ptr, i32) -> ptr
   def rb_nogvl(fn, data, ubf, ubf_data, flags)
     Machine.gates_enter
     zr_c_entered()
-    zr_offload_call(fn, data, ubf, ubf_data)
+    zr_nogvl(fn, data, ubf, ubf_data, Machine.u32(flags))
+  end
+
+  # rb_nogvl: with NOGVL_INTR_FAIL an interrupt that waits keeps `fn` from
+  # running, and one that comes meanwhile does not arrive here but at the
+  # next safe point. With NOGVL_PENDING_INTR_FAIL one that a mask holds
+  # back keeps `fn` from running too.
+  #: (ptr, ptr, ptr, ptr, word) -> ptr
+  def zr_nogvl(fn, data, ubf, ubf_data, flags)
+    if (flags & (NOGVL_INTR_FAIL | NOGVL_PENDING_INTR_FAIL)) != 0
+      args = Machine.slot(16)
+      Machine.store64(args, 0, Machine.word(zr_bool((flags & NOGVL_INTR_FAIL) != 0)))
+      Machine.store64(args, 8, Machine.word(zr_bool((flags & NOGVL_PENDING_INTR_FAIL) != 0)))
+      waits = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:interrupt_waits?), 2, args))
+      if waits != QFALSE && waits != QNIL
+        zr_os_set_errno(0)
+        return Machine.ptr(0)
+      end
+    end
+    zr_offload_call(fn, data, ubf, ubf_data, (flags & NOGVL_INTR_FAIL) == 0)
   end
 
   # rb_thread_call_with_gvl: `fn(data)` with the GVL, from C that runs
@@ -175,13 +196,15 @@ module Zr::Kern
   end
 
   # `fn(data)` without the GVL, as rb_thread_call_without_gvl runs it.
-  #: (ptr, ptr, ptr, ptr) -> ptr
-  def zr_offload_call(fn, data, ubf, ubf_data)
+  # Without `check`, no interrupt arrives before or after it (native
+  # threads).
+  #: (ptr, ptr, ptr, ptr, bool) -> ptr
+  def zr_offload_call(fn, data, ubf, ubf_data, check)
+    if zr_threads_native()
+      return zr_region_call(fn, data, ubf, ubf_data, check)
+    end
     if zr_threaded() == QFALSE
       return zr_c_call_result(fn, data)
-    end
-    if zr_threads_native()
-      return zr_region_call(fn, data, ubf, ubf_data)
     end
     pool = zr_offload_pool()
     job = zr_offload_submit(pool, fn, data, ubf, ubf_data)
@@ -577,7 +600,7 @@ module Zr::Kern
   def rb_thread_io_blocking_region(fptr, fn, data)
     Machine.gates_enter
     zr_c_entered()
-    Machine.value(zr_offload_call(fn, data, Machine.ptr(UBF_NONE), Machine.ptr(0)))
+    Machine.value(zr_offload_call(fn, data, Machine.ptr(UBF_NONE), Machine.ptr(0), true))
   end
 
   # --- Thread objects ------------------------------------------------------

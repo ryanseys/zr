@@ -1625,6 +1625,13 @@ module Zr::Kern
     Machine.store64(zr_poll_slot(), 0, 1)
   end
 
+  # The same for an interrupt that waits for the running thread.
+  #: () -> value
+  def zr_poll_soon
+    zr_poll_set()
+    Machine.value(QNIL)
+  end
+
   # Whether a second thread started. Until then, each task is alone, and
   # IO does not need to call the scheduler before a system call.
   #: () -> value

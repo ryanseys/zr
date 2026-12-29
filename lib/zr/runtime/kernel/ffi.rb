@@ -296,7 +296,7 @@ module Zr::Kern
     Machine.store64(words, 8, Machine.word(zr_ffi_ptr(fn)))
     Machine.store64(words, 16, Machine.word(zr_ffi_ptr(rvalue)))
     Machine.store64(words, 24, Machine.word(zr_ffi_ptr(avalues)))
-    if blocking == QTRUE && zr_threads_native() && zr_threaded() == QTRUE
+    if blocking == QTRUE && zr_threads_native()
       Machine.store64(words, 32, Machine.word(call))
       argv = Machine.slot(64)
       Machine.store64(argv, 0, Machine.word(words))
@@ -322,7 +322,7 @@ module Zr::Kern
   def zr_ffi_region(words)
     Machine.gates_enter
     zr_c_entered()
-    zr_region_call(Machine.addr(:zr_ffi_region_call), words, Machine.ptr(0 - 1), Machine.ptr(0))
+    zr_region_call(Machine.addr(:zr_ffi_region_call), words, Machine.ptr(0 - 1), Machine.ptr(0), true)
   end
 
   # ffi_call in a region, on the thread's own OS thread: the four words of

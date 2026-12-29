@@ -143,6 +143,7 @@ module Zr::Kern
     if Heap[zr_heap()].collecting != 0
       zr_bug(Machine.bytes("[BUG] an unwind out of C while the collector runs\n"), 50)
     end
+    zr_region_unwound()
     Task[t].top = CFrame[rec].top
     Machine.store64(zr_kroots(), 0, Machine.word(CFrame[rec].kroots))
     Task[t].cframe = CFrame[rec].prev
