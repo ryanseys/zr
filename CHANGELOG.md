@@ -117,6 +117,10 @@ can change the command line or the environment variables.
   ruby does, and its error for other broken text has the encoding's name.
 - `Integer#upto` and `Integer#downto` go on past the last 62-bit number,
   and their enumerators have ruby's sizes, also for a Float stop.
+- An interpolated String and the name of a Symbol know as much of their
+  bytes as in ruby, so `ObjectSpace.dump` shows the same `coderange`.
+- Under wasm, a search for a byte in a String with a character past 0x7f
+  could give a wrong result.
 
 ## [0.1.0] - 2026-10-20
 

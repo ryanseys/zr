@@ -31,9 +31,7 @@
           (sym :farewell)
           (send to_sym
             (interp
-              (seq
-                (frozen shared "pa"))
-              (str "rt"))))))
+              (str "part"))))))
     (send self p
       (send say_1
         (send new

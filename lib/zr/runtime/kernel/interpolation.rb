@@ -87,7 +87,7 @@ module Zr::Kern
       if i == 0
         Piece[piece].encoding = Piece[piece].index
       end
-      if Piece[piece].cr != FL_CR_7BIT || Piece[piece].encoding != ENC_UTF8
+      if Piece[piece].cr != FL_CR_7BIT || Piece[piece].encoding != ENC_UTF8 || Piece[piece].known == FL_CR_BROKEN
         if !zr_piece_append(piece)
           return zr_str_join_incompatible(zr_str_set_index(zr_str_room(0), Piece[piece].encoding), zr_str_set_index(zr_str_room(0), Piece[piece].index))
         end
@@ -184,12 +184,13 @@ module Zr::Kern
   # coderange, or returns false if the two encodings cannot join. This is
   # rb_str_buf_append in rb_str_concat_literals, where text in US-ASCII
   # takes any other encoding of a part. Ruby knows the coderange only after
-  # an append that has to look at it, and `scrub` and ObjectSpace.dump show
+  # an append that has to look at it, and forgets that text is broken with
+  # the next append (str_modify_keep_cr). `scrub` and ObjectSpace.dump show
   # what it knows.
   #: (ptr) -> bool
   def zr_piece_append(piece)
     index = Piece[piece].encoding
-    known = Piece[piece].known
+    known = Piece[piece].known == FL_CR_BROKEN ? 0 : Piece[piece].known
     other = Piece[piece].index
     cr = Piece[piece].cr
     plain = index == ENC_UTF8 || index == ENC_USASCII || index == ENC_BINARY

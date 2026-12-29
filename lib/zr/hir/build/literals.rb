@@ -591,7 +591,12 @@ module Zr
       def joined(node, parts)
         rows = [] #: Array[Array[node]]
         parts.each { |part| text_literal?(part) && text_literal?(rows.last&.first) ? rows.last << part : rows << [part] }
-        rows.map { |row| row.size == 1 ? row[0] : Literal.new(joined_text(node, row.map(&:value)), row[0].line) }
+        joined = rows.map { |row| row.size == 1 ? row[0] : Literal.new(joined_text(node, row.map(&:value)), row[0].line) }
+        # The peephole step of compile.c drops an empty literal that is the
+        # last part, whose encoding then does not count.
+        last = joined.last
+        joined.pop if joined.size > 1 && last.is_a?(Literal) && last.value == ""
+        joined
       end
 
       # The one text of adjacent literals.
@@ -637,12 +642,16 @@ module Zr
       def text_literal?(node) = node.is_a?(Literal) && node.value.is_a?(String)
 
       # `#{value}`, which is the value itself when that is always a String
-      # (pm_string_result_p).
+      # (pm_string_result_p). A String literal there joins the text beside
+      # it (pm_literal_interpolation_p).
       #: (Prism::EmbeddedStatementsNode | Prism::EmbeddedVariableNode part, node value) -> node
       def embedded(part, value)
         return noted(Embedded.new(value, part.location.start_line), part) unless text?(value)
 
         text = shared_text(value)
+        if part.is_a?(Prism::EmbeddedStatementsNode) && part.literal_content?
+          text = text.stmts.last while text.is_a?(Seq)
+        end
         text.is_a?(FrozenString) ? Literal.new(text.value, text.line) : text
       end
 
