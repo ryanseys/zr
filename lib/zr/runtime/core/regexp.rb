@@ -130,6 +130,7 @@ class Regexp
   # (not an instance of a subclass) is frozen from then on, as
   # rb_reg_initialize freezes it.
   def self.seat(re, source, bits, warns: true)
+    Primitive.attr! :hidden
     source = source.dup.freeze unless source.frozen?
     encoding, bits, program, names, warnings = compiled(source, bits)
     # reg_set_source: the source reads in the pattern's encoding.

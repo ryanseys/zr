@@ -550,8 +550,9 @@ module Zr::Kern
     # rb_add_method, not rb_undef: C's undef of initialize does not warn.
     quiet = Machine.static(:c_undef, 8)
     Machine.store64(quiet, 0, 1)
-    zr_method_add(klass, zr_intern(name, zr_cstr_len(name)), 0, 0, KIND_UNDEF, 0, Machine.value(QNIL))
+    r = zr_method_add(klass, zr_intern(name, zr_cstr_len(name)), 0, 0, KIND_UNDEF, 0, Machine.value(QNIL))
     Machine.store64(quiet, 0, 0)
+    zr_c_result(r)
   end
 
   # rb_f_notimplement: the body of a method that this platform cannot

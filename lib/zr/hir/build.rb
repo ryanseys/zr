@@ -274,17 +274,26 @@ module Zr
       end
 
       # An eval's string runs inside a method. A bare `super` passes the
-      # parameters in `rows`, each read from the scope in `scopes`
-      # (innermost first) that contains it. A parameter with no name (a
-      # destructured one) cannot be passed, so neither `super` can.
+      # parameters in `rows`, each read from the method's scope. That is
+      # the first of `scopes`, which go from the outermost to the string's
+      # own. A destructured parameter, which has no name in `rows`, and one
+      # that repeats a name are in hidden locals of that scope (`name_of`),
+      # in their order.
       #: (Array[[Symbol, Symbol?]] rows, Array[Array[Symbol]] scopes) -> void
       def within_method(rows, scopes)
         # `using` is a method call there, which ruby refuses.
         @in_method_body = true
-        return if rows.any? { |_, name| name.nil? || scopes.none? { |names| names.include?(name) } }
+        locals = scopes.fetch(0)
+        hidden = locals.grep(HIDDEN_ARG)
+        taken = [] #: Array[Symbol?]
+        # @type var named: Array[[Symbol, untyped]]
+        named = rows.map do |kind, name|
+          name = hidden.shift if %i[req opt].include?(kind) && (name.nil? || taken.include?(name))
+          taken << name
+          [kind, name]
+        end
+        return unless named.all? { |kind, name| name ? locals.include?(name) : NO_NAME.include?(kind) }
 
-        # The first line returns if a name is nil.
-        named = rows #: Array[[Symbol, Symbol]]
         # @type var required: Array[param]
         # @type var optional: Array[[Symbol, node?]]
         # @type var post: Array[param]
@@ -307,12 +316,13 @@ module Zr
           end
         end
         @def_params = Params.new(required, optional, rest, post, keywords, kwrest, block)
-        @def_depths = named.to_h do |_, name|
-          # The first line returns if a name is in no scope.
-          depth = scopes.index { |names| names.include?(name) } #: Integer
-          [name, 1 + depth]
-        end
+        @def_depths = named.to_h { |_, name| [name, scopes.size - 1] }
       end
+
+      # The hidden local of a parameter (`temp(:arg)`), and the kinds of a
+      # parameter that has no local.
+      HIDDEN_ARG = /\A%arg\d+\z/
+      NO_NAME = %i[nokey noblock].freeze
 
       # The method's anonymous `*`, `**` or `&` that a call forwards. In an
       # eval, the method is the scope `@def_depths` gives, out past the
@@ -458,8 +468,9 @@ module Zr
       end
 
       # A scope's locals: the parser's, then the hidden ones from its body.
+      # A parameter's hidden local is in both.
       #: (Array[Symbol] locals) -> Array[Symbol]
-      def with_temps(locals) = locals + @temps.last
+      def with_temps(locals) = locals | @temps.last
 
       # The globals that are in the frame or the task, not the global
       # table. An alias of one is a second name that the lowering resolves.
@@ -965,7 +976,7 @@ module Zr
               exit_event(node.location.end_line)
               body = marked(body, marks, node.location.start_line) unless marks.empty?
               locals = with_temps(node.locals + (params.names - node.locals))
-              Def.new(node.name, params, locals, body, node.location.start_line, receiver, evals?(node.body), node.location.end_line,
+              Def.new(node.name, params, locals, body, node.location.start_line, receiver, node.location.end_line,
                       method_cover(node), entry_using, span(node.location))
             end
           ensure
@@ -982,35 +993,6 @@ module Zr
 
         rows = marks.map { |mark| Send.of(ConstRead.new(nil, :Primitive, line), :attr!, [Literal.new(mark, line)], line) }
         Seq.new([*rows, *(body.is_a?(Seq) ? body.stmts : [body])], line)
-      end
-
-      # Whether an eval is anywhere in this body, blocks included, nested
-      # defs not included. A `return` in an eval belongs to the enclosing
-      # method, so that method arms the catch for an unwind with no home.
-      # Every form of eval counts, because ruby gives them all that
-      # return: `instance_eval`, `class_eval` and `module_eval` of a
-      # string, and a `send` or `method` that calls one of them by name.
-      # A `return` in a `class << self` body has no home either: it returns
-      # from the method that holds the body.
-      #: (Prism::node? node, ?sclass: bool) -> bool
-      def evals?(node, sclass: false)
-        return false if node.nil? || node.is_a?(Prism::DefNode)
-        return true if node.is_a?(Prism::CallNode) && eval_call?(node)
-        return true if sclass && node.is_a?(Prism::ReturnNode)
-
-        sclass ||= node.is_a?(Prism::SingletonClassNode)
-        node.child_nodes.any? { |child| evals?(child, sclass: sclass) }
-      end
-
-      # `Build.eval_call?` for a prism call, whose arguments are still
-      # nodes. A leading Symbol or String literal is the method name that
-      # a send calls or a fetch returns.
-      #: (Prism::CallNode node) -> bool
-      def eval_call?(node)
-        args = node.arguments&.arguments || [] #: Array[untyped]
-        first = args.first
-        named = Build.literal_name(first.unescaped) if first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)
-        Build.eval_call?(node.name, named: named, argc: args.size)
       end
 
       # Runs a body with its definee: one step down the lexical path, and
@@ -1059,7 +1041,8 @@ module Zr
         kwargs = pairs.empty? ? nil : HashLit.new(pairs, line)
         # `&nil` has no block to pass: its method got none.
         block = given ? block(given) : (BlockPass.new(local.call(p.block), line) if p.block && !p.no_block?)
-        Super.new(positional, kwargs, block, line, @block_depth.positive?)
+        # The string of an eval can run in a block.
+        Super.new(positional, kwargs, block, line, @block_depth.positive? || !@def_depths.nil?)
       end
 
       # A ParametersNode as one Params.

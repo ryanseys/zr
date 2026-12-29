@@ -16,12 +16,14 @@ module Zr::Kern
   def zr_struct_readers(klass, members)
     i = 0
     while i < RArray[members].len
+      mid = zr_sym2id(zr_ary_at(members, i))
       # A member named object_id warns as any new method over it does.
-      if zr_program_started_p()
-        zr_warn_dangerous(klass, zr_sym2id(zr_ary_at(members, i)), KIND_STRUCT_AREF)
-      end
-      r = zr_define_method_as(klass, zr_sym2id(zr_ary_at(members, i)), Machine.ptr(i), 0, KIND_STRUCT_AREF, 0, Machine.value(QNIL), VIS_PUBLIC)
+      problem = zr_program_started_p() ? zr_problem_text(klass, mid) : Machine.value(QNIL)
+      r = zr_define_method_as(klass, mid, Machine.ptr(i), 0, KIND_STRUCT_AREF, 0, Machine.value(QNIL), VIS_PUBLIC)
       return r if r == QUNDEF
+      if problem != QNIL && zr_warn_here_m(problem) == QUNDEF
+        return Machine.value(QUNDEF)
+      end
       i += 1
     end
     Machine.value(QNIL)

@@ -1,0 +1,6 @@
+missing keywords: :b, :c
+missing keywords: :a, :c
+unknown keywords: :d, :e
+#<data D a=1, b=2, c=3>
+nil
+nil

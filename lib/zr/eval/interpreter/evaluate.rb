@@ -6,8 +6,8 @@ module Zr
   class Eval
     class Interpreter < Eval
       # Walks `source` in `scope` (the Binding of the calling frame), with
-      # `self_` and `cref`. `block` is the block that a `yield` in the
-      # string calls. `add` marks a `Binding#eval`: a new local of the
+      # `self_` and `cref`. A `yield` in the string calls the block of that
+      # frame. `add` marks a `Binding#eval`: a new local of the
       # string becomes a local of the Binding, as in ruby. `loaded` marks a
       # file that a load or require walks (`walk_next`): Coverage measures
       # it as a file, not as an eval. The parser's warnings come before the
@@ -19,9 +19,9 @@ module Zr
       #
       # It reads the runtime only through `World`, so the tests run it on
       # CRuby over a `World` of plain Ruby (test/support/interpreter_world.rb).
-      # @rbs (untyped source, Binding scope, file: untyped, line: _ToInt, self_: untyped, cref: untyped, block: untyped,
+      # @rbs (untyped source, Binding scope, file: untyped, line: _ToInt, self_: untyped, cref: untyped,
       #        ?add: bool, ?loaded: bool, ?quiet: bool, ?debug_frozen: bool, ?compiled: bool, ?box: untyped) -> untyped
-      def self.evaluate(source, scope, file:, line:, self_:, cref:, block:, add: false, loaded: false, quiet: false, debug_frozen: false,
+      def self.evaluate(source, scope, file:, line:, self_:, cref:, add: false, loaded: false, quiet: false, debug_frozen: false,
                         compiled: false, box: World.walk_box)
         file = string(file)
         source = string(source)
@@ -29,26 +29,31 @@ module Zr
         raise ArgumentError, "invalid source encoding" unless source.encoding.ascii_compatible?
 
         hir = built(source, file, line.to_int, scope, loaded, debug_frozen: debug_frozen)
-        hir.warnings.each { |text| parse_warning(text) } unless quiet
-        own = Tree::Scope.new(hir.locals)
-        tree = Tree.new(file, scope, loaded: loaded, box: box)
-        # An eval's code shows the label of its caller; a required file's
-        # is `<top (required)>`.
-        caller = World.eval_caller_meta unless loaded || compiled
-        meta = if compiled then tree.scope_meta(:compiled, nil, nil, nil)
-               elsif caller then tree.scope_meta(:eval, nil, nil, caller)
-               else tree.scope_meta(:top, nil, nil, nil)
+        hir.warnings.each { |text| Runtime.parse_warning(text) } unless quiet
+        tree = Tree.new(file, loaded: loaded, box: box)
+        outer = held(scope)
+        own = tree.open_scope(hir, outer)
+        # A new local of a Binding#eval becomes one of the Binding.
+        World.binding_env_set(scope, own.env) if add && !hir.locals.empty?
+        # An eval's code shows the label of the code that calls it, or that
+        # its Binding is of; a required file's is `<top (required)>`.
+        meta = if compiled then tree.scope_meta(hir, :compiled, nil, nil, nil)
+               elsif loaded then tree.scope_meta(hir, :top, nil, nil, nil)
+               else tree.scope_meta(hir, :eval, nil, nil, World.binding_meta(scope))
                end
-        ctx = Tree::Ctx.new(self_: self_, cref: cref, chain: [own, *held(scope)], block: block,
-                            name: nil, owner: nil, args: nil, kwargs: nil, tag: nil, home: nil, svars: nil, meta: meta)
-        outer = World.walk_enter(box)
-        value = begin
-          tree.run(hir, ctx)
+        # The context of the code around the string, when that is walked
+        # code too: an eval in a string, or a Binding made in one. A `return`
+        # and a `$~` of the new string are those of that code.
+        around = World.binding_walked(scope) #: Tree::Ctx?
+        ctx = Tree::Ctx.new(self_: self_, cref: cref, chain: [own, *outer], block: World.binding_block(scope),
+                            svars: around ? around.svars : World.binding_svars(scope), meta: meta,
+                            home: around&.home, site: nil, turn: nil, start: nil)
+        outer_box = World.walk_enter(box)
+        begin
+          tree.run(hir, ctx, file: loaded || compiled)
         ensure
-          World.walk_leave(outer)
+          World.walk_leave(outer_box)
         end
-        keep(scope, own) if add
-        value
       rescue Hir::Invalid => e
         warned(e) unless quiet
         raise syntax_error(e.message)
@@ -65,7 +70,7 @@ module Zr
         return unless error.instance_variable_defined?(:@zr_warnings)
 
         warnings = error.remove_instance_variable(:@zr_warnings) #: Array[String]
-        warnings.each { |text| parse_warning(text) }
+        warnings.each { |text| Runtime.parse_warning(text) }
       end
 
       # Builds the tree one scope inside the scopes of the frame, as the
@@ -158,12 +163,10 @@ module Zr
         # compiler builds with the events (Runtime#tracing?).
         options = BuildOptions.new(trace: measured || traced, switches: Hir::Switches.new(debug_frozen_string_literal: debug_frozen))
         hir = Runtime.plain_separators do
-          Runtime.compiling do
-            Hir.build(source, file, options, program: false, line: line, scopes: [*names.reverse, own], method: params,
-                                                                    def_base: (coverage.send(:next_def_site) if measured),
-                                                                    branch_base: (coverage.send(:next_branch_id) if measured),
-                                                                    aliases: ->(old) { asked[old] = World.alias_of(old) })
-          end
+          Hir.build(source, file, options, program: false, line: line, scopes: [*names.reverse, own], method: params,
+                                                                  def_base: (coverage.send(:next_def_site) if measured),
+                                                                  branch_base: (coverage.send(:next_branch_id) if measured),
+                                                                  aliases: ->(old) { asked[old] = World.alias_of(old) })
         end
         if loaded
           coverage&.send(:compiled_lines!, hir.coverable, hir.defs, false, hir.branches)
@@ -179,11 +182,9 @@ module Zr
       #: (String source, String file, Integer line, bool warn_now) -> void
       def self.check(source, file, line, warn_now)
         hir = Runtime.plain_separators do
-          Runtime.compiling do
-            Hir.build(source, file, BuildOptions.new, program: false, line: line, scopes: [[]], aliases: ->(old) { World.alias_of(old) })
-          end
+          Hir.build(source, file, BuildOptions.new, program: false, line: line, scopes: [[]], aliases: ->(old) { World.alias_of(old) })
         end
-        hir.warnings.each { |text| parse_warning(text) } if warn_now
+        hir.warnings.each { |text| Runtime.parse_warning(text) } if warn_now
       rescue Hir::Invalid, SyntaxError => e
         warned(e) if warn_now
         raise e.is_a?(SyntaxError) ? e.tap { |syntax| syntax.set_backtrace(caller_locations(0)) } : syntax_error(e.message)
@@ -198,35 +199,19 @@ module Zr
         error
       end
 
-      # A warning of the parser, as the eval compiler gives it
-      # (Compiler#parse_warning).
-      #: (String text) -> void
-      def self.parse_warning(text)
-        verbose = text.start_with?(Hir::Build::Loader::VERBOSE_WARNING)
-        return if $VERBOSE.nil? || (verbose && !$VERBOSE)
-
-        Warning.warn("#{verbose ? text[1..] : text}\n")
-      end
-
-      # The scopes of the frame, innermost first, in the order of lookup.
-      #: (Binding scope) -> Array[Tree::Held]
+      # The scopes of the Binding, innermost first, in the order of lookup.
+      #: (Binding scope) -> Array[Tree::Scope]
       def self.held(scope)
-        World.binding_scopes(scope).each_with_index.map { |names, depth| Tree::Held.new(scope, depth, names) }
+        out = [] #: Array[Tree::Scope]
+        env = World.binding_env(scope)
+        while env
+          out << Tree::Scope.new(env, Tree::Scope.slots(World.env_names(env)))
+          env = World.env_outer(env)
+        end
+        out
       end
 
-      # `Binding#eval`: the new locals of the string become locals of the
-      # Binding, so a later read there returns the value the string set.
-      #: (Binding scope, Tree::Scope own) -> void
-      def self.keep(scope, own)
-        names = own.names.select { |name| name.to_s.match?(/\A[a-z_][A-Za-z0-9_]*\z/) }
-        # The names that the Binding has not got yet go into one new scope
-        # inside it first, so `local_variables` lists them before the
-        # names of a `local_variable_set`, as in ruby.
-        World.binding_push(scope, names.reject { |name| scope.local_variable_defined?(name) })
-        names.each { |name| scope.local_variable_set(name, own.get(name)) }
-      end
-
-      private_class_method :built, :built_new, :held, :keep, :keep_tree, :parse_warning, :syntax_error, :warned
+      private_class_method :built, :built_new, :held, :keep_tree, :syntax_error, :warned
     end
   end
 end

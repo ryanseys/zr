@@ -402,15 +402,7 @@ module Zr::Kern
     if RFiber[recv].home != RFiber[cur].home
       return zr_fiber_error(Machine.bytes("fiber called across threads"), 27)
     end
-    # The first resume's keywords reach the block as keywords; a later
-    # resume's arrive as a Hash, the value of Fiber.yield.
-    if kw > KW_LENT
-      argc = zr_kw_tab_in(kw, argc, argv)
-      kw = zr_kw_hashed(kw)
-    end
-    if RFiber[recv].status == FIBER_CREATED
-      RFiber[recv].kw = kw
-    end
+    argc = zr_fiber_keywords(recv, kw, argc, argv)
     RFiber[recv].prev = cur
     RFiber[cur].resuming = recv
     RFiber[recv].yielding = 0
@@ -422,11 +414,27 @@ module Zr::Kern
     zr_trace_fiber_switched(zr_fiber_run(cur, recv, argc, argv), recv, Machine.id(:resume))
   end
 
+  # Takes the keywords of a call that switches to `to`. The first switch's
+  # reach the block as keywords. A later one's are a Hash, the last of the
+  # values that Fiber.yield or transfer returns. Returns the new argc.
+  #: (value, word, word, ptr) -> word
+  def zr_fiber_keywords(to, kw, argc, argv)
+    if kw > KW_LENT
+      argc = zr_kw_tab_in(kw, argc, argv)
+      kw = zr_kw_hashed(kw)
+    end
+    if RFiber[to].status == FIBER_CREATED
+      RFiber[to].kw = kw
+    end
+    argc
+  end
+
   # `transfer(*args)`: moves control to the fiber. Only another transfer
   # moves control back. When the fiber ends, control goes to the deepest
   # fiber that the root fiber resumes.
   #: (value, word, ptr, value, value) -> value
   def zr_fiber_transfer(recv, argc, argv, cref, blk)
+    kw = zr_kw_take()
     if RFiber[recv].ctx == 0
       return zr_fiber_error(Machine.bytes("uninitialized fiber"), 19)
     end
@@ -437,14 +445,15 @@ module Zr::Kern
     if RFiber[recv].yielding != 0
       return zr_fiber_error(Machine.bytes("attempt to transfer to a yielding fiber"), 39)
     end
-    if RFiber[recv].status == FIBER_TERMINATED
-      return zr_fiber_error(Machine.bytes("dead fiber called"), 17)
-    end
+    argc = zr_fiber_keywords(recv, kw, argc, argv)
     if recv == cur
       return zr_fiber_transfer_value(argc, argv)
     end
     if RFiber[recv].home != RFiber[cur].home
       return zr_fiber_error(Machine.bytes("fiber called across threads"), 27)
+    end
+    if RFiber[recv].status == FIBER_TERMINATED
+      return zr_fiber_error(Machine.bytes("dead fiber called"), 17)
     end
     if RFiber[recv].status == FIBER_CREATED && zr_fiber_pool_take(recv) == QUNDEF
       return Machine.value(QUNDEF)
@@ -629,6 +638,14 @@ module Zr::Kern
     end
     zr_buf_push(b, Machine.bytes(")>"), 2)
     zr_buf_take_at(b, ENC_BINARY)
+  end
+
+  # The root fiber `recv` of a thread that ended. The thread leaves it
+  # with a scheduler's switch, which changes no status.
+  #: (value) -> value
+  def zr_fiber_ended_m(recv)
+    RFiber[recv].status = FIBER_TERMINATED
+    Machine.value(QNIL)
   end
 
   # Returns the fiber that `recv` resumed and waits for, or nil.

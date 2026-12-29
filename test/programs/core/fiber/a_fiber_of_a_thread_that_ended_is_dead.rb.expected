@@ -1,0 +1,44 @@
+inspect: "#<Fiber:0x (terminated)>"
+alive: false
+resume: "FiberError: attempt to resume a terminated fiber"
+transfer: "FiberError: fiber called across threads"
+raise: "FiberError: attempt to resume a terminated fiber"
+kill: #<Fiber:0x (terminated)>
+blocking: true
+backtrace: []
+backtrace_locations: []
+storage: "ArgumentError: Fiber storage can only be accessed from the Fiber it belongs to"
+made inspect: "#<Fiber:0x (created)>"
+made alive: true
+made resume: "FiberError: fiber called across threads"
+made transfer: "FiberError: fiber called across threads"
+made raise: "FiberError: cannot raise exception on unborn fiber"
+made kill: #<Fiber:0x core/fiber/a_fiber_of_a_thread_that_ended_is_dead.rb:25 (terminated)>
+half alive: true
+half resume: "FiberError: fiber called across threads"
+half transfer: "FiberError: attempt to transfer to a yielding fiber"
+half raise: "FiberError: fiber called across threads"
+half kill: "FiberError: fiber called across threads"
+half backtrace: 2
+main fiber from thread: "FiberError: attempt to resume a transferring fiber"
+main fiber transfer from thread: "FiberError: fiber called across threads"
+main fiber raise from thread: "FiberError: attempt to resume a transferring fiber"
+main fiber alive from thread: true
+live root resume: "FiberError: attempt to resume a transferring fiber"
+live root transfer: "FiberError: fiber called across threads"
+live root raise: "FiberError: attempt to resume a transferring fiber"
+live root inspect: "#<Fiber:0x (resumed)>"
+live root after kill, not joined: "#<Fiber:0x (terminated)>"
+killed root resume: "FiberError: attempt to resume a terminated fiber"
+enum next: "FiberError: fiber called across threads"
+enum peek: "FiberError: fiber called across threads"
+enum again: "FiberError: fiber called across threads"
+after gc: [false, false, true]
+killed value: nil
+killed in fiber value: nil
+exit in fiber value: nil
+raise in fiber value: "RuntimeError: deep"
+nested: [true, true]
+nested resume: "FiberError: fiber called across threads"
+fiber in thread in fiber: true
+resume resuming from thread: "FiberError: attempt to resume a resumed fiber (double resume)"

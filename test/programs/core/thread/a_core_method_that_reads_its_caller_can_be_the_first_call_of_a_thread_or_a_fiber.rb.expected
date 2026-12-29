@@ -1,0 +1,143 @@
+local_variables()
+  thread: []
+  fiber: []
+  enumerator: StopIteration: iteration reached an end
+eval("1 + 1")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: RuntimeError: Can't eval on top of Fiber or Thread
+eval("x = 1; binding.local_variables")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: RuntimeError: Can't eval on top of Fiber or Thread
+eval("__method__")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: RuntimeError: Can't eval on top of Fiber or Thread
+eval("[self, __FILE__]")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: RuntimeError: Can't eval on top of Fiber or Thread
+eval("Module.nesting")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: RuntimeError: Can't eval on top of Fiber or Thread
+instance_eval("self")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: ArgumentError: wrong number of arguments (given 1, expected 0)
+instance_eval("binding.receiver")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: ArgumentError: wrong number of arguments (given 1, expected 0)
+send(:local_variables)
+  thread: []
+  fiber: []
+  enumerator: StopIteration: iteration reached an end
+send(:eval, "1 + 1")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: RuntimeError: Can't eval on top of Fiber or Thread
+autoload(:Zork, "zork")
+  thread: RuntimeError: Can't call on top of Fiber or Thread
+  fiber: RuntimeError: Can't call on top of Fiber or Thread
+  enumerator: RuntimeError: Can't call on top of Fiber or Thread
+autoload?(:Zork)
+  thread: RuntimeError: Can't call on top of Fiber or Thread
+  fiber: RuntimeError: Can't call on top of Fiber or Thread
+  enumerator: RuntimeError: Can't call on top of Fiber or Thread
+class_eval("self")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: ArgumentError: wrong number of arguments (given 1, expected 0)
+class_eval("def zz = 1")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: ArgumentError: wrong number of arguments (given 1, expected 0)
+class_eval("binding.receiver")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: ArgumentError: wrong number of arguments (given 1, expected 0)
+class_eval("Module.nesting")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: ArgumentError: wrong number of arguments (given 1, expected 0)
+instance_eval("self")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: ArgumentError: wrong number of arguments (given 1, expected 0)
+local_variables()
+  thread: []
+  fiber: []
+  enumerator: StopIteration: iteration reached an end
+eval("1 + 1")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: RuntimeError: Can't eval on top of Fiber or Thread
+autoload(:Zork3, "zork")
+  thread: RuntimeError: Can't call on top of Fiber or Thread
+  fiber: RuntimeError: Can't call on top of Fiber or Thread
+  enumerator: RuntimeError: Can't call on top of Fiber or Thread
+call()
+  thread: []
+  fiber: []
+  enumerator: StopIteration: iteration reached an end
+call("1 + 1")
+  thread: RuntimeError: Can't eval on top of Fiber or Thread
+  fiber: RuntimeError: Can't eval on top of Fiber or Thread
+  enumerator: RuntimeError: Can't eval on top of Fiber or Thread
+eval("binding.local_variables")
+  thread: [:constants]
+  fiber: [:constants]
+  enumerator: StopIteration: iteration reached an end
+local_variable_get(:zork)
+  thread: NameError: local variable 'zork' is not defined for #<Binding:0xADDR>
+  fiber: NameError: local variable 'zork' is not defined for #<Binding:0xADDR>
+  enumerator: NameError: local variable 'zork' is not defined for #<Binding:0xADDR>
+nesting()
+  thread: []
+  fiber: []
+  enumerator: StopIteration: iteration reached an end
+used_modules()
+  thread: []
+  fiber: []
+  enumerator: StopIteration: iteration reached an end
+compile("1")
+  thread: <RubyVM::InstructionSequence:<compiled>@<compiled>:1>
+  fiber: <RubyVM::InstructionSequence:<compiled>@<compiled>:1>
+  enumerator: StopIteration: iteration reached an end
+eval()
+  thread: 2
+  fiber: 2
+  enumerator: StopIteration: iteration reached an end
+require_relative("no_such_file")
+  thread: LoadError: cannot infer basepath
+  fiber: LoadError: cannot infer basepath
+  enumerator: LoadError: cannot infer basepath
+caller()
+  thread: nil
+  fiber: nil
+  enumerator: StopIteration: iteration reached an end
+caller_locations()
+  thread: nil
+  fiber: nil
+  enumerator: StopIteration: iteration reached an end
+warn()
+  thread: nil
+  fiber: nil
+  enumerator: StopIteration: iteration reached an end
+raise("a message")
+  thread: RuntimeError: a message
+  fiber: RuntimeError: a message
+  enumerator: RuntimeError: a message
+catch()
+  thread: LocalJumpError: no block given
+  fiber: LocalJumpError: no block given
+  enumerator: #<Object:0x>
+__dir__()
+  thread: nil
+  fiber: nil
+  enumerator: StopIteration: iteration reached an end
+true
+[true]
+[false]

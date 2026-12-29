@@ -291,7 +291,11 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
   # file that is not there now keeps the path it was loaded by.
   def require_relative(name)
     file = Primitive.zr_caller_file
-    raise LoadError, +"cannot infer basepath" if file.nil?
+    # Code of an eval that names no file has none. A file of eval support
+    # that such code loads gives a whole path (Build#relative_in_file).
+    if file.nil? || (Primitive.zr_caller_eval_p && file.start_with?("(eval") && !Primitive.zr_hidden_loading_path)
+      raise LoadError, +"cannot infer basepath"
+    end
 
     file = File.realpath(file) if File.exist?(file)
     path = File.expand_path(File.path(name), File.dirname(file))

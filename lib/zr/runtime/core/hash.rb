@@ -341,9 +341,6 @@ class Hash
     unless pr.nil? || pr.is_a?(Proc)
       raise TypeError, "wrong default_proc type #{pr.class} (expected Proc)"
     end
-    if pr&.lambda? && pr.arity != 2 && (pr.arity >= 0 || pr.arity < -3)
-      raise TypeError, "default_proc takes two arguments (2 for #{pr.arity})"
-    end
 
     Primitive.zr_hash_set_default_proc(self, pr)
   end

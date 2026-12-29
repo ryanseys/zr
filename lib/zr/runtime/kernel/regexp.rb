@@ -186,8 +186,7 @@ module Zr::Kern
     if r != ONIGERR_TIMEOUT
       return Machine.value(QNIL)
     end
-    error = zr_const_get_at(zr_core_class(Machine.id(:Regexp)), Machine.id(:TimeoutError))
-    return error if error == QUNDEF
+    error = zr_core_const(zr_core_class(Machine.id(:Regexp)), Machine.id(:TimeoutError))
     zr_raise_msg(error, Machine.bytes("regexp match timeout"), 20)
   end
 
@@ -430,6 +429,10 @@ module Zr::Kern
         return rec
       end
       if FrameMeta[meta].file_len == 0 && FrameMeta[meta].owns_backref != 0
+        return rec
+      end
+      # The frame of walked code has the cell of its scope (zr_walk_push).
+      if FrameMeta[meta].env == ENV_WALKED
         return rec
       end
       # A block, the core's own included, uses the record of the method it

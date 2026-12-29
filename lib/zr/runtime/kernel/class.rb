@@ -129,6 +129,9 @@ module Zr::Kern
     attr_accessor :deprecated #: word
     attr_accessor :owner #: value
     attr_accessor :concealed #: word
+    # 1 for a constant that the core library or an extension's Ruby part
+    # defines (G_CORE_CONSTS).
+    attr_accessor :core #: word
   end
   # A compiled method takes `(recv, argc, argv, entry, blk, found)`: its
   # own entry, whose name and cref its frame records, and the ancestor list
@@ -352,6 +355,7 @@ module Zr::Kern
       end
       m = RClass[m].superclass
     end
+    zr_core_class_touched(klass)
     zr_methods_changed()
     zr_vis_copies_resolve(0)
     zr_gates_recheck(0)
@@ -640,6 +644,8 @@ module Zr::Kern
     made = Machine.slot(8)
     zr_name_id(new_name, made)
     copy = zr_find_method_at(zr_origin(klass), Machine.load64(made, 0))
+    # A `method_added` hook of the program can have removed it.
+    return Machine.value(QNIL) if copy == 0
     meta = MEntry[copy].meta
     label = zr_xmalloc(FrameMeta.size)
     zr_memcpy(label, meta, FrameMeta.size)
@@ -671,6 +677,10 @@ module Zr::Kern
       # With the name and the receiver, which did_you_mean reads.
       return zr_undefined_method(klass, old_id, VIS_PUBLIC)
     end
+    # A copy of the entry for the time after a warning: the program's
+    # `Warning.warn` can move the table that holds the entry, or remove
+    # the method.
+    kept = Machine.slot(MEntry.size)
     if fallback
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
@@ -679,6 +689,8 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("' in module '"), 13)
       zr_buf_str(b, zr_class_path(klass))
       zr_buf_push(b, Machine.bytes("'"), 1)
+      zr_memcpy(kept, e, MEntry.size)
+      e = kept
       r = zr_alias_deprecated(b)
       return r if r == QUNDEF
     end
@@ -713,6 +725,8 @@ module Zr::Kern
         zr_buf_sym(b, old_id)
         zr_buf_push(b, Machine.bytes(" defined in a prepended module "), 31)
         zr_buf_str(b, zr_class_path(owner))
+        zr_memcpy(kept, e, MEntry.size)
+        e = kept
         r = zr_alias_deprecated(b)
         return r if r == QUNDEF
       end
@@ -745,7 +759,9 @@ module Zr::Kern
       zr_memcpy(label, meta, FrameMeta.size)
       FrameMeta[label].name = new_id
     end
-    zr_method_copy(klass, new_id, e, MEntry[e].meta, vis, true)
+    told = Machine.slot(TOLD_SIZE)
+    r = zr_method_copy_put(klass, new_id, e, MEntry[e].meta, vis, true, told)
+    return r if r == QUNDEF
     copy = zr_find_method_at(zr_origin(klass), new_id)
     MEntry[copy].label = label
     # An alias of a module's method finds the module's node when it runs,
@@ -755,6 +771,8 @@ module Zr::Kern
     if !zr_special_p(from) && zr_type(from) == T_ICLASS && zr_type(RClass[from].attached) == T_MODULE
       MEntry[copy].from = RClass[from].attached
     end
+    r = zr_method_told(klass, new_id, told)
+    return r if r == QUNDEF
     zr_method_added(klass, new_id)
   end
 
@@ -768,7 +786,7 @@ module Zr::Kern
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     found = Task[zr_task()].found
-    r = zr_send(zr_const_get_at(zr_global(G_OBJECT), Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
+    r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
     Task[zr_task()].found = found
     r
   end
@@ -815,7 +833,8 @@ module Zr::Kern
       end
       return zr_undefined_method_in(klass, shown, id, VIS_PUBLIC)
     end
-    zr_method_add(klass, id, 0, 0, KIND_UNDEF, 0, Machine.value(QNIL))
+    r = zr_method_add(klass, id, 0, 0, KIND_UNDEF, 0, Machine.value(QNIL))
+    return r if r == QUNDEF
     # An undef in `refine C` closes the gate of the name on C, as a def
     # there does (zr_define_method_as).
     if zr_type(klass) == T_MODULE && ClassExt[RClass[klass].ext].refined != QNIL
@@ -868,7 +887,8 @@ module Zr::Kern
     while RCref[cref].next != QNIL && (RCref[cref].eval != 0 || RCref[cref].lazy != QNIL || zr_singleton_p(zr_cref_klass(cref)))
       cref = RCref[cref].next
     end
-    if cref == zr_global(G_TOP_CREF)
+    # The toplevel's cref, or an eval's copy of it (zr_cref_dup).
+    if RCref[cref].next == QNIL
       return Machine.value(QNIL)
     end
     zr_cref_klass(cref)
@@ -1026,14 +1046,12 @@ module Zr::Kern
     zr_ractor_refuse(Machine.id(:cvar_write!), owner, zr_sym(id), Machine.value(QNIL))
   end
 
-  # Whether `@@id` is set under `cref`.
+  # Whether `@@id` is set under `cref`. The toplevel, where a read raises,
+  # asks Object (vm_defined).
   #: (value, word) -> value
   def zr_cvar_defined(cref, id)
     base = zr_cvar_base(cref)
-    if base == QNIL
-      return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("class variable access from toplevel"), 35)
-    end
-    zr_bool(zr_cvar_owner(base, id) != QNIL)
+    zr_bool(zr_cvar_owner(base == QNIL ? zr_global(G_OBJECT) : base, id) != QNIL)
   end
 
   #: (value, word, value) -> value
@@ -1054,24 +1072,6 @@ module Zr::Kern
     zr_ivtab_set(Machine.ptr(ClassExt[RClass[owner].ext].cv), id, v)
     zr_write_barrier(owner, v)
     v
-  end
-
-  # `@@name` for the tree-walking interpreter, which has a Symbol where
-  # compiled code has an id. It uses the kernel's lookup, so a string that
-  # it evaluates reads and writes the same class variable as compiled code.
-  #: (value, value) -> value
-  def zr_cvar_get_m(cref, name)
-    zr_cvar_get(cref, zr_sym2id(name))
-  end
-
-  #: (value, value) -> value
-  def zr_cvar_defined_m(cref, name)
-    zr_cvar_defined(cref, zr_sym2id(name))
-  end
-
-  #: (value, value, value) -> value
-  def zr_cvar_set_m(cref, name, v)
-    zr_cvar_set(cref, zr_sym2id(name), v)
   end
 
   # `Module#ancestors`: the ancestor list, with each proxy as its module.
@@ -1728,14 +1728,26 @@ module Zr::Kern
     if modfn
       single = zr_singleton_class(klass)
       owned = zr_meta_owned(meta, single)
-      zr_method_add_row(single, mid, fn, arity, kind, owned, cref, VIS_PUBLIC | core)
+      r = zr_method_add_row(single, mid, fn, arity, kind, owned, cref, VIS_PUBLIC | core)
+      if r == QUNDEF
+        Machine.store64(zr_direct_pending(), 0, 0)
+        return r
+      end
       zr_coverage_method_claim(single, mid, owned)
     end
-    zr_method_add_row(klass, mid, fn, arity, kind, meta, cref, vis | core)
+    told = Machine.slot(TOLD_SIZE)
+    r = zr_method_put(klass, mid, fn, arity, meta, cref, vis | core | (kind << ROW_KIND), told)
     # The compiled frame records the site's own meta, which names the
     # first class; this class's frames show the copy (zr_frame_label_meta).
-    if relabel
+    if r != QUNDEF && relabel
       MEntry[zr_find_method_at(klass, mid)].label = meta
+    end
+    if r != QUNDEF
+      r = zr_method_told(klass, mid, told)
+    end
+    if r == QUNDEF
+      Machine.store64(zr_direct_pending(), 0, 0)
+      return r
     end
     zr_coverage_method_claim(klass, mid, meta)
     # The entries have their direct entry (zr_define_method_direct). The
@@ -1847,7 +1859,7 @@ module Zr::Kern
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     Machine.store64(slot, 8, Machine.word(relaxed ? Machine.value(QTRUE) : Machine.value(QFALSE)))
     Machine.store64(slot, 16, Machine.word(zr_sym(FrameMeta[meta].name)))
-    zr_send(zr_const_get_at(zr_global(G_OBJECT), Machine.id(:Warning)), Machine.id(:unused_block), 3, slot)
+    zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:unused_block), 3, slot)
     Task[t].kw = kw
   end
 
@@ -1936,15 +1948,6 @@ module Zr::Kern
     RCref[cref].vis
   end
 
-  # The visibility and the `module_function` copy that a `def` gets under
-  # `cref`, for the tree-walking interpreter. It defines a method as
-  # `Module#define_method` does, then applies the body's rules, which only
-  # the cref knows. 0 public, 1 private, 2 protected.
-  #: (value, value) -> value
-  def zr_definition_vis_m(name, cref)
-    zr_fix(zr_definition_vis(zr_sym2id(name), cref))
-  end
-
   # Whether a `def` under `cref` also copies itself to the singleton
   # class, as `module_function` requires.
   #: (value) -> value
@@ -1979,10 +1982,12 @@ module Zr::Kern
     end
     if modfn
       single = zr_singleton_class(klass)
-      zr_method_add_vis(single, mid, twin, 0 - 1, KIND_BMETHOD, meta, body, VIS_PUBLIC)
+      r = zr_method_add_vis(single, mid, twin, 0 - 1, KIND_BMETHOD, meta, body, VIS_PUBLIC)
+      return r if r == QUNDEF
       zr_coverage_method_claim(single, mid, block_meta)
     end
-    zr_method_add_vis(klass, mid, twin, 0 - 1, KIND_BMETHOD, meta, body, zr_definition_vis(mid, cref))
+    r = zr_method_add_vis(klass, mid, twin, 0 - 1, KIND_BMETHOD, meta, body, zr_definition_vis(mid, cref))
+    return r if r == QUNDEF
     zr_coverage_method_claim(klass, mid, block_meta)
     r = zr_method_added(klass, mid)
     return r if r == QUNDEF || !modfn
@@ -2015,14 +2020,15 @@ module Zr::Kern
     zr_hook(recv, hook, zr_sym(mid))
   end
 
-  #: (value, word, ptr, word, word, ptr, value) -> void
+  #: (value, word, ptr, word, word, ptr, value) -> value
   def zr_method_add(klass, mid, fn, arity, kind, meta, cref)
     zr_method_add_vis(klass, mid, fn, arity, kind, meta, cref, VIS_PUBLIC)
   end
 
   # Adds the entry to the table with the meta unchanged (an alias keeps the
-  # original's name).
-  #: (value, word, ptr, word, word, ptr, value, word) -> void
+  # original's name). Returns nil, or undef when a warning about the entry
+  # raised (zr_method_add_row).
+  #: (value, word, ptr, word, word, ptr, value, word) -> value
   def zr_method_add_vis(klass, mid, fn, arity, kind, meta, cref, vis)
     zr_method_add_row(klass, mid, fn, arity, kind, meta, cref, zr_program_started_p() ? vis : vis | ROW_CORE)
   end
@@ -2040,14 +2046,48 @@ module Zr::Kern
   # overwrites it.
   ROW_CORE = 256
 
-  #: (value, word, ptr, word, word, ptr, value, word) -> void
+  # Writes a method entry, then gives the warnings about it
+  # (zr_method_put, zr_method_told).
+  #: (value, word, ptr, word, word, ptr, value, word) -> value
   def zr_method_add_row(klass, mid, fn, arity, kind, meta, cref, vis)
-    core = (vis & ROW_CORE) != 0
-    vis = vis & (ROW_CORE - 1)
+    told = Machine.slot(TOLD_SIZE)
+    r = zr_method_put(klass, mid, fn, arity, meta, cref, vis | (kind << ROW_KIND), told)
+    return r if r == QUNDEF
+    zr_method_told(klass, mid, told)
+  end
+
+  # How far the kind of an entry is shifted in the `row` of zr_method_put.
+  ROW_KIND = 9
+
+  # What rb_method_entry_make has to say about a new entry: the text about
+  # a redefinition, the one about a name that ruby itself depends on (each
+  # a String or nil), and 1 for a basic operator of the core.
+  TOLD_SIZE = 24
+
+  # Writes a method entry, and finds what there is to warn about. As in
+  # ruby 4.1's rb_method_entry_make, no warning comes here, where the entry
+  # is not complete: a program's Warning.warn can define or remove a
+  # method, which moves the table. The caller completes the entry, and
+  # then lets zr_method_told give the warnings in `told`. Undef, with
+  # nothing written, when the warning of an undef raised, which comes
+  # before the change.
+  # The kind of the entry is in `row`, above the visibility and ROW_CORE.
+  #: (value, word, ptr, word, ptr, value, word, ptr) -> value
+  def zr_method_put(klass, mid, fn, arity, meta, cref, row, told)
+    kind = row >> ROW_KIND
+    core = (row & ROW_CORE) != 0
+    vis = row & (ROW_CORE - 1)
     owner = klass
     klass = zr_origin(klass)
+    direct = Machine.load64(zr_direct_pending(), 0)
+    Machine.store64(told, 0, QNIL)
+    Machine.store64(told, 8, QNIL)
+    Machine.store64(told, 16, 0)
     if !core && zr_program_started_p() && !zr_hidden_now()
-      zr_warn_dangerous(owner, mid, kind)
+      if kind == KIND_UNDEF && zr_warn_undefining(mid) == QUNDEF
+        return Machine.value(QUNDEF)
+      end
+      Machine.store64(told, 8, Machine.word(zr_problem_text(owner, mid)))
     end
     # Only a small number of names have a gate, so get the bit before
     # checking the ancestor list for a redefinition. A builtin entry that
@@ -2085,18 +2125,21 @@ module Zr::Kern
       end
     end
     zr_methods_changed()
+    if !core
+      zr_core_class_touched(owner)
+    end
     ext = RClass[klass].ext
     # A redefinition uses the name's existing entry, as ruby does:
     # `instance_methods` shows it at the position of the first definition,
     # and a later `remove_method` leaves nothing.
     e = zr_find_method_at(klass, mid)
-    if e != 0 && !core
-      zr_warn_operator(owner, mid, e)
-    end
     if !core
-      zr_warn_redefined(owner, ext, mid, e, fn, kind, meta, cref)
-    end
-    if !core
+      Machine.store64(told, 16, e != 0 && zr_operator_core_p(owner, mid, e) ? 1 : 0)
+      text = zr_redefined_text(owner, ext, mid, e, direct == 0 ? fn : Machine.ptr(direct), kind, meta, cref)
+      return text if text == QUNDEF
+      Machine.store64(told, 0, Machine.word(text))
+      # Warning.redefinition ran, which is Ruby code.
+      e = zr_find_method_at(klass, mid)
       zr_save_core_row(ext, e)
     end
     # A method that a file loads onto a class of the program while the
@@ -2139,7 +2182,7 @@ module Zr::Kern
     MEntry[e].from = Machine.value(QNIL)
     MEntry[e].core = core ? 1 : 0
     MEntry[e].cover = 0
-    MEntry[e].direct = Machine.ptr(Machine.load64(zr_direct_pending(), 0))
+    MEntry[e].direct = Machine.ptr(direct)
     MEntry[e].ivar.index = 0
     MEntry[e].concealed = conceal ? 1 : 0
     MEntry[e].body = 0
@@ -2164,6 +2207,33 @@ module Zr::Kern
       zr_vis_copies_resolve(mid)
     end
     zr_gates_recheck(mid)
+    Machine.value(QNIL)
+  end
+
+  # The warnings that zr_method_put left in `told`, in the order of
+  # method_entry_warnings_emit. Undef when one raised. The method that is
+  # being defined keeps its direct entry for the second one of a
+  # `module_function` def; what Warning.warn defines has none of it.
+  #: (value, word, ptr) -> value
+  def zr_method_told(klass, mid, told)
+    if Machine.load64(told, 0) == QNIL && Machine.load64(told, 8) == QNIL && Machine.load64(told, 16) == 0
+      return Machine.value(QNIL)
+    end
+    direct = Machine.load64(zr_direct_pending(), 0)
+    Machine.store64(zr_direct_pending(), 0, 0)
+    i = 0
+    while i < 16
+      text = Machine.value(Machine.load64(told + i, 0))
+      if text != QNIL && zr_warn_here_m(text) == QUNDEF
+        return Machine.value(QUNDEF)
+      end
+      i += 8
+    end
+    if Machine.load64(told, 16) != 0 && zr_warn_operator(klass, mid) == QUNDEF
+      return Machine.value(QUNDEF)
+    end
+    Machine.store64(zr_direct_pending(), 0, direct)
+    Machine.value(QNIL)
   end
 
   # The visibility copies that `public :m` (and its kin) made of an
@@ -2348,72 +2418,78 @@ module Zr::Kern
     false
   end
 
-  # `Redefining 'C#m' disables interpreter and JIT optimizations`, under
-  # `Warning[:performance]`, where rb_vm_check_redefinition_opt_method
-  # warns. Entry `e` of `klass` is the core's own for a basic operator
+  # Whether entry `e` of `klass` is the core's own for a basic operator
   # (also where the core shares one body under two names, as Integer#===
-  # and #==, which CRuby defines apart), and a program is about to
-  # overwrite it, remove it, undefine it or put a prepended entry before
-  # it. The core's entry goes with the first of these, so a second one
-  # gives no warning.
-  #: (value, word, ptr) -> void
-  def zr_warn_operator(klass, mid, e)
-    if !zr_program_started_p() || MEntry[e].core == 0 || !zr_basic_operator_p(klass, mid)
-      return
-    end
+  # and #==, which CRuby defines apart). Ruby warns when a program
+  # overwrites it, removes it, undefines it or puts a prepended entry
+  # before it (rb_vm_check_redefinition_opt_method). The core's entry goes
+  # with the first of these, so a second one gives no warning.
+  #: (value, word, ptr) -> bool
+  def zr_operator_core_p(klass, mid, e)
+    zr_program_started_p() && MEntry[e].core != 0 && zr_basic_operator_p(klass, mid)
+  end
+
+  # The `Redefining 'Integer#+' disables interpreter and JIT optimizations`
+  # warning, under `Warning[:performance]`. Undef when it raised.
+  #: (value, word) -> value
+  def zr_warn_operator(klass, mid)
     slot = Machine.slot(16)
     Machine.store64(slot, 0, Machine.word(klass))
     Machine.store64(slot, 8, Machine.word(zr_sym(mid)))
-    zr_send(zr_const_get_at(zr_global(G_OBJECT), Machine.id(:Warning)), Machine.id(:operator_redefined), 2, slot)
+    zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:operator_redefined), 2, slot)
   end
 
   # After a prepend into `klass`: warns for each basic operator whose core
   # entry is no longer first in the ancestor list, as
-  # rb_vm_check_redefinition_by_prepend walks the origin's table.
-  #: (value, word) -> void
-  def zr_warn_prepended_operator(klass, mid)
+  # rb_vm_check_redefinition_by_prepend walks the origin's table. `r` is
+  # what the warning before gave: after one that raised, no other comes.
+  #: (value, word, value) -> value
+  def zr_warn_prepended_operator(klass, mid, r)
+    return r if r == QUNDEF
     e = zr_find_method_at(zr_origin(klass), mid)
-    if e != 0 && zr_find_method(klass, mid) != e
-      zr_warn_operator(klass, mid, e)
+    if e != 0 && zr_find_method(klass, mid) != e && zr_operator_core_p(klass, mid, e)
+      return zr_warn_operator(klass, mid)
     end
+    r
   end
 
   #: (value) -> value
   def zr_warn_prepended_operators(klass)
-    zr_warn_prepended_operator(klass, Machine.id(:+))
-    zr_warn_prepended_operator(klass, Machine.id(:-))
-    zr_warn_prepended_operator(klass, Machine.id(:*))
-    zr_warn_prepended_operator(klass, Machine.id(:/))
-    zr_warn_prepended_operator(klass, Machine.id(:%))
-    zr_warn_prepended_operator(klass, Machine.id(:==))
-    zr_warn_prepended_operator(klass, Machine.id(:===))
-    zr_warn_prepended_operator(klass, Machine.id(:<))
-    zr_warn_prepended_operator(klass, Machine.id(:<=))
-    zr_warn_prepended_operator(klass, Machine.id(:>))
-    zr_warn_prepended_operator(klass, Machine.id(:>=))
-    zr_warn_prepended_operator(klass, Machine.id(:<<))
-    zr_warn_prepended_operator(klass, Machine.id(:>>))
-    zr_warn_prepended_operator(klass, Machine.id(:[]))
-    zr_warn_prepended_operator(klass, Machine.id(:[]=))
-    zr_warn_prepended_operator(klass, Machine.id(:length))
-    zr_warn_prepended_operator(klass, Machine.id(:size))
-    zr_warn_prepended_operator(klass, Machine.id(:empty?))
-    zr_warn_prepended_operator(klass, Machine.id(:succ))
-    zr_warn_prepended_operator(klass, Machine.id(:=~))
-    zr_warn_prepended_operator(klass, Machine.id(:freeze))
-    zr_warn_prepended_operator(klass, Machine.id(:-@))
-    zr_warn_prepended_operator(klass, Machine.id(:max))
-    zr_warn_prepended_operator(klass, Machine.id(:min))
-    zr_warn_prepended_operator(klass, Machine.id(:hash))
-    zr_warn_prepended_operator(klass, Machine.id(:call))
-    zr_warn_prepended_operator(klass, Machine.id(:&))
-    zr_warn_prepended_operator(klass, Machine.id(:|))
-    zr_warn_prepended_operator(klass, Machine.id(:nil?))
-    zr_warn_prepended_operator(klass, Machine.id(:<=>))
-    zr_warn_prepended_operator(klass, Machine.id(:default))
-    zr_warn_prepended_operator(klass, Machine.id(:include?))
-    zr_warn_prepended_operator(klass, Machine.id(:pack))
-    Machine.value(QNIL)
+    r = Machine.value(QNIL)
+    r = zr_warn_prepended_operator(klass, Machine.id(:+), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:-), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:*), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:/), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:%), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:==), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:===), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:<), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:<=), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:>), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:>=), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:<<), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:>>), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:[]), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:[]=), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:length), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:size), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:empty?), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:succ), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:=~), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:freeze), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:-@), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:max), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:min), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:hash), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:call), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:&), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:|), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:nil?), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:<=>), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:default), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:include?), r)
+    r = zr_warn_prepended_operator(klass, Machine.id(:pack), r)
+    r
   end
 
   # `method redefined; discarding old m`, where rb_method_entry_make
@@ -2421,13 +2497,15 @@ module Zr::Kern
   # not an undef, not an alias, not a copy that a visibility call made of
   # an ancestor's method, and not aliased. A method written in Ruby tells
   # where it was defined. The runtime's own definitions give no warning.
-  #: (value, ptr, word, ptr, ptr, word, ptr, value) -> void
-  def zr_warn_redefined(owner, ext, mid, e, fn, kind, meta, cref)
+  # `body` is what identifies the new method (zr_entry_body). Nil where
+  # ruby says nothing, and undef when the lookup in ruby's table raised.
+  #: (value, ptr, word, ptr, ptr, word, ptr, value) -> value
+  def zr_redefined_text(owner, ext, mid, e, body, kind, meta, cref)
     if zr_gvar_get(Machine.id(:$VERBOSE)) != QTRUE || !zr_program_started_p() || Task[zr_task()].top == 0 || zr_hidden_now()
-      return
+      return Machine.value(QNIL)
     end
     if kind == KIND_UNDEF || (zr_internal_meta_p(meta) && !zr_word_entry_p(kind))
-      return
+      return Machine.value(QNIL)
     end
     # A name that ruby defines in its core: the table from ruby decides,
     # whatever entry the runtime keeps for it (a builtin, an alias of
@@ -2435,36 +2513,33 @@ module Zr::Kern
     # made keeps it quiet, as it does in ruby. A core method that the
     # program removed is no longer there to redefine.
     if e == 0 && zr_saved_row(ext, mid) != 0
-      return
+      return Machine.value(QNIL)
     end
     if e == 0 || (MEntry[e].core & 1) != 0
-      known = true
+      known = Machine.value(QNIL)
       # An entry that `alias m m` marked, or a visibility copy, is an alias
       # or a ZSUPER entry in ruby, whose redefinition does not warn.
       if e == 0 || (MEntry[e].kind != KIND_UNDEF && !zr_entry_hidden_p(e) && MEntry[e].from == QNIL && !zr_program_aliased_p(ext, e, mid))
-        known = zr_warn_core_redefined(owner, mid)
+        known = zr_core_redefined_text(owner, mid)
       end
-      if known || e == 0
-        return
+      return known if known != QFALSE
+      if e == 0
+        return Machine.value(QNIL)
       end
     end
     if MEntry[e].kind == KIND_UNDEF || MEntry[e].orig != mid || MEntry[e].from != QNIL || zr_entry_hidden_p(e)
-      return
+      return Machine.value(QNIL)
     end
     # The same definition again, as from `alias_method :m, :m` or a second
     # `module_function :m`: the same body, or the same Proc.
-    body = Machine.ptr(Machine.load64(zr_direct_pending(), 0))
-    if body == 0
-      body = fn
-    end
     if MEntry[e].kind == kind && (kind == KIND_BMETHOD ? MEntry[e].cref == cref : zr_entry_body(e) == body && !zr_word_entry_p(kind))
-      return
+      return Machine.value(QNIL)
     end
     if MEntry[e].fn == 0 && MEntry[e].kind != KIND_BMETHOD && !zr_word_entry_p(MEntry[e].kind)
-      return
+      return Machine.value(QNIL)
     end
     if zr_program_aliased_p(ext, e, mid)
-      return
+      return Machine.value(QNIL)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -2480,8 +2555,7 @@ module Zr::Kern
       zr_buf_sym(b, mid)
       zr_buf_push(b, Machine.bytes(" was here"), 9)
     end
-    zr_warn_here(Buf[b].ptr, Buf[b].len)
-    zr_buf_free(b)
+    zr_buf_take(b)
   end
 
   # Whether `ext` holds an alias of `mid` other than the entry `e`: an
@@ -2500,22 +2574,22 @@ module Zr::Kern
     false
   end
 
-  # The warning for a method of the core that a program redefines, as
-  # ruby gives it: Warning.redefinition reads the generated table
-  # (lib/zr/runtime/core/redefinitions.rb), which knows the methods that ruby
-  # does not warn for and the <internal:*> line of each def.
-  #: (value, word) -> bool
-  def zr_warn_core_redefined(owner, mid)
+  # The text of the warning for a method of the core that a program
+  # redefines, as ruby gives it: Warning.redefinition reads the generated
+  # table (lib/zr/runtime/core/redefinitions.rb), which knows the methods
+  # that ruby does not warn for and the <internal:*> line of each def. Nil
+  # for one of those methods, false for a name that the table does not
+  # know, and undef after a raise.
+  #: (value, word) -> value
+  def zr_core_redefined_text(owner, mid)
     slot = Machine.slot(16)
     Machine.store64(slot, 0, Machine.word(owner))
     Machine.store64(slot, 8, Machine.word(zr_sym(mid)))
-    where = zr_send(zr_const_get_at(zr_global(G_OBJECT), Machine.id(:Warning)), Machine.id(:redefinition), 2, slot)
-    if where == QTRUE
-      return false
+    where = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:redefinition), 2, slot)
+    if where == QTRUE || where == QFALSE
+      return where == QTRUE ? Machine.value(QFALSE) : Machine.value(QNIL)
     end
-    if where == QFALSE || where == QUNDEF
-      return true
-    end
+    return where if where == QUNDEF
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     zr_buf_push(b, Machine.bytes("method redefined; discarding old "), 33)
@@ -2527,50 +2601,49 @@ module Zr::Kern
       zr_buf_sym(b, mid)
       zr_buf_push(b, Machine.bytes(" was here"), 9)
     end
-    zr_warn_here(Buf[b].ptr, Buf[b].len)
-    zr_buf_free(b)
-    true
+    zr_buf_take(b)
   end
 
-  # rb_method_entry_make's warnings about names that ruby itself depends
-  # on, whatever $VERBOSE says unless it is nil: four names on Object, and
-  # a def of object_id, __id__ or __send__ over one that exists.
-  #: (value, word, word) -> void
-  def zr_warn_dangerous(owner, mid, kind)
+  # What rb_method_entry_make says, whatever $VERBOSE is unless it is nil,
+  # of a name that ruby itself depends on: four names on Object, and
+  # object_id, __id__ or __send__ where one exists. Any new entry over one
+  # of them warns: a def, a reader, a define_method, a Struct member, an
+  # alias or an undef. Nil for another name.
+  #: (value, word) -> value
+  def zr_problem_text(owner, mid)
     # An extension's Ruby part is C in ruby, whose definitions do not warn.
     if zr_loading_internal()
-      return
+      return Machine.value(QNIL)
+    end
+    object = mid == Machine.id(:initialize) || mid == Machine.id(:respond_to_missing?)
+    object = object || mid == Machine.id(:method_missing) || mid == Machine.id(:respond_to?)
+    object = object && owner == zr_global(G_OBJECT)
+    if !object && !(zr_serious_name_p(mid, false) && zr_find_method(owner, mid) != 0)
+      return Machine.value(QNIL)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
-    object = mid == Machine.id(:initialize) || mid == Machine.id(:respond_to_missing?)
-    object = object || mid == Machine.id(:method_missing) || mid == Machine.id(:respond_to?)
-    if owner == zr_global(G_OBJECT) && object
+    if object
       zr_buf_push(b, Machine.bytes("redefining Object#"), 18)
       zr_buf_sym(b, mid)
       zr_buf_push(b, Machine.bytes(" may cause infinite loop"), 24)
-      zr_warn_here(Buf[b].ptr, Buf[b].len)
     else
-      if kind == KIND_UNDEF && zr_serious_name_p(mid, true) && Machine.load64(Machine.static(:c_undef, 8), 0) == 0
-        # rb_undef warns for the names that ruby itself depends on, then
-        # adds its undef entry as any new entry is added. C's
-        # rb_undef_method adds the entry with no warning.
-        zr_buf_push(b, Machine.bytes("undefining '"), 12)
-        zr_buf_sym(b, mid)
-        zr_buf_push(b, Machine.bytes("' may cause serious problems"), 28)
-        zr_warn_here(Buf[b].ptr, Buf[b].len)
-        Buf[b].len = 0
-      end
-      if zr_serious_name_p(mid, false) && zr_find_method(owner, mid) != 0
-        # Any new entry over one of them warns: a def, a reader, a
-        # define_method, a Struct member, an alias or an undef.
-        zr_buf_push(b, Machine.bytes("redefining '"), 12)
-        zr_buf_sym(b, mid)
-        zr_buf_push(b, Machine.bytes("' may cause serious problems"), 28)
-        zr_warn_here(Buf[b].ptr, Buf[b].len)
-      end
+      zr_buf_push(b, Machine.bytes("redefining '"), 12)
+      zr_buf_sym(b, mid)
+      zr_buf_push(b, Machine.bytes("' may cause serious problems"), 28)
     end
-    zr_buf_free(b)
+    zr_buf_take(b)
+  end
+
+  # rb_undef warns for the names that ruby itself depends on, then adds its
+  # undef entry as any new entry is added. C's rb_undef_method adds the
+  # entry with no warning. Undef when the warning raised.
+  #: (word) -> value
+  def zr_warn_undefining(mid)
+    if zr_loading_internal() || !zr_serious_name_p(mid, true) || Machine.load64(Machine.static(:c_undef, 8), 0) != 0
+      return Machine.value(QNIL)
+    end
+    zr_warn_serious(Machine.bytes("undefining '"), 12, mid)
   end
 
   # The names that ruby itself depends on: object_id, __id__ and
@@ -2581,18 +2654,24 @@ module Zr::Kern
   end
 
   # rb_remove_method_id warns before it looks the name up.
-  #: (word) -> void
+  #: (word) -> value
   def zr_warn_removing(mid)
     if !zr_serious_name_p(mid, true)
-      return
+      return Machine.value(QNIL)
     end
+    zr_warn_serious(Machine.bytes("removing '"), 10, mid)
+  end
+
+  #: (ptr, word, word) -> value
+  def zr_warn_serious(doing, n, mid)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("removing '"), 10)
+    zr_buf_push(b, doing, n)
     zr_buf_sym(b, mid)
     zr_buf_push(b, Machine.bytes("' may cause serious problems"), 28)
-    zr_warn_here(Buf[b].ptr, Buf[b].len)
+    r = zr_warn_here(Buf[b].ptr, Buf[b].len)
     zr_buf_free(b)
+    r
   end
 
   # Whether the program has started: all of the core library's own
@@ -2705,6 +2784,16 @@ end
     klass != QNIL && ClassExt[RClass[klass].ext].serial <= Machine.load64(Machine.static(:master_serial, 8), 0)
   end
 
+  # The program changes the methods of `klass`: gives it one, or puts a
+  # module on its ancestor list. Notes that for a class of the core
+  # (zr_core_send_mode).
+  #: (value) -> void
+  def zr_core_class_touched(klass)
+    if zr_core_class_p(klass)
+      Machine.store64(Machine.static(:core_touched, 8), 0, 1)
+    end
+  end
+
   # The entry for `mid` on `klass` that a core library send finds: the
   # core library's own entry, even if a program overwrote it, removed it,
   # or put a module before it. This matches CRuby, where a call in C gets a
@@ -2770,11 +2859,21 @@ end
   # bit as its key. No symbol id has this bit.
   CORE_KEY = 1 << 62
 
-  # Adds entry `e` again on `klass` as `mid`. It keeps the name of the
-  # first definition and, when `zr_find_method` just found `e` (`found`),
-  # the ancestor list node where it was.
-  #: (value, word, ptr, ptr, word, bool) -> void
+  # Adds entry `e` again on `klass` as `mid`, then gives the warnings
+  # about it. Undef when one raised.
+  #: (value, word, ptr, ptr, word, bool) -> value
   def zr_method_copy(klass, mid, e, meta, vis, found)
+    told = Machine.slot(TOLD_SIZE)
+    r = zr_method_copy_put(klass, mid, e, meta, vis, found, told)
+    return r if r == QUNDEF
+    zr_method_told(klass, mid, told)
+  end
+
+  # The copy without its warnings, which are in `told` (zr_method_put). It
+  # keeps the name of the first definition and, when `zr_find_method` just
+  # found `e` (`found`), the ancestor list node where it was.
+  #: (value, word, ptr, ptr, word, bool, ptr) -> value
+  def zr_method_copy_put(klass, mid, e, meta, vis, found, told)
     orig = MEntry[e].orig
     from = MEntry[e].from
     if found && from == QNIL
@@ -2788,7 +2887,11 @@ end
     cover = MEntry[e].cover
     direct = MEntry[e].direct
     body = MEntry[e].body
-    zr_method_add_vis(klass, mid, MEntry[e].fn, MEntry[e].arity, MEntry[e].kind, meta, MEntry[e].cref, vis)
+    if !zr_program_started_p()
+      vis = vis | ROW_CORE
+    end
+    r = zr_method_put(klass, mid, MEntry[e].fn, MEntry[e].arity, meta, MEntry[e].cref, vis | (MEntry[e].kind << ROW_KIND), told)
+    return r if r == QUNDEF
     e = zr_find_method_at(zr_origin(klass), mid)
     MEntry[e].orig = orig
     MEntry[e].body = body
@@ -2799,22 +2902,25 @@ end
     # An alias counts for coverage where its original counts, as
     # rb_resolve_me_location does for the :call event.
     MEntry[e].cover = cover
+    r
   end
 
   # `private`, `public`, `protected` and `module_function` in a class
   # body. With no names, they set the visibility of later defs through
-  # the caller's cref. With names, they change those methods on `klass`.
-  # A caller with no cref (`C.method(:private).call`, a send through a
-  # core method) has no later defs to change: ruby returns nil.
-  #: (value, word, ptr, value, word, word) -> value
-  def zr_set_visibility(klass, argc, argv, blk, vis, modfn)
+  # the cref of the code that calls. With names, they change those
+  # methods on `klass`. A call with no Ruby code around it
+  # (`Thread.new(&C.method(:private))`) has no later defs to change: it
+  # returns nil, where ruby crashes.
+  #: (value, word, ptr, word, word) -> value
+  def zr_set_visibility(klass, argc, argv, vis, modfn)
     if argc == 0
       up = Frame[Task[zr_task()].top].prev
       # scope_visibility_check: a method body has no later defs for this.
-      if up != 0 && FrameMeta[Frame[up].meta].kind == KIND_DEF
-        zr_warn_bare_visibility(vis, modfn)
+      if up != 0 && FrameMeta[Frame[up].meta].kind == KIND_DEF && zr_warn_bare_visibility(vis, modfn) == QUNDEF
+        return Machine.value(QUNDEF)
       end
-      cref = Frame[up].cref
+      up = zr_frame_written(up)
+      cref = up == 0 ? Machine.value(QNIL) : Frame[up].cref
       if cref == QNIL
         return Machine.value(QNIL)
       end
@@ -2826,19 +2932,16 @@ end
       end
       return Machine.value(QNIL)
     end
+    r = zr_set_method_visibility(klass, argc, argv, vis)
+    return r if r == QUNDEF
+    # rb_mod_modfunc copies the methods after all of them are private.
+    slot = Machine.slot(8)
     i = 0
-    while i < argc
-      name = Machine.value(Machine.load64(argv + (i * 8), 0))
-      if !zr_special_p(name) && zr_type(name) == T_ARRAY
-        r = zr_set_visibility(klass, RArray[name].len, RArray[name].ptr, blk, vis, modfn)
-        return r if r == QUNDEF
-      else
-        slot = Machine.slot(8)
-        r = zr_name_id(name, slot)
-        return r if r == QUNDEF
-        r = zr_set_method_visibility(klass, Machine.load64(slot, 0), vis, modfn)
-        return r if r == QUNDEF
-      end
+    while modfn != 0 && i < argc
+      r = zr_name_id(Machine.value(Machine.load64(argv + (i * 8), 0)), slot)
+      return r if r == QUNDEF
+      r = zr_module_function_copy(klass, Machine.load64(slot, 0))
+      return r if r == QUNDEF
       i += 1
     end
     if argc == 1
@@ -2849,7 +2952,7 @@ end
 
   # Warns that `private` (or the call that `vis` and `modfn` name)
   # without arguments in a method changes nothing that follows.
-  #: (word, word) -> void
+  #: (word, word) -> value
   def zr_warn_bare_visibility(vis, modfn)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -2864,81 +2967,138 @@ end
       zr_buf_push(b, Machine.bytes("public"), 6)
     end
     zr_buf_push(b, Machine.bytes(" without arguments inside a method may not have the intended effect"), 67)
-    zr_warn_here(Buf[b].ptr, Buf[b].len)
+    r = zr_warn_here(Buf[b].ptr, Buf[b].len)
+    zr_buf_free(b)
+    r
   end
 
-  #: (value, word, word, word) -> value
-  def zr_set_method_visibility(klass, mid, vis, modfn)
-    frozen = zr_class_modify_check(klass)
-    return frozen if frozen == QUNDEF
-    # rb_export_method searches from the origin, so a prepended module's
-    # method of the name is not the one that changes.
+  # Gives each method that `argv` names, or that the one Array there
+  # names, the visibility `vis` on `klass` (set_method_visibility).
+  #: (value, word, ptr, word) -> value
+  def zr_set_method_visibility(klass, argc, argv, vis)
+    r = zr_class_modify_check(klass)
+    names = argc == 1 && r != QUNDEF ? zr_check_ary(Machine.value(Machine.load64(argv, 0))) : r
+    return names if names == QUNDEF
+    listed = argc == 1 && names != QNIL
+    slot = Machine.slot(8)
+    i = 0
+    # The conversion of a name can change the Array.
+    while i < (listed ? RArray[names].len : argc)
+      name = listed ? zr_ary_at(names, i) : Machine.value(Machine.load64(argv + (i * 8), 0))
+      r = zr_name_id(name, slot)
+      return r if r == QUNDEF
+      r = zr_export_method(klass, Machine.load64(slot, 0), vis)
+      return r if r == QUNDEF
+      i += 1
+    end
+    Machine.value(QNIL)
+  end
+
+  # The method `mid` that a visibility call on `klass` finds, or 0.
+  # rb_export_method searches from the origin, so a prepended module's
+  # method of the name is not the one that changes.
+  #: (value, word) -> ptr
+  def zr_find_exported(klass, mid)
     e = zr_find_method(zr_origin(klass), mid)
+    module_p = zr_type(klass) == T_MODULE
     # A refinement's superclass is the class it refines, so `public :m`
     # in `refine C` finds C#m, as it does in CRuby.
-    if e == 0 && !zr_special_p(klass) && zr_type(klass) == T_MODULE && ClassExt[RClass[klass].ext].refined != QNIL
+    if e == 0 && module_p && ClassExt[RClass[klass].ext].refined != QNIL
       e = zr_find_method(ClassExt[RClass[klass].ext].refined, mid)
     end
-    if e == 0 && !zr_special_p(klass) && zr_type(klass) == T_MODULE
-      # A module looks in Object too, as rb_export_method does:
-      # `module Kernel; public :m; end` for an m that Object defines.
-      e = zr_find_method(zr_global(G_OBJECT), mid)
+    # A module looks in Object too: `module Kernel; public :m; end` for an
+    # m that Object defines.
+    e == 0 && module_p ? zr_find_method(zr_global(G_OBJECT), mid) : e
+  end
+
+  # Gives the method `mid` the visibility `vis` on `klass`
+  # (rb_export_method). A method of an ancestor that has the visibility
+  # stays where it is; one that does not gets a copy here.
+  #: (value, word, word) -> value
+  def zr_export_method(klass, mid, vis)
+    e = zr_find_exported(klass, mid)
+    if e != 0 && MEntry[e].vis != vis && zr_operator_core_p(klass, mid, e)
+      r = zr_warn_operator(klass, mid)
+      return r if r == QUNDEF
+      # The program's `Warning.warn` can have changed the class.
+      e = zr_find_exported(klass, mid)
     end
     if e == 0
       # With the name and the receiver, which did_you_mean reads.
       return zr_undefined_method(klass, mid, VIS_PUBLIC)
     end
-    if modfn != 0
-      single = zr_singleton_class(klass)
-      zr_method_copy(single, mid, e, zr_meta_owned(MEntry[e].meta, single), VIS_PUBLIC, false)
-      vis = VIS_PRIVATE
-    end
-    # If the method is on an ancestor, the call makes an entry here, and a
-    # new entry is a definition, so it calls the hook. A change to an entry
-    # that this class already has calls no hook.
-    copied = zr_find_method_at(zr_origin(klass), mid) != e
-    # An ancestor's method that already has the visibility stays where it
-    # is, as rb_export_method makes no entry for it.
-    if copied && modfn == 0 && MEntry[e].vis == vis
+    if MEntry[e].vis == vis
       return Machine.value(QNIL)
     end
-    if copied
-      zr_method_copy(zr_origin(klass), mid, e, MEntry[e].meta, vis, true)
-      copies = zr_global_list(G_VIS_COPIES)
-      zr_ary_push(copies, zr_origin(klass))
-      zr_ary_push(copies, zr_sym(mid))
-      zr_vis_copies_resolve(mid)
-    else
-      MEntry[e].vis = vis
-      zr_methods_changed()
-      zr_gates_recheck(mid)
+    # A new entry is a definition, so it calls the hook. A change to an
+    # entry that this class has calls none.
+    if zr_find_method_at(zr_origin(klass), mid) != e
+      return zr_vis_copy_make(klass, mid, e, vis)
     end
-    # The hooks run last: a hook can define a method, which moves the table
-    # that contains the entry.
-    if modfn != 0
-      r = zr_method_added(zr_singleton_class(klass), mid)
-      return r if r == QUNDEF
-    end
-    if copied
-      r = zr_method_added(zr_origin(klass), mid)
-      return r if r == QUNDEF
-    end
+    MEntry[e].vis = vis
+    zr_methods_changed()
+    zr_gates_recheck(mid)
     Machine.value(QNIL)
+  end
+
+  # A copy on `klass` of an ancestor's method, the entry `e` that
+  # zr_find_method just found, with the visibility `vis` (G_VIS_COPIES).
+  #: (value, word, ptr, word) -> value
+  def zr_vis_copy_make(klass, mid, e, vis)
+    klass = zr_origin(klass)
+    r = zr_method_copy(klass, mid, e, MEntry[e].meta, vis, true)
+    return r if r == QUNDEF
+    copies = zr_global_list(G_VIS_COPIES)
+    zr_ary_push(copies, klass)
+    zr_ary_push(copies, zr_sym(mid))
+    zr_vis_copies_resolve(mid)
+    zr_method_added(klass, mid)
+  end
+
+  # `module_function :m`: the method again as a public singleton method.
+  # Where the module's own entry is a visibility copy, the method is the
+  # one that a search above the module finds. With nothing above it, ruby
+  # copies the ZSUPER entry itself, whose call goes on to the singleton
+  # class's ancestors.
+  #: (value, word) -> value
+  def zr_module_function_copy(klass, mid)
+    single = zr_singleton_class(klass)
+    m = klass
+    while !zr_special_p(m)
+      e = zr_find_method(m, mid)
+      if e == 0
+        e = zr_find_method(zr_global(G_OBJECT), mid)
+      end
+      if e == 0
+        return zr_undefined_method(klass, mid, VIS_PUBLIC)
+      end
+      holder = Task[zr_task()].found
+      # An include node of a module stands for the module.
+      owner = zr_type(holder) == T_ICLASS ? RClass[holder].attached : holder
+      if MEntry[e].from == QNIL || !zr_vis_copy_p(owner, mid)
+        r = zr_method_copy(single, mid, e, zr_meta_owned(MEntry[e].meta, single), VIS_PUBLIC, false)
+        return r if r == QUNDEF
+        return zr_method_added(single, mid)
+      end
+      m = RClass[m].superclass
+    end
+    e = zr_find_method(RClass[zr_origin(single)].superclass, mid)
+    e == 0 ? zr_undefined_method(klass, mid, VIS_PUBLIC) : zr_vis_copy_make(single, mid, e, VIS_PUBLIC)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_private(recv, argc, argv, cref, blk)
-    zr_set_visibility(recv, argc, argv, blk, VIS_PRIVATE, 0)
+    zr_set_visibility(recv, argc, argv, VIS_PRIVATE, 0)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_public(recv, argc, argv, cref, blk)
-    zr_set_visibility(recv, argc, argv, blk, VIS_PUBLIC, 0)
+    zr_set_visibility(recv, argc, argv, VIS_PUBLIC, 0)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_protected(recv, argc, argv, cref, blk)
-    zr_set_visibility(recv, argc, argv, blk, VIS_PROTECTED, 0)
+    zr_set_visibility(recv, argc, argv, VIS_PROTECTED, 0)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -2947,30 +3107,29 @@ end
     if zr_type(recv) != T_MODULE
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("module_function must be called for modules"), 42)
     end
-    zr_set_visibility(recv, argc, argv, blk, VIS_PRIVATE, 1)
+    zr_set_visibility(recv, argc, argv, VIS_PRIVATE, 1)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_private_class_method(recv, argc, argv, cref, blk)
-    if argc == 0
-      zr_warn_no_argument(Machine.id(:private_class_method))
-      return recv
-    end
-    r = zr_set_visibility(zr_singleton_class(recv), argc, argv, blk, VIS_PRIVATE, 0)
-    return r if r == QUNDEF
-    # rb_mod_private_method returns the receiver, whatever it was given.
-    recv
+    zr_class_method_visibility(recv, argc, argv, VIS_PRIVATE, Machine.id(:private_class_method))
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_public_class_method(recv, argc, argv, cref, blk)
-    if argc == 0
-      zr_warn_no_argument(Machine.id(:public_class_method))
-      return recv
+    zr_class_method_visibility(recv, argc, argv, VIS_PUBLIC, Machine.id(:public_class_method))
+  end
+
+  # The method `name` returns the receiver, whatever it was given. With no
+  # argument, it only warns.
+  #: (value, word, ptr, word, word) -> value
+  def zr_class_method_visibility(recv, argc, argv, vis, name)
+    single = zr_singleton_class(recv)
+    r = argc == 0 ? zr_class_modify_check(single) : zr_set_method_visibility(single, argc, argv, vis)
+    if argc == 0 && r != QUNDEF
+      r = zr_warn_no_argument(name)
     end
-    r = zr_set_visibility(zr_singleton_class(recv), argc, argv, blk, VIS_PUBLIC, 0)
-    return r if r == QUNDEF
-    recv
+    r == QUNDEF ? r : recv
   end
 
   # Whether `e` is a helper that the core library keeps for itself (a def

@@ -1,0 +1,29 @@
+to_a: 16 block in <main> | 10 Object#at
+to_a: 21 block in <main> | 10 Object#at
+to_proc: 29 block in <main> | 10 Object#at
+to_hash: 35 block in <main> | 10 Object#at
+to_a: 42 block in <main> | 10 Object#at
+to_proc: 49 block in <main> | 10 Object#at
+to_a: 55 block in <main> | 10 Object#at
+to_a: 61 block in <main> | 10 Object#at
+to_a: 68 block in <main> | 10 Object#at
+to_a: 73 block in <main> | 10 Object#at
+to_a: 82 Q#g | 98 block in <main>
+to_a: 88 Q#h | 99 block in <main>
+to_a: 101 block in <main> | 10 Object#at
+to_a: 107 block in <main> | 10 Object#at
+to_a: 113 block in <main> | 10 Object#at
+to_a: 119 block in <main> | 10 Object#at
+to_a: 127 block in <main> | 10 Object#at
+to_a: 132 Object#r | 135 block in <main>
+to_a: 138 block (2 levels) in <main> | 137 Kernel#loop
+to_a: 143 block in <main> | 10 Object#at
+to_a: 150 block in <main> | 10 Object#at
+to_hash: 157 block in <main> | 10 Object#at
+to_a: 164 block in <main> | 10 Object#at
+to_a: 166 block in <main> | 10 Object#at
+to_hash: 172 block in <main> | 10 Object#at
+to_hash: 179 block in <main> | 10 Object#at
+to_hash: 183 block (2 levels) in <main> | 183 BasicObject#instance_exec
+to_hash: 186 Q#kw | 203 block in <main>
+to_hash: 197 R#sk | 204 block in <main>

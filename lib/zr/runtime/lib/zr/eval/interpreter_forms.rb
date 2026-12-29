@@ -17,13 +17,14 @@ module Kernel
       name = file || Primitive.zr_eval_source_name
       Primitive.zr_trace_script_compiled(source, name, line)
       return Zr::Eval::Interpreter.evaluate(source, binding, file: name, line: line, self_: Primitive.zr_binding_receiver(binding),
-                                                             cref: Primitive.zr_binding_cref(binding), block: Primitive.zr_binding_block_m(binding), add: true)
+                                                             cref: Primitive.zr_binding_cref(binding), add: true)
     end
+    Primitive.zr_eval_check
     name = file || Primitive.zr_eval_source_name
     Primitive.zr_trace_script_compiled(source, name, line)
     # A copy of the cref, as the compiler's form gives (forms.rb).
     Zr::Eval::Interpreter.evaluate(source, Primitive.zr_local_binding, file: name, line: line, self_: self,
-                                                                       cref: Primitive.zr_cref_dup(Primitive.zr_eval_cref), block: Primitive.zr_eval_block)
+                                                                       cref: Primitive.zr_cref_dup(Primitive.zr_eval_cref))
   end
 
   # Public where it is called on Kernel itself, as the compiler's form
@@ -38,7 +39,7 @@ class Binding
     name = file || Primitive.zr_eval_source_name
     Primitive.zr_trace_script_compiled(source, name, line)
     Zr::Eval::Interpreter.evaluate(source, self, file: name, line: line, self_: Primitive.zr_binding_receiver(self),
-                                                 cref: Primitive.zr_binding_cref(self), block: Primitive.zr_binding_block_m(self), add: true)
+                                                 cref: Primitive.zr_binding_cref(self), add: true)
   end
 end
 
@@ -52,10 +53,11 @@ class Module
       return Primitive.zr_mod_class_eval_block_m(self, block)
     end
     source, file, line = Zr::Eval::Arguments.under(args)
+    Primitive.zr_eval_check
     name = file || Primitive.zr_eval_source_name
     Primitive.zr_trace_script_compiled(source, name, line)
     Zr::Eval::Interpreter.evaluate(source, Primitive.zr_local_binding, file: name, line: line, self_: self,
-                                                                       cref: Primitive.zr_eval_cref_under(self, Primitive.zr_eval_cref), block: Primitive.zr_eval_block)
+                                                                       cref: Primitive.zr_eval_cref_under(self, Primitive.zr_eval_cref))
   end
 
   Primitive.zr_alias_named_m(self, :module_eval, :class_eval)
@@ -73,12 +75,12 @@ class BasicObject
       return Primitive.zr_obj_instance_eval_block_m(self, block)
     end
     source, file, line = ::Zr::Eval::Arguments.under(args)
+    Primitive.zr_eval_check
     name = file || Primitive.zr_eval_source_name
     Primitive.zr_trace_script_compiled(source, name, line)
     # The singleton class is made when the code first needs it, and a
     # value that has none reads class variables farther out.
     ::Zr::Eval::Interpreter.evaluate(source, Primitive.zr_local_binding, file: name, line: line, self_: self,
-                                                                         cref: Primitive.zr_eval_cref_lazy(self, Primitive.zr_eval_cref),
-                                                                         block: Primitive.zr_eval_block)
+                                                                         cref: Primitive.zr_eval_cref_lazy(self, Primitive.zr_eval_cref))
   end
 end

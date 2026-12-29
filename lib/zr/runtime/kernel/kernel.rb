@@ -151,10 +151,11 @@ module Zr::Kern
 
   # `rb_warn`: writes `file:line: warning: message` on stderr, with the
   # nearest frame that has a file. It writes nothing if `$VERBOSE` is nil.
-  #: (ptr, word) -> void
+  # The program's own Warning.warn can run here (zr_warning_write).
+  #: (ptr, word) -> value
   def zr_warn_here(bytes, n)
     if zr_gvar_get(Machine.id(:$VERBOSE)) == QNIL
-      return
+      return Machine.value(QNIL)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -174,30 +175,36 @@ module Zr::Kern
 
   # A parse-time warning: none under a nil $VERBOSE, and one of the -w
   # level (`verbose`) only under a true one; through Warning.warn.
-  #: (ptr, word, word) -> void
+  #: (ptr, word, word) -> value
   def zr_parse_warning(bytes, n, verbose)
     level = zr_gvar_get(Machine.id(:$VERBOSE))
     if level == QNIL || (verbose != 0 && level != QTRUE)
-      return
+      return Machine.value(QNIL)
     end
     zr_warning_write(zr_str_new(bytes, n))
   end
 
+  # The same for the text of eval'd code (Eval::Runtime.parse_warning).
+  #: (value, value) -> value
+  def zr_parse_warning_m(text, verbose)
+    zr_parse_warning(RString[text].ptr, RString[text].len, verbose == QTRUE ? 1 : 0)
+  end
+
   # rb_write_warning_str: a warning goes to `Warning.warn`, which a program
-  # may override to catch it. Before the program starts, and while
-  # `Warning.warn` runs, it goes straight to stderr.
-  #: (value) -> void
+  # may override to catch it, also one that this method itself causes.
+  # Before the program starts, it goes straight to stderr. Returns nil, or
+  # undef when `Warning.warn` raised. That method can do anything, so a
+  # table of constants or methods can have moved after this.
+  #: (value) -> value
   def zr_warning_write(s)
-    depth = Machine.static(:warning_depth, 8)
-    if !zr_program_started_p() || Machine.load64(depth, 0) != 0
+    if !zr_program_started_p()
       zr_write_stderr(s)
-      return
+      return Machine.value(QNIL)
     end
-    Machine.store64(depth, 0, 1)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(s))
-    zr_send(zr_const_get_at(zr_global(G_OBJECT), Machine.id(:Warning)), Machine.id(:warn), 1, slot)
-    Machine.store64(depth, 0, 0)
+    r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:warn), 1, slot)
+    r == QUNDEF ? r : Machine.value(QNIL)
   end
 
   # The core library's `rb_warn`.
@@ -222,7 +229,6 @@ module Zr::Kern
   #: (value) -> value
   def zr_warn_here_m(s)
     zr_warn_here(RString[s].ptr, RString[s].len)
-    Machine.value(QNIL)
   end
 
   # `#<Thread:0x...` without the closing bracket, for an inspect that

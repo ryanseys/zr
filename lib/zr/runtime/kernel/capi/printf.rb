@@ -128,7 +128,7 @@ module Zr::Kern
   # Writes `message` as rb_warn does: `file:line: warning: message`.
   #: (value) -> void
   def zr_capi_warn(message)
-    zr_warn_here(RString[message].ptr, RString[message].len)
+    zr_c_result(zr_warn_here(RString[message].ptr, RString[message].len))
   end
 
   # Whether `Warning[category]` is on for an RB_WARN_CATEGORY_* number.

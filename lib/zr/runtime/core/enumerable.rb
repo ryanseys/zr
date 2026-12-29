@@ -530,9 +530,14 @@ module Enumerable
 
   # What `each` yields, gathered as enum_to_a gathers it: a subclass's
   # own `to_a` is not called.
-  def elements(*args)
+  def elements(*args, **kwargs)
     Primitive.attr! :hidden
     out = []
+    # enum_to_a passes the keywords it was given on to each.
+    unless kwargs.empty?
+      __send__(:each, *args, **kwargs) { |*x| out << (x.size > 1 ? x : x[0]) }
+      return out
+    end
     Primitive.zr_enum_each(self, args) do |x|
       out << x
       nil
@@ -752,7 +757,7 @@ module Enumerable
 
   # `to_a` again, under its own name: a class's own `to_a` does not
   # change it, as CRuby defines both from one function.
-  def entries(*args) = elements(*args)
+  def entries(...) = elements(...)
 
   def first(n = (none = true))
     if none
@@ -1010,10 +1015,10 @@ module Enumerable
     out
   end
 
-  def reverse_each(*args, &block)
-    return to_enum(:reverse_each, *args) { enumerable_size } unless block
+  def reverse_each(*args, **kwargs, &block)
+    return to_enum(:reverse_each, *args, **kwargs) { enumerable_size } unless block
 
-    elements(*args).reverse_each(&block)
+    elements(*args, **kwargs).reverse_each(&block)
     self
   end
 

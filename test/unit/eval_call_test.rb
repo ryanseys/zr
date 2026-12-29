@@ -4,9 +4,10 @@ require "test_helper"
 require_relative "../../lib/zr/hir"
 
 # `Zr::Hir::Build.eval_call?` tells if a call compiles ruby code that runs
-# in the frame of the call. Two callers use it. The loader uses it to
-# decide if the program includes eval support. `Build#evals?` uses it to
-# decide if the enclosing method arms the catch for a `return`.
+# in the frame of the call. The loader uses it to decide if the program
+# includes eval support. `Hir::Locals` tells if a method catches a `return`
+# that starts in such code, which the lowering asks
+# (`Function#catches_return?`).
 #
 # Each case below was checked against ruby first.
 # The programs in `test/programs/lang/eval/` check the same cases end to
@@ -65,9 +66,23 @@ class EvalCallTest < Minitest::Test
     end
   end
 
+  # The `return` of a body goes on to the method around it.
+  def test_a_body_that_returns_arms_the_return_catch
+    sources = {
+      "class << self" => "class << self; return 1; end",
+      "a block in class << self" => "class << self; [1].each { return 1 }; end",
+      "an eval in class << self" => %q{class << self; eval("return 1"); end},
+      "a block in class << self in class << self" => "class << self; class << self; [1].each { return 1 }; end; end",
+      "a block in the target" => "class << [1].each { return 1 }; end"
+    }
+    sources.each do |what, body|
+      assert armed?(body), "a return in #{what} needs the catch"
+    end
+  end
+
   def test_a_def_the_eval_writes_keeps_its_own_return
     refute armed?(%q{def inner; return 1; end})
-    refute armed?(%q{[1].each { |x| x }})
+    refute armed?(%q{class << self; def inner; return 1; end; end})
   end
 
   # A send takes its method's name as a Symbol or as a String.
@@ -92,7 +107,8 @@ class EvalCallTest < Minitest::Test
   # the front end, and eval support would build 200 units for each case.
   def armed?(body)
     program = Zr::Hir.build("class C; end\ndef m\n  #{body}\nend\n", "eval_call_test.rb", program: false)
-    defs(program.body).find { |d| d.name == :m }.evals
+    m = defs(program.body).find { |d| d.name == :m }
+    Zr::Hir::Locals.env?(m.body, :def) || Zr::Hir::Locals.body_returns?(m.body)
   end
 
   # Every `Hir::Def` in a body, nested ones included.
