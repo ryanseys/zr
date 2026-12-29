@@ -39,9 +39,17 @@ module Zr
     # and Strings, so most of their collections came from malloc: the plain
     # wasm prelude took 46 s with these limits, 51-53 s with a quarter of
     # them, for 5% more peak memory (3.07 GB, not 2.92 GB).
+    #
+    # The initial size of a heap is less than a page, because ruby 4.1.0
+    # can abort while a heap is below it: "[BUG] cannot create a new page
+    # after GC". A minor GC that frees no slot there neither grows the heap
+    # nor asks for a major GC (gc_sweep_finish_heap in ruby's
+    # gc/default/default.c). A heap with a page is then never below it. The
+    # time of a build stays the same.
     GC_ENV = {
       "RUBY_GC_MALLOC_LIMIT" => "256000000", "RUBY_GC_MALLOC_LIMIT_MAX" => "256000000",
-      "RUBY_GC_OLDMALLOC_LIMIT" => "512000000", "RUBY_GC_OLDMALLOC_LIMIT_MAX" => "512000000"
+      "RUBY_GC_OLDMALLOC_LIMIT" => "512000000", "RUBY_GC_OLDMALLOC_LIMIT_MAX" => "512000000",
+      "RUBY_GC_HEAP_INIT_BYTES" => "4096"
     }.freeze #: Hash[String, String]
 
     # Set with the limits when zr starts itself again, so that the new
@@ -100,7 +108,7 @@ module Zr
     def heavy!(restart: true)
       if restart && @restart && !Paths.tmpdir_open?
         script, argv, env = @restart #: [String, Array[String], Hash[String, String]]
-        ENV.update(GC_ENV)
+        ENV.update(GC_ENV) { |_name, own, _zr| own }
         exec(env.merge(ADDED => "1"), RbConfig.ruby, script, *argv)
       end
       yjit if @pending
@@ -108,9 +116,9 @@ module Zr
 
     # The environment changes for a program that zr runs: without the
     # limits that zr set for itself, so the program sees the environment
-    # that the user gave zr.
+    # that the user gave zr. A value that is not zr's is the user's.
     #: () -> Hash[String, String?]
-    def program_env = @added ? GC_ENV.transform_values { nil } : {}
+    def program_env = @added ? GC_ENV.select { |name, value| ENV[name] == value }.transform_values { nil } : {}
 
     #: (String? script, Array[String] argv, Hash[String, String] env) -> void
     def limits(script, argv, env)
@@ -118,7 +126,7 @@ module Zr
       return unless Config.current.tune?
       return if limited?
 
-      ENV.update(GC_ENV)
+      ENV.update(GC_ENV) { |_name, own, _zr| own }
       exec(env.merge(ADDED => "1"), RbConfig.ruby, script, *argv) if script
     end
 
