@@ -323,6 +323,59 @@ module Zr::Kern
     end
   end
 
+  # Writes the ASCII character `c` to `n` bytes.
+  #: (ptr, word, word) -> void
+  def zr_fill_bytes(to, c, n)
+    row = c * 0x0101010101010101
+    while n >= 8
+      Machine.store64(to, 0, row)
+      to += 8
+      n -= 8
+    end
+    while n > 0
+      Machine.store8(to, 0, Machine.i8(c))
+      to += 1
+      n -= 1
+    end
+  end
+
+  # The first ASCII character `c` between `p` and `stop`, or `stop`. In the
+  # eight bytes that `^` makes zero where they are `c`, a borrow marks the
+  # first zero byte.
+  #: (ptr, ptr, word) -> ptr
+  def zr_find_byte(p, stop, c)
+    row = c * 0x0101010101010101
+    while p + 8 <= stop
+      w = Machine.load64(p, 0) ^ row
+      hit = Machine.sub_wrap(w, 0x0101010101010101) & (w ^ (0 - 1)) & Machine.word(0x8080808080808080)
+      if hit != 0
+        return p + (Machine.ctz(hit) >> 3)
+      end
+      p += 8
+    end
+    while p < stop && Machine.u8(Machine.load8(p, 0)) != c
+      p += 1
+    end
+    p
+  end
+
+  # Copies `n` words, which the two places do not share. The few that most
+  # Arrays have need no call.
+  #: (ptr, ptr, word) -> void
+  def zr_copy_words(to, from, n)
+    if n > 4
+      zr_memcpy(to, from, n * 8)
+    elsif n > 0
+      last = (n * 8) - 8
+      Machine.store64(to, 0, Machine.load64(from, 0))
+      Machine.store64(to + last, 0, Machine.load64(from + last, 0))
+      if n > 2
+        Machine.store64(to, 8, Machine.load64(from, 8))
+        Machine.store64(to, 16, Machine.load64(from, 16))
+      end
+    end
+  end
+
   # Stops a core method that gets a case it does not support. It raises a
   # NotImplementedError that gives the case, and never returns a wrong
   # result. A program can rescue it, as it can rescue ruby's error on a

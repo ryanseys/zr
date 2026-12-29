@@ -241,7 +241,7 @@ module Zr::Kern
   #: (word, ptr) -> value
   def zr_ary_of(argc, argv)
     a = zr_ary_new(argc)
-    zr_memcpy(RArray[a].ptr, argv, argc * 8)
+    zr_copy_words(RArray[a].ptr, argv, argc)
     RArray[a].len = argc
     zr_write_barrier_all(a)
     a
@@ -326,14 +326,69 @@ module Zr::Kern
     a
   end
 
-  # Pushes the `n` Values at `p` onto `a`.
+  # Pushes the `n` Values at `p` onto `a`. They are not in `a`.
   #: (value, ptr, word) -> void
   def zr_ary_push_words(a, p, n)
-    i = 0
-    while i < n
-      zr_ary_push(a, Machine.value(Machine.load64(p + (i * 8), 0)))
-      i += 1
+    m = RArray[a].len
+    zr_ary_reserve(a, m + n)
+    zr_copy_words(RArray[a].ptr + (m * 8), p, n)
+    RArray[a].len = m + n
+    zr_write_barrier_all(a)
+  end
+
+  # ary_append: pushes the elements of `b`, which can be `a` itself, onto
+  # `a`. An empty `b` changes nothing, so then `a` can be frozen.
+  #: (value, value) -> value
+  def zr_ary_append(a, b)
+    n = RArray[b].len
+    if n == 0
+      return a
     end
+    if (RBasic[a].flags & FL_FREEZE) != 0
+      return zr_frozen_error(a)
+    end
+    zr_ary_reserve(a, RArray[a].len + n)
+    zr_ary_push_words(a, RArray[b].ptr, n)
+    a
+  end
+
+  # `a + b`.
+  #: (value, value) -> value
+  def zr_ary_plus(a, b)
+    n = RArray[a].len
+    m = RArray[b].len
+    sum = zr_ary_new(n + m)
+    zr_copy_words(RArray[sum].ptr, RArray[a].ptr, n)
+    zr_copy_words(RArray[sum].ptr + (n * 8), RArray[b].ptr, m)
+    RArray[sum].len = n + m
+    zr_write_barrier_all(sum)
+    sum
+  end
+
+  # A new Array of the elements of `a`, whatever class `a` has.
+  #: (value) -> value
+  def zr_ary_copy(a)
+    zr_ary_of(RArray[a].len, RArray[a].ptr)
+  end
+
+  # The row `i` of `a.zip(*columns)`: the element of `a` and that of each
+  # Array in `columns`, or nil where one is too short.
+  #: (value, value, value) -> value
+  def zr_ary_zip_row(a, columns, index)
+    i = zr_fix2long(index)
+    n = RArray[columns].len
+    row = zr_ary_new(n + 1)
+    to = RArray[row].ptr
+    Machine.store64(to, 0, Machine.word(zr_ary_at(a, i)))
+    j = 0
+    while j < n
+      to += 8
+      Machine.store64(to, 0, Machine.word(zr_ary_at(zr_ary_at(columns, j), i)))
+      j += 1
+    end
+    RArray[row].len = n + 1
+    zr_write_barrier_all(row)
+    row
   end
 
   # The task's spread stack: Arrays that a call with a splat stages its

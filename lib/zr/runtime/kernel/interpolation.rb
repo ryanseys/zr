@@ -91,6 +91,11 @@ module Zr::Kern
         if !zr_piece_append(piece)
           return zr_str_join_incompatible(zr_str_set_index(zr_str_room(0), Piece[piece].encoding), zr_str_set_index(zr_str_room(0), Piece[piece].index))
         end
+        # rb_str_concat_literals: text in US-ASCII takes any other encoding
+        # of a part.
+        if Piece[piece].encoding == ENC_USASCII
+          zr_piece_take_encoding(piece)
+        end
       end
       Piece[piece].size = Piece[piece].size + Piece[piece].len
       i += 1
@@ -104,11 +109,7 @@ module Zr::Kern
     i = 0
     while i < n
       zr_piece_next(piece)
-      if Piece[piece].ptr == 0
-        zr_long_digits(Piece[piece].number, to)
-      else
-        zr_copy_bytes(to, Piece[piece].ptr, Piece[piece].len)
-      end
+      zr_piece_write(piece, to)
       to += Piece[piece].len
       i += 1
     end
@@ -123,7 +124,7 @@ module Zr::Kern
     Piece[piece].argv = argv
   end
 
-  # Goes to the next part. A String keeps its coderange, as in ruby.
+  # Goes to the next part.
   #: (ptr) -> void
   def zr_piece_next(piece)
     if Piece[piece].words != 0
@@ -139,6 +140,13 @@ module Zr::Kern
     end
     v = Machine.value(Machine.load64(Piece[piece].argv, 0))
     Piece[piece].argv = Piece[piece].argv + 8
+    zr_piece_value(piece, v)
+  end
+
+  # Makes `v` this part: a String, or a small Integer or a Symbol, whose
+  # text zr_piece_write writes. A String keeps its coderange, as in ruby.
+  #: (ptr, value) -> void
+  def zr_piece_value(piece, v)
     if zr_fixnum_p(v)
       n = zr_fix2long(v)
       Piece[piece].ptr = 0
@@ -171,6 +179,16 @@ module Zr::Kern
     end
   end
 
+  # Writes the text of this part at `to`.
+  #: (ptr, ptr) -> void
+  def zr_piece_write(piece, to)
+    if Piece[piece].ptr == 0
+      zr_long_digits(Piece[piece].number, to)
+    else
+      zr_copy_bytes(to, Piece[piece].ptr, Piece[piece].len)
+    end
+  end
+
   # Finds the coderange of a part that is the name of a Symbol in UTF-16 or
   # UTF-32.
   #: (ptr) -> void
@@ -182,18 +200,16 @@ module Zr::Kern
 
   # Appends this part to the String so far, for its encoding and its
   # coderange, or returns false if the two encodings cannot join. This is
-  # rb_str_buf_append in rb_str_concat_literals, where text in US-ASCII
-  # takes any other encoding of a part. Ruby knows the coderange only after
-  # an append that has to look at it, and forgets that text is broken with
-  # the next append (str_modify_keep_cr). `scrub` and ObjectSpace.dump show
-  # what it knows.
+  # rb_str_buf_append. Ruby knows the coderange only after an append that
+  # has to look at it, and forgets that text is broken with the next append
+  # (str_modify_keep_cr). `scrub` and ObjectSpace.dump show what it knows.
   #: (ptr) -> bool
   def zr_piece_append(piece)
     index = Piece[piece].encoding
     known = Piece[piece].known == FL_CR_BROKEN ? 0 : Piece[piece].known
     other = Piece[piece].index
     cr = Piece[piece].cr
-    plain = index == ENC_UTF8 || index == ENC_USASCII || index == ENC_BINARY
+    plain = zr_plain_encoding_p(index)
     if plain && cr == FL_CR_VALID && other == index
       known = known == FL_CR_VALID ? known : zr_str_coderange_and(known, cr)
     elsif !plain || cr != FL_CR_7BIT
@@ -220,10 +236,6 @@ module Zr::Kern
         end
       end
     end
-    if index == ENC_USASCII && other != ENC_USASCII
-      index = other
-      known = known == FL_CR_7BIT && zr_enc_ascii_compat_p(other) ? known : 0
-    end
     Piece[piece].encoding = index
     Piece[piece].known = known
     # Empty UTF-16 text is not in the coderange of ASCII, but adds nothing.
@@ -231,5 +243,18 @@ module Zr::Kern
       Piece[piece].ascii = 0
     end
     true
+  end
+
+  # Gives the String so far the encoding of this part (rb_enc_copy). Text
+  # that ruby knows as ASCII is ASCII in any encoding that holds it.
+  #: (ptr) -> void
+  def zr_piece_take_encoding(piece)
+    index = Piece[piece].index
+    if Piece[piece].encoding != index
+      Piece[piece].encoding = index
+      if Piece[piece].known != FL_CR_7BIT || !zr_enc_ascii_compat_p(index)
+        Piece[piece].known = 0
+      end
+    end
   end
 end

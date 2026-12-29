@@ -86,6 +86,13 @@ module Zr::Kern
   # Integer#to_f: Math converts a fixnum natively while it is ruby's own,
   # and sends a program's to_f once one replaces it (rb_to_float).
   GATE_INT_TO_F = 1 << 54
+  # String#== and Symbol#==, and `<=>` of String and Float: a walk over an
+  # Array compares its elements natively while they are ruby's own
+  # (array_walk.rb).
+  GATE_STR_EQ = 1 << 56
+  GATE_SYM_EQ = 1 << 57
+  GATE_STR_CMP = 1 << 58
+  GATE_FLO_CMP = 1 << 59
 
   # Writes the decimal digits of `n` into `buf` and returns the number of
   # bytes. `buf` must have 24 bytes.

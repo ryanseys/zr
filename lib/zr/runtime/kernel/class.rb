@@ -1458,6 +1458,8 @@ module Zr::Kern
         GATE_FLO_EQ
       elsif mid == Machine.id(:-@)
         GATE_FLO_UMINUS
+      elsif mid == Machine.id(:<=>)
+        GATE_FLO_CMP
       else
         0
       end
@@ -1475,6 +1477,10 @@ module Zr::Kern
       GATE_FREEZE
     elsif klass == zr_global(G_STRING) && mid == Machine.id(:-@)
       GATE_STR_UMINUS
+    elsif klass == zr_global(G_STRING) && mid == Machine.id(:==)
+      GATE_STR_EQ
+    elsif klass == zr_global(G_STRING) && mid == Machine.id(:<=>)
+      GATE_STR_CMP
     elsif klass == zr_global(G_STRING) && mid == Machine.id(:getbyte)
       GATE_GETBYTE
     elsif klass == zr_global(G_STRING) && mid == Machine.id(:setbyte)
@@ -1501,6 +1507,8 @@ module Zr::Kern
       GATE_RANGE_EACH
     elsif klass == zr_global(G_SYMBOL) && mid == Machine.id(:===)
       GATE_SYM_EQQ
+    elsif klass == zr_global(G_SYMBOL) && mid == Machine.id(:==)
+      GATE_SYM_EQ
     elsif mid == Machine.id(:!) && zr_not_gated_p(klass)
       GATE_NOT
     else
@@ -1527,7 +1535,7 @@ module Zr::Kern
     attr_accessor :vis #: word
   end
 
-  GATE_ROWS = 61
+  GATE_ROWS = 65
 
   #: (word, word, word, word) -> word
   def zr_gate_row(i, klass, mid, bit)
@@ -1606,6 +1614,10 @@ module Zr::Kern
     i = zr_gate_row(i, G_INTEGER, Machine.id(:-@), GATE_UMINUS)
     i = zr_gate_row(i, G_FLOAT, Machine.id(:-@), GATE_FLO_UMINUS)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:<=>), GATE_CMP)
+    i = zr_gate_row(i, G_FLOAT, Machine.id(:<=>), GATE_FLO_CMP)
+    i = zr_gate_row(i, G_STRING, Machine.id(:<=>), GATE_STR_CMP)
+    i = zr_gate_row(i, G_STRING, Machine.id(:==), GATE_STR_EQ)
+    i = zr_gate_row(i, G_SYMBOL, Machine.id(:==), GATE_SYM_EQ)
     i = zr_gate_row(i, G_SYMBOL, Machine.id(:===), GATE_SYM_EQQ)
     i = zr_gate_row(i, G_RANGE, Machine.id(:each), GATE_RANGE_EACH)
     zr_gate_row(i, G_INTEGER, Machine.id(:to_f), GATE_INT_TO_F)

@@ -189,10 +189,16 @@ module Zr::Kern
     r
   end
 
+  # Whether a small Integer can hold the signed word `n`.
+  #: (word) -> bool
+  def zr_word_fits_p(n)
+    Machine.shl_wrap(n, 1) >> 1 == n
+  end
+
   # An Integer from a signed word.
   #: (word) -> value
   def zr_int_from_word(n)
-    if n < BIG_LOWEST && n >= 0 - BIG_LOWEST
+    if zr_word_fits_p(n)
       return zr_fix(n)
     end
     zr_int_of_word(zr_word_size(n), n < 0)

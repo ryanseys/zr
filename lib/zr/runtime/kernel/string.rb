@@ -500,6 +500,14 @@ module Zr::Kern
     (RBasic[s].flags >> FL_ENC_SHIFT) & FL_ENC_MASK
   end
 
+  # Whether `index` is one of the three encodings that most text has, whose
+  # Strings join and search the short way (rb_str_encindex_fastpath).
+  #: (word) -> bool
+  def zr_plain_encoding_p(index)
+    index <= ENC_USASCII
+  end
+  inline :zr_plain_encoding_p
+
   # Returns the symbol table's tag for the encoding `index`. The table that
   # the compiler writes (lib/zr/symbol_numbering.rb) swaps 0 and 1, so a
   # name with no tag is UTF-8.
@@ -1157,7 +1165,7 @@ module Zr::Kern
       return zr_frozen_error(s)
     end
     zr_str_forget_broken(s)
-    if zr_str_coderange(other) == FL_CR_7BIT && zr_str_encoding_index(s) <= ENC_USASCII
+    if zr_str_coderange(other) == FL_CR_7BIT && zr_plain_encoding_p(zr_str_encoding_index(s))
       zr_str_extend(s, other)
       s
     else
@@ -1175,7 +1183,7 @@ module Zr::Kern
     piece = RBasic[other].flags & FL_CR_MASK
     # An empty String is ASCII, scanned or not, except to the short way that
     # ruby has for valid text in one of the three common encodings.
-    if RString[s].len == 0 && !(piece == FL_CR_VALID && index == own && index <= ENC_USASCII)
+    if RString[s].len == 0 && !(piece == FL_CR_VALID && index == own && zr_plain_encoding_p(index))
       cr = FL_CR_7BIT
     end
     if index != own
@@ -1386,16 +1394,21 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_cmp(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_STRING
+    if !zr_cell_p(other, T_STRING)
       return zr_str_cmp_other(recv, other)
     end
-    r = zr_bytes_cmp(RString[recv].ptr, RString[recv].len, RString[other].ptr, RString[other].len)
-    if r != 0 || zr_str_comparable(recv, other)
-      return zr_fix(r)
+    zr_fix(zr_str_order(recv, other))
+  end
+
+  # The order of two Strings (rb_str_cmp): -1, 0 or 1. Equal bytes that do
+  # not compare are in the order of their encodings.
+  #: (value, value) -> word
+  def zr_str_order(a, b)
+    r = zr_bytes_cmp(RString[a].ptr, RString[a].len, RString[b].ptr, RString[b].len)
+    if r != 0 || zr_str_comparable(a, b)
+      return r
     end
-    a = zr_str_encoding_index(recv)
-    b = zr_str_encoding_index(other)
-    zr_fix(a < b ? 0 - 1 : 1)
+    zr_str_encoding_index(a) < zr_str_encoding_index(b) ? 0 - 1 : 1
   end
 
   # rb_str_cmp_m for an operand that is not a String. If the operand has
