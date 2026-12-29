@@ -1,0 +1,70 @@
+# a raised exception is not frozen
+false
+false
+false
+false
+# an uncaught throw raises uncaughtthrowerror carrying the
+UncaughtThrowError
+:y
+7
+# frozenerror receiver is the object that refused the write
+true
+[1]
+["x"]
+FrozenError
+# hash fetch raises keyerror carrying the key whatever type
+:sym
+42
+"str"
+"d"
+0
+false
+nil
+# instance of asks for the exact class where is a walks the
+false
+true
+false
+true
+true
+false
+true
+false
+# interrupt signo is 2 however the exception was raised
+2
+2
+"boom"
+2
+# iterating a beginless range raises typeerror naming
+can't iterate from NilClass
+can't iterate from NilClass
+123
+# keyerror descends from indexerror where argumenterror and
+StandardError
+StandardError
+IndexError
+StandardError
+# nameerror from a missing constant carries the name and the
+:Nope
+"uninitialized constant Nope"
+Object
+:Nonexistent
+# nomethoderror receiver is the object the call was made on
+"s"
+42
+3.14
+# push with a splat inside tap appends to the tapped array
+ok
+# random bytes raises argumenterror for a negative size
+0
+ArgumentError
+negative string size (or size too big)
+class ok
+# rescue matches by ancestry so standarderror lets an
+ok: Interrupt
+ok: ArgumentError
+ok: StandardError caught ArgumentError
+ok: RuntimeError caught RuntimeError
+# uncaughtthrowerror new wants both a tag and a value
+ArgumentError
+ArgumentError
+UncaughtThrowError

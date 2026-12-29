@@ -1,0 +1,52 @@
+# bang op ruby truthy
+true
+true
+true
+true
+true
+false
+false
+# bigint literal
+100000000000000000000
+-100000000000000000000
+10000000000000000000000
+100000000000000000001
+300000000000000000000
+18446744073709551616
+99999999999999999999999999999998
+# bool logical operators
+true
+true
+true
+false
+false
+false
+false
+false
+# defined of an empty expression answers nil
+"nil"
+"nil"
+"nil"
+"expression"
+# empty literal receiver
+[]
+nil
+5
+nil
+[]
+nil
+# parenthesized multi statement expression answers its last
+3
+10
+5
+side
+42
+[2, 3]
+8
+3
+"after"
+5
+# unary operators
+-5
+5
+-6

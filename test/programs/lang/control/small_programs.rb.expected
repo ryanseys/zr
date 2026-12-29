@@ -1,0 +1,84 @@
+# a lambda whose body ends after a loop answers its tail
+42
+[[], 1]
+3
+:done
+# a safe comparison as a condition tests its receiver for
+2
+2
+:not
+:not
+:not
+:yes
+:taken
+:not
+1
+1
+nil
+nil
+# and short circuit nil
+nil
+true
+["z"]
+["z"]
+"A"
+false
+true
+true
+7
+# boolean short circuit
+yes
+false
+fallback
+true
+false
+true
+# break takes a value out of a while loop
+["x"]
+5
+# case fallthrough returns nil
+nil
+"one"
+nil
+42
+other
+# catch throw through loop
+5
+42
+# each return value
+[1, 2, 3]
+[2, 4, 6]
+1
+[:a, :b]
+[1, 2]
+[3, 4]
+6
+# filter map keeps what the block answers and drops what is
+[[:b, 2]]
+[20]
+[[1], [3]]
+[]
+# ignore case flag
+true
+false
+# loop answers with the value its break was given
+42
+Integer
+4
+5
+# ternary
+big
+# trueclass and falseclass are the classes a boolean matches
+true
+:yes
+true
+false
+true
+false
+# void value and case
+nil
+nil
+nil
+true
+"empty"
+"eh"

@@ -1,0 +1,22 @@
+# flat map pair index param
+2
+[1, 2, 0, 3, 4, 1]
+2
+[0, 1]
+# grapheme clusters alias
+["h", "e", "l", "l", "o"]
+["a", "b", "c"]
+["a", "b"]
+# poly delete dispatch
+7
+{}
+2
+[1, 3]
+"bnn"
+"one"
+# splat in a when clause tests every candidate
+hit
+miss
+mixed hit
+kind hit
+empty ok

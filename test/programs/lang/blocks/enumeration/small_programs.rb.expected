@@ -1,0 +1,50 @@
+# curry block and zero arg
+[11, 12, 13]
+5
+5
+5
+Array
+[12, 15]
+# empty literal block param
+[]
+[1, 0]
+[2, 1]
+[1, 2]
+[]
+[]
+[]
+{}
+# empty literal unused block param
+[]
+[]
+0
+"s"
+[]
+[]
+[1]
+[]
+[]
+[]
+[]
+[]
+[]
+[]
+[]
+[]
+[]
+[]
+[]
+[1, 1]
+# nested block captures own local
+[101, 202, 303]
+[11, 11, 21, 21]
+# poly map empty block
+[[nil]]
+[[nil, nil]]
+[[nil, nil]]
+[[nil], [nil, nil]]
+[["A"], ["B", "C"]]
+# proc source location var
+true
+2
+true

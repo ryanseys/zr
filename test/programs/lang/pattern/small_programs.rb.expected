@@ -1,0 +1,52 @@
+# array mul string
+1,2,3
+"1,2,3"
+123
+a-b-c
+# array of hash lit
+3
+3
+1
+2
+2
+# for multi var
+1, 2
+3, 4
+1,2,3
+4,5,6
+# integer div
+3
+2
+2
+-4
+-4
+3
+0
+1
+-1
+1000
+# reduce sym op
+24
+10
+7
+2
+8
+7
+6
+42
+nil
+# scalar zero truthiness
+local zero truthy
+hash zero truthy
+0
+# split no arg ws
+["1", "2", "3"]
+["leading", "trailing"]
+["a", "b", "c"]
+[]
+["abc"]
+["a", "b", "c"]
+# symbol inspect spl marker
+:hello
+:world
+done

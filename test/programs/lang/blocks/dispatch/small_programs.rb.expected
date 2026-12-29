@@ -1,0 +1,32 @@
+# count block poly pred
+4
+1
+3
+# poly proc face
+true
+1
+[[:req, :x]]
+Proc
+true
+true
+1
+[[:req, :y]]
+false
+1
+true
+1
+[[:req, :w]]
+Proc
+# proc call kw and lead splat
+[1, 2]
+10
+6
+[7, {a: 1}]
+6
+6
+4
+# proc returns class
+Integer
+String
+Array
+String

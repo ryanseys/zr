@@ -1,0 +1,18 @@
+# proc call value return
+hello
+world
+[1, 2, 3]
+msg:boom
+42
+# proc cell opassign returns new value
+15
+15
+6
+6
+3
+# upto downto block
+5
+15
+5
+306
+24
