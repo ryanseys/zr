@@ -506,7 +506,7 @@ module Zr
               open = open?(node, :block, unit, node.params)
               # A program's block in a scope that reads `$~` keeps that scope's
               # `$~` (`Lower::Function#reads_backref?`).
-              backref = !unit.internal && Hir.backref_read?(homes.last.respond_to?(:body) ? homes.last.body : homes.last)
+              backref = !unit.internal && (unit.evaled || Hir.backref_read?(homes.last.respond_to?(:body) ? homes.last.body : homes.last))
               m = meta(node, unit, kind, parent: s.meta, params: node.params, locals: node.locals, open: open, cover: node.cover,
                                          reads_backref: backref)
               k::FrameMeta[m].captures = captures_table(node, homes, unit.spelling)

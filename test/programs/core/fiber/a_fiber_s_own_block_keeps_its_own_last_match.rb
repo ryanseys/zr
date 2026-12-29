@@ -50,3 +50,44 @@ def caller_side
   [handed { $~ }, $~[0]]
 end
 p caller_side
+
+# The match of a block that the method made elsewhere is the method's, in
+# the fiber too, and so is the one of an Enumerator's block, which runs in
+# a block of the core library on its fiber.
+def another_call(depth, match = nil, look = nil)
+  "zo" =~ /o+/
+  if depth == 0
+    r = Fiber.new do
+      "foo" =~ /o+/
+      mine = $~[0]
+      match.call("foooo")
+      [mine, $~[0], look.call[0]]
+    end.resume
+    return [*r, $~[0]]
+  end
+  r = another_call(0, proc { |s| s =~ /o+/ }, proc { $~ })
+  [*r, $~[0]]
+end
+p another_call(1)
+
+def with_next
+  "zo" =~ /o+/
+  e = Enumerator.new { |y| y << $~[0]; "foo" =~ /o+/; y << $~[0] }
+  [e.next, $~[0], e.next, $~[0]]
+end
+p with_next
+
+# A Binding of the fiber's scope uses the fiber's match, and one of
+# another scope its own.
+def bound(s) = (s =~ /o+/; binding)
+def bindings
+  "zo" =~ /o+/
+  mine = binding
+  other = bound("fooo")
+  r = Fiber.new do
+    "foo" =~ /o+/
+    [mine, other].map { |b| b.eval("$~")[0] }
+  end.resume
+  [*r, $~[0]]
+end
+p bindings

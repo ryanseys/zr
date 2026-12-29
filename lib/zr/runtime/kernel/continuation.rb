@@ -80,6 +80,7 @@ module Zr::Kern
       zr_cont_root(roots, RProc[v].self)
       zr_cont_root(roots, RProc[v].cref)
       zr_cont_root(roots, RProc[v].blk)
+      zr_cont_root(roots, zr_proc_svars(v))
     else
       zr_cont_root(roots, REnv[v].parent)
       zr_cont_root(roots, REnv[v].cell)

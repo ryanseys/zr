@@ -469,7 +469,8 @@ module Zr
       # Whether this is a program's block in a scope that reads `$~`, `$_`
       # or a part of `$~` (FrameMeta `reads_backref`). The scope is the
       # def, class body or file around the block: its blocks share one
-      # `$~`, so one block's match is what another one reads.
+      # `$~`, so one block's match is what another one reads. What reads
+      # the match of a block in an eval can be the code around the eval.
       #: () -> bool
       def reads_backref?
         @kind == :block && !@l.internal? && scope_reads_backref?
@@ -479,6 +480,7 @@ module Zr
       def scope_reads_backref?
         outer = @outer
         return outer.scope_reads_backref? if @kind == :block && outer.is_a?(Function)
+        return true if @kind == :eval
 
         known = @scope_reads_backref
         return known unless known.nil?

@@ -299,6 +299,11 @@ can change the command line or the environment variables.
 - `Marshal.dump` and `Struct#inspect` of data that is nested thousands of
   levels deep take a few milliseconds. The time grew with the square of the
   depth.
+- `$~` and `$_` belong to one call of a method. In a method that calls
+  itself, a match in a block of the outer call set the `$~` of the inner
+  one. A Binding shows the `$~` of its own call too, also after that
+  returned, and so do the blocks that a string of code makes. A `gsub` or a
+  `scan` deep in nested calls no longer searches the whole stack.
 - A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
   that ruby makes of it. So ARGF sends such a `$stdin` the method that the
   program called, for example `readline`, `tell` or `binmode`.

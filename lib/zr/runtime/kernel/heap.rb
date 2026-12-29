@@ -1356,6 +1356,11 @@ module Zr::Kern
     # (`zr_flip_flop_get`).
     attr_accessor :root_env #: value
     attr_accessor :flip_flops #: value
+    # The `$~` and `$_` cell that this block keeps, or nil, and the cell
+    # that this stack uses in its place, made when it is needed
+    # (`zr_stack_svars`).
+    attr_accessor :root_from #: value
+    attr_accessor :root_svars #: value
     # The innermost C frame record (`CFrame`) of the task: 0 while no C
     # function that zr called runs.
     attr_accessor :cframe #: ptr
@@ -1986,6 +1991,8 @@ module Zr::Kern
     zr_mark(Task[t].found)
     zr_mark(Task[t].refine)
     zr_mark(Task[t].root_env)
+    zr_mark(Task[t].root_from)
+    zr_mark(Task[t].root_svars)
     zr_mark(Task[t].flip_flops)
     zr_mark(Task[t].parked)
     zr_mark(Task[t].c_unwind)

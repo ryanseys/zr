@@ -20,7 +20,7 @@ module Zr::Kern
   # copy is field by field: a libc call costs more.
   #: (value, value) -> void
   def zr_proc_image(p, from)
-    RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
+    RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK | (RBasic[from].flags & FL_PROC_SVARS)
     RBasic[p].klass = RBasic[from].klass
     RProc[p].fn = RProc[from].fn
     RProc[p].meta = RProc[from].meta
@@ -39,6 +39,9 @@ module Zr::Kern
     # A body that a refined Proc made runs with the refinements it inherits.
     if RProc[from].fn == Machine.addr(:zr_refined_block)
       RProc[p].refined = RProc[from].refined
+    end
+    if (RBasic[from].flags & FL_PROC_SVARS) != 0
+      RProc[p].svars = RProc[from].svars
     end
   end
 

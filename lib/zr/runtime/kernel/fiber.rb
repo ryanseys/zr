@@ -191,6 +191,8 @@ module Zr::Kern
     Task[t].eval_using = 0
     Task[t].pending_from = 0
     Task[t].root_env = Machine.value(QNIL)
+    Task[t].root_from = Machine.value(QNIL)
+    Task[t].root_svars = Machine.value(QNIL)
     Task[t].flip_flops = Machine.value(QNIL)
     Task[t].walk_box = Machine.value(QNIL)
     Task[t].spread = Machine.value(QNIL)

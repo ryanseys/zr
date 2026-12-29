@@ -31,9 +31,9 @@ module Zr::Kern
   # makes the same frame as the block, with no Proc copy. Else it is 0.
   # `end_line` is the line where the scope's code ends, its `end` or its
   # `}`, or 0 for a file's or an eval's (rb_iseq_code_location).
-  # `reads_backref` is 1 on a program's block that reads `$~`, `$_` or a
-  # part of `$~`: a Proc made of it keeps the `$~` of its scope, so it
-  # sees that `$~` after its method returned or on another stack.
+  # `reads_backref` is 1 on a program's block in a scope that reads `$~`,
+  # `$_` or a part of `$~`: a Proc made of it keeps the `$~` of its scope,
+  # so it uses that `$~` after its method returned and on another stack.
   class FrameMeta < Layout
     attr_accessor :name #: word
     attr_accessor :owner #: value

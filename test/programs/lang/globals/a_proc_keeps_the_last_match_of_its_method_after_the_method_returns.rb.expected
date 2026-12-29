@@ -8,3 +8,10 @@ nil
 "x"
 nil
 "a"
+[nil, "o", nil, nil]
+[nil, nil, "oo", nil, nil, "oo", "line"]
+[[nil, "oo"], nil]
+["oo", "oooo", "oooo", "oo"]
+"o"
+"ooooo"
+nil

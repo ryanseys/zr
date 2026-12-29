@@ -75,7 +75,7 @@ module Zr::Kern
       RRegexp[copy].alt = Machine.value(QNIL)
     elsif t == T_PROC
       # rb_proc_dup_0: a copy of a shareable Proc is shareable too.
-      RBasic[copy].flags = RBasic[copy].flags | (RBasic[orig].flags & FL_SHAREABLE)
+      RBasic[copy].flags = RBasic[copy].flags | (RBasic[orig].flags & (FL_SHAREABLE | FL_PROC_SVARS))
     elsif t != T_METHOD
       # The cell already contains the original's words. Clear them, or the
       # collector frees the original's memory when the copy dies.

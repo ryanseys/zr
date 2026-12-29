@@ -5,3 +5,6 @@ nil
 ["b", "z"]
 "m"
 [nil, "q"]
+["oo", "oo", "oooo", "o", "oooo"]
+["o", "o", "oo", "oo"]
+["oo", "ooo", "o"]

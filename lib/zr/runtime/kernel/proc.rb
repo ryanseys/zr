@@ -65,6 +65,9 @@ module Zr::Kern
     # list of its refinements, as Task#refine takes it. Other Procs do
     # not set it.
     attr_accessor :refined #: value
+    # On a Proc or a Binding that keeps the `$~` and `$_` of its scope
+    # (FL_PROC_SVARS): their cell (zr_scope_svars). Others do not set it.
+    attr_accessor :svars #: value
   end
 
   module Block
@@ -84,6 +87,8 @@ module Zr::Kern
   # The Proc copy that runs one call of a `define_method` method, whose
   # `found` is set (zr_bmethod_fn). A bit of the Proc type only.
   FL_BMETHOD_RUN = 1 << 16
+  # A Proc or a Binding whose `svars` is set. A bit of the Proc type only.
+  FL_PROC_SVARS = 1 << 17
   G_PROC = 28
   G_LOCAL_JUMP_ERROR = 29
   PENDING_RAISE = 0
@@ -234,7 +239,8 @@ module Zr::Kern
   end
 
   # Called as a thread or a fiber starts its block: the task keeps the
-  # outermost Env of the block's scope, and has no flip-flop states yet.
+  # outermost Env of the block's scope, and has no flip-flop states yet,
+  # and no `$~` and `$_` of its own for that scope (zr_stack_svars).
   #: (value) -> value
   def zr_task_root(blk)
     env = Machine.value(QNIL)
@@ -247,6 +253,8 @@ module Zr::Kern
     t = zr_task()
     Task[t].root_env = env
     Task[t].flip_flops = Machine.value(QNIL)
+    Task[t].root_from = zr_cell_p(blk, T_PROC) ? zr_proc_svars(blk) : Machine.value(QNIL)
+    Task[t].root_svars = Machine.value(QNIL)
     blk
   end
 
@@ -277,6 +285,7 @@ module Zr::Kern
     if RProc[p].fn == Machine.addr(:zr_refined_block)
       zr_mark(RProc[p].refined)
     end
+    zr_mark(zr_proc_svars(p))
   end
 
   # Returns the self of a block.
@@ -398,6 +407,7 @@ module Zr::Kern
     bytes = zr_cell_bytes(p)
     copy = zr_alloc(T_PROC, zr_real_class(p), bytes)
     zr_memcpy(Machine.ptr(copy) + RBasic.size, Machine.ptr(p) + RBasic.size, bytes - RBasic.size)
+    RBasic[copy].flags = RBasic[copy].flags | (RBasic[p].flags & FL_PROC_SVARS)
     if lambda == QTRUE && RProc[p].passed == 0
       RProc[copy].lambda = 1
     end
@@ -409,10 +419,11 @@ module Zr::Kern
   end
 
   # RB_OBJ_SET_FROZEN_SHAREABLE and is_isolated: from now on any ractor
-  # can call `p`, and no Binding reaches its scope.
+  # can call `p`, and no Binding reaches its scope. It does not reach the
+  # `$~` of its scope either: each call has its own.
   #: (value) -> value
   def zr_proc_isolate_m(p)
-    flags = RBasic[p].flags | FL_FREEZE | FL_SHAREABLE
+    flags = (RBasic[p].flags & (0 - FL_PROC_SVARS - 1)) | FL_FREEZE | FL_SHAREABLE
     if RProc[p].meta != 0 || RProc[p].fn == Machine.addr(:zr_method_block)
       flags |= FL_ISOLATED
     end
@@ -453,8 +464,13 @@ module Zr::Kern
     RProc[p].blk = blk
     RProc[p].env = env
     RProc[p].self = self_
-    if RProc[p].meta != 0 && FrameMeta[RProc[p].meta].reads_backref != 0 && RProc[p].home != 0
-      zr_proc_keep_svars(p)
+    # A Proc of a block whose scope reads `$~` keeps the `$~` and `$_` of
+    # the scope, as CRuby keeps them in the scope's env: the block uses
+    # them after its method returned, and on another stack.
+    if (RBasic[b].flags & FL_PROC_SVARS) != 0
+      zr_keep_svars(p, RProc[b].svars)
+    elsif RProc[p].meta != 0 && FrameMeta[RProc[p].meta].reads_backref != 0 && RProc[p].home != 0
+      zr_keep_svars(p, zr_scope_svars(RProc[p].home))
     end
     # A block that the body of a refined Proc wrote keeps its refinements
     # after the body returns, as CRuby's copied iseq does.
@@ -571,6 +587,7 @@ module Zr::Kern
     end
     q = zr_alloc(T_PROC, zr_real_class(p), RProc.size)
     zr_memcpy(Machine.ptr(q) + RBasic.size, Machine.ptr(p) + RBasic.size, RProc.size - RBasic.size)
+    RBasic[q].flags = RBasic[q].flags | (RBasic[p].flags & FL_PROC_SVARS)
     RProc[q].refined = list
     zr_write_barrier(q, list)
     RProc[q].fn = Machine.addr(:zr_refined_block)
@@ -581,17 +598,21 @@ module Zr::Kern
     q
   end
 
-  # A Proc of a block that reads `$~` keeps the `$~` and `$_` of its
-  # scope, as CRuby keeps them in the scope's env: the block sees them
-  # after its method returned, and on another stack (zr_backref_home_from).
-  # The Array is the one that the scope's frame uses, made now.
-  #: (value) -> void
-  def zr_proc_keep_svars(p)
-    home = zr_backref_home_from(RProc[p].home)
-    if home != 0
-      zr_state_set(p, zr_sym(Machine.id(:__svars__)), zr_svars(home))
-    end
+  # Makes the Proc or the Binding `p` keep `cell`, a scope's `$~` and `$_`
+  # (zr_scope_svars).
+  #: (value, value) -> void
+  def zr_keep_svars(p, cell)
+    RProc[p].svars = cell
+    RBasic[p].flags = RBasic[p].flags | FL_PROC_SVARS
   end
+
+  # The cell that `p` keeps, or nil.
+  #: (value) -> value
+  def zr_proc_svars(p)
+    (RBasic[p].flags & FL_PROC_SVARS) != 0 ? RProc[p].svars : Machine.value(QNIL)
+  end
+
+  inline :zr_proc_svars
 
   # `&:name`: a Proc that sends `name` to its first argument, as a call
   # with a receiver and as public_send, so it calls neither a private nor

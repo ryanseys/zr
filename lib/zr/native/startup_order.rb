@@ -517,7 +517,7 @@ module Zr
           zr_gvar_read zr_hash_keys zr_hash_update zr_int_gt zr_int_mod zr_io_close zr_io_open_flags zr_io_pipe zr_io_read
           zr_io_set_nonblock zr_kw_argc_lent zr_kw_rest_of_mut zr_math_call_fast zr_non_ascii_stop zr_obj_hash zr_onig_enclen_approx
           zr_onig_left_adjust zr_onig_map_search zr_onig_mbc_case_fold zr_onig_mbc_to_code zr_onig_mbclen zr_onig_newline_p
-          zr_onig_op_anychar zr_onig_op_exact zr_onig_search_backward zr_onig_slow_search zr_onig_stack_void_til zr_proc_keep_svars
+          zr_onig_op_anychar zr_onig_op_exact zr_onig_search_backward zr_onig_slow_search zr_onig_stack_void_til zr_keep_svars
           zr_ractor_gvar_check zr_range_fix_bounds zr_rb_eql zr_rb_hash zr_recursive_enter_paired zr_spread_mark zr_stat_m
           zr_str_ascii_check zr_str_bytes_are_chars zr_str_inspect zr_str_inspect_text zr_str_map_case zr_str_map_case_m zr_str_shift_front
           zr_str_unchill zr_struct_set zr_struct_to_a zr_struct_values zr_uniform_heap_down zr_uniform_heapsort zr_uniform_insertion

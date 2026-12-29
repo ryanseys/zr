@@ -286,6 +286,7 @@ module Zr::Kern
     b = zr_binding_of(Frame[rec].meta, zr_frame_env(rec), Frame[rec].self, Frame[rec].cref)
     RProc[b].blk = blk
     RProc[b].serial = zr_frame_line(rec)
+    zr_keep_svars(b, zr_scope_svars(rec))
     # The refinements in use where `binding` is written, which an eval in
     # the binding uses.
     using = zr_eval_using()
@@ -424,6 +425,11 @@ module Zr::Kern
     b = zr_binding_of(RProc[p].meta, RProc[p].env, RProc[p].self, RProc[p].cref)
     RProc[b].blk = RProc[p].blk
     RProc[b].serial = FrameMeta[RProc[p].meta].line
+    if (RBasic[p].flags & FL_PROC_SVARS) != 0
+      zr_keep_svars(b, RProc[p].svars)
+    elsif zr_frame_live(RProc[p].ret_home, RProc[p].ret_serial)
+      zr_keep_svars(b, zr_scope_svars(RProc[p].ret_home))
+    end
     b
   end
 
@@ -431,26 +437,20 @@ module Zr::Kern
   # frame that called eval through its Binding, where compiled eval code
   # has the frame itself.
 
-  # The `$~` and `$_` cell of the Binding's frame: the nearest running
-  # frame of its scope, or a cell of its own when the frame has
-  # returned. A block's cell is its method's.
+  # The `$~` and `$_` cell of the Binding's scope. A Binding that the
+  # core made keeps none (TOPLEVEL_BINDING): it takes the one of the
+  # nearest running frame of its scope, or a new one.
   #: (value) -> value
   def zr_binding_svars(b)
-    rec = Task[zr_task()].top
-    while rec != 0 && Frame[rec].meta != RProc[b].meta
-      rec = Frame[rec].prev
+    if (RBasic[b].flags & FL_PROC_SVARS) == 0
+      rec = Task[zr_task()].top
+      while rec != 0 && Frame[rec].meta != RProc[b].meta
+        rec = Frame[rec].prev
+      end
+      return zr_svars_new() if rec == 0
+      zr_keep_svars(b, zr_scope_svars(rec))
     end
-    home = rec
-    if rec != 0
-      home = zr_backref_home_from(rec)
-    end
-    if home == 0
-      cell = zr_ary_new(2)
-      zr_ary_push(cell, Machine.value(QNIL))
-      zr_ary_push(cell, Machine.value(QNIL))
-      return cell
-    end
-    zr_svars(home)
+    zr_stack_svars(RProc[b].svars)
   end
 
   # `Module.nesting` under `cref`: its modules, innermost first, without
@@ -561,7 +561,14 @@ module Zr::Kern
     if Machine.word(box) != 0 && FrameMeta[Machine.ptr(zr_code_word(code, 1))].box != box
       zr_box_stamp(zr_ary_at(code, 4), box)
     end
-    Eval.call(Machine.ptr(zr_code_word(code, 0)), RProc[b].self, RProc[b].cref, e, RProc[b].blk)
+    # The frame of the core method that runs the string shows it the `$~`
+    # of the Binding's scope (zr_backref_around).
+    rec = Task[zr_task()].top
+    own = Frame[rec].svars
+    Frame[rec].svars = zr_binding_svars(b)
+    r = Eval.call(Machine.ptr(zr_code_word(code, 0)), RProc[b].self, RProc[b].cref, e, RProc[b].blk)
+    Frame[rec].svars = own
+    r
   end
 
   # Adds a name to the Binding, in a new scope inside the Binding's scope.
