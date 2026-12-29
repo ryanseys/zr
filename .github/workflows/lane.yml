@@ -367,7 +367,7 @@ jobs:
           retention-days: 7
       - name: Clean the cache of what no run of the last day used
         if: always() && matrix.shard == 1
-        run: .github/scripts/in_lane.sh bin/zr cache clean --days 1 && du -sh tmp/cache/store/unit tmp/cache/store/parse
+        run: .github/scripts/in_lane.sh bin/zr cache clean --days 1 && .github/scripts/in_lane.sh bin/zr cache size
       - name: Give the cache back to the runner
         if: always() && fromJSON(inputs.lane).container
         run: sudo chown -R "$USER" tmp bundles log || true
