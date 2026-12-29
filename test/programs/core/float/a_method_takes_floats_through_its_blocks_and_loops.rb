@@ -63,7 +63,11 @@ def broken(values)
   at = values.each do |v|
     t = acc * v
     break t if t > 50.0
-    redo if t == 6.0 && (v = 9) && (acc += 0.5)
+    if t == 6.0
+      v = 9
+      acc += 0.5
+      redo
+    end
     acc = t
   end
   [at, acc]

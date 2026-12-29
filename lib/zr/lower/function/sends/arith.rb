@@ -309,8 +309,9 @@ module Zr
         #: (Hir::Send node) -> bool
         def root?(node) = node.name == :sqrt && math_call?(node)
 
-        # The square root of a number above zero, when the constant is Math
-        # and its functions are the core's. All else makes the call.
+        # The square root of a number above zero, when the constant is Math,
+        # and its functions and Integer#to_f are the core's. All else makes
+        # the call.
         #: (Hir::Send node) { (Symbol, String) -> void } -> void
         def root(node)
           math, x = site_operands(node, numbers: true)
@@ -321,7 +322,7 @@ module Zr
           @f.brif(cellp(math.value), heap, slow)
           switch(heap)
           own = @f.icmp("eq", class_word(math.value), global("G_MATH_META"))
-          @f.brif(@f.band(own, gates_clear("GATE_MATH")), core, slow)
+          @f.brif(@f.band(own, gates_clear("GATE_MATH", "GATE_INT_TO_F")), core, slow)
           switch(core)
           double = double_of(x, 0, slow, strict: false, exact: false)
           @f.brif(@f.fcmp("gt", double, double_constant(0.0)), above, slow)
