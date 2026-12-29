@@ -67,12 +67,9 @@ module Zr::Kern
       RFiber[copy].yielding = 0
       RFiber[copy].transferred = 0
     elsif t == T_REGEXP
-      RRegexp[copy].variants = 0
-      RRegexp[copy].source = Machine.value(QNIL)
-      RRegexp[copy].names = Machine.value(QNIL)
-      RRegexp[copy].options = 0
-      RRegexp[copy].program = Machine.value(QNIL)
-      RRegexp[copy].alt = Machine.value(QNIL)
+      zr_regexp_empty(copy)
+    elsif t == T_MATCH
+      zr_match_empty(copy)
     elsif t == T_PROC
       # rb_proc_dup_0: a copy of a shareable Proc is shareable too.
       RBasic[copy].flags = RBasic[copy].flags | (RBasic[orig].flags & (FL_SHAREABLE | FL_PROC_SVARS))

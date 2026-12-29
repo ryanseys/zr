@@ -279,13 +279,12 @@ class Random
     # rand_range: false for what is no range, nil for an empty one.
     def rand_range(obj, rnd, range)
       Primitive.attr! :hidden
-      if range.is_a?(Range) || (range.respond_to?(:begin) && range.respond_to?(:end) && range.respond_to?(:exclude_end?))
-        low = range.begin
-        high = range.end
-        excl = range.exclude_end?
-      else
-        return false
-      end
+      range = Primitive.zr_range_operand(range)
+      return false unless range
+
+      low = Primitive.zr_range_begin(range)
+      high = Primitive.zr_range_end(range)
+      excl = Primitive.zr_range_excl(range)
       domain_error if low.nil? || high.nil?
       return false unless high.respond_to?(:-)
 

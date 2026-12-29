@@ -194,7 +194,7 @@ The C API's Ranges and arithmetic sequences.
 
 ## regexp
 
-The C API's Regexps and MatchData, each through their Ruby methods.
+The C API's Regexps and MatchData.
 
 `rb_reg_new`, `rb_reg_new_str`, `rb_reg_match`, `rb_reg_nth_match`, `rb_reg_search`, `rb_match_busy`, `rb_match_ensure_onig`, `rb_lastline_get`, `rb_lastline_set`, `rb_backref_get`, `rb_backref_set`
 

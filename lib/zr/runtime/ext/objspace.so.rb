@@ -51,7 +51,8 @@ module ObjectSpace
   CHILLED = 4
   OLD = 8
   AR_TABLE = 16
-  AGE_SHIFT = 5
+  SHARED = 32
+  AGE_SHIFT = 6
   # How dump writes the bytes of a JSON string (dump_append_string_value):
   # each byte as it is, but these escapes and other control bytes as \u00XX.
   JSON_ESCAPES = { "\\" => "\\\\", '"' => '\\"', "\b" => "\\b", "\t" => "\\t", "\f" => "\\f",
@@ -65,8 +66,8 @@ module ObjectSpace
   SUPERCLASS = Class.instance_method(:superclass)
   FILENO = IO.instance_method(:fileno)
   CLOSED = IO.instance_method(:closed?)
-  private_constant :HEAP_TYPES, :DATA_TYPES, :TYPE_ORDER, :EMBEDDED, :FSTRING, :CHILLED, :OLD, :AR_TABLE, :AGE_SHIFT, :JSON_ESCAPES,
-                   :TYPE_OF, :NAME, :SINGLETON, :SUPERCLASS, :FILENO, :CLOSED
+  private_constant :HEAP_TYPES, :DATA_TYPES, :TYPE_ORDER, :EMBEDDED, :FSTRING, :CHILLED, :OLD, :AR_TABLE, :SHARED, :AGE_SHIFT,
+                   :JSON_ESCAPES, :TYPE_OF, :NAME, :SINGLETON, :SUPERCLASS, :FILENO, :CLOSED
 
   module_function
 
@@ -271,7 +272,11 @@ module ObjectSpace
       fields[:embedded] = true if bits.anybits?(EMBEDDED)
       fields[:fstring] = true if bits.anybits?(FSTRING)
       fields[:chilled] = true if bits.anybits?(CHILLED)
-      string_content(str, bits, fields)
+      if bits.anybits?(SHARED)
+        fields[:shared] = true
+      else
+        string_content(str, bits, fields)
+      end
       fields[:encoding] = str.encoding.name unless str.encoding == Encoding::BINARY
       fields[:coderange] = coderange(str)
       fields[:broken] = true if fields[:coderange] == "broken"

@@ -17,3 +17,28 @@ match values_at: ["a", "b", "abc"]
 caller: 1
 caller_locations: 1
 caller to_int: 3
+integer []: [5, 1, 57, 0]
+clamp: [3, 2, "a"]
+clamp excl: !ArgumentError: cannot clamp with an exclusive range
+string byteslice: ["bc", nil]
+struct values_at: [2, 3, 1]
+rand: [1, 2, 3]
+private: [[2, 3], "bc", 3]
+sequence array: [[2, 4], [2, 4]]
+sequence values_at: !TypeError: no implicit conversion of Enumerator::ArithmeticSequence into Integer
+sequence fill: !TypeError: no implicit conversion of Enumerator::ArithmeticSequence into Integer
+sequence string: !TypeError: no implicit conversion of Enumerator::ArithmeticSequence into Integer
+sequence byteslice: !TypeError: no implicit conversion of Enumerator::ArithmeticSequence into Integer
+sequence match: !TypeError: no implicit conversion of Enumerator::ArithmeticSequence into Integer
+sequence struct: !TypeError: no implicit conversion of Enumerator::ArithmeticSequence into Integer
+sequence integer: !TypeError: no implicit conversion of Enumerator::ArithmeticSequence into Integer
+sequence clamp: !TypeError: wrong argument type Enumerator::ArithmeticSequence (expected Range)
+sequence rand: !TypeError: no implicit conversion of Enumerator::ArithmeticSequence into Integer
+values_at ends: [2, nil, nil, nil, nil, nil, nil, 1, 2, 2, 2]
+values_at out: !RangeError: -3..0 out of range
+struct values_at ends: [2, nil, nil, nil, nil, nil, 1]
+struct values_at out: !RangeError: -3..0 out of range
+values_at far: [1, nil]
+values_at bignum: !RangeError: bignum too big to convert into 'long'
+values_at an emptied array: [1, nil, nil, nil, nil]
+values_at an array emptied by an end: [1, nil, nil, nil, nil, nil]

@@ -202,6 +202,8 @@ module Zr::Kern
     Task[t].cframe = 0
     Task[t].parked = Machine.value(QNIL)
     Task[t].c_unwind = Machine.value(QNIL)
+    Task[t].match = Machine.value(QNIL)
+    Task[t].match_home = 0
     Task[t].c_keywords = 0
     Task[t].naming = 0
   end

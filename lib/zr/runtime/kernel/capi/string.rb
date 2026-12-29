@@ -313,7 +313,7 @@ module Zr::Kern
   def rb_enc_str_buf_cat(str, bytes, len, enc)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_call1(str, Machine.id(:buf_cat), zr_capi_str(bytes, len, zr_capi_enc_index(enc)))
+    zr_c_result(zr_str_append(str, zr_capi_str(bytes, len, zr_capi_enc_index(enc))))
   end
 
   # rb_str_conv_enc: `str` from `from` (its own encoding for NULL) to
@@ -407,7 +407,7 @@ module Zr::Kern
   def rb_str_new_frozen(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_frozen_p(str) ? str : zr_c_result(zr_str_new_frozen_m(str))
+    zr_str_frozen_copy(str)
   end
 
   # rb_str_no_gvl_safe_acquire: a String whose bytes stay where they are
@@ -417,7 +417,7 @@ module Zr::Kern
   def rb_str_no_gvl_safe_acquire(orig)
     Machine.gates_enter
     zr_c_entered()
-    zr_frozen_p(orig) ? orig : zr_c_result(zr_str_new_frozen_m(orig))
+    zr_str_frozen_copy(orig)
   end
 
   #: (value, value) -> void
@@ -867,7 +867,7 @@ module Zr::Kern
   def rb_str_capacity(str)
     Machine.gates_enter
     zr_c_entered()
-    RString[str].capa
+    zr_str_shared_p(str) ? RString[str].len : RString[str].capa
   end
 
   # rb_str_modify_expand: makes `str` changeable, with room for `expand`
@@ -919,13 +919,9 @@ module Zr::Kern
   def rb_must_asciicompat(str)
     Machine.gates_enter
     zr_c_entered()
-    enc = zr_c_result(zr_core_send(str, Machine.id(:encoding), 0, Machine.ptr(0)))
-    if zr_c_result(zr_core_send(enc, Machine.id(:ascii_compatible?), 0, Machine.ptr(0))) != QTRUE
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("ASCII incompatible encoding: "), 29)
-      zr_buf_str(b, zr_c_result(zr_core_send(enc, Machine.id(:to_s), 0, Machine.ptr(0))))
-      zr_c_result(zr_raise_buf(zr_capi_nested(Machine.id(:Encoding), Machine.id(:CompatibilityError)), b))
+    index = zr_symbol_p(str) ? zr_symbol_encoding_index(zr_sym2id(str)) : zr_str_encoding_index(str)
+    if !zr_enc_ascii_compat_p(index)
+      zr_c_result(zr_ascii_incompatible(str))
     end
   end
 

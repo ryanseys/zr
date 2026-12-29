@@ -447,7 +447,7 @@ module Zr::Kern
       while rec != 0 && Frame[rec].meta != RProc[b].meta
         rec = Frame[rec].prev
       end
-      return zr_svars_new() if rec == 0
+      return zr_svars_new(Machine.value(QNIL)) if rec == 0
       zr_keep_svars(b, zr_scope_svars(rec))
     end
     zr_stack_svars(RProc[b].svars)
@@ -564,7 +564,7 @@ module Zr::Kern
     # The frame of the core method that runs the string shows it the `$~`
     # of the Binding's scope (zr_backref_around).
     rec = Task[zr_task()].top
-    own = Frame[rec].svars
+    own = Frame[rec].svars == QNIL ? Machine.value(QNIL) : zr_svars(rec)
     Frame[rec].svars = zr_binding_svars(b)
     r = Eval.call(Machine.ptr(zr_code_word(code, 0)), RProc[b].self, RProc[b].cref, e, RProc[b].blk)
     Frame[rec].svars = own

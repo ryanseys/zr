@@ -819,11 +819,7 @@ class IO
       if memory.is_a?(RawMemory)
         memory.bytesplice(at, bytes.bytesize, bytes)
       else
-        i = 0
-        while i < bytes.bytesize
-          memory.setbyte(at + i, bytes.getbyte(i))
-          i += 1
-        end
+        Primitive.zr_str_put_bytes(memory, at, bytes)
       end
       holder.send(:written, at, bytes.bytesize)
     end

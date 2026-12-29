@@ -1,99 +1,41 @@
 # frozen_string_literal: true
 
-# String methods written over the byte primitives. Character indexes
-# map to byte offsets through the kernel, which reads UTF-8; a binary
-# string's bytes are its characters. Case mapping, succ and character
-# sets stop on non-ASCII text.
+# String methods. The kernel has the loops over the bytes of a text, in
+# every encoding: subscripts, searches, lines, characters and the ends of a
+# text. The methods here convert the arguments, and do what no plain text
+# needs, such as case mapping and character sets outside ASCII.
 class String
   include Comparable
 
-  # rb_str_aref_m: with two arguments, anything but a Regexp converts
-  # both through to_int (a Range raises there); a nil length is given.
-  def [](index, length = (absent = true; nil))
-    index = Primitive.zr_index_operand_m(index) unless absent || index.is_a?(Integer) || index.is_a?(Regexp)
-    # rb_range_values: an object that answers begin, end and exclude_end?
-    # reads as a Range.
-    index = Primitive.zr_range_duck_m(index) || index if absent && !(Integer === index || Range === index || Regexp === index || String === index)
-    case index
-    when Integer
-      index = Primitive.zr_index_operand_m(index) unless Primitive.zr_fixnum_p_m(index)
-      unless absent
-        # Both convert first, as NUM2LONG reads them. An index past the
-        # fixnum range lies past either end, and a length past the end
-        # reads to the end.
-        len = Primitive.zr_index_operand_m(length)
-        return nil if len < 0 || !Primitive.zr_fixnum_p_m(index)
-
-        len = Primitive.zr_str_length_m(self) if len > Primitive.zr_str_length_m(self)
-        return Primitive.zr_str_char_slice(self, index, len)
-      end
-
-      count = Primitive.zr_str_length_m(self)
-      index += count if index < 0
-      return nil if index < 0 || index >= count
-
-      Primitive.zr_str_char_slice(self, index, 1)
-    when Range
-      start, length = range_span(index, Primitive.zr_str_length_m(self))
-      start && Primitive.zr_str_char_slice(self, start, length)
-    when Regexp
-      match = index.send(:search, self, 0, false)
-      Primitive.zr_backref_set(match)
-      return nil unless match
-      return match[0] if absent
-
-      match[length]
-    when String
-      # str_duplicate(rb_cString, indx): a String, whatever its class.
-      OWN[:include?].bind_call(self, index) ? String.new(index) : nil
-    else
-      OWN[:[]].bind_call(self, Primitive.zr_index_operand_m(index))
-    end
+  # A character, `length` of them, the text of a Range of them, of a String that
+  # is in the receiver, or of a Regexp's match or one of its groups.
+  def [](index, length = (one = true; nil))
+    one ? Primitive.zr_str_aref_m(self, index) : Primitive.zr_str_aref2_m(self, index, length)
   end
   alias slice []
 
-  def chars(&block) = block ? OWN[:each_char].bind_call(self, &block) : characters.to_a
+  # The kernel walks the text, and reads the block of each of these itself.
+  # Without one, `chars`, `bytes` and `codepoints` give an Array.
+  def chars = Primitive.zr_str_chars_m(self)
+  def bytes = Primitive.zr_str_bytes_m(self)
+  def codepoints = Primitive.zr_str_codepoints_m(self)
 
   def each_char
     return to_enum(:each_char) { Primitive.zr_str_length_m(self) } unless block_given?
-    # rb_str_each_char walks a frozen copy, so the block can change the
-    # receiver.
-    unless frozen?
-      String.new(self).freeze.each_char { |c| yield c }
-      return self
-    end
 
-    i = 0
-    while i < Primitive.zr_str_bytesize(self)
-      n = Primitive.zr_str_char_len_at_m(self, i)
-      yield byteslice_of(i, n)
-      i += n
-    end
-    self
-  end
-
-  def bytes(&block)
-    return OWN[:each_byte].bind_call(self, &block) if block
-
-    out = []
-    i = 0
-    n = Primitive.zr_str_bytesize(self)
-    while i < n
-      out << Primitive.zr_str_byte_at(self, i)
-      i += 1
-    end
-    out
+    Primitive.zr_str_chars_m(self)
   end
 
   def each_byte
     return to_enum(:each_byte) { Primitive.zr_str_bytesize(self) } unless block_given?
 
-    i = 0
-    while i < Primitive.zr_str_bytesize(self)
-      yield Primitive.zr_str_byte_at(self, i)
-      i += 1
-    end
-    self
+    Primitive.zr_str_bytes_m(self)
+  end
+
+  def each_codepoint
+    return to_enum(:each_codepoint) { Primitive.zr_str_length_m(self) } unless block_given?
+
+    Primitive.zr_str_codepoints_m(self)
   end
 
   def bytesize = Primitive.zr_str_bytesize(self)
@@ -118,93 +60,23 @@ class String
     byte
   end
 
-  def ord
-    # rb_enc_codepoint_len: a byte above 127 is no US-ASCII character.
-    if Encoding::US_ASCII.equal?(Encoding.at(Primitive.zr_str_encoding_index_m(self))) && Primitive.zr_str_bytesize(self) > 0 &&
-       Primitive.zr_str_byte_at(self, 0) > 127
-      raise ArgumentError, +"invalid byte sequence in US-ASCII"
-    end
+  def ord = Primitive.zr_str_ord(self)
 
-    Primitive.zr_str_ord(self)
+  # rb_str_start_with takes any number of prefixes. One is the usual call,
+  # and more go to more_args.
+  def start_with?(prefix = (none = true; nil))
+    Primitive.attr! :more_args
+    none ? false : Primitive.zr_str_start_with_m(self, prefix)
   end
 
-  # The arguments are walked without Array's own methods: the runtime
-  # itself calls these two, so a program that redefines Array#each must
-  # not change them.
-  def start_with?(*prefixes)
-    i = 0
-    while i < Primitive.zr_ary_len_m(prefixes)
-      prefix = Primitive.zr_ary_at_m(prefixes, i)
-      if prefix.is_a?(Regexp)
-        match = prefix.send(:match_at, self, 0)
-        Primitive.zr_backref_set(match)
-        return true if match
-      else
-        prefix = joined(Primitive.zr_str_operand(prefix))
-        return true if char_boundary?(Primitive.zr_str_bytesize(prefix)) && Primitive.zr_str_bytes_at_m(self, 0, prefix)
-      end
-      i += 1
-    end
-    false
+  def end_with?(suffix = (none = true; nil))
+    Primitive.attr! :more_args
+    none ? false : Primitive.zr_str_end_with_m(self, suffix)
   end
 
-  def end_with?(*suffixes)
-    i = 0
-    while i < Primitive.zr_ary_len_m(suffixes)
-      suffix = joined(Primitive.zr_str_operand(Primitive.zr_ary_at_m(suffixes, i)))
-      at = Primitive.zr_str_bytesize(self) - Primitive.zr_str_bytesize(suffix)
-      return true if at >= 0 && char_boundary?(at) && Primitive.zr_str_bytes_at_m(self, at, suffix)
+  def delete_prefix(prefix) = Primitive.zr_str_delete_prefix_m(self, prefix, false)
 
-      i += 1
-    end
-    false
-  end
-
-  def delete_prefix(prefix)
-    n = prefix_length(prefix)
-    n > 0 ? byteslice_of(n, Primitive.zr_str_bytesize(self) - n) : copied
-  end
-
-  # deleted_prefix_length: the bytes of `prefix` that start the text, or
-  # 0. A broken prefix in an ASCII-compatible text skips the encoding
-  # check, and matches only a broken text where it ends a character.
-  def prefix_length(prefix)
-    Primitive.attr! :hidden
-    prefix = Primitive.zr_str_operand(prefix)
-    broken = !Primitive.zr_str_valid_p(prefix)
-    unless broken && Encoding.at(Primitive.zr_str_encoding_index_m(self)).ascii_compatible? && prefix.encoding.ascii_compatible?
-      Encoding.send(:incompatible, self, prefix) unless Encoding.compatible?(self, prefix)
-    end
-    n = prefix.bytesize
-    return 0 if n == 0 || Primitive.zr_str_bytesize(self) < n
-
-    i = 0
-    while i < n
-      return 0 if Primitive.zr_str_byte_at(self, i) != prefix.getbyte(i)
-
-      i += 1
-    end
-    if broken
-      return 0 if Primitive.zr_str_valid_p(self)
-
-      at = 0
-      OWN[:each_char].bind_call(self) do |c|
-        break if at >= n
-
-        at += c.bytesize
-      end
-      return 0 if at != n
-    end
-    n
-  end
-
-  def delete_suffix(suffix)
-    suffix = Primitive.zr_str_operand(suffix)
-    # deleted_suffix_length: a broken suffix comes off no text.
-    return copied unless Primitive.zr_str_valid_p(suffix)
-
-    OWN[:end_with?].bind_call(self, suffix) ? byteslice_of(0, Primitive.zr_str_bytesize(self) - suffix.bytesize) : copied
-  end
+  def delete_suffix(suffix) = Primitive.zr_str_delete_suffix_m(self, suffix, false)
 
   # rb_str_replace: the frozen check comes before the conversion.
   def replace(other)
@@ -212,110 +84,19 @@ class String
     Primitive.zr_str_replace(self, Primitive.zr_str_operand(other))
   end
 
-  # `slice!`: removes the part that `[]` returns from the receiver.
-  def slice!(*args)
-    raise ArgumentError, wrong_arity(args.size, 1..2) unless args.size == 1 || args.size == 2
-    # str_modify_keep_cr: a frozen String raises, though nothing would change.
-    Primitive.zr_frozen_error(self) if frozen?
-    # rb_range_values: an object that answers begin, end and exclude_end?
-    # removes as a Range.
-    args[0] = Primitive.zr_range_duck_m(args[0]) || args[0] if args.size == 1 && !(args[0].is_a?(Integer) || args[0].is_a?(String) || args[0].is_a?(Regexp) || args[0].is_a?(Range))
-    unless args[0].is_a?(String) || args[0].is_a?(Regexp) || args[0].is_a?(Range)
-      args[0] = Primitive.zr_index_operand_m(args[0])
-      args[1] = Primitive.zr_index_operand_m(args[1]) if args.size == 2
-    end
-    part = OWN[:[]].bind_call(self, *args)
-    return nil if part.nil?
+  # Takes the part that `[]` returns out of the receiver.
+  def slice!(index = (given = 0; nil), length = (given ||= 1; nil))
+    Primitive.attr! :more_args
+    raise ArgumentError, wrong_arity(0, 1..2) if (given ||= 2) == 0
 
-    start = if args[0].is_a?(String) then byte_index(args[0], 0)
-            elsif args[0].is_a?(Regexp)
-              group = args[1] || 0
-              group += $~.size if group.is_a?(Integer) && group.negative?
-              $~.byteoffset(group)[0]
-            elsif args[0].is_a?(Range) then Primitive.zr_str_char_offset_m(self, range_span(args[0], Primitive.zr_str_length_m(self)).first)
-            else
-              Primitive.zr_str_char_offset_m(self, args[0])
-            end
-    Primitive.zr_str_replace(self, byteslice_of(0, start) + byteslice_of(start + part.bytesize, Primitive.zr_str_bytesize(self) - start - part.bytesize))
-    part
+    given == 1 ? Primitive.zr_str_slice_m(self, index) : Primitive.zr_str_slice2_m(self, index, length)
   end
 
-  # `s[i] = t`, `s[start, len] = t`, `s[range] = t` and `s[sub] = t`:
-  # the span leaves and `t` takes its place.
-  def []=(*args)
-    raise ArgumentError, wrong_arity(args.size, 2..3) unless args.size == 2 || args.size == 3
-
-    value = args.pop
-
-    # rb_str_aset_m: the replacement converts only after the place it
-    # goes is found, as rb_str_subpat_set and rb_str_update check it.
-    # rb_str_update refuses a frozen String before all its other checks;
-    # rb_str_subpat_set does it last, when the bytes change.
-    index = args[0]
-    count = Primitive.zr_str_length_m(self)
-    if Regexp === index
-      match = index.send(:search, self, 0, false)
-      raise IndexError, +"regexp not matched" unless match
-
-      group = args.size == 2 ? args[1] : 0
-      unless group.is_a?(String) || group.is_a?(Symbol)
-        group = Primitive.zr_index_operand_m(group)
-        groups = match.size
-        raise IndexError, "index #{group} out of regexp" if group >= groups || (group.negative? && -group >= groups)
-
-        group += groups if group.negative?
-      end
-      start = match.begin(group)
-      raise IndexError, "regexp group #{group} not matched" if start.nil?
-
-      length = match.end(group) - start
-      value = Primitive.zr_str_operand(value)
-    elsif args.size == 2
-      index = Primitive.zr_index_operand_m(index)
-      length = Primitive.zr_index_operand_m(args[1])
-      Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-      raise IndexError, "negative length #{length}" if length < 0
-
-      value = Primitive.zr_str_operand(value)
-      # rb_str_update checks the encodings before the index.
-      buf_incompatible(Encoding.at(Primitive.zr_str_encoding_index_m(self)), Encoding.at(Primitive.zr_str_encoding_index_m(value))) unless Encoding.compatible?(self, value)
-      start = index < 0 ? index + count : index
-      raise IndexError, "index #{index} out of string" if start < 0 || start > count
-
-      length = count - start if length > count - start
-    else
-      case index
-      when Integer
-        Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-        value = Primitive.zr_str_operand(value)
-        buf_incompatible(Encoding.at(Primitive.zr_str_encoding_index_m(self)), Encoding.at(Primitive.zr_str_encoding_index_m(value))) unless Encoding.compatible?(self, value)
-        start = index < 0 ? index + count : index
-        raise IndexError, "index #{index} out of string" if start < 0 || start > count
-
-        length = start == count ? 0 : 1
-      when Range
-        start, length = range_span(index, count)
-        raise RangeError, "#{index.inspect} out of range" unless start
-
-        Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-        value = Primitive.zr_str_operand(value)
-      when String
-        start = OWN[:index].bind_call(self, index)
-        raise IndexError, +"string not matched" unless start
-
-        Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-        length = index.size
-        value = Primitive.zr_str_operand(value)
-      else
-        # rb_range_values: an object that answers begin, end and
-        # exclude_end? sets as a Range.
-        return send(:[]=, Primitive.zr_range_duck_m(index) || Primitive.zr_index_operand_m(index), value)
-      end
+  # `value` takes the place of the part that `[]` returns.
+  def []=(index, length, value = (pair = true; length))
+    if pair then Primitive.zr_str_aset_m(self, index, value)
+    else Primitive.zr_str_aset2_m(self, index, length, value)
     end
-    from = Primitive.zr_str_char_offset_m(self, start)
-    to = Primitive.zr_str_char_offset_m(self, length > count - start ? count : start + length)
-    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    Primitive.zr_str_splice(self, from, to - from, value)
     value
   end
 
@@ -324,31 +105,22 @@ class String
 
   def clear = Primitive.zr_str_discard(self)
 
-  # rb_str_update: this String's encoding is the first in an error.
-  def prepend(*others)
-    joined = others.map { |other| Primitive.zr_str_operand(other) }.join
-    Encoding.compatible?(self, joined) || Encoding.incompatible(self, joined)
-    Primitive.zr_str_replace(self, joined + self)
+  # One argument is the usual call. More go to more_args.
+  def prepend(text = (none = true; nil))
+    Primitive.attr! :more_args
+    return Primitive.zr_str_aset2_m(self, 0, 0, text) unless none
+
+    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
+    self
   end
 
+  # rb_str_insert: -1 appends, and any other negative index counts from
+  # after the last character.
   def insert(index, other)
     index = Primitive.zr_index_operand_m(index)
-    other = Primitive.zr_str_operand(other)
-    # rb_str_update: the encodings are checked before the index.
-    Encoding.compatible?(self, other) || Encoding.incompatible(self, other)
-    count = Primitive.zr_str_length_m(self)
-    # rb_str_insert steps a negative index one up, past the end, and
-    # rb_str_update names that index when it is out of range.
-    if index < 0
-      index += 1
-      raise IndexError, "index #{index} out of string" if index + count < 0
+    return Primitive.zr_str_append(self, Primitive.zr_str_operand(other)) if index == -1
 
-      index += count
-    elsif index > count
-      raise IndexError, "index #{index} out of string"
-    end
-    at = Primitive.zr_str_char_offset_m(self, index)
-    Primitive.zr_str_splice(self, at, 0, other)
+    Primitive.zr_str_aset2_m(self, index < 0 ? index + 1 : index, 0, other)
   end
 
   # The case methods that the kernel maps: by their tables' order
@@ -409,84 +181,47 @@ class String
     recased(:swap, case_mode(:swap, given || 2, option, other))
   end
 
-  def reverse! = Primitive.zr_str_replace(self, OWN[:reverse].bind_call(self))
+  def reverse! = Primitive.zr_str_take(self, OWN[:reverse].bind_call(self))
   def delete!(*sets) = shrunk(OWN[:delete].bind_call(self, *sets))
-  # The strip family and chomp! check a frozen receiver before their
-  # arguments (str_modify_keep_cr, str_modifiable).
-  def strip!(*selectors)
-    modifiable
-    shrunk(OWN[:strip].bind_call(self, *selectors))
+  def strip!(selector = (none = true; nil))
+    Primitive.attr! :more_args
+    none ? Primitive.zr_str_strip_m(self, 3, true) : strip_selected([selector], 3, true)
   end
 
-  def lstrip!(*selectors)
-    modifiable
-    shrunk(OWN[:lstrip].bind_call(self, *selectors))
+  def lstrip!(selector = (none = true; nil))
+    Primitive.attr! :more_args
+    none ? Primitive.zr_str_strip_m(self, 1, true) : strip_selected([selector], 1, true)
   end
 
-  def rstrip!(*selectors)
-    modifiable
-    shrunk(OWN[:rstrip].bind_call(self, *selectors))
+  def rstrip!(selector = (none = true; nil))
+    Primitive.attr! :more_args
+    none ? Primitive.zr_str_strip_m(self, 2, true) : strip_selected([selector], 2, true)
   end
 
-  # rb_str_chomp_bang: an empty String gives nil before the separator
-  # converts.
   def chomp!(separator = $/)
-    modifiable
-    return nil if Primitive.zr_str_bytesize(self) == 0
-
-    shrunk(OWN[:chomp].bind_call(self, separator))
+    Primitive.attr! :more_args
+    Primitive.zr_str_chomp_m(self, separator, true)
   end
-  def chop! = shrunk(OWN[:chop].bind_call(self))
+
+  def chop! = Primitive.zr_str_chop_m(self, true)
   def squeeze!(*sets) = shrunk(OWN[:squeeze].bind_call(self, *sets))
 
-  # Whitespace and NUL off both ends, in one String. The end is found by
-  # walking back over characters, which bytes that make none refuse, as
-  # rstrip_offset has it. With `selectors`, the characters they pick come
-  # off instead, as `delete` picks them.
-  def strip(*selectors)
-    return stripped(selectors, true, true) unless selectors.empty?
-
-    dummy_check!
-    return wide_stripped(true, true) if Primitive.zr_str_unit_m(self) != 0
-
-    # rb_str_strip finds the start first, so its check comes first.
-    start = lstrip_start
-    broken_tail!
-    stop = Primitive.zr_str_space_start(self, Primitive.zr_str_bytesize(self), true)
-    byteslice_of(start, stop > start ? stop - start : 0)
+  # Whitespace and NUL come off the left end (1), the right end (2), or both
+  # (3). With selectors, the characters that they pick come off instead, as
+  # `delete` picks them. More selectors than one go to more_args.
+  def strip(selector = (none = true; nil))
+    Primitive.attr! :more_args
+    none ? Primitive.zr_str_strip_m(self, 3, false) : strip_selected([selector], 3, false)
   end
 
-  def lstrip(*selectors)
-    return stripped(selectors, true, false) unless selectors.empty?
-    return wide_stripped(true, false) if Primitive.zr_str_unit_m(self) != 0
-
-    start = lstrip_start
-    byteslice_of(start, Primitive.zr_str_bytesize(self) - start)
+  def lstrip(selector = (none = true; nil))
+    Primitive.attr! :more_args
+    none ? Primitive.zr_str_strip_m(self, 1, false) : strip_selected([selector], 1, false)
   end
 
-  # lstrip_offset: the byte after the leading spaces. It reads the first
-  # character that is not a space, which must be a whole one in a
-  # multibyte encoding.
-  def lstrip_start
-    Primitive.attr! :hidden
-    start = Primitive.zr_str_space_end(self, 0, true)
-    if !Primitive.zr_str_valid_p(self) && start < Primitive.zr_str_bytesize(self)
-      enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-      if Regexp.encoder(enc).max_len > 1 && !byteslice_of(start, Primitive.zr_str_char_len_at_m(self, start)).valid_encoding?
-        raise ArgumentError, "invalid byte sequence in #{enc}"
-      end
-    end
-    start
-  end
-
-  def rstrip(*selectors)
-    return stripped(selectors, false, true) unless selectors.empty?
-
-    dummy_check!
-    return wide_stripped(false, true) if Primitive.zr_str_unit_m(self) != 0
-
-    broken_tail!
-    byteslice_of(0, Primitive.zr_str_space_start(self, Primitive.zr_str_bytesize(self), true))
+  def rstrip(selector = (none = true; nil))
+    Primitive.attr! :more_args
+    none ? Primitive.zr_str_strip_m(self, 2, false) : strip_selected([selector], 2, false)
   end
 
   # rb_must_asciicompat: the methods that read ASCII digits refuse text
@@ -500,236 +235,55 @@ class String
     raise Encoding::CompatibilityError, "ASCII incompatible encoding: #{enc}" unless enc.ascii_compatible?
   end
 
-  # rb_str_check_dummy_enc, as rstrip_offset calls it.
-  def dummy_check!
+  # The `strip` of the characters that `selectors` pick. lstrip_offset_table
+  # and rstrip_offset_table read each character as a code point.
+  def strip_selected(selectors, sides, change)
     Primitive.attr! :hidden
-    encoding = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    raise Encoding::CompatibilityError, "incompatible encoding with this operation: #{encoding}" if encoding.dummy?
-  end
-
-  # The characters `selectors` pick off the left end, the right end, or
-  # both.
-  def stripped(selectors, left, right)
-    Primitive.attr! :hidden
+    modifiable if change
     member = charset_test(selectors)
-    chars = characters.to_a
-    head = left ? chars.take_while { |c| member.call(c.ord) } : []
-    tail = right ? chars.drop(head.size).reverse.take_while { |c| member.call(c.ord) } : []
-    start = head.sum(&:bytesize)
-    byteslice_of(start, Primitive.zr_str_bytesize(self) - start - tail.sum(&:bytesize))
-  end
+    # A selector's to_str can freeze the receiver.
+    modifiable if change
+    from = 0
+    to = Primitive.zr_str_bytesize(self)
+    if sides != 2
+      from += Primitive.zr_str_char_len_at_m(self, from) while from < to && member.call(Primitive.zr_str_ord_at_m(self, from))
+    end
+    if sides != 1
+      Primitive.zr_str_end_check_m(self)
+      while to > from
+        head = Primitive.zr_str_last_head_m(self, from, to)
+        break unless member.call(Primitive.zr_str_ord_at_m(self, head))
 
-  # lstrip_offset and rstrip_offset over a text of UTF-16 or UTF-32,
-  # which reads code points: NUL and ASCII whitespace come off.
-  def wide_stripped(left, right)
-    Primitive.attr! :hidden
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    bytes = OWN[:b].bind_call(self)
-    onig = Regexp.encoder(enc)
-    e = bytes.bytesize
-    start = 0
-    if left
-      while start < e
-        code, n = codepoint_len(bytes, start, onig, enc)
-        break if code != 0 && !ascii_space?(code)
-
-        start += n
+        to = head
       end
     end
-    stop = e
-    if right
-      broken_tail!
-      while (prev = onig.prev_char_head(bytes, start, stop, e))
-        code, = codepoint_len(bytes, prev, onig, enc)
-        break if code != 0 && !ascii_space?(code)
-
-        stop = prev
-      end
-    end
-    return copied if start == 0 && stop == e
-
-    byteslice_of(start, stop - start)
+    Primitive.zr_str_part_m(self, from, to, change)
   end
 
-  # rb_enc_codepoint_len: [the code point at `at`, its byte length],
-  # refused where no character starts.
-  def codepoint_len(bytes, at, onig, enc)
-    Primitive.attr! :hidden
-    raise ArgumentError, +"empty string" if at >= bytes.bytesize
+  def chomp(separator = $/) = Primitive.zr_str_chomp_m(self, separator, false)
 
-    n = onig.precise_mbclen(bytes, at)
-    raise ArgumentError, "invalid byte sequence in #{enc}" unless n > 0
-
-    [onig.mbc_to_code(bytes, at, bytes.bytesize), n]
-  end
-
-  # rb_isspace: ASCII's whitespace, over a code point.
-  def ascii_space?(code)
-    Primitive.attr! :hidden
-    code == 0x20 || (code >= 0x09 && code <= 0x0D)
-  end
-
-  def broken_tail!
-    Primitive.attr! :hidden
-    raise Encoding::CompatibilityError, "invalid byte sequence in #{Encoding.at(Primitive.zr_str_encoding_index_m(self))}" unless (Primitive.zr_str_bytesize(self) == 0) || Primitive.zr_str_valid_p(self)
-  end
-
-  def chomp(separator = $/)
-    separator = Primitive.zr_str_operand(separator) unless separator.nil?
-    return copied if separator.nil? || (Primitive.zr_str_bytesize(self) == 0)
-    return byteslice_of(0, chompped_length(separator)) if Primitive.zr_str_unit_m(self) != 0 || Primitive.zr_str_mb_p_m(self) || Primitive.zr_str_unit_m(separator) != 0
-
-    if separator == +"\n"
-      return byteslice_of(0, Primitive.zr_str_bytesize(self) - 2) if OWN[:end_with?].bind_call(self, "\r\n")
-      return byteslice_of(0, Primitive.zr_str_bytesize(self) - 1) if OWN[:end_with?].bind_call(self, "\n", "\r")
-
-      return copied
-    end
-    if separator.empty?
-      s = self
-      s = s.byteslice_of(0, s.bytesize - (s.end_with?("\r\n") ? 2 : 1)) while s.end_with?("\n")
-      return s.equal?(self) ? copied : s
-    end
-    # chompped_length: a broken separator comes off no text.
-    return copied if separator.bytesize > Primitive.zr_str_bytesize(self)
-
-    joined(separator)
-    return copied unless Primitive.zr_str_valid_p(separator)
-
-    OWN[:end_with?].bind_call(self, separator) ? byteslice_of(0, Primitive.zr_str_bytesize(self) - separator.bytesize) : copied
-  end
-
-  def chop
-    return byteslice_of(0, chopped_length) if Primitive.zr_str_bytesize(self) == 0 || Primitive.zr_str_unit_m(self) != 0 || Primitive.zr_str_mb_p_m(self)
-    return byteslice_of(0, Primitive.zr_str_bytesize(self) - 2) if OWN[:end_with?].bind_call(self, "\r\n")
-
-    byteslice_of(0, Primitive.zr_str_char_offset_m(self, -1))
-  end
-
-  # chompped_length: the bytes left once `rs` comes off the end. The
-  # default separator takes a newline, a carriage return or both; ""
-  # takes every trailing newline; another separator comes off only at a
-  # character's start.
-  def chompped_length(rs)
-    Primitive.attr! :hidden
-    len = Primitive.zr_str_bytesize(self)
-    return 0 if len == 0
-
-    bytes = OWN[:b].bind_call(self)
-    return smart_chomp(bytes, len) if rs.equal?(String.default_rs)
-
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    onig = Regexp.encoder(enc)
-    e = len
-    if Primitive.zr_str_bytesize(rs) == 0
-      min = onig.min_len
-      if min > 1
-        while e > 0
-          pp = onig.left_adjust_char_head(bytes, 0, e - min, e)
-          break unless pp >= 0 && onig.mbc_newline?(bytes, pp, e)
-
-          e = pp
-          pp -= min
-          if pp >= 0
-            pp = onig.left_adjust_char_head(bytes, 0, pp, e)
-            e = pp if onig.ascget(bytes, pp, false)&.first == 0x0D
-          end
-        end
-      else
-        while e > 0 && bytes.getbyte(e - 1) == 0x0A
-          e -= 1
-          e -= 1 if e > 0 && bytes.getbyte(e - 1) == 0x0D
-        end
-      end
-      return e
-    end
-    rslen = Primitive.zr_str_bytesize(rs)
-    return len if rslen > len
-
-    rs_bytes = OWN[:b].bind_call(rs)
-    rs_onig = Regexp.encoder(Encoding.at(Primitive.zr_str_encoding_index_m(rs)))
-    newline = rs_bytes.getbyte(rslen - 1)
-    if rslen == rs_onig.min_len
-      if rslen == 1
-        return smart_chomp(bytes, e) if newline == 0x0A
-      elsif rs_onig.mbc_newline?(rs_bytes, 0, rslen)
-        return smart_chomp(bytes, e)
-      end
-    end
-    enc = Encoding.compatible?(self, rs) || Encoding.incompatible(self, rs)
-    return len unless Primitive.zr_str_valid_p(rs)
-
-    pp = e - rslen
-    if bytes.getbyte(len - 1) == newline && (rslen <= 1 || bytes.byteslice(pp, rslen) == rs_bytes)
-      return len - rslen if Regexp.encoder(enc).left_adjust_char_head(bytes, 0, pp, e) == pp
-    end
-    len
-  end
-
-  # smart_chomp: a newline, a carriage return, or the two together.
-  def smart_chomp(bytes, e)
-    Primitive.attr! :hidden
-    onig = Regexp.encoder(Encoding.at(Primitive.zr_str_encoding_index_m(self)))
-    min = onig.min_len
-    if min > 1
-      pp = onig.left_adjust_char_head(bytes, 0, e - min, e)
-      e = pp if pp >= 0 && onig.mbc_newline?(bytes, pp, e)
-      pp = e - min
-      if pp >= 0
-        pp = onig.left_adjust_char_head(bytes, 0, pp, e)
-        e = pp if onig.ascget(bytes, pp, false)&.first == 0x0D
-      end
-    else
-      case bytes.getbyte(e - 1)
-      when 0x0A
-        e -= 1
-        e -= 1 if e > 0 && bytes.getbyte(e - 1) == 0x0D
-      when 0x0D
-        e -= 1
-      end
-    end
-    e
-  end
-
-  # chopped_length: the bytes before the last character, or before a
-  # carriage return and newline together.
-  def chopped_length
-    Primitive.attr! :hidden
-    e = Primitive.zr_str_bytesize(self)
-    return 0 if e == 0
-
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    compat = enc.ascii_compatible?
-    bytes = OWN[:b].bind_call(self)
-    onig = Regexp.encoder(enc)
-    p = onig.prev_char_head(bytes, 0, e, e)
-    return 0 unless p
-
-    if p > 0 && onig.ascget(bytes, p, compat)&.first == 0x0A
-      p2 = onig.prev_char_head(bytes, 0, p, e)
-      p = p2 if p2 && onig.ascget(bytes, p2, compat)&.first == 0x0D
-    end
-    p
-  end
+  def chop = Primitive.zr_str_chop_m(self, false)
 
   # An empty String in the receiver's encoding, which a result built a
   # piece at a time keeps when every piece is plain ASCII or none is left.
   def empty_like
     Primitive.attr! :hidden
-    OWN[:force_encoding].bind_call(+"", Encoding.at(Primitive.zr_str_encoding_index_m(self)))
+    Primitive.zr_str_empty_m(self)
   end
 
   def squeeze(*sets)
     text = Primitive.zr_str_squeeze_set(self, sets)
     return text if text
-    raise ArgumentError, "invalid byte sequence in #{Encoding.at(Primitive.zr_str_encoding_index_m(self))}" unless Primitive.zr_str_valid_p(self)
 
     member = sets.empty? ? nil : charset_test(sets)
+    # single_byte_optimizable: the bytes of US-ASCII text are read as bytes,
+    # also those above 127.
+    bytes = Encoding::US_ASCII.equal?(Encoding.at(Primitive.zr_str_encoding_index_m(self)))
     out = empty_like
     last = nil
     kept = 0
     each_char_at do |i, n|
-      cp = Primitive.zr_str_ord_at_m(self, i)
+      cp = bytes ? Primitive.zr_str_byte_at(self, i) : Primitive.zr_str_ord_at_m(self, i)
       if cp == last && (member.nil? || member.call(cp))
         out << byteslice_of(kept, i - kept) if i > kept
         kept = i + n
@@ -752,396 +306,189 @@ class String
     DEFAULT_RS[0] ||= "\n".b.force_encoding(Encoding::US_ASCII).freeze
   end
 
-  # rb_str_enumerate_lines: the lines up to and including `separator`,
-  # read a character at a time in the text's encoding. nil keeps the
-  # whole text, "" splits paragraphs at blank lines, `chomp` strips
-  # the separator.
-  def lines(separator = $/, chomp: false, &block)
-    return OWN[:each_line].bind_call(self, separator, chomp: chomp, &block) if block
-    return [self] if separator.nil?
-    return [] if Primitive.zr_str_bytesize(self) == 0
-
-    rs = Primitive.zr_str_operand(separator)
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    Encoding.incompatible(self, rs) unless rs.equal?(String.default_rs) || (enc = Encoding.compatible?(self, rs))
-    # A plain String is searched in place: the search and the encoder's
-    # steps read bytes, whatever the encoding, so no copy of the whole
-    # text is made for a walk over its lines. A subclass is read through
-    # a copy, because the steps read bytes by String's methods, which a
-    # subclass can redefine and ruby's C never calls.
-    bytes = Primitive.zr_real_class(self).equal?(String) ? self : OWN[:b].bind_call(self)
-    return paragraphs(bytes, enc, chomp) if Primitive.zr_str_bytesize(rs) == 0
-
-    onig = Regexp.encoder(enc)
-    rs_bytes = OWN[:b].bind_call(rs)
-    newline = rs_bytes.bytesize == onig.min_len && onig.mbc_newline?(rs_bytes, 0, rs_bytes.bytesize)
-    rs_bytes = OWN[:encode].bind_call(rs, enc).b if rs.equal?(String.default_rs) && !enc.ascii_compatible?
-    rslen = rs_bytes.bytesize
-    pend = Primitive.zr_str_bytesize(bytes)
-    out = []
-    at = from = 0
-    while from < pend
-      hit = Primitive.zr_str_find_from(bytes, rs_bytes, from)
-      break unless hit
-
-      adjusted = onig.right_adjust_char_head(bytes, from, hit, pend)
-      if hit != adjusted
-        from = adjusted
-        next
-      end
-      stop = hit += rslen
-      stop = newline ? chomp_newline(bytes, at, stop, onig, enc.ascii_compatible?) : stop - rslen if chomp
-      out << byteslice_of(at, stop - at)
-      at = from = hit
-    end
-    # A broken last character of a wide encoding can leave `at` past the
-    # end (ruby 4.1).
-    if at < pend
-      if chomp
-        if newline
-          pend = chomp_newline(bytes, at, pend, onig, enc.ascii_compatible?)
-        elsif pend - at >= rslen && Primitive.zr_str_find_from(bytes, rs_bytes, pend - rslen) == pend - rslen &&
-              onig.right_adjust_char_head(bytes, at, pend - rslen, pend) == pend - rslen
-          pend -= rslen
-        end
-      end
-      out << byteslice_of(at, pend - at)
-    end
-    out
+  # rb_str_enumerate_lines: the lines up to and including `separator`. nil
+  # keeps the whole text, "" makes paragraphs, which blank lines end, and
+  # `chomp` takes the separators off. A block gets them as each_line's does:
+  # the kernel reads the block of this frame.
+  def lines(separator = $/, chomp: false)
+    Primitive.zr_str_lines_m(self, separator, chomp)
   end
 
-  # The paragraph mode of rb_str_enumerate_lines: a line runs to the end
-  # of the blank lines after it, and `chomp` keeps only its last newline
-  # off.
-  def paragraphs(bytes, enc, chomp)
+  # The separator for the lines of a text whose encoding does not go together
+  # with ASCII: the default one is written in the encoding of the text.
+  def self.line_separator(text, separator)
     Primitive.attr! :hidden
-    onig = Regexp.encoder(enc)
-    compat = enc.ascii_compatible?
-    pend = Primitive.zr_str_bytesize(bytes)
-    out = []
-    start = 0
-    stop = 0
-    eol = nil
-    while stop < pend
-      chomp_rslen = 0
-      rslen = 0
-      loop do
-        c, n = onig.ascget(bytes, stop, compat)
-        n = 0 if c != 0x0D
-        rslen = n + onig.mbclen(bytes, stop + n)
-        if onig.mbc_newline?(bytes, stop + n, pend)
-          break if eol == stop
-
-          stop += rslen
-          if start
-            eol = stop
-            chomp_rslen = -rslen
-          end
-        else
-          start ||= stop
-          stop += rslen
-        end
-        rslen = 0
-        break unless stop < pend
-      end
-      break unless start
-
-      chomp_rslen = 0 if rslen == 0
-      out << byteslice_of(start, stop - start + (chomp ? chomp_rslen : rslen))
-      start = eol = nil
-    end
-    out
-  end
-
-  # chomp_newline: `stop` moved back over one newline, and a carriage
-  # return before it.
-  def chomp_newline(bytes, start, stop, onig, compat)
-    Primitive.attr! :hidden
-    prev = onig.prev_char_head(bytes, start, stop, stop)
-    if onig.mbc_newline?(bytes, prev, stop)
-      stop = prev
-      prev = onig.prev_char_head(bytes, start, stop, stop)
-      stop = prev if prev && onig.ascget(bytes.byteslice(0, stop), prev, compat)&.first == 0x0D
-    end
-    stop
+    separator.equal?(default_rs) ? OWN[:encode].bind_call(separator, Encoding.at(Primitive.zr_str_encoding_index_m(text))) : separator
   end
 
   # rb_str_each_line: with no block, any arguments go to the enumerator,
   # before the arity check.
-  def each_line(*args, chomp: (nochomp = true), &block)
-    return nochomp ? to_enum(:each_line, *args) : to_enum(:each_line, *args, chomp: chomp) unless block
+  def each_line(*args, chomp: (nochomp = true; false))
+    return nochomp ? to_enum(:each_line, *args) : to_enum(:each_line, *args, chomp: chomp) unless block_given?
     raise ArgumentError, wrong_arity(args.size, 0..1) if args.size > 1
 
-    separator = args.empty? ? $/ : args[0]
-    chomp = false if nochomp
-    OWN[:lines].bind_call(self, separator, chomp: chomp).each(&block)
-    self
+    Primitive.zr_str_lines_m(self, args.empty? ? $/ : args[0], chomp)
   end
 
   # CRuby's four splits: awk (nil or " "), characters (""), a String
   # and a Regexp. A positive limit caps the pieces; a negative one keeps
   # trailing empty pieces; zero drops them.
   def split(pattern = nil, limit = 0)
-    # The common splits, by a String's bytes or on blanks with no
-    # limit, call nothing on the pattern on the way to the kernel.
-    if Primitive.zr_fixnum_p_m(limit) && limit == 0 && Primitive.zr_str_valid_p(self) && Primitive.zr_str_unit_m(self) == 0 && (!(String === pattern) || (Primitive.zr_str_unit_m(pattern) == 0 && Primitive.zr_str_valid_p(pattern)))
-      out = if Primitive.zr_str_plain_sep_p(pattern) then split_by_string(pattern, 0)
-            elsif Primitive.zr_str_blank_sep_p(pattern) || (NilClass === pattern && $;.nil?) then Primitive.zr_str_split_words(self, 0)
-            end
-      if out
-        return out unless block_given?
+    unless 0.equal?(limit)
+      limit = Integer.send(:int_operand, limit)
+      if limit == 1
+        empty = Primitive.zr_str_bytesize(self) == 0
+        return empty ? [] : [copied] unless block_given?
 
-        yield_pieces(out) { |piece| yield piece }
+        yield copied unless empty
         return self
       end
     end
-
-    # NUM2INT: the bounds are written out, because Integer#** reaches
-    # Rational, which the core does not have when its first split runs.
-    limit = Primitive.zr_index_operand_m(limit)
-    raise RangeError, "integer #{limit} too big to convert to 'int'" if limit > 2_147_483_647
-    raise RangeError, "integer #{limit} too small to convert to 'int'" if limit < -2_147_483_648
-    if limit == 1
-      return (Primitive.zr_str_bytesize(self) == 0) ? [] : [copied] unless block_given?
-
-      yield copied unless Primitive.zr_str_bytesize(self) == 0
-      return self
-    end
-    if NilClass === pattern && !$;.nil?
-      Warning.send(:deprecated, "$; is set to non-nil value")
-      pattern = $;
-    end
-    # get_pat_quoted: rb_check_string_type, else a Regexp, else
-    # TypeError; `===` reads a BasicObject too.
-    unless NilClass === pattern || String === pattern || Regexp === pattern
-      text = String.try_convert(pattern)
-      raise TypeError, "wrong argument type #{conversion_name(pattern)} (expected Regexp)" if text.nil?
-
-      pattern = text
-    end
-    # mustnot_broken: a String pattern first, then the receiver, which a
-    # split by words, characters or a String reads character by character.
-    raise ArgumentError, "invalid byte sequence in #{pattern.encoding}" if pattern.is_a?(String) && !Primitive.zr_str_valid_p(pattern)
-    raise ArgumentError, "invalid byte sequence in #{Encoding.at(Primitive.zr_str_encoding_index_m(self))}" unless pattern.is_a?(Regexp) || Primitive.zr_str_valid_p(self)
-
-    out = if NilClass === pattern || (pattern.is_a?(String) && awk_pattern?(pattern)) then split_words(limit)
-          elsif pattern.is_a?(Regexp) then split_by_regexp(pattern, limit)
-          elsif !pattern.is_a?(String) then raise TypeError, "wrong argument type #{conversion_name(pattern)} (expected Regexp)"
-          elsif pattern.empty? then split_chars(limit)
-          else split_by_string(pattern, limit)
-          end
-    out.pop while limit == 0 && !out.empty? && out.last.empty?
-    return out unless block_given?
-
-    yield_pieces(out) { |piece| yield piece }
-    self
+    pattern = String.send(:separator, pattern) unless String === pattern || Regexp === pattern
+    Primitive.zr_str_split_m(self, pattern, limit)
   end
 
-  # split's block: each piece in turn. A block that changes the receiver
-  # stops the split, as str_mod_check does after each piece.
-  def yield_pieces(out)
+  # What a split looks for when it gets no String and no Regexp: what to_str
+  # gives, or what `$;` holds for nil. nil is a split on blanks.
+  def self.separator(pattern)
     Primitive.attr! :hidden
-    size = Primitive.zr_str_bytesize(self)
-    out.each do |piece|
-      yield piece
-      raise RuntimeError, +"string modified" if Primitive.zr_str_bytesize(self) != size
-    end
-  end
+    return quoted_pattern(pattern) unless nil.equal?(pattern)
 
-  # `sub`: replaces the first match with  `replacement` (with its `\1`,
+    pattern = $;
+    return nil if nil.equal?(pattern)
+
+    pattern = String.try_convert(pattern) || raise(TypeError, +"value of $; must be String or Regexp") unless String === pattern || Regexp === pattern
+    Warning.send(:deprecated, "$; is set to non-nil value")
+    pattern
+  end
+  private_class_method :separator
+
+  # `sub`: replaces the first match with `replacement` (with its `\1`,
   # `\k<name>`, `\0` and `\&` filled in), with the Hash's entry for the
   # match, or with the block's return value (with `$~` set).
   #
-  # Two optional parameters and `given`, the count of arguments, not a
-  # rest Array, so a call allocates nothing. More go to more_args.
-  def sub(pattern = (given = 0; nil), replacement = (given ||= 1; nil), &block)
+  # The kernel reads the block of this frame. Two optional parameters and
+  # `given`, the count of arguments, not a rest Array, so a call allocates
+  # nothing. More go to more_args.
+  def sub(pattern = (given = 0; nil), replacement = (given ||= 1; nil))
     Primitive.attr! :more_args
-    sub_arity(given ||= 2, block)
-    subbed(pattern, replacement, false, given == 1, &block)
+    sub_arity(given, block_given?) if given
+    replacement = String.send(:replacement, replacement) unless given || String === replacement
+    Primitive.zr_str_sub_m(self, String.send(:checked_pattern, pattern), replacement, false) || copied
   end
 
   # rb_str_sub_bang's rb_check_arity: two arguments, or one with a block.
   def sub_arity(given, block)
     Primitive.attr! :hidden
-    return if given == 2 || (block && given == 1)
-
-    raise ArgumentError, "wrong number of arguments (given #{given}, expected #{block ? "1..2" : "2"})"
+    raise ArgumentError, wrong_arity(given, block ? 1..2 : 2) unless block && given == 1
   end
 
-  # The calls of sub, sub!, tr, tr! and the case mappings with more than
-  # two arguments (`Primitive.attr! :more_args`).
+  # What replaces a match: a Hash (or what to_hash gives), or else a String.
+  # nil converts too, and raises.
+  def self.replacement(value)
+    Primitive.attr! :hidden
+    Hash.try_convert(value) || Primitive.zr_str_operand(value)
+  end
+  private_class_method :replacement
+
+  # The calls with more arguments than the parameters of a method take
+  # (`Primitive.attr! :more_args`).
   def more_args(name, *args, &block)
     Primitive.attr! :hidden
     case name
+    when :start_with?, :end_with?
+      # Walked without Array's own methods: the runtime itself calls these
+      # two, so a program that redefines Array#each must not change them.
+      i = 0
+      while i < Primitive.zr_ary_len_m(args)
+        affix = Primitive.zr_ary_at_m(args, i)
+        return true if name == :start_with? ? Primitive.zr_str_start_with_m(self, affix) : Primitive.zr_str_end_with_m(self, affix)
+
+        i += 1
+      end
+      return false
+    when :match
+      # Each argument goes to the pattern's own match.
+      found = String.send(:pattern_of, args[0]).__send__(:match, self, *args.drop(1))
+      return block && !nil.equal?(found) ? yield(found) : found
+    when :prepend
+      Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
+      text = empty_like
+      i = 0
+      while i < Primitive.zr_ary_len_m(args)
+        Primitive.zr_str_append(text, Primitive.zr_str_operand(Primitive.zr_ary_at_m(args, i)))
+        i += 1
+      end
+      return Primitive.zr_str_aset2_m(self, 0, 0, text)
     when :upcase, :downcase, :capitalize, :swapcase, :upcase!, :downcase!, :capitalize!, :swapcase!
       raise ArgumentError, +"too many options"
     when :tr, :tr!
       tr_arity(args.size)
+    when :slice!, :gsub!, :chomp!
+      Primitive.zr_frozen_error(self) if name != :slice! && Primitive.zr_modify_frozen_m(self)
+      raise ArgumentError, wrong_arity(args.size, name == :chomp! ? 0..1 : 1..2)
+    when :strip, :strip!
+      return strip_selected(args, 3, name == :strip!)
+    when :lstrip, :lstrip!
+      return strip_selected(args, 1, name == :lstrip!)
+    when :rstrip, :rstrip!
+      return strip_selected(args, 2, name == :rstrip!)
     end
-    sub_arity(args.size, block)
+    sub_arity(args.size, !block.nil?)
   end
   private :more_args
 
-  # rb_str_sub_bang: a replacement that is not a Hash converts to a
-  # String first, nil too when it was given (`none` when it was not). `sub` works on a copy, so a block that changes the
-  # receiver does not change the result; `sub!` raises for that.
-  def subbed(pattern, replacement, bang, none, &block)
-    Primitive.attr! :hidden
-    replacement = Hash.try_convert(replacement) || Primitive.zr_str_operand(replacement) unless none || replacement.is_a?(String)
-    pattern = String.send(:quoted_pattern, pattern)
-    match = first_match(pattern, 0)
-    Primitive.zr_backref_set(match)
-    # sub! answers by its own match, whatever `$~` a block left.
-    return bang ? nil : copied unless match
+  def gsub(pattern, replacement = (none = true; nil))
+    return to_enum(:gsub, pattern) if none && !block_given?
 
-    from = match.send(:begin_at, 0)
-    to = match.send(:end_at, 0)
-    size = Primitive.zr_str_bytesize(self)
-    head = byteslice_of(0, from).b
-    tail = byteslice_of(to, size - to).b
-    own = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    repl = replacement_for(match, replacement, pattern.is_a?(Regexp) ? pattern : nil, &block)
-    modified_check(size) if bang && !replacement.is_a?(String)
-    # The encoding the text and the replacement share, or the
-    # replacement's own where the text around the match is plain ASCII.
-    enc = Encoding.compatible?(self, repl)
-    unless enc
-      unless own.ascii_compatible? && head.ascii_only? && tail.ascii_only?
-        buf_incompatible(own, Encoding.at(Primitive.zr_str_encoding_index_m(repl)))
-      end
-      enc = Encoding.at(Primitive.zr_str_encoding_index_m(repl))
-    end
-    out = head << OWN[:b].bind_call(repl) << tail
-    OWN[:force_encoding].bind_call(out, enc)
-  end
-
-  def gsub(pattern, replacement = (none = true; nil), &block)
-    return to_enum(:gsub, pattern) if none && block.nil?
-
-    gsubbed(pattern, replacement, none, &block) || copied
-  end
-
-  # str_gsub: the new text, or nil when nothing matched, so gsub! answers
-  # by its own matches, whatever `$~` a block left.
-  def gsubbed(pattern, replacement, none, &block)
-    Primitive.attr! :hidden
-    # A replacement that was given converts, nil too, as in sub.
-    replacement = Hash.try_convert(replacement) || Primitive.zr_str_operand(replacement) unless none || replacement.is_a?(String)
-    pattern = String.send(:quoted_pattern, pattern)
-    regexp = pattern.is_a?(Regexp) ? pattern : nil
-    # str_gsub: the text between matches and each replacement join onto a
-    # buffer in the receiver's encoding, as rb_enc_str_buf_cat joins them.
-    out = nil
-    start = 0
-    last = nil
-    len = Primitive.zr_str_bytesize(self)
-    while start <= Primitive.zr_str_bytesize(self) && (match = first_match(pattern, start))
-      out ||= OWN[:force_encoding].bind_call(+"", Encoding.at(Primitive.zr_str_encoding_index_m(self)))
-      last = match
-      Primitive.zr_backref_set(match)
-      from = match.send(:begin_at, 0)
-      to = match.send(:end_at, 0)
-      val = replacement_for(match, replacement, regexp, &block)
-      # str_mod_check: a block or a Hash must leave the receiver as it was.
-      modified_check(len) unless replacement.is_a?(String)
-      cat_range(out, start, from - start) if from > start
-      out.send(:buf_cat, val)
-      start = to
-      if to == from
-        break if to >= Primitive.zr_str_bytesize(self)
-
-        step = Primitive.zr_str_char_len_at_m(self, to)
-        cat_range(out, to, step)
-        start = to + step
-      end
-    end
-    Primitive.zr_backref_set(last)
-    return unless out
-
-    cat_range(out, start, Primitive.zr_str_bytesize(self) - start) if Primitive.zr_str_bytesize(self) > start
-    out
-  end
-
-  # Appends `n` bytes of the receiver from byte `at` to `out`, as
-  # `buf_cat` appends them. In one encoding that is a copy of the bytes.
-  def cat_range(out, at, n)
-    Primitive.attr! :hidden
-    return out.send(:buf_cat, byteslice_of(at, n)) unless Primitive.zr_str_encoding_index_m(out) == Primitive.zr_str_encoding_index_m(self)
-
-    Primitive.zr_str_cat_range(out, self, at, n)
+    replacement = String.send(:replacement, replacement) unless none || String === replacement
+    Primitive.zr_str_gsub_m(self, String.send(:checked_pattern, pattern), replacement, false) || copied
   end
 
   # A match makes the receiver the result and returns it, even when the
-  # text comes out the same; `$~` tells whether there was one.
-  def sub!(pattern = (given = 0; nil), replacement = (given ||= 1; nil), &block)
+  # text comes out the same. The arguments are looked at before the frozen
+  # check.
+  def sub!(pattern = (given = 0; nil), replacement = (given ||= 1; nil))
     Primitive.attr! :more_args
-    sub_arity(given ||= 2, block)
+    sub_arity(given, block_given?) if given
+    replacement = String.send(:replacement, replacement) unless given || String === replacement
+    pattern = String.send(:checked_pattern, pattern)
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    result = subbed(pattern, replacement, true, given == 1, &block)
-    result && replaced(result)
+    Primitive.zr_str_sub_m(self, pattern, replacement, true)
   end
 
-  def gsub!(pattern, replacement = (none = true; nil), &block)
-    return to_enum(:gsub!, pattern) if none && block.nil?
-
+  # rb_str_gsub_bang: the frozen check comes first of all.
+  def gsub!(pattern = (given = 0; nil), replacement = (given ||= 1; nil))
+    Primitive.attr! :more_args
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    result = gsubbed(pattern, replacement, none, &block)
-    result && replaced(result)
+    raise ArgumentError, wrong_arity(0, 1..2) if given == 0
+    return to_enum(:gsub!, pattern) if given && !block_given?
+
+    replacement = String.send(:replacement, replacement) unless given || String === replacement
+    Primitive.zr_str_gsub_m(self, String.send(:checked_pattern, pattern), replacement, true)
   end
 
-  # `include?`, and a String `[]`, search the way `index` does, so the
-  # argument joins with the receiver before its bytes are read.
-  def include?(other) = !byte_index(other, 0).nil?
+  # `include?`, and a String `[]`, search the way `index` does.
+  def include?(other) = !nil.equal?(Primitive.zr_str_find_m(self, Primitive.zr_str_operand(other), 0))
 
+  # rb_str_index_m: the start is looked at first. One outside the text finds
+  # nothing, and clears `$~` for a Regexp.
   def index(needle, start = 0)
-    start = Primitive.zr_index_operand_m(start)
-    count = Primitive.zr_str_length_m(self)
-    start += count if start < 0
-    # rb_str_index_m: a start outside the string clears $~ for a Regexp.
-    return Primitive.zr_backref_set(nil) if (start < 0 || start > count) && needle.is_a?(Regexp)
-    return nil if start < 0 || start > count
+    start = Primitive.zr_str_place_m(self, start, false) unless 0.equal?(start)
+    return Regexp === needle ? Primitive.zr_backref_set(nil) : nil if nil.equal?(start)
+    return Primitive.zr_regexp_index_m(needle, self, start, false, false) if Regexp === needle
 
-    from = Primitive.zr_str_char_offset_m(self, start)
-    if needle.is_a?(Regexp)
-      match = needle.send(:search, self, from, false)
-      Primitive.zr_backref_set(match)
-      return match && match.begin(0)
-    end
-    at = byte_index(needle, from)
+    at = Primitive.zr_str_find_m(self, Primitive.zr_str_operand(needle), start)
     at && Primitive.zr_str_byte_to_char(self, at)
   end
 
-  def rindex(needle, start = Primitive.zr_str_length_m(self))
-    start = Primitive.zr_index_operand_m(start)
-    needle = Primitive.zr_str_operand(needle) unless needle.is_a?(Regexp)
-    count = Primitive.zr_str_length_m(self)
-    start += count if start < 0
-    return Primitive.zr_backref_set(nil) if start < 0 && needle.is_a?(Regexp)
-    return nil if start < 0
+  # rb_str_rindex_m: a start past the end is the end.
+  def rindex(needle, start = (none = true; nil))
+    start = none ? Primitive.zr_str_bytesize(self) : Primitive.zr_str_place_m(self, start, true)
+    return Regexp === needle ? Primitive.zr_backref_set(nil) : nil if nil.equal?(start)
+    return Primitive.zr_regexp_index_m(needle, self, start, true, false) if Regexp === needle
 
-    from = Primitive.zr_str_char_offset_m(self, [start, count].min)
-    if needle.is_a?(Regexp)
-      match = needle.send(:search, self, from, true)
-      Primitive.zr_backref_set(match)
-      return match && match.begin(0)
-    end
-    needle = Primitive.zr_str_operand(needle)
-    enc = Encoding.compatible?(self, needle) || Encoding.incompatible(self, needle)
-    return nil unless Primitive.zr_str_valid_p(needle)
-
-    slen = Primitive.zr_str_length_m(needle)
-    return nil if count < slen
-
-    pos = [start, count].min
-    pos = count - slen if count - pos < slen
-    return pos if count == 0
-
-    sub = OWN[:b].bind_call(needle)
-    if pos == 0
-      return byteslice_of(0, sub.bytesize).b == sub ? 0 : nil
-    end
-
-    at = str_rindex(sub, Primitive.zr_str_char_offset_m(self, pos), enc)
+    at = Primitive.zr_str_rfind_m(self, Primitive.zr_str_operand(needle), start)
     at && Primitive.zr_str_byte_to_char(self, at)
   end
 
@@ -1180,7 +527,7 @@ class String
   def count(*sets)
     found = Primitive.zr_str_count_set(self, sets)
     return found if found
-    raise ArgumentError, +"wrong number of arguments (given 0, expected 1+)" if sets.empty?
+    raise ArgumentError, wrong_arity(0, 1..) if sets.empty?
 
     member = charset_test(sets)
     n = 0
@@ -1197,7 +544,7 @@ class String
 
     text = Primitive.zr_str_delete_set(self, sets)
     return text if text
-    raise ArgumentError, +"wrong number of arguments (given 0, expected 1+)" if sets.empty?
+    raise ArgumentError, wrong_arity(0, 1..) if sets.empty?
 
     member = charset_test(sets)
     out = empty_like
@@ -1224,7 +571,6 @@ class String
     end
   end
 
-  # rb_str_tr: a copy, which tr_trans changes.
   # The bit operations of ruby 4.1 (Feature #22118) take the bytes as a
   # string of bits, numbered from the least significant bit of each byte,
   # or from the most with `lsb_first: false`. A count clamps to the bits
@@ -1495,7 +841,7 @@ class String
   alias next succ
 
   def succ!
-    Primitive.zr_str_replace(self, OWN[:succ].bind_call(self))
+    Primitive.zr_str_take(self, OWN[:succ].bind_call(self))
   end
 
   alias next! succ!
@@ -1596,17 +942,9 @@ class String
     [:wrapped, carry]
   end
 
-  def delete_prefix!(prefix)
-    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    n = prefix_length(prefix)
-    n > 0 ? mutate(byteslice_of(n, Primitive.zr_str_bytesize(self) - n)) : nil
-  end
+  def delete_prefix!(prefix) = Primitive.zr_str_delete_prefix_m(self, prefix, true)
 
-  def delete_suffix!(suffix)
-    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    suffix = Primitive.zr_str_operand(suffix)
-    Primitive.zr_str_valid_p(suffix) && OWN[:end_with?].bind_call(self, suffix) ? mutate(delete_suffix(suffix)) : nil
-  end
+  def delete_suffix!(suffix) = Primitive.zr_str_delete_suffix_m(self, suffix, true)
 
   # Bytes and Strings appended as they are, whatever the encodings.
   # rb_str_append_as_bytes: every part is checked before any byte goes
@@ -1641,20 +979,6 @@ class String
     raise ArgumentError, +"salt too short (need >=2 bytes)" if salt.bytesize < 2 || salt.getbyte(0) == 0 || salt.getbyte(1) == 0
 
     Primitive.zr_str_set_binary(Primitive.zr_str_crypt(self, salt))
-  end
-
-  def each_codepoint(&block)
-    return to_enum(:each_codepoint) { Primitive.zr_str_length_m(self) } unless block
-
-    # rb_str_enumerate_codepoints: a String whose characters are single
-    # bytes walks them as each_byte does, reading the String as it goes;
-    # any other walks a frozen copy.
-    if Primitive.zr_str_ascii_only_m(self) || Regexp.encoder(Encoding.at(Primitive.zr_str_encoding_index_m(self))).max_len == 1
-      OWN[:each_byte].bind_call(self, &block)
-    else
-      OWN[:each_char].bind_call(self) { |c| yield c.ord }
-    end
-    self
   end
 
   alias dedup -@
@@ -1797,38 +1121,11 @@ class String
   # rb_str_partition: a String separator that matches is the middle
   # element itself; every other piece is new.
   def partition(sep)
-    sep = String.send(:quoted_pattern, sep)
-    if sep.is_a?(Regexp)
-      match = sep.send(:search, self, 0, false)
-      Primitive.zr_backref_set(match)
-      return [copied, empty_like, empty_like] unless match
-
-      from = match.send(:begin_at, 0)
-
-      to = match.send(:end_at, 0)
-      return [byteslice_of(0, from), match[0], byteslice_of(to, Primitive.zr_str_bytesize(self) - to)]
-    end
-    at = byte_index(sep, 0)
-    at ? [byteslice_of(0, at), sep, byteslice_of(at + sep.bytesize, Primitive.zr_str_bytesize(self) - at - sep.bytesize)] : [copied, empty_like, empty_like]
+    Primitive.zr_str_partition_m(self, String.send(:quoted_pattern, sep), false) || [copied, empty_like, empty_like]
   end
 
   def rpartition(sep)
-    sep = String.send(:quoted_pattern, sep)
-    if sep.is_a?(Regexp)
-      match = sep.send(:search, self, Primitive.zr_str_bytesize(self), true)
-      Primitive.zr_backref_set(match)
-      return [empty_like, empty_like, copied] unless match
-
-      from = match.send(:begin_at, 0)
-
-      to = match.send(:end_at, 0)
-      return [byteslice_of(0, from), match[0], byteslice_of(to, Primitive.zr_str_bytesize(self) - to)]
-    end
-    at = OWN[:rindex].bind_call(self, sep)
-    return [empty_like, empty_like, copied] unless at
-
-    at = Primitive.zr_str_char_offset_m(self, at)
-    [byteslice_of(0, at), sep, byteslice_of(at + sep.bytesize, Primitive.zr_str_bytesize(self) - at - sep.bytesize)]
+    Primitive.zr_str_partition_m(self, String.send(:quoted_pattern, sep), true) || [empty_like, empty_like, copied]
   end
 
   def sum(bits = 16)
@@ -1838,88 +1135,14 @@ class String
     bits > 0 ? total & ((1 << bits) - 1) : total
   end
 
-  def byteslice(start, length = (one = true; nil))
-    size = Primitive.zr_str_bytesize(self)
-    # str_byteslice: with two arguments, each is a C long, a Range too.
-    unless one
-      start = Primitive.zr_index_operand_m(start)
-      length = Primitive.zr_index_operand_m(length)
-    end
-    if start.is_a?(Range)
-      from, count = range_span(start, size)
-      return from && byteslice_of(from, count)
-    end
-    start = Primitive.zr_index_operand_m(start)
-    length = Primitive.zr_index_operand_m(length) unless length.nil?
-    if length.nil?
-      return nil if start >= size || start < -size
-
-      return byteslice_of(start < 0 ? start + size : start, 1)
-    end
-    return nil if length < 0
-
-    start += size if start < 0
-    return nil if start < 0 || start > size
-
-    length = size - start if length > size - start
-    byteslice_of(start, length)
-  end
-
-  def codepoints
-    return OWN[:each_codepoint].bind_call(self) { |c| yield c } if block_given?
-
-    characters.map(&:ord)
+  def byteslice(index, length = (one = true; nil))
+    one ? Primitive.zr_str_byte_aref_m(self, index) : Primitive.zr_str_byte_aref2_m(self, index, length)
   end
 
   # Each match in sequence, as rb_str_scan finds them: the whole match
   # when the pattern has no group, else the groups. An empty match steps
-  # one character. The items are sliced from the offsets that a search
-  # returns. A MatchData is made for each match only under a block,
-  # which can read `$~`. Otherwise only the last match gets one, which
-  # `$~` keeps.
-  def scan(pattern)
-    # get_pat_quoted: the pattern converts once, before the walk.
-    pattern = String.send(:quoted_pattern, pattern)
-    # get_pat_quoted refuses a broken String pattern with its Regexp's
-    # error; then mustnot_broken refuses a broken receiver.
-    Regexp.new(pattern) if pattern.is_a?(String) && !Primitive.zr_str_valid_p(pattern)
-    raise ArgumentError, "invalid byte sequence in #{Encoding.at(Primitive.zr_str_encoding_index_m(self))}" unless Primitive.zr_str_valid_p(self)
-    found = []
-    last = nil
-    at = 0
-    while at <= Primitive.zr_str_bytesize(self) && (offsets = match_offsets(pattern, at))
-      last = offsets
-      from = offsets[1]
-      to = offsets[2]
-      item = offsets.size > 3 ? (1...((offsets.size - 1) / 2)).map { |i| slice_at(offsets[i * 2 + 1], offsets[i * 2 + 2]) } : slice_at(from, to)
-      if block_given?
-        Primitive.zr_backref_set(MatchData.send(:for, pattern, self, offsets))
-        len = Primitive.zr_str_bytesize(self)
-        yield item
-        modified_check(len)
-      else
-        found << item
-      end
-      at = to == from ? to + (to < Primitive.zr_str_bytesize(self) ? Primitive.zr_str_char_len_at_m(self, to) : 1) : to
-    end
-    # The last match is $~ again after the block, as rb_str_scan sets it.
-    Primitive.zr_backref_set(last && MatchData.send(:for, pattern, self, last))
-    block_given? ? self : found
-  end
-
-  # str_mod_check: the RuntimeError of a block that changed the receiver
-  # while scan or gsub walked it.
-  def modified_check(len)
-    Primitive.attr! :hidden
-    raise RuntimeError, +"string modified" if Primitive.zr_str_bytesize(self) != len
-  end
-
-  # The bytes from `from` to `to`, or nil for a group that did not take
-  # part (-1 for both).
-  def slice_at(from, to)
-    Primitive.attr! :hidden
-    from < 0 ? nil : Primitive.zr_str_byteslice(self, from, to - from)
-  end
+  # one character. The kernel reads the block of this frame.
+  def scan(pattern) = Primitive.zr_str_scan_m(self, String.send(:checked_pattern, pattern))
 
   DUMP_ESCAPES = { 7 => "\\a", 8 => "\\b", 9 => "\\t", 10 => "\\n", 11 => "\\v", 12 => "\\f", 13 => "\\r", 27 => "\\e", 34 => "\\\"", 92 => "\\\\" }.freeze
   private_constant :DUMP_ESCAPES
@@ -1995,7 +1218,7 @@ class String
     Primitive.attr! :hidden
     return "\"#{OWN[:each_byte].bind_call(self).map { |byte| byte < 32 && DUMP_ESCAPES[byte] || format('\x%02X', byte) }.join}\"" unless Encoding.wide?(Encoding.at(Primitive.zr_str_encoding_index_m(self)))
 
-    chars = characters.to_a
+    chars = Primitive.zr_str_characters_m(self)
     out = +"\""
     chars.each_index do |i|
       char = chars[i]
@@ -2264,48 +1487,57 @@ class String
   # Ruby runs `=~` as an instruction (opt_regexpmatch2), with no frame.
   def =~(other)
     Primitive.attr! :frameless
-    raise TypeError, +"type mismatch: String given" if other.is_a?(String)
-    return other.send(:=~, self) if other.is_a?(Regexp)
+    return Primitive.zr_regexp_match_op_m(other, self) if Regexp === other
+    raise TypeError, +"type mismatch: String given" if String === other
 
     other =~ self
   end
 
   # rb_str_match_m: a call of the pattern's own `match`, which a program
-  # may define, with every argument after the pattern.
-  def match(*args, &block)
-    raise ArgumentError, +"wrong number of arguments (given 0, expected 1..2)" if args.empty?
+  # may define, with every argument after the pattern, and with no block:
+  # the block gets what the call returns.
+  def match(pattern = (given = 0; nil), pos = (given ||= 1; nil))
+    Primitive.attr! :more_args
+    raise ArgumentError, wrong_arity(0, 1..2) if given == 0
 
-    # rb_str_match_m calls the pattern's match with no block, then yields
-    # what it returns.
-    result = String.send(:pattern_of, args[0]).__send__(:match, self, *args.drop(1))
-    block && !result.nil? ? yield(result) : result
+    pattern = String.send(:pattern_of, pattern) unless Regexp === pattern
+    found = given ? pattern.__send__(:match, self) : pattern.__send__(:match, self, pos)
+    block_given? && !nil.equal?(found) ? yield(found) : found
   end
 
-  def match?(pattern, pos = 0) = String.send(:pattern_of, pattern).send(:matches?, self, pos)
+  def match?(pattern, pos = 0)
+    pattern = String.send(:pattern_of, pattern) unless Regexp === pattern
+    0.equal?(pos) ? Primitive.zr_regexp_match_p_m(pattern, self, 0) : pattern.send(:matches?, self, pos)
+  end
 
   # get_pat: a Regexp, or a String compiled as one.
   def self.pattern_of(pattern)
     Primitive.attr! :hidden
-    return pattern if pattern.is_a?(Regexp)
-
-    text = String.try_convert(pattern)
-    raise TypeError, "wrong argument type #{conversion_name(pattern)} (expected Regexp)" if text.nil?
-
-    Regexp.new(text)
+    pattern = quoted_pattern(pattern)
+    Regexp === pattern ? pattern : Regexp.send(:regcomp, pattern)
   end
   private_class_method :pattern_of
 
   # get_pat_quoted: a Regexp, or a String (what to_str gives) that stays
-  # text, as partition and rpartition take a separator.
+  # text.
   def self.quoted_pattern(pattern)
     Primitive.attr! :hidden
-    return pattern if pattern.is_a?(Regexp) || pattern.is_a?(String)
+    return pattern if Regexp === pattern || String === pattern
 
-    text = String.try_convert(pattern)
-    raise TypeError, "wrong argument type #{conversion_name(pattern)} (expected Regexp)" if text.nil?
-
-    text
+    String.try_convert(pattern) || raise(TypeError, "wrong argument type #{conversion_name(pattern)} (expected Regexp)")
   end
+
+  # get_pat_quoted with its check: a String that is not valid in its
+  # encoding raises the error of the Regexp that it would make.
+  def self.checked_pattern(pattern)
+    Primitive.attr! :hidden
+    return pattern if Regexp === pattern
+
+    pattern = quoted_pattern(pattern)
+    Regexp.new(pattern) unless Regexp === pattern || Primitive.zr_str_valid_p(pattern)
+    pattern
+  end
+  private_class_method :checked_pattern
   private_class_method :quoted_pattern
 
   def encoding = Encoding.at(Primitive.zr_str_encoding_index_m(self))
@@ -2684,53 +1916,35 @@ class String
     self
   end
 
-  # at_char_boundary: whether byte `at` starts a character (or ends the
-  # text). In UTF-8 a continuation byte starts none, also a stray one,
-  # except as the first byte.
-  def char_boundary?(at)
-    Primitive.attr! :hidden
-    head = Primitive.zr_str_char_head_m(self, at)
-    return head unless head.nil?
-
-    at <= 0 || at >= Primitive.zr_str_bytesize(self) || (Primitive.zr_str_byte_at(self, at) & 0xC0) != 0x80
-  end
-
   # rb_str_byteindex_m: the offset is checked before the needle converts.
   def byteindex(needle, start = 0)
-    start = Primitive.zr_index_operand_m(start)
-    start += Primitive.zr_str_bytesize(self) if start < 0
-    return Primitive.zr_backref_set(nil) if (start < 0 || start > Primitive.zr_str_bytesize(self)) && needle.is_a?(Regexp)
-    return nil if start < 0 || start > Primitive.zr_str_bytesize(self)
-    raise IndexError, "offset #{start} does not land on character boundary" unless char_boundary?(start)
-
-    if needle.is_a?(Regexp)
-      match = needle.send(:search, self, start, false)
-      Primitive.zr_backref_set(match)
-      return match && match.send(:begin_at, 0)
+    unless 0.equal?(start)
+      start = Primitive.zr_index_operand_m(start)
+      size = Primitive.zr_str_bytesize(self)
+      start += size if start < 0
+      return Regexp === needle ? Primitive.zr_backref_set(nil) : nil if start < 0 || start > size
+      raise IndexError, "offset #{start} does not land on character boundary" unless Primitive.zr_str_char_head_m(self, start)
     end
-    byte_index(Primitive.zr_str_operand(needle), start)
+    return Primitive.zr_regexp_index_m(needle, self, start, false, true) if Regexp === needle
+
+    Primitive.zr_str_find_m(self, Primitive.zr_str_operand(needle), start)
   end
 
-  def byterindex(needle, start = Primitive.zr_str_bytesize(self))
-    start = Primitive.zr_index_operand_m(start)
-    start += Primitive.zr_str_bytesize(self) if start < 0
-    return Primitive.zr_backref_set(nil) if start < 0 && needle.is_a?(Regexp)
-    return nil if start < 0
+  def byterindex(needle, start = (none = true; nil))
+    size = Primitive.zr_str_bytesize(self)
+    if none
+      start = size
+    else
+      start = Primitive.zr_index_operand_m(start)
+      start += size if start < 0
+      return Regexp === needle ? Primitive.zr_backref_set(nil) : nil if start < 0
 
-    start = Primitive.zr_str_bytesize(self) if start > Primitive.zr_str_bytesize(self)
-    raise IndexError, "offset #{start} does not land on character boundary" unless char_boundary?(start)
-
-    if needle.is_a?(Regexp)
-      match = needle.send(:search, self, start, true)
-      Primitive.zr_backref_set(match)
-      return match && match.send(:begin_at, 0)
+      start = size if start > size
+      raise IndexError, "offset #{start} does not land on character boundary" unless Primitive.zr_str_char_head_m(self, start)
     end
-    needle = joined(Primitive.zr_str_operand(needle))
-    return nil unless needle.valid_encoding?
+    return Primitive.zr_regexp_index_m(needle, self, start, true, true) if Regexp === needle
 
-    i = [start, Primitive.zr_str_bytesize(self) - needle.bytesize].min
-    i -= 1 while i >= 0 && !(char_boundary?(i) && byteslice_of(i, needle.bytesize) == needle)
-    i >= 0 ? i : nil
+    Primitive.zr_str_rfind_m(self, Primitive.zr_str_operand(needle), start)
   end
 
   # Ruby's own normalize.rb does the work. A program that calls one of
@@ -2777,7 +1991,7 @@ class String
     end
 
     encoding = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    return characters unless Primitive.zr_table_member_p(GRAPHEMES, encoding.name)
+    return Primitive.zr_str_characters_m(self) unless Primitive.zr_table_member_p(GRAPHEMES, encoding.name)
     return wide_clusters unless encoding.ascii_compatible? && encoding.name != +"CESU-8"
 
     out = []
@@ -2786,11 +2000,11 @@ class String
     # get_reg_grapheme_cluster: `\X` compiled for the String's encoding.
     program = /\X/.send(:program_in, encoding)
     while at < size
-      offsets = Primitive.zr_regexp_match_at(/\X/, program, self, at)
-      break if offsets.nil? || offsets[2] <= at
+      length = Primitive.zr_regexp_length_m(/\X/, program, self, at)
+      break if length.nil? || length == 0
 
-      out << Primitive.zr_str_byteslice(self, at, offsets[2] - at)
-      at = offsets[2]
+      out << Primitive.zr_str_byteslice(self, at, length)
+      at += length
     end
     out
   end
@@ -2817,11 +2031,11 @@ class String
     Primitive.zr_str_byteslice(self, start, length)
   end
 
-  # The receiver's bytes and encoding in a new String, as rb_str_dup makes
-  # one: never through String.new, which runs a program's initialize.
+  # The receiver's text in a new String, as rb_str_dup makes one: never
+  # through String.new, which runs a program's initialize.
   def copied
     Primitive.attr! :hidden
-    Primitive.zr_str_byteslice(self, 0, Primitive.zr_str_bytesize(self))
+    Primitive.zr_str_copy_m(self)
   end
 
   # The receiver as a plain String, which code written for String's own
@@ -2839,7 +2053,7 @@ class String
   def engine_units
     Primitive.attr! :hidden
     name = Encoding.at(Primitive.zr_str_encoding_index_m(self)).name
-    return characters if name == +"CESU-8"
+    return Primitive.zr_str_characters_m(self) if name == +"CESU-8"
 
     little = name.end_with?("LE")
     wide = name.start_with?("UTF-32")
@@ -2868,16 +2082,6 @@ class String
     return if size - at < 4
 
     Primitive.zr_str_byte_at(self, little ? at + 3 : at + 2) & 0xFC == 0xDC ? 4 : 1
-  end
-
-  # The characters as an Array, walked as each_char walks them, for the
-  # methods that read them all: an Enumerator over the receiver would
-  # call its each_char again.
-  def characters
-    Primitive.attr! :hidden
-    out = []
-    OWN[:each_char].bind_call(self) { |c| out << c }
-    out
   end
 
   private
@@ -3037,7 +2241,7 @@ class String
     end
     return false unless modify
 
-    Primitive.zr_str_replace(self, OWN[:force_encoding].bind_call(out, enc))
+    Primitive.zr_str_take(self, OWN[:force_encoding].bind_call(out, enc))
     true
   end
 
@@ -3278,7 +2482,7 @@ class String
     end
     return false unless modify
 
-    Primitive.zr_str_replace(self, OWN[:force_encoding].bind_call(out, enc))
+    Primitive.zr_str_take(self, OWN[:force_encoding].bind_call(out, enc))
     true
   end
 
@@ -3435,23 +2639,23 @@ class String
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     return nil if Primitive.zr_str_same_bytes_m(result, self)
 
-    Primitive.zr_str_replace(self, result)
+    Primitive.zr_str_take(self, result)
   end
 
-  # `mutate` for a bang form that only takes bytes away: the same size
-  # means that it took none.
   # Raises for a frozen receiver; warns once for a chilled one.
   def modifiable
     Primitive.attr! :hidden
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
   end
 
+  # `mutate` for a bang form that only takes bytes away: the same size
+  # means that it took none.
   def shrunk(result)
     Primitive.attr! :hidden
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     return nil if Primitive.zr_str_bytesize(result) == Primitive.zr_str_bytesize(self)
 
-    Primitive.zr_str_replace(self, result)
+    Primitive.zr_str_take(self, result)
   end
 
   # A case mapping's bang form, its options read: frozen first, then the
@@ -3462,330 +2666,7 @@ class String
     result = mapped_case(kind, mode)
     return nil if Primitive.zr_str_same_bytes_m(result, self)
 
-    Primitive.zr_str_replace(self, result)
-  end
-
-  # The receiver becomes `result`, the same text or not.
-  def replaced(result)
-    Primitive.attr! :hidden
-    Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    Primitive.zr_str_replace(self, result)
-  end
-
-  # The start and length a Range names in a string of `size` bytes,
-  # or nil when it starts past the end.
-  def range_span(range, size)
-    Primitive.attr! :hidden
-    first = range.begin.nil? ? 0 : Primitive.zr_index_operand_m(range.begin)
-    first += size if first < 0
-    return nil if first < 0 || first > size
-
-    last = range.end.nil? ? size : Primitive.zr_index_operand_m(range.end)
-    last += size if last < 0
-    last -= 1 if range.exclude_end? && range.end
-    length = last - first + 1
-    length = 0 if length < 0
-    length = size - first if first + length > size
-    [first, length]
-  end
-
-  # awk-style words: runs of bytes between whitespace, which for split
-  # leaves NUL out. The piece that would reach `limit`, and a last word
-  # that runs to the end, are the tail.
-  # literal_split_pattern: whether the pattern is one space, read in its
-  # own encoding.
-  def awk_pattern?(pattern)
-    Primitive.attr! :hidden
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(pattern))
-    bytes = OWN[:b].bind_call(pattern)
-    return bytes == +" " if enc.ascii_compatible?
-
-    code, n = Regexp.encoder(enc).ascget(bytes, 0, false)
-    code == 0x20 && n == bytes.bytesize
-  end
-
-  def split_words(limit)
-    Primitive.attr! :hidden
-    return wide_words(limit) if Primitive.zr_str_unit_m(self) != 0
-
-    out = []
-    beg = Primitive.zr_str_space_end(self, 0, false)
-    while beg < Primitive.zr_str_bytesize(self)
-      break if limit > 0 && limit <= out.size + 1
-
-      stop = Primitive.zr_str_word_end(self, beg)
-      break if stop == Primitive.zr_str_bytesize(self)
-
-      out << byteslice_of(beg, stop - beg)
-      beg = Primitive.zr_str_space_end(self, stop, false)
-    end
-    split_tail(out, beg, limit)
-  end
-
-  # The awk split of rb_str_split_m over code points, for a text of
-  # UTF-16 or UTF-32.
-  def wide_words(limit)
-    Primitive.attr! :hidden
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    bytes = OWN[:b].bind_call(self)
-    onig = Regexp.encoder(enc)
-    e = bytes.bytesize
-    out = []
-    at = 0
-    beg = 0
-    stop = 0
-    skip = true
-    while at < e
-      code, n = codepoint_len(bytes, at, onig, enc)
-      at += n
-      if skip
-        if ascii_space?(code)
-          beg = at
-        else
-          stop = at
-          skip = false
-          break if limit > 0 && limit <= out.size + 1
-        end
-      elsif ascii_space?(code)
-        out << byteslice_of(beg, stop - beg)
-        skip = true
-        beg = at
-      else
-        stop = at
-      end
-    end
-    split_tail(out, beg, limit)
-  end
-
-  def split_chars(limit)
-    Primitive.attr! :hidden
-    out = []
-    beg = 0
-    pieces = 1
-    while beg < Primitive.zr_str_bytesize(self)
-      step = Primitive.zr_str_char_len_at_m(self, beg)
-      out << byteslice_of(beg, step)
-      beg += step
-      pieces += 1
-      break if limit > 0 && limit <= pieces
-    end
-    split_tail(out, beg, limit)
-  end
-
-  def split_by_string(pattern, limit)
-    Primitive.attr! :hidden
-    pattern = joined(Primitive.zr_str_operand(pattern))
-    raise ArgumentError, "invalid byte sequence in #{pattern.encoding}" unless Primitive.zr_str_valid_p(pattern)
-    return wide_split_by(pattern, limit) if Primitive.zr_str_unit_m(self) != 0
-
-    # ASCII text has a character at each byte, so only other text needs
-    # the walk by character heads.
-    unless Primitive.zr_str_ascii_only_m(self)
-      enc = Encoding.compatible?(self, pattern) || Encoding.incompatible(self, pattern)
-      if enc != Encoding::UTF_8 && (coder = Regexp.encoder(enc)).max_len > 1
-        return headed_split_by(pattern, limit, coder)
-      end
-    end
-
-    Primitive.zr_str_split_by(self, pattern, limit)
-  end
-
-  # rb_str_split_m by a String in a multibyte encoding other than UTF-8,
-  # where a match need not start a character: one that does not moves the
-  # search on to the next character head.
-  def headed_split_by(pattern, limit, coder)
-    Primitive.attr! :hidden
-    bytes = OWN[:b].bind_call(self)
-    sep = OWN[:b].bind_call(pattern)
-    out = []
-    ptr = start = 0
-    count = 1
-    while ptr < bytes.bytesize && (found = bytes.byteindex(sep, ptr))
-      head = coder.right_adjust_char_head(bytes, ptr, found, bytes.bytesize)
-      if head != found
-        ptr = head
-        next
-      end
-      out << byteslice_of(start, found - start)
-      ptr = start = found + sep.bytesize
-      break if limit > 0 && limit <= (count += 1)
-    end
-    split_tail(out, start, limit)
-    # With no limit, empty pieces at the end are dropped.
-    out.pop while limit == 0 && !out.empty? && out.last.empty?
-    out
-  end
-
-  # rb_str_split_m by a String in UTF-16 or UTF-32: the bytes of the
-  # pattern match only where a code unit starts, so "\0" does not match
-  # the high byte of one character and the low byte of the next.
-  def wide_split_by(pattern, limit)
-    Primitive.attr! :hidden
-    unit = Primitive.zr_str_unit_m(self)
-    bytes = OWN[:b].bind_call(self)
-    sep = OWN[:b].bind_call(pattern)
-    out = []
-    beg = at = 0
-    while (found = bytes.byteindex(sep, at))
-      if found % unit != 0
-        at = found + 1
-        next
-      end
-      break if limit > 0 && limit <= out.size + 1
-
-      out << byteslice_of(beg, found - beg)
-      beg = at = found + sep.bytesize
-    end
-    split_tail(out, beg, limit)
-  end
-
-  # The text after the last piece: kept under a limit, or when it is
-  # not empty.
-  def split_tail(out, beg, limit)
-    Primitive.attr! :hidden
-    out << byteslice_of(beg, Primitive.zr_str_bytesize(self) - beg) if Primitive.zr_str_bytesize(self) > 0 && (limit != 0 || Primitive.zr_str_bytesize(self) > beg)
-    out
-  end
-
-  # The first match of a Regexp or String pattern at or after byte
-  # `start`, as a MatchData; a String pattern matches its bytes.
-  def first_match(pattern, start)
-    Primitive.attr! :hidden
-    offsets = match_offsets(pattern, start)
-    offsets && MatchData.send(:for, pattern, self, offsets)
-  end
-
-  # The offsets of the first match of `pattern` at or after byte
-  # `start` (`[position, begin, end, ...]`, as a search returns them),
-  # or nil. A String pattern matches itself, with no group.
-  def match_offsets(pattern, start)
-    Primitive.attr! :hidden
-    return Primitive.zr_regexp_search(pattern, pattern.send(:program_for, self), self, start, false) if pattern.is_a?(Regexp)
-
-    # get_pat_quoted refuses a String that is not valid in its encoding,
-    # with the error of the Regexp that it would make.
-    Regexp.new(pattern) unless Primitive.zr_str_valid_p(pattern)
-
-    at = byte_index(pattern, start)
-    at && [at, at, at + pattern.bytesize]
-  end
-
-  # What replaces one match: the block's return value, the Hash's entry,
-  # or the replacement text with its backreferences filled in by
-  # rb_reg_regsub. `regexp` is nil for a String pattern.
-  def replacement_for(match, replacement, regexp, &block)
-    Primitive.attr! :hidden
-    whole = Primitive.zr_match_nth(match, 0)
-    # rb_obj_as_string: a to_s that gives no String falls back to the
-    # default text of the object.
-    return Primitive.zr_obj_as_string(yield(whole)) if block && replacement.nil?
-    return Primitive.zr_obj_as_string(replacement[whole]) if replacement.is_a?(Hash)
-
-    regsub(replacement, match, regexp)
-  end
-
-  # rb_reg_regsub: `repl` with each `\1`, `\k<name>`, `\0`, `\&`,
-  # `` \` ``, `\'`, `\+` and `\\` filled in from the match on the
-  # receiver. The replacement is read a character at a time in its own
-  # encoding, so a UTF-16 backslash is one and a Shift_JIS trail byte is
-  # not. The pieces join as rb_enc_str_buf_cat joins them.
-  def regsub(repl, match, regexp)
-    Primitive.attr! :hidden
-    return repl unless Primitive.zr_str_find_from(repl, "\\", 0)
-
-    bytes = OWN[:b].bind_call(repl)
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(repl))
-    compat = enc.ascii_compatible?
-    onig = Regexp.encoder(enc)
-    e = bytes.bytesize
-    val = nil
-    p = s = 0
-    while s < e
-      c, clen = onig.ascget(bytes, s, compat)
-      if c.nil?
-        s += onig.mbclen(bytes, s)
-        next
-      end
-      ss = s
-      s += clen
-      next if c != 0x5C || s == e
-
-      val ||= OWN[:force_encoding].bind_call(+"", Encoding::BINARY)
-      val.send(:buf_cat, Primitive.zr_str_byteslice(repl, p, ss - p))
-      c, clen = onig.ascget(bytes, s, compat)
-      if c.nil?
-        s += onig.mbclen(bytes, s)
-        val.send(:buf_cat, Primitive.zr_str_byteslice(repl, ss, s - ss))
-        p = s
-        next
-      end
-      s += clen
-      p = s
-      case c
-      when 0x31..0x39
-        next unless regexp && regexp.send(:name_rows).empty?
-
-        no = c - 0x30
-      when 0x6B # k
-        lt, lt_len = s < e ? onig.ascget(bytes, s, compat) : nil
-        if lt != 0x3C
-          val.send(:buf_cat, Primitive.zr_str_byteslice(repl, ss, s - ss))
-          next
-        end
-        name = name_end = s + lt_len
-        gt_len = 0
-        while name_end < e
-          gt, gt_len = onig.ascget(bytes, name_end, compat)
-          break if gt == 0x3E
-
-          name_end += gt.nil? ? onig.mbclen(bytes, name_end) : gt_len
-        end
-        raise RuntimeError, +"invalid group name reference format" unless name_end < e
-
-        no = regsub_name_number(regexp, Primitive.zr_str_byteslice(repl, name, name_end - name), match)
-        p = s = name_end + gt_len
-      when 0x30, 0x26 # 0 &
-        no = 0
-      when 0x60 # `
-        val.send(:buf_cat, byteslice_of(0, match.send(:begin_at, 0)))
-        next
-      when 0x27 # '
-        to = match.send(:end_at, 0)
-        val.send(:buf_cat, byteslice_of(to, Primitive.zr_str_bytesize(self) - to))
-        next
-      when 0x2B # +
-        no = match.size - 1
-        no -= 1 while no > 0 && match.byteoffset(no)[0].nil?
-        next if no == 0
-      when 0x5C
-        val.send(:buf_cat, Primitive.zr_str_byteslice(repl, s - clen, clen))
-        next
-      else
-        val.send(:buf_cat, Primitive.zr_str_byteslice(repl, ss, s - ss))
-        next
-      end
-      next if no >= match.size
-
-      from, to = match.byteoffset(no)
-      val.send(:buf_cat, byteslice_of(from, to - from)) if from
-    end
-    return repl unless val
-
-    val.send(:buf_cat, Primitive.zr_str_byteslice(repl, p, e - p)) if p < e
-    val
-  end
-
-  # NAME_TO_NUMBER: the group `\k<name>` reads, the last of a repeated
-  # name's groups that took part in the match. A String pattern has no
-  # names, and a name whose encoding cannot meet the pattern's names
-  # none.
-  def regsub_name_number(regexp, name, match)
-    Primitive.attr! :hidden
-    if regexp && Encoding.compatible?(regexp.source, name)
-      row = regexp.send(:name_rows).find { |n, _| n.b == name.b }
-      return row[1].reverse.find { |g| match.byteoffset(g)[0] } || row[1].last if row
-    end
-    raise IndexError, "undefined group name reference: ".b << name.send(:quote_unprintable)
+    Primitive.zr_str_take(self, result)
   end
 
   # rb_str_quote_unprintable: the text as it is when it is printable in
@@ -3808,97 +2689,15 @@ class String
     self
   end
 
-  # rb_enc_cr_str_buf_cat: appends `piece` to the receiver, a buffer
-  # that only its caller can see. The buffer takes the piece's encoding
-  # while it is empty and the two cannot share one, or while it is plain
-  # ASCII and the piece is not. Two non-ASCII encodings raise.
-  def buf_cat(piece)
-    Primitive.attr! :hidden
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    other = Encoding.at(Primitive.zr_str_encoding_index_m(piece))
-    unless enc.equal?(other)
-      if !enc.ascii_compatible? || !other.ascii_compatible?
-        return self if Primitive.zr_str_bytesize(piece) == 0
-
-        buf_incompatible(enc, other) unless Primitive.zr_str_bytesize(self) == 0
-        OWN[:force_encoding].bind_call(self, other)
-      else
-        mine = Primitive.zr_str_bytesize(self) == 0 || Primitive.zr_str_ascii_only_m(self)
-        theirs = Primitive.zr_str_ascii_only_m(piece)
-        buf_incompatible(enc, other) unless mine || theirs
-        OWN[:force_encoding].bind_call(self, other) if mine && !theirs
-      end
-    end
-    Primitive.zr_str_cat_bytes(self, piece)
-  end
-
   def buf_incompatible(enc, other)
     Primitive.attr! :hidden
     raise Encoding::CompatibilityError, "incompatible character encodings: #{Encoding.shown(enc)} and #{Encoding.shown(other)}"
   end
 
-  # split by a Regexp, as CRuby walks it: the text between matches with
-  # the groups after each; an empty match at the search start skips one
-  # character, and splits the next time it is seen there.
-  def split_by_regexp(pattern, limit)
-    Primitive.attr! :hidden
-    out = []
-    beg = 0
-    start = 0
-    last_null = false
-    pieces = 1
-    # The offsets of each match, as `scan` reads them: no MatchData.
-    program = pattern.send(:program_for, self)
-    while (offsets = Primitive.zr_regexp_search(pattern, program, self, start, false))
-      from = offsets[1]
-      to = offsets[2]
-      if start == from && from == to
-        if Primitive.zr_str_bytesize(self) == 0
-          out << ""
-          break
-        elsif last_null
-          out << byteslice_of(beg, Primitive.zr_str_char_len_at_m(self, beg))
-          beg = start
-        else
-          start += start == Primitive.zr_str_bytesize(self) ? 1 : Primitive.zr_str_char_len_at_m(self, start)
-          last_null = true
-          next
-        end
-      else
-        out << byteslice_of(beg, from - beg)
-        beg = start = to
-      end
-      last_null = false
-      group = 3
-      while group < offsets.size
-        out << slice_at(offsets[group], offsets[group + 1]) if offsets[group] >= 0
-        group += 2
-      end
-      break if limit > 0 && limit <= (pieces += 1)
-    end
-    split_tail(out, beg, limit)
-  end
-
-  # The byte offset of `needle` at or after byte `start`, or nil.
-  # A Range of byte offsets as [start, length] within the text.
-  # rb_range_beg_len with err 2, for bytesplice: a Range's start and
-  # length in `size` bytes, a RangeError past the ends, and a TypeError
-  # for any other value. An object that answers begin, end and
-  # exclude_end? is a Range (rb_range_values).
+  # The start and the length of a Range in `size` bytes.
   def splice_range(range, size)
     Primitive.attr! :hidden
-    range = Primitive.zr_range_duck_m(range) || range unless range.is_a?(Range)
-    raise TypeError, "wrong argument type #{range.class} (expected Range)" unless range.is_a?(Range)
-
-    first = range.begin.nil? ? 0 : Primitive.zr_index_operand_m(range.begin)
-    last = range.end.nil? ? size : Primitive.zr_index_operand_m(range.end)
-    first += size if first < 0
-    last += size if last < 0
-    raise RangeError, "#{range} out of range" if first < 0 || first > size
-
-    last += 1 unless range.exclude_end? || range.end.nil?
-    last = size if last > size
-    [first, [last - first, 0].max]
+    Primitive.zr_range_span_m(range, size) || raise(TypeError, "wrong argument type #{conversion_name(range)} (expected Range)".force_encoding(Encoding::BINARY))
   end
 
   # str_check_beg_len: a negative length, then an index outside the
@@ -3912,8 +2711,8 @@ class String
 
     start += size if start.negative?
     length = size - start if length > size - start
-    raise IndexError, "offset #{start} does not land on character boundary" unless char_boundary?(start)
-    raise IndexError, "offset #{start + length} does not land on character boundary" unless char_boundary?(start + length)
+    raise IndexError, "offset #{start} does not land on character boundary" unless Primitive.zr_str_char_head_m(self, start)
+    raise IndexError, "offset #{start + length} does not land on character boundary" unless Primitive.zr_str_char_head_m(self, start + length)
 
     [start, length]
   end
@@ -4010,7 +2809,7 @@ class String
     Primitive.attr! :hidden
     target = Encoding.at(Primitive.zr_str_encoding_index_m(self))
     out = +"".b
-    chars = characters
+    chars = Primitive.zr_str_characters_m(self)
     chars.each_index do |i|
       char = chars[i]
       step = kind == :title && !i.zero? ? :down : kind
@@ -4041,26 +2840,6 @@ class String
     Encoding.incompatible(self, other)
   end
   private :joined
-
-  def byte_index(needle, start)
-    Primitive.attr! :hidden
-    needle = joined(Primitive.zr_str_operand(needle))
-    return nil if start.nil? || start > Primitive.zr_str_bytesize(self)
-
-    at = Primitive.zr_str_find_from(self, needle, start)
-    return at if at.nil? || !Encoding.send(:mb?, Encoding.at(Primitive.zr_str_encoding_index_m(self)))
-
-    # A match that starts inside a character of a multibyte encoding is
-    # no match: the search goes on from the next character, as
-    # rb_str_index tests the head of the character it lands in.
-    while at
-      char = Primitive.zr_str_byte_to_char(self, at)
-      return at if Primitive.zr_str_char_offset_m(self, char) == at
-
-      at = Primitive.zr_str_find_from(self, needle, Primitive.zr_str_char_offset_m(self, char + 1))
-    end
-    nil
-  end
 
   # rb_str_justify: `pad` (nil for one space, in the encoding of the
   # text) repeated on the sides, whole copies and then the characters of

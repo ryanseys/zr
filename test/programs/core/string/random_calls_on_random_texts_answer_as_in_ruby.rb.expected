@@ -1,0 +1,54 @@
+sub: 29fgstnyol
+sub block: 25yg3twoy2
+sub!: 1dre04m7pj
+gsub: 1d0bshx83i
+gsub block: 12voq9zpis
+gsub!: cy2dp23mk
+gsub! block: 21wbv5kmwc
+gsub Hash: 1t1le42chz
+gsub Enumerator: v01cky04e
+scan: 1eg5tjr4wa
+scan block: u6pmgxrov
+split: 26r5ndl9hj
+split limit: 2jl2fycahv
+split block: 2f1wiojgm5
+partition: 2150ioru36
+index: gu97mobes
+rindex: zieos0jm2
+byteindex: 232vqxrzzn
+byterindex: 16qbhxrvbp
+match: 1526sfjtks
+match?: j4r73pew4
+=~: 2pg26kwvh3
+start_with?: 2aqh3waijn
+end_with?: 23oknneach
+[]: 1eq20d6l1n
+[] group: 1h116waj02
+[] Range: 1gge2zfcei
+[]= place: 1f5fxkddk5
+[]= count: 9u40hqhl2
+[]= Range: 86szdags8
+[]= text: 1uca9twg9m
+[]= pattern: k0xp9zipi
+[]= group: 2jcx2x6i9s
+slice! pattern: 1n7dzeprps
+slice! group: 2kip1hbp9l
+slice!: qtm9igw3s
+slice! count: wp9xa2pv4
+slice! Range: 1nlktrg1ty
+byteslice: qxrc1blsa
+bytesplice: 2kenqxt583
+insert: wwqbocqy6
+prepend: wmqxcqojv
+delete_prefix: 2hkzcfy6oc
+chomp: 1pdtqsmjzq
+strip: two42no25
+lines: 28ncrcqn0r
+chars: m47b0dttd
+each_char: 27ni6q625u
+each_byte: y4jir7ijx
+each_codepoint: 1flk6gq98c
+copies: 13iiarr0kr
+tr: 1on9y4jm6l
+scrub: 289wqr2e36
+cyk

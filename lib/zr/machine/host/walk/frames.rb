@@ -203,7 +203,9 @@ module Zr
 
               stack.depth = depth + 1
               prev = @task_top.call(t)
-              Memory.set_words(rec, [prev, s.meta, s.line, self_, cref, blk, entry, defined, 0, s.values, @qnil])
+              # `live` is twice the count of the Values (`zr_live_slot`): all of
+              # them, for as long as the frame is there.
+              Memory.set_words(rec, [prev, s.meta, s.line, self_, cref, blk, entry, defined, 0, s.values << 1, @qnil])
               Memory.set_words(rec + @record, blank)
               @task_refine.call(t, @qnil)
               @task_set_top.call(t, rec)

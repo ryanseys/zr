@@ -584,10 +584,16 @@ module Zr::Kern
     zr_float_new(zr_int_double(recv))
   end
 
-  # A Float literal, from the bits that the compiler read.
   #: (word) -> value
   def zr_float_from_bits(bits)
     zr_float_new(Machine.f64(bits))
+  end
+
+  # A Float literal that no immediate can be, from the bits that the compiler
+  # read.
+  #: (ptr, word) -> value
+  def zr_float_literal(cell, bits)
+    zr_literal_keep(cell, zr_float_from_bits(bits))
   end
 
   # --- Ryu: the shortest digits that read back as the same double ----------

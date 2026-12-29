@@ -1,0 +1,46 @@
+3
+18
+[["last=333", "last", "333"], [17, 25], "key=1, other=22, last=333", /(\w+)=(\d+)/]
+499500
+#<MatchData "n999" 1:"999">
+["5", "4", "3", "2", "1", "0"]
+["o", "nn", "nn"]
+""
+"3"
+"a"
+400
+397
+"XYZabc"
+400
+"c"
+"abc"
+"Zbc"
+true
+400
+""
+"YZab"
+"short"
+true
+"c"
+"bc"
+nil
+nil
+nil
+nil
+nil
+nil
+wrong argument type String (expected MatchData)
+41
+["1", "3", "5", "7"]
+nil
+[0, 1]
+["1", nil, "3", nil]
+true
+true
+true
+true
+false
+"dle"
+400
+/nee(dle)/
+406

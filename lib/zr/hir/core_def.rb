@@ -10,7 +10,12 @@ module Zr
     # the def one meaning.
     module CoreDef
       # The calls that set or read the caller's `$~` or `$_`.
-      BACKREF_PRIMITIVES = %i[zr_backref_set zr_backref_get zr_lastline_set zr_lastline_get].freeze #: Array[Symbol]
+      BACKREF_PRIMITIVES = %i[
+        zr_backref_set zr_backref_get zr_lastline_set zr_lastline_get
+        zr_regexp_search_m zr_regexp_match_op_m zr_regexp_eqq_m zr_regexp_index_m zr_regexp_group_m zr_regexp_start_m
+        zr_regexp_slice_m zr_regexp_aset_m zr_backref_aref_m
+        zr_str_start_with_m zr_str_sub_m zr_str_gsub_m zr_str_scan_m zr_str_split_m zr_str_partition_m
+      ].freeze #: Array[Symbol]
 
       # The operators that a def marked `:sends_ops` sends by name, as
       # complex.c's f_add, f_sub, f_mul, f_quo and rb_funcall do, and

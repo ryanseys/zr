@@ -197,11 +197,6 @@ module Packing
     value
   end
 
-  # Quoted printable, as CRuby's qpencode writes it: a byte outside the
-  # printable ASCII range, but for tab and newline, and `=` itself,
-  # become `=XX`; a space or tab before a newline takes a soft break; a
-  # line past `count` characters breaks after the one that passed it;
-  # a last line with anything on it ends with a soft break.
   # unknown_directive: a printable directive as itself, any other byte as
   # `\xNN`; a template with an unprintable character quoted as
   # rb_str_quote_unprintable quotes it: as inspect does, but NUL as `\0`
@@ -217,6 +212,11 @@ module Packing
     message.ascii_only? ? message.b : message
   end
 
+  # Quoted printable, as CRuby's qpencode writes it: a byte outside the
+  # printable ASCII range, but for tab and newline, and `=` itself,
+  # become `=XX`; a space or tab before a newline takes a soft break; a
+  # line past `count` characters breaks after the one that passed it;
+  # a last line with anything on it ends with a soft break.
   def self.quoted_printable(bytes, count)
     len = count.nil? || count == :all || count <= 1 ? 72 : count
     out = "".b

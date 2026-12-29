@@ -10,7 +10,6 @@
 module Zr::Kern
   # CRuby's type tags of the objects that zr keeps as plain ones, which a
   # census counts under them (zr_class_census).
-  T_MATCH = 13
   T_COMPLEX = 14
   T_RATIONAL = 15
   # Whether cell `v` is an object that a program can get, as
@@ -40,6 +39,16 @@ module Zr::Kern
     true
   end
 
+  # Whether a walk gives the cell `v` to the program. No later match writes
+  # over a MatchData that it gives, or over the text of one.
+  #: (value) -> bool
+  def zr_objspace_given_p(v)
+    if zr_type(v) == T_MATCH && !zr_match_found_p(v)
+      return false
+    end
+    zr_objspace_visible_p(v)
+  end
+
   # All live objects that a program can get, only of `mod` if it is not nil.
   # A major collection runs first: a dead cell that a minor collection left
   # can point at a cell that a later one freed, and the walk must not give
@@ -57,7 +66,7 @@ module Zr::Kern
       i = zr_arena_next_allocated(base, 0)
       while i < ARENA_CELLS
         v = Machine.value(first + (i * bytes))
-        if Machine.word(v) != Machine.word(out) && zr_objspace_visible_p(v)
+        if Machine.word(v) != Machine.word(out) && zr_objspace_given_p(v)
           if mod == QNIL || zr_is_a(v, mod)
             zr_ary_push(out, v)
           end
@@ -159,8 +168,8 @@ module Zr::Kern
   end
 
   # The CRuby type of the instances of `klass` that zr keeps as plain
-  # objects: T_STRUCT for a Range, T_FILE for an IO, and T_MATCH, T_COMPLEX
-  # or T_RATIONAL; T_NONE for any other class. A subclass has its
+  # objects: T_STRUCT for a Range, T_FILE for an IO, and T_COMPLEX or
+  # T_RATIONAL; T_NONE for any other class. A subclass has its
   # superclass's, and the class keeps it.
   #: (value) -> word
   def zr_class_census(klass)
@@ -187,9 +196,6 @@ module Zr::Kern
     end
     if k == zr_core_class(Machine.id(:IO))
       return T_FILE
-    end
-    if k == zr_core_class(Machine.id(:MatchData))
-      return T_MATCH
     end
     if k == zr_core_class(Machine.id(:Complex))
       return T_COMPLEX
@@ -242,7 +248,7 @@ module Zr::Kern
     while i < MarkStack[s].len
       child = Machine.value(Machine.load64(MarkStack[s].ptr + (i * 8), 0))
       zr_mark_unset(child)
-      if zr_objspace_visible_p(child)
+      if zr_objspace_given_p(child)
         zr_ary_push(out, child)
       end
       i += 1
@@ -301,7 +307,7 @@ module Zr::Kern
     while i < MarkStack[s].len
       child = Machine.value(Machine.load64(MarkStack[s].ptr + (i * 8), 0))
       zr_mark_unset(child)
-      if zr_objspace_visible_p(child) && child != out && !zr_objspace_row_p(out, child)
+      if zr_objspace_given_p(child) && child != out && !zr_objspace_row_p(out, child)
         zr_ary_push(into, child)
       end
       i += 1
@@ -342,15 +348,17 @@ module Zr::Kern
   # The facts about `v`'s cell that ObjectSpace.dump writes, as bits:
   # DUMP_EMBEDDED when a String, an Array or an object keeps its contents
   # in the cell, DUMP_FSTRING for a String in the fstring table,
-  # DUMP_CHILLED for a chilled String, and DUMP_OLD for an old cell. The
-  # bits from DUMP_AGE_SHIFT up are the collections that the cell lived
-  # through, at most 3.
+  # DUMP_CHILLED for a chilled String, DUMP_SHARED for one whose bytes are
+  # another String's, and DUMP_OLD for an old cell. The bits from
+  # DUMP_AGE_SHIFT up are the collections that the cell lived through, at
+  # most 3.
   DUMP_EMBEDDED = 1
   DUMP_FSTRING = 2
   DUMP_CHILLED = 4
   DUMP_OLD = 8
   DUMP_AR_TABLE = 16
-  DUMP_AGE_SHIFT = 5
+  DUMP_SHARED = 32
+  DUMP_AGE_SHIFT = 6
 
   #: (value) -> value
   def zr_objspace_dump_bits(v)
@@ -363,6 +371,7 @@ module Zr::Kern
       bits = bits | (zr_str_embedded_p(v) ? DUMP_EMBEDDED : 0)
       bits = bits | ((RBasic[v].flags & FL_FSTR) != 0 ? DUMP_FSTRING : 0)
       bits = bits | (zr_str_chilled_p(v) ? DUMP_CHILLED : 0)
+      bits = bits | (zr_str_shared_p(v) ? DUMP_SHARED : 0)
     elsif t == T_ARRAY
       bits = bits | (zr_ary_embedded_p(v) ? DUMP_EMBEDDED : 0)
     elsif t == T_HASH
@@ -404,7 +413,7 @@ module Zr::Kern
     t = RBasic[v].flags & T_MASK
     n = zr_cell_bytes(v)
     if t == T_STRING
-      n += zr_str_embedded_p(v) ? 0 : zr_str_gap(v) + RString[v].capa + 1
+      n += (RBasic[v].flags & (FL_EMBED | FL_SHARED)) != 0 ? 0 : zr_str_gap(v) + RString[v].capa + 1
     elsif t == T_ARRAY
       n += zr_ary_embedded_p(v) ? 0 : RArray[v].capa * 8
     elsif t == T_HASH

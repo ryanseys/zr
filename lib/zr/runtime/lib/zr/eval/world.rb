@@ -202,10 +202,15 @@ module Zr
       # `$!`, which no global table holds.
       #: () -> Exception?
       def errinfo = Primitive.zr_gvar_errinfo
-      # A part of the match `match` (Hir::BackRef): `kind` is :nth, with the
-      # group's number, :pre, :post or :last.
-      #: (MatchData match, Symbol kind, Integer? number) -> String?
-      def backref(match, kind, number) = Primitive.zr_walk_backref_m(match, kind, number)
+      # `$~` of the code whose `$~` and `$_` are in `svars` (Ctx#svars). The
+      # runtime writes over a match that no program has read, so only this
+      # reads it.
+      #: ([MatchData?, String?] svars) -> MatchData?
+      def last_match(svars) = Primitive.zr_walk_last_match_m(svars)
+      # A part of that match (Hir::BackRef), or nil with no match: `kind` is
+      # :nth, with the group's number, :pre, :post or :last.
+      #: (untyped ctx, Integer line, Symbol kind, Integer? number) -> String?
+      def backref(ctx, line, kind, number) = Primitive.zr_walk_backref_m(ctx, line, kind, number)
 
       # The elements of `*value`; the values of `a, b = value`, or of one
       # that a block's or a def's `(a, b)` takes apart; the block of a call

@@ -21,3 +21,19 @@ p [1, 2].map { |v| (v..Object); v }
 rescue ArgumentError => e
   p e.message
 end
+
+# A Hash literal whose value is not used makes no Hash: no key answers its
+# `hash`, and a `**value` is not converted.
+class Key
+  def hash = (print "hash "; 1)
+  def eql?(_) = (print "eql "; true)
+end
+k = Key.new
+{ k => log(3), k => 2 }
+{ **1, k => { k => log(4) } }
+({ k => 1 }; puts)
+2.times { |i| { k => i } }
+puts
+p({ k => 5 }.size)
+[1].each { { k => 1 }; { **{ a: 1 }, k => 1 } }
+puts

@@ -1,0 +1,180 @@
+strip [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+strip [nil]: TypeError: "no implicit conversion of nil into String" UTF-8
+strip [a Foo]: TypeError: "no implicit conversion of Foo into String" UTF-8
+strip [a Fé]: TypeError: "no implicit conversion of F\xC3\xA9 into String" UTF-8
+lstrip [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+delete []: ArgumentError: "wrong number of arguments (given 0, expected 1+)" ASCII-8BIT
+delete [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+delete [a Fé]: TypeError: "no implicit conversion of F\xC3\xA9 into String" UTF-8
+count []: ArgumentError: "wrong number of arguments (given 0, expected 1+)" ASCII-8BIT
+count [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+squeeze [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
++ [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
++ [nil]: TypeError: "no implicit conversion of nil into String" UTF-8
+* ["b"]: TypeError: "no implicit conversion of String into Integer" UTF-8
+* [-1]: ArgumentError: "negative argument" ASCII-8BIT
+tr ["a"]: TypeError: "wrong argument type String (expected Hash)" ASCII-8BIT
+tr [1, 2]: TypeError: "no implicit conversion of Integer into String" UTF-8
+tr ["a", 1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+center []: ArgumentError: "wrong number of arguments (given 0, expected 1..2)" ASCII-8BIT
+center ["x"]: TypeError: "no implicit conversion of String into Integer" UTF-8
+center [3, 5]: TypeError: "no implicit conversion of Integer into String" UTF-8
+center [2, ""]: ArgumentError: "zero width padding" ASCII-8BIT
+chomp [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+delete_prefix [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+delete_suffix [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+start_with? [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+start_with? [a Fé]: TypeError: "no implicit conversion of F\xC3\xA9 into String" UTF-8
+end_with? [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+end_with? [a Foo]: TypeError: "no implicit conversion of Foo into String" UTF-8
+sub []: ArgumentError: "wrong number of arguments (given 0, expected 1..2)" ASCII-8BIT
+sub [1, 2]: TypeError: "no implicit conversion of Integer into String" UTF-8
+sub ["a", 2]: TypeError: "no implicit conversion of Integer into String" UTF-8
+sub ["a", "b", "c"]: ArgumentError: "wrong number of arguments (given 3, expected 1..2)" ASCII-8BIT
+gsub [1, 2]: TypeError: "no implicit conversion of Integer into String" UTF-8
+gsub ["a", 2]: TypeError: "no implicit conversion of Integer into String" UTF-8
+gsub ["a", a Fé]: TypeError: "no implicit conversion of F\xC3\xA9 into String" UTF-8
+gsub! ["a", "b", "c"]: ArgumentError: "wrong number of arguments (given 3, expected 1..2)" ASCII-8BIT
+split [1]: TypeError: "wrong argument type Integer (expected Regexp)" ASCII-8BIT
+split ["a", "b"]: TypeError: "no implicit conversion of String into Integer" UTF-8
+scan [1]: TypeError: "wrong argument type Integer (expected Regexp)" ASCII-8BIT
+scan [a Foo]: TypeError: "wrong argument type Foo (expected Regexp)" ASCII-8BIT
+index [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+index ["a", "b"]: TypeError: "no implicit conversion of String into Integer" UTF-8
+rindex [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+byteindex [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+byterindex [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+partition [1]: TypeError: "wrong argument type Integer (expected Regexp)" ASCII-8BIT
+rpartition [1]: TypeError: "wrong argument type Integer (expected Regexp)" ASCII-8BIT
+insert ["a", "b"]: TypeError: "no implicit conversion of String into Integer" UTF-8
+insert [0, 1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+insert [9, "b"]: IndexError: "index 9 out of string" ASCII-8BIT
+each_line [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+lines [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+lines [1, 2]: ArgumentError: "wrong number of arguments (given 2, expected 0..1)" ASCII-8BIT
+match []: ArgumentError: "wrong number of arguments (given 0, expected 1..2)" ASCII-8BIT
+match [1]: TypeError: "wrong argument type Integer (expected Regexp)" ASCII-8BIT
+match ["a", 1, 2]: ArgumentError: "wrong number of arguments (given 3, expected 1..2)" ASCII-8BIT
+match? [1]: TypeError: "wrong argument type Integer (expected Regexp)" ASCII-8BIT
+=~ ["a"]: TypeError: "type mismatch: String given" ASCII-8BIT
+include? [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+casecmp [1]: NilClass
+concat [nil]: TypeError: "no implicit conversion of nil into String" UTF-8
+prepend [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+replace [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+[] [a Foo]: TypeError: "no implicit conversion of Foo into Integer" UTF-8
+[] [a Fé]: TypeError: "no implicit conversion of F\xC3\xA9 into Integer" UTF-8
+[] ["a", 1]: TypeError: "no implicit conversion of String into Integer" UTF-8
+[] ["a", "b", "c"]: ArgumentError: "wrong number of arguments (given 3, expected 1..2)" ASCII-8BIT
+[]= [Object, 1, 1]: TypeError: "no implicit conversion of Class into Integer" UTF-8
+[]= ["z", "b"]: IndexError: "string not matched" ASCII-8BIT
+[]= [9, "b"]: IndexError: "index 9 out of string" ASCII-8BIT
+[]= [2..3, "b"]: RangeError: "2..3 out of range" ASCII-8BIT
+[]= [/z/, "b"]: IndexError: "regexp not matched" ASCII-8BIT
+[]= [/a/, 2, "b"]: IndexError: "index 2 out of regexp" ASCII-8BIT
+slice! [a Foo]: TypeError: "no implicit conversion of Foo into Integer" UTF-8
+byteslice ["a"]: TypeError: "no implicit conversion of String into Integer" UTF-8
+bytesplice [0]: ArgumentError: "wrong number of arguments (given 1, expected 2..5)" ASCII-8BIT
+bytesplice [0, 1, 2]: TypeError: "no implicit conversion of Integer into String" UTF-8
+bytesplice [9, 1, "b"]: IndexError: "index 9 out of string" ASCII-8BIT
+setbyte [9, 1]: IndexError: "index 9 out of string" ASCII-8BIT
+getbyte ["a"]: TypeError: "no implicit conversion of String into Integer" UTF-8
+upto [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+sum ["a"]: TypeError: "no implicit conversion of String into Integer" UTF-8
+unicode_normalize [1]: ArgumentError: "Invalid normalization form 1." UTF-8
+to_i [99]: ArgumentError: "invalid radix 99" ASCII-8BIT
+unpack [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+force_encoding [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+force_encoding ["x"]: ArgumentError: "unknown encoding name - x" ASCII-8BIT
+encode [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+encode ["x"]: Encoding::ConverterNotFoundError: "code converter not found (UTF-8 to x)" ASCII-8BIT
+clamp [1, 2]: ArgumentError: "comparison of String with 1 failed: comparator returned nil" ASCII-8BIT
+upcase [1, 2, 3, 4]: ArgumentError: "too many options" ASCII-8BIT
+scrub [1]: ArgumentError: "both of block and replacement given" ASCII-8BIT
+each_char []: String
+each_codepoint []: ArgumentError: "invalid byte sequence in UTF-8" ASCII-8BIT
+sub [/a/, "b"]: ArgumentError: "invalid byte sequence in UTF-8" ASCII-8BIT
+gsub ["a", "b"]: String
+split [/a/]: ArgumentError: "invalid byte sequence in UTF-8" ASCII-8BIT
+tr ["a", "b"]: ArgumentError: "invalid byte sequence in UTF-8" ASCII-8BIT
+strip []: Encoding::CompatibilityError: "invalid byte sequence in UTF-8" ASCII-8BIT
+start_with? ["a"]: Encoding::CompatibilityError: "incompatible character encodings: UTF-16LE and UTF-8" ASCII-8BIT
+index ["a"]: Encoding::CompatibilityError: "incompatible character encodings: UTF-16LE and UTF-8" ASCII-8BIT
+sub [/a/, "b"]: Encoding::CompatibilityError: "incompatible encoding regexp match (US-ASCII regexp with UTF-16LE string)" ASCII-8BIT
++ ["é"]: Encoding::CompatibilityError: "incompatible character encodings: UTF-16LE and UTF-8" ASCII-8BIT
+to_i []: Encoding::CompatibilityError: "ASCII incompatible encoding: UTF-16LE" ASCII-8BIT
+lines ["a"]: Encoding::CompatibilityError: "incompatible character encodings: UTF-16LE and UTF-8" ASCII-8BIT
+ord []: ArgumentError: "empty string" ASCII-8BIT
+begin ["x"]: IndexError: "undefined group name reference: x" ASCII-8BIT
+begin [9]: IndexError: "index 9 out of matches" ASCII-8BIT
+begin [-1]: IndexError: "index -1 out of matches" ASCII-8BIT
+end ["é"]: IndexError: "undefined group name reference: \xC3\xA9" UTF-8
+offset [9]: IndexError: "index 9 out of matches" ASCII-8BIT
+byteoffset [9]: IndexError: "index 9 out of matches" ASCII-8BIT
+[] ["x"]: IndexError: "undefined group name reference: x" ASCII-8BIT
+[] [:x]: IndexError: "undefined group name reference: x" ASCII-8BIT
+[] [:é]: IndexError: "undefined group name reference: \xC3\xA9" UTF-8
+[] ["\xE9"]: IndexError: "undefined group name reference: \\xE9" ASCII-8BIT
+[] [nil]: TypeError: "no implicit conversion of nil into Integer" UTF-8
+[] [1099511627776]: RangeError: "integer 1099511627776 too big to convert to 'int'" ASCII-8BIT
+[] [1180591620717411303424]: RangeError: "bignum too big to convert into 'long'" ASCII-8BIT
+values_at ["zz"]: IndexError: "undefined group name reference: zz" ASCII-8BIT
+deconstruct_keys [1]: TypeError: "wrong argument type Integer (expected Array)" ASCII-8BIT
+match [a Foo]: TypeError: "no implicit conversion of Foo into Integer" UTF-8
+integer_at []: ArgumentError: "wrong number of arguments (given 0, expected 1..2)" ASCII-8BIT
+integer_at [1, 2, 3]: ArgumentError: "wrong number of arguments (given 3, expected 1..2)" ASCII-8BIT
+integer_at ["x"]: IndexError: "undefined group name reference: x" ASCII-8BIT
+new [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+new []: ArgumentError: "wrong number of arguments (given 0, expected 1..2)" ASCII-8BIT
+union [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+last_match ["a"]: NilClass
+escape [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+match []: ArgumentError: "wrong number of arguments (given 0, expected 1..2)" ASCII-8BIT
+match [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+match ["a", 0, 1]: ArgumentError: "wrong number of arguments (given 3, expected 1..2)" ASCII-8BIT
+match? [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+=~ [1]: TypeError: "no implicit conversion of Integer into String" UTF-8
+sub! 0: ArgumentError: wrong number of arguments (given 0, expected 2) ASCII-8BIT
+sub! 1: ArgumentError: wrong number of arguments (given 1, expected 2) ASCII-8BIT
+sub! 2: FrozenError: can't modify frozen String: "é-a" UTF-8
+sub! 4: ArgumentError: wrong number of arguments (given 4, expected 2) ASCII-8BIT
+gsub! 0: FrozenError: can't modify frozen String: "é-a" UTF-8
+gsub! 1: FrozenError: can't modify frozen String: "é-a" UTF-8
+gsub! 2: FrozenError: can't modify frozen String: "é-a" UTF-8
+gsub! 4: FrozenError: can't modify frozen String: "é-a" UTF-8
+slice! 0: ArgumentError: wrong number of arguments (given 0, expected 1..2) ASCII-8BIT
+slice! 1: FrozenError: can't modify frozen String: "é-a" UTF-8
+slice! 2: FrozenError: can't modify frozen String: "é-a" UTF-8
+slice! 4: ArgumentError: wrong number of arguments (given 4, expected 1..2) ASCII-8BIT
+insert 0: ArgumentError: wrong number of arguments (given 0, expected 2) ASCII-8BIT
+insert 1: ArgumentError: wrong number of arguments (given 1, expected 2) ASCII-8BIT
+insert 2: TypeError: no implicit conversion of String into Integer UTF-8
+insert 4: ArgumentError: wrong number of arguments (given 4, expected 2) ASCII-8BIT
+[]= 0: ArgumentError: wrong number of arguments (given 0, expected 2..3) ASCII-8BIT
+[]= 1: ArgumentError: wrong number of arguments (given 1, expected 2..3) ASCII-8BIT
+[]= 2: FrozenError: can't modify frozen String: "é-a" UTF-8
+[]= 4: ArgumentError: wrong number of arguments (given 4, expected 2..3) ASCII-8BIT
+chomp! 0: FrozenError: can't modify frozen String: "é-a" UTF-8
+chomp! 1: FrozenError: can't modify frozen String: "é-a" UTF-8
+chomp! 2: FrozenError: can't modify frozen String: "é-a" UTF-8
+chomp! 4: FrozenError: can't modify frozen String: "é-a" UTF-8
+strip! 0: FrozenError: can't modify frozen String: "é-a" UTF-8
+strip! 1: FrozenError: can't modify frozen String: "é-a" UTF-8
+strip! 2: FrozenError: can't modify frozen String: "é-a" UTF-8
+strip! 4: FrozenError: can't modify frozen String: "é-a" UTF-8
+<< 0: ArgumentError: wrong number of arguments (given 0, expected 1) ASCII-8BIT
+<< 1: FrozenError: can't modify frozen String: "é-a" UTF-8
+<< 2: ArgumentError: wrong number of arguments (given 2, expected 1) ASCII-8BIT
+<< 4: ArgumentError: wrong number of arguments (given 4, expected 1) ASCII-8BIT
+clear 0: FrozenError: can't modify frozen String: "é-a" UTF-8
+clear 1: ArgumentError: wrong number of arguments (given 1, expected 0) ASCII-8BIT
+clear 2: ArgumentError: wrong number of arguments (given 2, expected 0) ASCII-8BIT
+clear 4: ArgumentError: wrong number of arguments (given 4, expected 0) ASCII-8BIT
+squeeze! 0: FrozenError: can't modify frozen String: "é-a" UTF-8
+squeeze! 1: FrozenError: can't modify frozen String: "é-a" UTF-8
+squeeze! 2: FrozenError: can't modify frozen String: "é-a" UTF-8
+squeeze! 4: FrozenError: can't modify frozen String: "é-a" UTF-8
+tr! 0: ArgumentError: wrong number of arguments (given 0, expected 1..2) ASCII-8BIT
+tr! 1: TypeError: wrong argument type String (expected Hash) ASCII-8BIT
+tr! 2: FrozenError: can't modify frozen String: "é-a" UTF-8
+tr! 4: ArgumentError: wrong number of arguments (given 4, expected 1..2) ASCII-8BIT

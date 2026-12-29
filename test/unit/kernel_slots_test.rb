@@ -12,8 +12,9 @@ class KernelSlotsTest < Minitest::Test
   RUNTIME = File.expand_path("../../lib/zr/runtime", __dir__)
 
   # A def of the kernel: its file, its parameters, the locals that are slots
-  # of its own, the calls in it, and whether it gives a Value.
-  Routine = Data.define(:path, :params, :slots, :calls, :value)
+  # of its own and those that are root words, the calls in it, and whether it
+  # gives a Value.
+  Routine = Data.define(:path, :params, :slots, :roots, :calls, :value)
 
   def setup
     @routines = Dir[File.join(RUNTIME, "kernel/**/*.rb")].sort.flat_map { |path| routines(path) }.to_h
@@ -29,15 +30,34 @@ class KernelSlotsTest < Minitest::Test
     assert_empty lost
   end
 
+  # The compiler follows the words of a root frame from call to call: those
+  # that get the address. It does not see a call that finds it in memory.
+  def test_no_def_keeps_the_address_of_root_words
+    keepers = {}
+    # What a def puts into a slot of its own is gone when it returns.
+    reaching(keepers) do |r, _|
+      kept = r.params.map { |name| r.calls.any? { |n| kept(n, keepers).any? { |to, value| value == name && !r.slots.include?(to) } } }
+      kept if kept.any?
+    end
+    found = @routines.values.flat_map do |r|
+      keeping = r.calls.select { |n| kept(n, keepers).any? { |_, value| r.roots.include?(value) } }
+      keeping.map { |n| "#{r.path.delete_prefix("#{RUNTIME}/")}:#{n.location.start_line}: #{n.slice}" }
+    end
+
+    assert_empty found
+  end
+
   # The defs in the file, by name.
   def routines(path)
     lines = File.readlines(path)
     nodes(Prism.parse_file(path).value).grep(Prism::DefNode).map do |node|
       inner = nodes(node.body)
-      slots = inner.filter_map { |n| n.name if n.is_a?(Prism::LocalVariableWriteNode) && machine?(n.value, :slot) }
+      slots, roots = %i[slot roots].map do |kind|
+        inner.filter_map { |n| n.name if n.is_a?(Prism::LocalVariableWriteNode) && machine?(n.value, kind) }
+      end
       params = node.parameters&.requireds.to_a.map(&:name)
       value = lines[node.location.start_line - 2].end_with?("-> value\n")
-      [node.name, Routine.new(path, params, slots, inner.grep(Prism::CallNode), value)]
+      [node.name, Routine.new(path, params, slots, roots, inner.grep(Prism::CallNode), value)]
     end
   end
 
@@ -72,6 +92,19 @@ class KernelSlotsTest < Minitest::Test
     return [] if n.receiver
 
     args.zip(@writers[n.name] || []).filter_map { |arg, write| base(arg) if write }
+  end
+
+  # The addresses that the call `n` puts into memory: with `store64`, in a field
+  # of a Layout, or in a def that does so. Each is the local that the memory
+  # starts from, or nil, and the one that the address starts from.
+  def kept(n, keepers)
+    args = n.arguments&.arguments or return []
+    return [[base(args[0]), base(machine?(args[2], :word) ? args[2].arguments.arguments[0] : args[2])]] if machine?(n, :store64)
+    to = n.receiver
+    return [[base(to.arguments&.arguments&.first), base(args[0])]] if n.attribute_write? && to.is_a?(Prism::CallNode) && to.name == :[]
+    return [] if to
+
+    args.zip(keepers[n.name] || []).filter_map { |arg, keep| [nil, base(arg)] if keep }
   end
 
   # The local that an address starts from: `p`, or `p + offset`.

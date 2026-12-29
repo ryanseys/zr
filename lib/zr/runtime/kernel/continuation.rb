@@ -250,6 +250,17 @@ module Zr::Kern
     end
   end
 
+  # `$~` and `$_` of the frame `rec`. The frame can come back to life after
+  # the next searches, so none of them writes over its match.
+  #: (ptr) -> value
+  def zr_cont_svars(rec)
+    m = zr_backref_at(rec)
+    if zr_cell_p(m, T_MATCH)
+      zr_match_found_p(m)
+    end
+    Frame[rec].svars
+  end
+
   # Adds each Value in the frames and in the kernel's roots to `roots`.
   #
   # The locals of the program's scopes move to the heap here, so a call of
@@ -270,7 +281,7 @@ module Zr::Kern
       zr_cont_root(roots, Frame[rec].self)
       zr_cont_root(roots, Frame[rec].cref)
       zr_cont_root(roots, Frame[rec].blk)
-      zr_cont_root(roots, Frame[rec].svars)
+      zr_cont_root(roots, zr_cont_svars(rec))
       # A block's frame keeps there the block that its call received.
       zr_cont_root(roots, Frame[rec].defined)
       # A frame record's Env image is on the stack, not in a cell. Its
@@ -362,6 +373,8 @@ module Zr::Kern
     ContState[s].kroots = Machine.ptr(Machine.load64(zr_kroots(), 0))
     ContState[s].resumed = 0
     zr_hidden_set(cont, zr_sym(Machine.id(:__state__)), zr_fix(Machine.word(s)))
+    # The match that a frame left is no part of the capture (zr_backref_left).
+    Task[t].match = Machine.value(QNIL)
     zr_memcpy(ContState[s].task, t, Task.size)
     Task[ContState[s].task].guards = guards
     Task[ContState[s].task].catches = catches

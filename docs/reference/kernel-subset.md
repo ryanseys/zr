@@ -203,6 +203,11 @@ zr checks these rules:
   object that only such memory holds is gone after the next collection:
   the argument words of a send go into `Machine.roots`.
   `test/unit/kernel_slots_test.rb` finds a def that breaks this rule.
+- Give the address of `Machine.roots` words to each call that uses them,
+  as an argument. Do not store it in a field or in other memory: the
+  compiler follows the words from call to call only, and gives their
+  memory to something else where it sees no use. The same test finds a
+  def that stores one.
 
 zr does not check these rules. Obey them:
 

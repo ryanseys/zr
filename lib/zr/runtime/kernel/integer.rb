@@ -466,7 +466,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_shift_count(count)
     if count == QNIL
-      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("no implicit conversion of nil into Integer"), 42)
+      return zr_raise_no_conversion(count, Machine.bytes("Integer"), 7)
     end
     if !zr_float_p(count)
       return zr_to_int(count)

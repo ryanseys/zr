@@ -61,19 +61,17 @@ module Zr
           when Hir::KwSplatElement then kernel("zr_ary_kw_element", expr(node.pairs))
           when Hir::HashLit then hash_literal(node)
           when Hir::RangeLit
+            return static_range(node) if node.static
+
             staged([node.low, node.high]) do |argv|
               ends = [@f.fetch("i64", argv), @f.fetch("i64", argv, 8), imm(node.exclusive ? 1 : 0)]
-              next checked(kernel("zr_range_literal", site_word, *ends)) if node.static
-
               # newrange's line: a `<=>` of the ends may fail there.
               at_node(node) if @l.node_id(node) != 0
               checked(kernel("zr_range_new", *ends))
             end
           when Hir::Interp then interp(node)
           when Hir::Embedded then embedded(node)
-          when Hir::RegexpLit
-            checked(kernel("zr_regexp_literal", site_word, @f.symbol_value(@f.symbol(@l.literal(node.source))), imm(node.source.bytesize), imm(node.options),
-                           imm(node.pinned ? ENCODING_INDEX.fetch(node.pinned) : -1)))
+          when Hir::RegexpLit then regexp_literal(node)
           when Hir::IvarRead then ivar_read(node)
           when Hir::FrozenString
             if node.shared == :debug && !@l.internal? then debug_literal(node, string_literal(node.value, "zr_str_new"), "zr_str_debug_frozen", site_word)
@@ -112,19 +110,45 @@ module Zr
           end
         end
 
-        # The one shared frozen String of a literal. The site's first run
-        # makes it (`fn`, which keeps it alive). Later runs read it from the
-        # site's own word, with no call. `gate` is for a literal with a
-        # `.freeze` or a `-`: once the program redefines that method, each
-        # run calls `fn`, which sends it.
+        # The one shared frozen String of a literal. `gate` is for a literal
+        # with a `.freeze` or a `-`: once the program redefines that method,
+        # each run calls `fn`, which sends it.
         #: (String text, ?String fn, ?gate: String?) -> String
         def shared_literal(text, fn = "zr_str_literal_cell", gate: nil)
-          cell = @f.symbol_value(@f.symbol(@l.cache_cell("lit", 8)))
-          make = lambda do
+          kept_literal(gate: gate) do |cell|
             made = kernel(fn, cell, @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize), imm(ENCODING_INDEX.fetch(text.encoding)))
             gate ? checked(made) : made
           end
-          return make.call if one_time?
+        end
+
+        # A Range literal of Integer and nil literals.
+        #: (Hir::RangeLit node) -> String
+        def static_range(node)
+          kept_literal do |cell|
+            staged([node.low, node.high]) do |argv|
+              checked(kernel("zr_range_literal", cell, @f.fetch("i64", argv), @f.fetch("i64", argv, 8), imm(node.exclusive ? 1 : 0)))
+            end
+          end
+        end
+
+        # A Regexp literal without `#{}`, which the core compiles.
+        #: (Hir::RegexpLit node) -> String
+        def regexp_literal(node)
+          pinned = node.pinned
+          encoding = pinned ? ENCODING_INDEX.fetch(pinned) : -1
+          kept_literal do |cell|
+            source = @f.symbol_value(@f.symbol(@l.literal(node.source)))
+            checked(kernel("zr_regexp_literal", cell, source, imm(node.source.bytesize), imm(node.options), imm(encoding)))
+          end
+        end
+
+        # The one object of a literal. The block's code makes it in the site's
+        # first run, keeps it alive, and puts it into the site's own word,
+        # whose address the block gets. Later runs read the word, with no call.
+        #: (?gate: String?) { (String) -> String } -> String
+        def kept_literal(gate: nil)
+          cell = @f.symbol_value(@f.symbol(@l.cache_cell("lit", 8)))
+          return yield(cell) if one_time?
 
           hit = @f.label
           miss = @f.label
@@ -135,7 +159,7 @@ module Zr
           switch(hit)
           @f.jump(merge, [word])
           switch(miss)
-          @f.jump(merge, [make.call])
+          @f.jump(merge, [yield(cell)])
           switch(merge)
           result
         end
@@ -299,9 +323,11 @@ module Zr
 
         # A statement whose value is not used. A range literal there makes
         # no Range, as compile.c drops newrange when it is `popped`: only its
-        # ends run. An Array literal with no splat likewise makes no Array.
-        # A parenthesized one is a Seq, all of it unused. The value of a
-        # block that runs inline is not popped: the iterator drops it.
+        # ends run. An Array literal with no splat likewise makes no Array,
+        # and a Hash literal no Hash: no key answers its `hash`, and a
+        # `**value` is not converted. A parenthesized one is a Seq, all of it
+        # unused. The value of a block that runs inline is not popped: the
+        # iterator drops it.
         #: (Hir::node node, ?popped: bool) -> String
         def unused(node, popped: true)
           case node
@@ -324,6 +350,12 @@ module Zr
 
             node.elements.each { |part| unused(part) unless @f.terminated? }
             @qnil
+          when Hir::HashLit
+            return expr(node) unless popped
+
+            node.pairs.compact.each { |part| unused(part.is_a?(Hir::HashSplat) ? part.value : part) unless @f.terminated? }
+            @qnil
+          when Hir::Literal then popped ? @qnil : expr(node)
           when Hir::Assign
             slot = double_slot(node) or return assign(node)
 
@@ -362,7 +394,7 @@ module Zr
               imm((v << 1) | 1)
             else
               text = v.to_s
-              checked(kernel("zr_big_literal", site_word, @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize)))
+              kept_literal { |cell| kernel("zr_big_literal", cell, @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize)) }
             end
           when Float then float_literal(v)
           when Symbol then symbol(v)
@@ -378,14 +410,14 @@ module Zr
         # A Float literal that fits a flonum is its rotated bits, computed
         # at compile time, exactly as zr_float_new makes it. +0.0 is the
         # flonum zero.
-        # All other doubles are heap cells made at run time.
+        # Any other double is a heap cell, which its site makes once.
         #: (Float v) -> String
         def float_literal(v)
           word = flonum_word(v)
           return imm(word) if word
 
           bits = [v].pack("E").unpack1("q<") #: Integer
-          kernel("zr_float_from_bits", imm(bits))
+          kept_literal { |cell| kernel("zr_float_literal", cell, imm(bits)) }
         end
 
         # The flonum word of `v` as a signed 64-bit value, or nil if the
@@ -593,12 +625,10 @@ module Zr
         # with no match.
         #: (Hir::BackRef node) -> String
         def back_ref(node)
-          match = kernel("zr_backref_get")
+          at_node(node)
           case node.kind
-          when :nth then kernel("zr_match_nth", match, expr(Hir::Literal.new(node.number, node.line)))
-          when :last then kernel("zr_match_last", match)
-          when :pre then kernel("zr_match_pre", match)
-          when :post then kernel("zr_match_post", match)
+          when :nth then checked(kernel("zr_backref_nth", imm(node.number.to_i)))
+          when :last, :pre, :post then checked(kernel("zr_backref_#{node.kind}"))
           else raise ArgumentError, "#{node.kind} is not a back reference"
           end
         end

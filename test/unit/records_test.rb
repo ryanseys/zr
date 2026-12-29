@@ -149,6 +149,19 @@ class RecordsTest < Minitest::Test
     assert_equal before, ops(f)
   end
 
+  # Any code can use the slot then, a call that gets no address too.
+  def test_an_address_of_a_slot_in_other_memory_leaves_the_record_alone
+    keeps = lambda do |at, **fields|
+      function(2, **fields) do |f, rec, arg|
+        f.store(f.iadd(rec, f.iconst("i64", at)), arg)
+        f.ret(arg)
+      end
+    end
+    refute_predicate Zr::IR::RecordWords.new(keeps.(HEADER + 8)), :usable?
+    assert_predicate Zr::IR::RecordWords.new(keeps.(HEADER, shared: [HEADER...(HEADER + 8)])), :usable?, "an Env has the shared slots"
+    assert_predicate Zr::IR::RecordWords.new(keeps.(0)), :usable?, "a frame is known by the address of its record"
+  end
+
   def test_a_function_whose_calls_do_not_see_frames_writes_no_record
     f = linked(3) do |f, arg|
       put(0, arg)

@@ -1936,11 +1936,9 @@ module Zr
 
       #: (Prism::RangeNode node, Integer line) -> RangeLit
       def range_literal(node, line)
-        # Fixnum and nil ends make one frozen Range for the site, as
-        # CRuby's optimizable_range_item_p decides.
-        static = [node.left, node.right].all? do |e|
-          e.nil? || e.is_a?(Prism::NilNode) || (e.is_a?(Prism::IntegerNode) && e.value.bit_length <= 62)
-        end
+        # Integer and nil ends make one frozen Range for the site, as
+        # CRuby's pm_optimizable_range_item_p decides.
+        static = [node.left, node.right].all? { |e| e.nil? || e.is_a?(Prism::NilNode) || e.is_a?(Prism::IntegerNode) }
         low = node.left ? expr(node.left) : Literal.new(nil, line)
         high = node.right ? expr(node.right) : Literal.new(nil, line)
         # Two String literals make one frozen Range with frozen ends for

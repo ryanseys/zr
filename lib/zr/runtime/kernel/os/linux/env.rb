@@ -184,6 +184,7 @@ module Zr::Kern
           zr_big_to_long(v, out)
           w = Machine.load64(out, 0)
         else
+          zr_str_own(v)
           zr_str_modified(v)
           w = Machine.word(RString[v].ptr)
         end

@@ -361,10 +361,30 @@ module Zr::Kern
   # variables, which it gets in this order: `begin`, `end` and `excl`. Its
   # methods are in the core library.
   G_RANGE = 12
-  G_RANGE_LITERALS = 51
 
-  # Returns the object that a literal's site made, from the table in
-  # global `g`, or nil before the site runs.
+  # An Array of the objects that literals made, which stay.
+  G_LITERALS = 51
+
+  # Keeps `v` as the one object of a literal. The site reads it from its own
+  # word at `cell` from now on. A thread that ran the site meanwhile may have
+  # kept another one, which then is the literal's object.
+  #: (ptr, value) -> value
+  def zr_literal_keep(cell, v)
+    if Machine.load64(cell, 0) != 0
+      return Machine.value(Machine.load64(cell, 0))
+    end
+    all = zr_global(G_LITERALS)
+    if zr_special_p(all)
+      all = zr_ary_new(16)
+      zr_set_global(G_LITERALS, all)
+    end
+    zr_ary_push(all, v)
+    Machine.store64(cell, 0, Machine.word(v))
+    v
+  end
+
+  # Returns the object that a site made, from the table in global `g`, or nil
+  # before the site runs.
   #
   # The table is a Hash keyed by the site's index, not an Array. All sites
   # in the program (each call cache too) get an index from one counter, so
@@ -391,20 +411,13 @@ module Zr::Kern
     zr_hash_store(table, zr_fix(index), v)
   end
 
-  # A range literal whose ends are Integer or nil literals. It is made the
-  # first time its site runs, and after that it is the same frozen object,
-  # as with CRuby's putobject. The literal table keeps it by the site's
-  # index.
-  #: (word, value, value, word) -> value
-  def zr_range_literal(index, low, high, excl)
-    r = zr_site_literal(G_RANGE_LITERALS, index)
-    if r != QNIL
-      return r
-    end
+  # A range literal whose ends are Integer or nil literals. The site has the
+  # same frozen object each time, as with CRuby's putobject.
+  #: (ptr, value, value, word) -> value
+  def zr_range_literal(cell, low, high, excl)
     r = zr_range_new(low, high, excl)
     return r if r == QUNDEF
-    zr_site_literal_set(G_RANGE_LITERALS, index, r)
-    r
+    zr_literal_keep(cell, r)
   end
 
   # Writes the first and the last fixnum of `range` into `out`, when both
@@ -489,36 +502,43 @@ module Zr::Kern
     zr_range_made(low, high, zr_bool(excl != 0))
   end
 
-  # rb_range_values for an object that is no Range: one that answers
-  # begin, end and exclude_end? (a private method too) reads as a Range of
-  # what they return. Returns that Range, nil for any other object, or
-  # undef after a raise. A Range itself and an ArithmeticSequence are for
-  # the caller, which checks them first.
+  # In place of a Value: an object has no such method.
+  NO_ANSWER = 28
+
+  # What `v` gives for `mid`, NO_ANSWER when it does not answer, or undef
+  # after an error (rb_check_funcall).
+  #: (value, word) -> value
+  def zr_answer(v, mid)
+    responds = zr_check_funcall(v, mid)
+    return responds if responds == QUNDEF
+    if responds != QTRUE
+      return Machine.value(NO_ANSWER)
+    end
+    zr_send(v, mid, 0, 0)
+  end
+
+  # rb_range_values for an object that is no Range: one that answers begin, end
+  # and exclude_end? (a private method too) reads as a Range of what they
+  # return. Returns that Range, nil for any other object and for an
+  # ArithmeticSequence, or undef after an error.
   #: (value) -> value
   def zr_range_duck(v)
-    if zr_special_p(v)
+    if zr_special_p(v) || zr_is_a(v, zr_core_const(zr_core_class(Machine.id(:Enumerator)), Machine.id(:ArithmeticSequence)))
       return Machine.value(QNIL)
     end
-    values = Machine.slot(24)
-    names = Machine.slot(24)
-    Machine.store64(names, 0, Machine.id(:begin))
-    Machine.store64(names, 8, Machine.id(:end))
-    Machine.store64(names, 16, Machine.id(:exclude_end?))
-    i = 0
-    while i < 3
-      mid = Machine.load64(names + (i * 8), 0)
-      responds = zr_check_funcall(v, mid)
-      return responds if responds == QUNDEF
-      if responds != QTRUE
-        return Machine.value(QNIL)
-      end
-      x = zr_send(v, mid, 0, 0)
-      return x if x == QUNDEF
-      Machine.store64(values + (i * 8), 0, Machine.word(x))
-      i += 1
+    low = zr_answer(v, Machine.id(:begin))
+    if low == QUNDEF || low == NO_ANSWER
+      return low == QUNDEF ? low : Machine.value(QNIL)
     end
-    excl = Machine.value(Machine.load64(values, 16))
-    zr_range_made(Machine.value(Machine.load64(values, 0)), Machine.value(Machine.load64(values, 8)), zr_bool(excl != QNIL && excl != QFALSE))
+    high = zr_answer(v, Machine.id(:end))
+    if high == QUNDEF || high == NO_ANSWER
+      return high == QUNDEF ? high : Machine.value(QNIL)
+    end
+    excl = zr_answer(v, Machine.id(:exclude_end?))
+    if excl == QUNDEF || excl == NO_ANSWER
+      return excl == QUNDEF ? excl : Machine.value(QNIL)
+    end
+    zr_range_made(low, high, zr_bool(excl != QNIL && excl != QFALSE))
   end
 
   #: (value) -> value
@@ -591,6 +611,9 @@ module Zr::Kern
     if kind == ALLOC_FIBER
       return zr_fiber_alloc(recv)
     end
+    if kind == ALLOC_MATCH
+      return zr_match_alloc(recv, 1)
+    end
     if kind >= ALLOC_C_FUNCTION
       return zr_alloc_by_c(recv, Machine.ptr(kind))
     end
@@ -630,6 +653,7 @@ module Zr::Kern
   ALLOC_NOTIMPLEMENT = 12
   # A class that Struct.new or Data.define made (zr_struct_define).
   ALLOC_STRUCT = 13
+  ALLOC_MATCH = 14
   # A kind at or above this is the address of a C extension's allocation
   # function (rb_define_alloc_func), which a subclass inherits as it
   # inherits the others.
@@ -700,6 +724,7 @@ module Zr::Kern
     zr_alloc_record(G_METHOD, ALLOC_UNDEF)
     zr_alloc_record(G_UNBOUND_METHOD, ALLOC_UNDEF)
     zr_alloc_record(G_FIBER, ALLOC_FIBER)
+    zr_alloc_record(G_MATCH_DATA, ALLOC_MATCH)
   end
 
   # rb_undef_alloc_func, for a class that core defines. `allocate` raises
@@ -1199,6 +1224,20 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes(" into "), 6)
       zr_buf_str(b, zr_class_path(klass))
     end
+    zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8))
+  end
+
+  # rb_no_implicit_conversion: raises the TypeError for a `v` that has no
+  # conversion into the type named by `tname` (`tlen` bytes), in UTF-8 as
+  # rb_enc_raise makes it.
+  #: (value, ptr, word) -> value
+  def zr_raise_no_conversion(v, tname, tlen)
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
+    zr_buf_cname(b, v)
+    zr_buf_push(b, Machine.bytes(" into "), 6)
+    zr_buf_push(b, tname, tlen)
     zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8))
   end
 

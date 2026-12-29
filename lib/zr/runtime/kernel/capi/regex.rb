@@ -222,7 +222,8 @@ module Zr::Kern
     end
     prog = RString[RRegexp[re].program].ptr
     groups = OnigProg[prog].num_mem + 1
-    found = zr_regexp_region_new(prog)
+    found = zr_onig_scratch(0, groups * 16)
+    return ONIGERR_MEMORY if found == 0
     r = 0
     if search
       r = zr_onig_search(prog, str, text_end, start, range, found, zr_regexp_limit_for(re))
@@ -241,7 +242,7 @@ module Zr::Kern
         zr_capi_region_clear(region)
       end
     end
-    zr_regexp_region_free(found)
+    zr_onig_scratch_free(0, found)
     r
   end
 
@@ -283,8 +284,8 @@ module Zr::Kern
   # needs the pattern compiled again, a new Regexp with that program.
   #: (value, value) -> value
   def zr_capi_reg_prepare(re, str)
-    program = zr_capi_call1(re, Machine.id(:program_for), str)
-    if program == QNIL
+    program = zr_c_result(zr_regexp_program_for(re, str))
+    if program == RRegexp[re].program
       return re
     end
     prepared = zr_regexp_alloc(zr_core_class(Machine.id(:Regexp)))
@@ -296,7 +297,7 @@ module Zr::Kern
   # The error of a match that failed with the Onigmo code `r`.
   #: (word) -> value
   def zr_capi_regex_failed(r)
-    if r == ONIGERR_TIMEOUT
+    if r == ONIGERR_TIMEOUT || r == ONIGERR_MEMORY
       return zr_regexp_failed(r)
     end
     zr_raise_msg(zr_core_class(Machine.id(:RegexpError)), Machine.bytes("regexp match failed"), 19)

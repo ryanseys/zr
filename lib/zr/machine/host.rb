@@ -590,7 +590,9 @@ module Zr
       # that a sweep freed, or a stack image (a block's Proc) in slots
       # that other frames use now. So the flags at `v` prove nothing; the
       # cell must be in one of the heap's `arenas`, and allocated there. A
-      # stack image is in none, and the collector never marks one.
+      # stack image is in none, and the collector never marks one. The end
+      # of a full arena, where an allocation looks for its next cell, is
+      # past the last cell.
       #: (Integer v, Set[Integer] arenas) -> bool
       def live?(v, arenas)
         return false if @kern.zr_special_p(v)
@@ -598,7 +600,8 @@ module Zr
         a = @kern.zr_arena_of(v)
         return false unless arenas.include?(a)
 
-        @kern.zr_cell_taken_p(a, @kern.zr_cell_index(v))
+        i = @kern.zr_cell_index(v) #: Integer
+        i < @kern::ArenaHead[a].ncells && @kern.zr_cell_taken_p(a, i)
       end
 
       # Whether the local `v` of a rooted def holds an object. A local is

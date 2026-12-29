@@ -477,7 +477,7 @@ class Ractor
       when Set
         obj.send(:table).each_key { |member| return true if stop?(member) }
         false
-      when MatchData then stop?(obj.regexp)
+      when MatchData then Primitive.zr_match_refs_m(obj).any? { |ref| stop?(ref) }
       else false
       end
     end
@@ -1031,7 +1031,7 @@ class Ractor
   # The references of `value` that its kind keeps outside its instance
   # variables: an Array's elements, a Hash's keys, values and default
   # (a default proc is a Proc, which no courier carries), an Exception's
-  # message, cause and backtrace.
+  # message, cause and backtrace, a MatchData's text and Regexp.
   def self.each_ref(value)
     Primitive.attr! :hidden
     case value
@@ -1043,14 +1043,14 @@ class Ractor
       end
       yield value.default_proc || value.default
     when Exception then Primitive.zr_exc_refs_m(value).each { |ref| yield ref }
+    when MatchData then Primitive.zr_match_refs_m(value).each { |ref| yield ref }
     end
     nil
   end
   private_class_method :each_ref
 
   # The values of every instance variable of `value`, the runtime's
-  # hidden ones too: a Struct's values, a Range's bounds, a MatchData's
-  # String are kept there.
+  # hidden ones too: a Struct's values and a Range's bounds are kept there.
   def self.instance_refs(value)
     Primitive.attr! :hidden
     Primitive.zr_ivar_all_names_m(value).each { |name| yield Primitive.zr_hidden_get(value, name) }
@@ -1095,6 +1095,9 @@ class Ractor
       copy.default = cross(value.default, seen, deeply, given) unless value.default.nil?
     when Regexp then Primitive.zr_regexp_copy_from(copy, value)
     when Exception then Primitive.zr_exc_set_refs_m(copy, Primitive.zr_exc_refs_m(value).map { |ref| cross(ref, seen, deeply, given) })
+    when MatchData
+      text, regexp = Primitive.zr_match_refs_m(value).map { |ref| cross(ref, seen, deeply, given) }
+      Primitive.zr_match_cross_m(copy, value, text, regexp)
     end
     nil
   end

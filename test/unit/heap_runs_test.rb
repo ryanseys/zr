@@ -96,7 +96,33 @@ class HeapRunsTest < Minitest::Test
     assert_equal [true, false, false, false], ([kept, long, grown, short].map { |s| @k.zr_live_cell_p(s) })
   end
 
+  # What an error for lack of memory unwound is old garbage. No arena can be
+  # made and a minor collection frees nothing, so a major one must run.
+  def test_a_full_heap_frees_its_old_garbage_before_the_program_ends
+    heap = @k::Heap[@k.zr_heap]
+    refuse_memory
+    free = (@k::SizeClass[@sc].arenas * @k::ARENA_CELLS) - cells.size
+    free.times { take }
+    heap.disabled = 0
+    3.times { @k.zr_gc_for_memory }
+    # The host pinned the result of each call.
+    @boot.host.pins.pop(free)
+    before = heap.majors
+
+    assert take
+    assert_equal before + 1, heap.majors
+  end
+
   private
+
+  # The system gives no arena, and nothing to keep back.
+  def refuse_memory
+    malloc = @k::Libc.method(:malloc)
+    kept = @k::MEMORY_KEPT
+    @k::Libc.define_singleton_method(:malloc) { |bytes| bytes == kept ? 0 : malloc.call(bytes) }
+    @k::Libc.define_singleton_method(:posix_memalign) { |*| Errno::ENOMEM::Errno }
+    @k.define_singleton_method(:zr_memory_exhausted) { raise "the program ended" }
+  end
 
   def take = @k.zr_alloc_in(@k::T_FLOAT | @k::FL_ALLOCATED, @k::QNIL, INDEX)
 

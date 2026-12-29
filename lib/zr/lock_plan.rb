@@ -72,7 +72,7 @@ module Zr
       [:gvl, :atomic, "a stamp that every inline cache compares; writers bump it",
        %w[const_stamp mcache_stamp site_stamp mcache_mode class_serial master_serial]],
       [:gvl, :atomic, "the last shape and place of one field, for each kernel routine that reads or sets it",
-       %w[match_offsets match_string range_begin range_end range_excl range_store]],
+       %w[range_begin range_end range_excl range_store]],
       [:gvl, :atomic, "a counter that hands out ids",
        %w[object_id_counter box_slots frame_serial]],
 
@@ -103,6 +103,8 @@ module Zr
       [:gvl, :vm_lock, "functions resolved once with dlsym; each store is the same word",
        %w[fdopen_fn getgroups_fn select_fn ffi_image ffi_call_fn ffi_closure_alloc_fn ffi_closure_free_fn ffi_prep_cif_fn
           ffi_prep_cif_var_fn ffi_prep_closure_loc_fn linux_symtab linux_jit_cursor]],
+      [:gvl, :vm_lock, "a table of fixed values, filled at its first use; each store is the same word",
+       %w[enc_rows]],
       [:gvl, :vm_lock, "settings that the core changes for the whole process",
        %w[backtrace_limit regexp_limit warn_deprecated path_index syslog_ident]],
       [:gvl, :vm_lock, "the IO globals and record separators that $stdout, $/, $; and $, set",
@@ -154,11 +156,11 @@ module Zr
        %w[G_BASIC_OBJECT G_OBJECT G_MODULE G_CLASS G_KERNEL G_INTEGER G_STRING G_SYMBOL G_NIL G_TRUE G_FALSE G_MAIN G_RANGE
           G_NUMERIC G_EXCEPTION G_STANDARD_ERROR G_ARGUMENT_ERROR G_NAME_ERROR G_NO_METHOD_ERROR G_TYPE_ERROR
           G_ZERO_DIVISION_ERROR G_RUNTIME_ERROR G_TOP_CREF G_ARRAY G_INDEX_ERROR G_FROZEN_ERROR G_PROC G_LOCAL_JUMP_ERROR
-          G_HASH G_KEY_ERROR G_METHOD G_UNBOUND_METHOD G_SYSTEM_STACK_ERROR G_FIBER G_FLOAT G_FATAL G_REGEXP G_REFINEMENT
+          G_HASH G_KEY_ERROR G_METHOD G_UNBOUND_METHOD G_SYSTEM_STACK_ERROR G_FIBER G_FLOAT G_FATAL G_REGEXP G_MATCH_DATA G_REFINEMENT
           G_BOX G_NIL_TO_S G_TRUE_TO_S G_FALSE_TO_S G_START_DIR G_ARGV0 G_EMPTY_REST G_EMPTY_KWREST G_MATH_META]],
       [:gvl, :vm_lock, "a table that the program's definitions, requires and literals grow",
        %w[G_COVERAGE_METHODS G_AUTOLOAD_PROVIDED G_REGEXP_LITERALS G_FINALIZERS G_ACTIVATIONS
-          G_MASTER_GVARS G_HIDDEN_FEATURES G_RANGE_LITERALS G_BIG_LITERALS G_REAL_FEATURES G_SYM_PROCS
+          G_MASTER_GVARS G_HIDDEN_FEATURES G_LITERALS G_REAL_FEATURES G_SYM_PROCS
           G_LOADING_FEATURES G_BLOCK_NAMES G_META_CLASSES G_VIS_COPIES G_AUTOLOADING G_SITE_METAS G_UNUSED_BLOCK_SITES
           G_DEBUG_STRINGS G_CORE_CONSTS G_USING_TOPLEVEL G_META_OWNERS]],
       [:gvl, :vm_lock, "ARGV and the at_exit list, which the program changes",

@@ -271,10 +271,8 @@ class Struct
     size = Primitive.zr_struct_size_m(self)
     out = []
     indexes.each do |i|
-      if i.is_a?(Range)
-        out.concat(Primitive.zr_struct_values(self).values_at(i))
-        next
-      end
+      next if !Primitive.zr_fixnum_p_m(i) && Primitive.zr_ary_put_range_m(out, Primitive.zr_struct_values(self), i)
+
       n = Primitive.zr_index_operand_m(i)
       raise IndexError, "offset #{n} too small for struct(size:#{size})" if n < -size
       raise IndexError, "offset #{n} too large for struct(size:#{size})" if n >= size

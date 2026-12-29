@@ -548,21 +548,30 @@ module Zr::Kern
     zr_walk_pop(rec, zr_gvar_alias(zr_sym2id(new_name), zr_sym2id(old_name)))
   end
 
-  # The part `kind` of the match `match`, or its group `n`, from the
-  # registers (Hir::BackRef).
-  #: (value, value, value) -> value
-  def zr_walk_backref_m(match, kind, n)
-    id = zr_sym2id(kind)
-    if id == Machine.id(:nth)
-      return zr_match_nth(match, n)
+  # `$~` of the walked code whose `$~` and `$_` are in the Array `svars`.
+  #: (value) -> value
+  def zr_walk_last_match_m(svars)
+    zr_backref_given(zr_ary_at(svars, 0))
+  end
+
+  # `$1` and the like (Hir::BackRef): the group `n` of `$~`, or the part of
+  # it that `kind` names.
+  #: (value, value, value, value) -> value
+  def zr_walk_backref_m(ctx, line, kind, n)
+    rec = Machine.slot(Frame.size + 16)
+    zr_walk_push(rec, ctx, line)
+    zr_walk_pop(rec, zr_walk_backref(zr_sym2id(kind), n))
+  end
+
+  #: (word, value) -> value
+  def zr_walk_backref(kind, n)
+    if kind == Machine.id(:nth)
+      return zr_backref_nth(zr_fix2long(n))
     end
-    if id == Machine.id(:pre)
-      return zr_match_pre(match)
+    if kind == Machine.id(:pre)
+      return zr_backref_pre()
     end
-    if id == Machine.id(:post)
-      return zr_match_post(match)
-    end
-    zr_match_last(match)
+    kind == Machine.id(:post) ? zr_backref_post() : zr_backref_last()
   end
 
   # The conversions of a value of any class, a BasicObject too: `*v`; the

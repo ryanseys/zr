@@ -1,0 +1,16 @@
+#<NoMemoryError: failed to allocate memory>
+#<MatchData "for">
+#<NoMemoryError: failed to allocate memory>
+#<NoMemoryError: failed to allocate memory>
+3999996
+#<NoMemoryError: failed to allocate memory>
+#<NoMemoryError: failed to allocate memory>
+#<NoMemoryError: failed to allocate memory>
+#<NoMemoryError: failed to allocate memory>
+#<NoMemoryError: failed to allocate memory>
+#<NoMemoryError: failed to allocate memory>
+#<NoMemoryError: failed to allocate memory>
+#<NoMemoryError: failed to allocate memory>
+#<MatchData "ab">
+"bc\n"
+4000000

@@ -2,9 +2,9 @@
 
 # Regexp and MatchData over Regexp::Onig (lib/zr/runtime/core/regexp/onig, the
 # compiler) and the kernel's matcher (lib/zr/runtime/kernel/onig_*.rb). A match
-# returns byte offsets; MatchData turns them into strings and
-# character positions. The last match is in the calling method's
-# frame (`$~`), which the kernel reads and writes.
+# is a cell that the kernel fills (lib/zr/runtime/kernel/match.rb). The last
+# match is in the calling method's frame (`$~`), which the kernel reads and
+# writes.
 class Regexp
   # What a match past `Regexp.timeout` raises.
   class TimeoutError < RegexpError; end
@@ -243,25 +243,19 @@ class Regexp
   end
   private :initialize_copy
 
-  # rb_reg_prepare_re: the program that a match of `text` runs, or nil for
-  # the pattern's own. The engine reads the pattern in one encoding at a
-  # time. A subject that needs another encoding than the pattern's
-  # compiles the pattern again under it. The Regexp keeps each compile by
-  # encoding, or its refusal, which each match that uses it raises again.
+  # rb_reg_prepare_re: the program that a match of `text` runs. The engine
+  # reads the pattern in one encoding at a time. A subject that needs
+  # another encoding than the pattern's compiles the pattern again under
+  # it. The Regexp keeps each compile by encoding, or its refusal, which
+  # each match that uses it raises again. The kernel calls this when the
+  # last text was of another kind.
   def program_for(text)
     Primitive.attr! :hidden
+    pattern
     index = Primitive.zr_str_encoding_index_m(text)
     ascii = Primitive.zr_str_ascii_only_m(text)
     raise ArgumentError, "invalid byte sequence in #{Encoding.at(index)}" unless ascii || Primitive.zr_str_valid_p(text)
 
-    # For a text like the last one (the same encoding, ASCII or not), the
-    # program is the one that call kept. A `scan` over a text calls this
-    # once per match, and the selection below costs a dozen sends.
-    programs = Primitive.zr_regexp_alt(self)
-    last = programs && programs[:last]
-    return last[2] if last && last[0] == index && last[1] == ascii
-
-    pattern
     enc, warning = Pattern.prepared_encoding(encoding, options, Encoding.at(index), ascii)
     # A subject the pattern cannot read: the error in place of the
     # warning, raised from this hidden frame.
@@ -270,16 +264,15 @@ class Regexp
     Primitive.zr_warn_here_m(warning) if warning
     program = program_in(enc)
     # A program that warns is not kept: ruby warns on every match with it.
-    programs_kept[:last] = [index, ascii, program] unless warning
-    program
+    warning ? program : Primitive.zr_regexp_keep_m(self, text, program)
   end
 
-  # The program of the pattern compiled again for `enc` (nil for the
-  # encoding the pattern has). That compile prints its warnings once.
+  # The program of the pattern for `enc`: its own, or the pattern compiled
+  # again. That compile prints its warnings once.
   def program_in(enc)
     Primitive.attr! :hidden
     own = encoding
-    return nil if enc == own
+    return Primitive.zr_regexp_program(self) if enc == own
 
     programs = programs_kept
     entry = programs[enc]
@@ -298,7 +291,7 @@ class Regexp
     entry[0]
   end
 
-  # The programs of the pattern by encoding, and the :last one used.
+  # The programs of the pattern by encoding.
   def programs_kept
     Primitive.attr! :hidden
     programs = Primitive.zr_regexp_alt(self)
@@ -421,10 +414,24 @@ class Regexp
     new(source.force_encoding(incompatible || fixed || Encoding::BINARY))
   end
 
-  def self.last_match(index = nil)
-    match = $~
-    index.nil? || match.nil? ? match : match[index]
+  # The last match, or one of its groups (match_backref_number).
+  def self.last_match(index = (all = true; nil))
+    all ? $~ : Primitive.zr_backref_aref_m(index)
   end
+
+  # rb_reg_regcomp: the Regexp that a String stands for. ruby keeps the last
+  # one, and gives it again for the same bytes in the encoding that the
+  # Regexp has.
+  def self.regcomp(text)
+    Primitive.attr! :hidden
+    return compile_source(text, 0) if Primitive.zr_ractor_task_p_m
+
+    last = Primitive.zr_hidden_get(self, :last_compiled)
+    return last if last && last.encoding == text.encoding && last.send(:pattern).b == text.b
+
+    Primitive.zr_state_set(self, :last_compiled, compile_source(text, 0))
+  end
+  private_class_method :regcomp
 
   def self.try_convert(object)
     return object if object.is_a?(Regexp)
@@ -461,7 +468,7 @@ class Regexp
   def names = name_rows.map { |name, _| name.b.force_encoding(encoding) }
 
   # reg_named_captures_iter writes each name as bytes.
-  def named_captures = name_rows.to_h { |name, groups| [name.b, groups] }
+  def named_captures = name_rows.to_h { |name, groups| [name.b, [*groups]] }
 
   def timeout = Regexp.send(:seconds, Primitive.zr_regexp_limit(self))
 
@@ -525,30 +532,37 @@ class Regexp
     yield result
   end
 
-  # `match` with no frame of its own, for `=~` and `===`. The position
-  # goes through NUM2LONG first, as rb_reg_match_m reads it.
+  # reg_match_pos: `match` with no frame of its own. The position goes
+  # through NUM2LONG first, as rb_reg_match_m reads it.
   def matched(text, pos = 0)
     Primitive.attr! :hidden
     pos = Primitive.zr_index_operand_m(pos)
-    if text.nil?
-      Primitive.zr_backref_set(nil)
-      return nil
-    end
-    # reg_operand: a Symbol's name, else what to_str gives.
-    text = text.is_a?(Symbol) ? text.to_s : Primitive.zr_str_operand(text)
+    return Primitive.zr_backref_set(nil) if nil.equal?(text)
 
-    pos += Primitive.zr_str_length_m(text) if pos < 0
-    if pos < 0 || pos > Primitive.zr_str_length_m(text)
-      Primitive.zr_backref_set(nil)
-      return nil
+    text = subject(text)
+    unless 0.equal?(pos)
+      # rb_str_offset: a position past the end is the end.
+      pos = Primitive.zr_str_place_m(text, pos, true)
+      return Primitive.zr_backref_set(nil) if nil.equal?(pos)
     end
-    result = search(text, Primitive.zr_str_char_offset_m(text, pos), false)
-    Primitive.zr_backref_set(result)
-    result
+    search(text, pos, false)
   end
   private :matched
 
-  def match?(text, pos = 0) = matches?(text, pos)
+  # reg_operand: a Symbol's name, else what to_str gives.
+  def subject(text)
+    Primitive.attr! :hidden
+    return text if text.is_a?(String)
+
+    text.is_a?(Symbol) ? text.to_s : Primitive.zr_str_operand(text)
+  end
+  private :subject
+
+  def match?(text, pos = 0)
+    return Primitive.zr_regexp_match_p_m(self, text, 0) if String === text && 0.equal?(pos)
+
+    matches?(text, pos)
+  end
 
   # rb_reg_match_p, which String#match? calls in C: no frame of match?.
   # The position goes through NUM2LONG first, so a Bignum is a
@@ -556,17 +570,12 @@ class Regexp
   def matches?(text, pos)
     Primitive.attr! :hidden
     pos = Primitive.zr_index_operand_m(pos)
-    return false if text.nil?
+    return false if nil.equal?(text)
 
-    # rb_reg_match_p: a Symbol's name, else StringValue.
-    text = text.is_a?(Symbol) ? text.to_s : Primitive.zr_str_operand(text)
-    # From the start, no character of the text needs a count.
-    return !Primitive.zr_regexp_search(self, program_for(text), text, 0, false).nil? if pos == 0
-
-    pos += Primitive.zr_str_length_m(text) if pos < 0
-    return false if pos < 0 || pos > Primitive.zr_str_length_m(text)
-
-    !Primitive.zr_regexp_search(self, program_for(text), text, Primitive.zr_str_char_offset_m(text, pos), false).nil?
+    text = subject(text)
+    # rb_str_subpos: there is no position past the end.
+    pos = Primitive.zr_str_place_m(text, pos, false) unless 0.equal?(pos)
+    pos ? Primitive.zr_regexp_match_p_m(self, text, pos) : false
   end
   private :matches?
 
@@ -574,27 +583,34 @@ class Regexp
   # runs `=~` as an instruction (opt_regexpmatch2), with no frame.
   def =~(text)
     Primitive.attr! :frameless
-    result = matched(text)
-    result && Primitive.zr_str_byte_to_char(result.send(:text), result.send(:position))
+    found = Primitive.zr_regexp_match_op_m(self, text)
+    false.equal?(found) ? start_in(text) : found
   end
+
+  # `=~` for a subject that is no String.
+  def start_in(text)
+    Primitive.attr! :hidden
+    text.nil? ? Primitive.zr_backref_set(nil) : Primitive.zr_regexp_match_op_m(self, subject(text))
+  end
+  private :start_in
 
   # reg_operand: a Symbol's name, or what to_str gives.
   def ===(text)
-    text = String.try_convert(text) || text unless text.is_a?(String) || text.is_a?(Symbol)
-    unless text.is_a?(String) || text.is_a?(Symbol)
+    found = Primitive.zr_regexp_eqq_m(self, text)
+    return found unless found.nil?
+
+    text = text.is_a?(Symbol) ? text.to_s : String.try_convert(text)
+    unless text
       Primitive.zr_backref_set(nil)
       return false
     end
-
-    !matched(text).nil?
+    Primitive.zr_regexp_eqq_m(self, text)
   end
 
-  # `~ re`: the match against `$_`.
+  # rb_reg_match2, `~ re`: the match against `$_`.
   def ~
     line = $_
-    return match(nil) unless line.is_a?(String)
-
-    self =~ line
+    line.is_a?(String) ? Primitive.zr_regexp_match_op_m(self, line) : Primitive.zr_backref_set(nil)
   end
 
   # False for what memoization cannot cover: backreferences, subexp
@@ -711,31 +727,14 @@ class Regexp
   def name_rows
     Primitive.attr! :hidden
     pattern
-    Primitive.zr_regexp_names(self).to_a.sort { |a, b| a[1].first <=> b[1].first }
+    Primitive.zr_regexp_names(self)
   end
 
-  # The match at byte `from`, searching forward, or backward to it.
-  # A regexp whose source contains a byte past ASCII reads only one
-  # encoding, so a subject in another one is an error unless the subject
-  # is plain ASCII.
+  # The match at byte `from`, searching forward, or backward to it. It is
+  # `$~` from now on.
   def search(text, from, backward)
     Primitive.attr! :hidden
-    offsets = Primitive.zr_regexp_search(self, program_for(text), text, from, backward)
-    offsets && MatchData.send(:for, self, text, offsets)
-  end
-
-  def match_at(text, from)
-    Primitive.attr! :hidden
-    offsets = Primitive.zr_regexp_match_at(self, program_for(text), text, from)
-    offsets && MatchData.send(:for, self, text, offsets)
-  end
-
-  # StringScanner's match at byte `from`, or search from it (`search`),
-  # over a text that starts `base` bytes into `text`, in place.
-  def scan_in(text, base, from, search)
-    Primitive.attr! :hidden
-    offsets = Primitive.zr_regexp_scan_in(self, program_for(text), text, base, from, search)
-    offsets && MatchData.send(:for, self, text, offsets)
+    Primitive.zr_regexp_search_m(self, text, from, backward)
   end
 
   # The engine is Regexp's own, as Onigmo is CRuby's C.
@@ -743,109 +742,70 @@ class Regexp
 end
 
 class MatchData
-  # A MatchData a match makes, as CRuby's match_alloc does: no
-  # `allocate`, which is taken away below, and no UnboundMethod a match.
-  def self.for(regexp, text, offsets)
-    Primitive.attr! :hidden
-    m = Primitive.zr_class_build(self)
-    m.send(:matched, regexp, text, offsets)
-    m
-  end
-  private_class_method :for
-
-  # The frozen text a MatchData reads. CRuby shares the text's buffer
-  # with a frozen String (rb_str_new_frozen), so a match costs nothing for
-  # the length of its text. The copy here is made once and kept for the
-  # text while no change has reached it (FL_SNAPSHOT, which every change
-  # clears): a copy for each match made a scan over a long text quadratic
-  # in its length. `MatchData#string` is a String of the match's own.
-  # The few texts matched most recently keep theirs, so a loop that
-  # matches a second text inside the first does not copy either again.
-  SNAPSHOTS = []
-  private_constant :SNAPSHOTS
-
-  def self.snapshot(text)
-    Primitive.attr! :hidden
-    return text if text.frozen?
-
-    if Primitive.zr_str_snapshot_p(text)
-      SNAPSHOTS.each { |kept, copy| return copy if kept.equal?(text) }
-    end
-    copy = Primitive.zr_str_new_frozen_m(text)
-    SNAPSHOTS.reject! { |kept, _| kept.equal?(text) }
-    SNAPSHOTS.unshift([text, copy])
-    SNAPSHOTS.pop if SNAPSHOTS.size > 4
-    Primitive.zr_str_snapshot_set(text)
-    copy
-  end
-  private_class_method :snapshot
-
   # A MatchData comes from a match, never from a constructor, so ruby
   # takes both spellings away.
   class << self
     undef_method :allocate, :new
   end
 
+  # name_to_backref_error: there is no group `name`.
+  def self.undefined_group(name)
+    Primitive.attr! :hidden
+    raise IndexError, "undefined group name reference: ".b << "#{name}".send(:quote_unprintable)
+  end
+  private_class_method :undefined_group
+
   # A MatchData copies the match it is given, of its own kind only.
   private def initialize_copy(other)
+    return self if equal?(other)
+
     super
-    other.string
-    %i[regexp string shown offsets].each { |part| Primitive.zr_hidden_set(self, part, Primitive.zr_hidden_get(other, part)) }
-    self
+    Primitive.zr_match_copy_m(self, other)
   end
 
-  # A match of a String pattern keeps the String; its Regexp is made on
-  # first use, as match_regexp does.
+  # match_regexp: the Regexp of a String pattern is made on first use.
   def regexp
-    @regexp = Regexp.new(Regexp.escape(@regexp)) if @regexp.is_a?(String)
-    @regexp
+    Primitive.zr_match_regexp_m(self) ||
+      Primitive.zr_match_regexp_set(self, Regexp.send(:regcomp, Regexp.escape(Primitive.zr_match_aref_m(self, 0))))
   end
 
-  # The text as it was, a frozen String of this match's own, as CRuby
-  # gives each MatchData. It is made on first use from the copy that
-  # every match of the text shares (`text`). A frozen text is used as it
-  # is.
-  def string
-    Primitive.zr_hidden_get(self, :shown) || Primitive.zr_state_set(self, :shown, Primitive.zr_str_new_frozen_m(text))
+  def string = Primitive.zr_match_text_m(self)
+
+  def names
+    regexp = Primitive.zr_match_regexp_m(self)
+    regexp ? regexp.names : []
   end
 
-  def names = regexp.is_a?(Regexp) ? regexp.names : []
-
-  def size = (offsets.size - 1) / 2
+  def size = Primitive.zr_match_size_m(self)
 
   alias length size
 
-  def to_a = (0...size).map { |i| group(i) }
+  def to_a = Primitive.zr_match_groups_m(self, 0)
 
-  def captures = (1...size).map { |i| group(i) }
+  def captures = Primitive.zr_match_groups_m(self, 1)
 
   alias deconstruct captures
 
-  def named_captures(symbolize_names: false)
-    return {} unless regexp.is_a?(Regexp)
+  def named_captures(symbolize_names: false) = captures_by_name(symbolize_names)
 
-    regexp.send(:name_rows).to_h do |name, groups|
-      value = groups.reverse.map { |g| group(g) }.find { |v| !v.nil? }
-      name = name.b.force_encoding(regexp.encoding)
-      [symbolize_names ? name.to_sym : name, value]
-    end
-  end
-
-  # More keys than named groups return an empty Hash; a key with no
-  # group ends the walk.
+  # Fewer names than keys return an empty Hash; a key with no group ends
+  # the walk.
   def deconstruct_keys(keys)
-    raise TypeError, "wrong argument type #{keys.class} (expected Array)" unless keys.nil? || keys.is_a?(Array)
+    return captures_by_name(true) if keys.nil?
 
-    all = named_captures(symbolize_names: true)
-    return all if keys.nil?
-    return {} if keys.size > all.size
+    regexp = Primitive.zr_match_regexp_m(self)
+    return {} unless regexp
+    raise TypeError, "wrong argument type #{conversion_name(keys)} (expected Array)" unless keys.is_a?(Array)
+    return {} if keys.size > regexp.send(:name_rows).size
 
     out = {}
     keys.each do |key|
       raise TypeError, "wrong argument type #{conversion_name(key)} (expected Symbol)" unless key.is_a?(Symbol)
-      break unless all.key?(key)
 
-      out[key] = all[key]
+      value = Primitive.zr_match_key_m(self, key)
+      break if false.equal?(value)
+
+      out[key] = value
     end
     out
   end
@@ -853,65 +813,46 @@ class MatchData
   # A group by number (a negative one counts back over the groups, never
   # reaching the whole match), by name, or a run of them.
   def [](index, length = nil)
-    return to_a[index, length] if length
+    return groups_from(index, length) unless length.nil?
 
-    # match_ary_aref: an object that answers begin, end and exclude_end?
-    # is a run of groups (rb_range_values).
-    index = Primitive.zr_range_duck_m(index) || index unless index.is_a?(Integer) || index.is_a?(String) || index.is_a?(Symbol) || index.is_a?(Range)
-    case index
-    when String, Symbol then group(named_group(index))
-    when Range then to_a[index]
-    else
-      index = implicit_integer(index)
-      if index < 0
-        index += size
-        return nil if index <= 0
-      end
-      index < size ? group(index) : nil
-    end
+    group = Primitive.zr_match_aref_m(self, index)
+    return group unless false.equal?(group)
+
+    range = Primitive.zr_range_duck_m(index)
+    range ? Primitive.zr_match_groups_m(self, 0)[range] : Primitive.zr_match_aref_m(self, Integer.send(:int_operand, index))
   end
 
   def values_at(*indexes)
+    groups = Primitive.zr_match_groups_m(self, 0)
     out = []
-    indexes.each do |i|
-      i = Primitive.zr_range_duck_m(i) || i unless i.is_a?(Integer) || i.is_a?(String) || i.is_a?(Symbol) || i.is_a?(Range)
-      i.is_a?(Range) ? out.concat(to_a.values_at(i)) : out << self[i]
+    indexes.each do |index|
+      group = Primitive.zr_match_aref_m(self, index)
+      if !false.equal?(group)
+        out << group
+      elsif !Primitive.zr_ary_put_range_m(out, groups, index)
+        out << Primitive.zr_match_aref_m(self, Integer.send(:int_operand, index))
+      end
     end
     out
   end
 
-  def begin(index)
-    b = byte_begin(index)
-    b && Primitive.zr_str_byte_to_char(text, b)
-  end
+  # Where group `index` begins and ends, in characters or in bytes. A
+  # group past the last one is an IndexError, not nil.
+  def begin(index) = Primitive.zr_match_begin_m(self, index, false)
 
-  def end(index)
-    e = byte_end(index)
-    e && Primitive.zr_str_byte_to_char(text, e)
-  end
+  def end(index) = Primitive.zr_match_end_m(self, index, false)
 
-  def offset(index)
-    [self.begin(index), self.end(index)]
-  end
+  def offset(index) = Primitive.zr_match_offset_m(self, index, false)
 
-  def bytebegin(index) = byte_begin(index)
+  def bytebegin(index) = Primitive.zr_match_begin_m(self, index, true)
 
-  def byteend(index) = byte_end(index)
+  def byteend(index) = Primitive.zr_match_end_m(self, index, true)
 
-  def byteoffset(index)
-    [byte_begin(index), byte_end(index)]
-  end
+  def byteoffset(index) = Primitive.zr_match_offset_m(self, index, true)
 
-  # match_nth: a group past the last one is an IndexError, not nil.
-  def match(index)
-    b = byte_begin(index)
-    b && Primitive.zr_str_byteslice(text, b, byte_end(index) - b)
-  end
+  def match(index) = Primitive.zr_match_nth_m(self, index)
 
-  def match_length(index)
-    value = match(index)
-    value && value.size
-  end
+  def match_length(index) = Primitive.zr_match_width_m(self, index)
 
   # match_integer_at (ruby 4.1): group `index` read as an Integer in
   # `base`, as rb_int_parse_cstr reads it (String#parsed_integer). A
@@ -920,116 +861,104 @@ class MatchData
   # optional parameters and `given`; more go to more_args.
   def integer_at(index = (given = 0; nil), base = (given ||= 1; 10))
     Primitive.attr! :more_args
+    size = Primitive.zr_match_size_m(self)
     raise ArgumentError, +"wrong number of arguments (given 0, expected 1..2)" if (given ||= 2) == 0
 
-    nth = if Primitive.zr_fixnum_p_m(index) then Integer.send(:int_operand, index)
-          elsif index.is_a?(String) || index.is_a?(Symbol) then named_group(index)
-          else raise IndexError, "undefined group name reference: #{index}"
-          end
+    number = if Primitive.zr_fixnum_p_m(index) then Integer.send(:int_operand, index)
+             else Primitive.zr_match_number_m(self, index) || MatchData.send(:undefined_group, index)
+             end
     base = Integer.send(:int_operand, base) if given == 2
     raise ArgumentError, "invalid radix #{base}" if base < 0
-    return nil if nth >= size
 
-    nth += size if nth < 0
-    return nil if nth <= 0 && index.is_a?(Integer) && index < 0
-
-    b = begin_at(nth)
-    return nil if b < 0
-
-    Primitive.zr_str_byteslice(text, b, end_at(nth) - b).b.send(:parsed_integer, base) || 0
+    number = size if number < 0 && number + size <= 0
+    group = number < size ? Primitive.zr_match_aref_m(self, number) : nil
+    group && (group.b.send(:parsed_integer, base) || 0)
   end
 
-  def pre_match = Primitive.zr_str_byteslice(text, 0, begin_at(0))
+  def pre_match = Primitive.zr_match_pre_m(self)
 
-  def post_match = Primitive.zr_str_byteslice(text, end_at(0), Primitive.zr_str_bytesize(text) - end_at(0))
+  def post_match = Primitive.zr_match_post_m(self)
 
-  def to_s = group(0)
+  def to_s = Primitive.zr_match_aref_m(self, 0)
 
   def ==(other)
-    other.is_a?(MatchData) && regexp == other.regexp && text == other.send(:text) && offsets == other.send(:offsets)
+    return true if equal?(other)
+    return false unless other.is_a?(MatchData) && Primitive.zr_match_made_m(self) && Primitive.zr_match_made_m(other)
+
+    string == other.string && regexp == other.regexp && Primitive.zr_match_offsets_eq_m(self, other)
   end
 
   alias eql? ==
 
-  def hash = [regexp, text, offsets].hash
+  def hash = [string, regexp, Primitive.zr_match_offsets_m(self)].hash
 
   def inspect
-    labels = Array.new(size - 1) { |i| (i + 1).to_s }
-    regexp.send(:name_rows).each { |name, groups| groups.each { |g| labels[g - 1] = name } } if regexp.is_a?(Regexp)
-    parts = [group(0).inspect]
-    labels.each_index { |i| parts << "#{labels[i]}:#{group(i + 1).inspect}" }
-    Primitive.zr_obj_form("#<MatchData #{parts.join(' ')}>")
+    return Object.instance_method(:to_s).bind_call(self) unless Primitive.zr_match_made_m(self)
+
+    name = Primitive.zr_class_path(Primitive.zr_real_class(self))
+    regexp = Primitive.zr_match_regexp_m(self)
+    return Primitive.zr_obj_form("#<#{name}: #{Primitive.zr_match_aref_m(self, 0)}>") unless regexp
+
+    names = group_names(regexp)
+    out = Primitive.zr_obj_form("#<#{name}")
+    number = 0
+    size = Primitive.zr_match_size_m(self)
+    while number < size
+      out << " "
+      if number > 0
+        # ruby adds the bytes of the name, whatever their encoding is.
+        out.append_as_bytes(names[number] || number.to_s)
+        out << ":"
+      end
+      out << Primitive.zr_match_aref_m(self, number).inspect
+      number += 1
+    end
+    out << ">"
   end
 
   private
 
-  # `offsets` is [position, begin0, end0, begin1, end1, ...]: the byte
-  # the search matched at, then every group's byte span. It is kept as
-  # the search made it, so a match allocates nothing but its cell; a
-  # group's span is read by `begin_at` and `end_at`.
-  # The fields are hidden ivars (no `@` in the runtime's own code), which
-  # an ivar write sets through its site's cache. A match makes one per
-  # match of scan and gsub. They are set in this order, so `string` and
-  # `offsets` are rows 1 and 2, where `zr_match_nth` reads them first.
-  def matched(regexp, text, offsets)
+  # match_ary: the name of each group by its number, nil for a group that
+  # has none. No `each` here: a program can replace it.
+  def group_names(regexp)
     Primitive.attr! :hidden
-    @regexp = regexp
-    @string = MatchData.send(:snapshot, text)
-    @offsets = offsets
-    @shown = text if text.frozen?
+    names = []
+    rows = regexp.send(:name_rows)
+    at = 0
+    while at < rows.size
+      row, numbers = rows[at]
+      index = 0
+      while index < numbers.size
+        names[numbers[index]] = row
+        index += 1
+      end
+      at += 1
+    end
+    names
   end
 
-  def offsets
+  # The named groups as a Hash; of groups with the same name, the last one
+  # that took part. A String pattern has none.
+  def captures_by_name(symbolize)
     Primitive.attr! :hidden
-    @offsets
+    regexp = Primitive.zr_match_regexp_m(self)
+    return {} unless regexp
+
+    regexp.send(:name_rows).to_h do |name, numbers|
+      [symbolize ? name.to_sym : name, Primitive.zr_match_taken_m(self, numbers)]
+    end
   end
 
-  # Group `index`'s byte span, -1 where it did not take part.
-  def begin_at(index)
+  # `m[index, length]`: at most `length` groups.
+  def groups_from(index, length)
     Primitive.attr! :hidden
-    offsets[index * 2 + 1]
-  end
+    size = Primitive.zr_match_size_m(self)
+    index = Primitive.zr_index_operand_m(index)
+    length = Primitive.zr_index_operand_m(length)
+    return nil if length < 0
 
-  def end_at(index)
-    Primitive.attr! :hidden
-    offsets[index * 2 + 2]
-  end
-
-  # The frozen text the match was made in, shared by every match of it.
-  def text
-    Primitive.attr! :hidden
-    @string
-  end
-
-  # The byte the search matched at, which a `\K` may leave before the
-  # match's own beginning.
-  def position
-    Primitive.attr! :hidden
-    offsets[0]
-  end
-
-  def group(index)
-    Primitive.attr! :hidden
-    b = begin_at(index)
-    b < 0 ? nil : Primitive.zr_str_byteslice(text, b, end_at(index) - b)
-  end
-
-  def byte_begin(index)
-    Primitive.attr! :hidden
-    index = backref_number(index)
-    raise IndexError, "index #{index} out of matches" if index < 0 || index >= size
-
-    b = begin_at(index)
-    b < 0 ? nil : b
-  end
-
-  def byte_end(index)
-    Primitive.attr! :hidden
-    index = backref_number(index)
-    raise IndexError, "index #{index} out of matches" if index < 0 || index >= size
-
-    e = end_at(index)
-    e < 0 ? nil : e
+    index += size if index < 0
+    index < 0 || index > size ? nil : Primitive.zr_match_groups_m(self, 0)[index, length]
   end
 
   # The calls of integer_at with more than two arguments
@@ -1037,19 +966,5 @@ class MatchData
   def more_args(_name, *args)
     Primitive.attr! :hidden
     raise ArgumentError, wrong_arity(args.size, 1..2)
-  end
-
-  # match_backref_number: a group by name, else by NUM2INT.
-  def backref_number(index)
-    Primitive.attr! :hidden
-    index.is_a?(String) || index.is_a?(Symbol) ? named_group(index) : implicit_integer(index)
-  end
-
-  def named_group(name)
-    Primitive.attr! :hidden
-    row = regexp.is_a?(Regexp) ? regexp.send(:name_rows).find { |n, _| n == name.to_s } : nil
-    raise IndexError, "undefined group name reference: #{name}" unless row
-
-    row[1].reverse.find { |g| begin_at(g) >= 0 } || row[1].last
   end
 end

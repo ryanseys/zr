@@ -152,6 +152,7 @@ module Zr::Kern
       # it holds is locked to it, so C's writes only drop what the String
       # knew of its characters.
       if writing
+        zr_str_own(bytes)
         zr_str_modified(bytes)
       end
       at = RString[bytes].ptr + start

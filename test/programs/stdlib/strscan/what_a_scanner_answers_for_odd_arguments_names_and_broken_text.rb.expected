@@ -1,0 +1,114 @@
+options: [true, {}]
+frozen options: true
+to_hash: true
+no Hash: !TypeError: "can't convert ToHash into Hash (ToHash#to_hash gives Integer)"
+true: false
+both: !ArgumentError: "wrong number of arguments (given 3, expected 1..2)" (ASCII-8BIT)
+unknown keyword: !ArgumentError: "unknown keyword: :foo" (ASCII-8BIT)
+no text: !ArgumentError: "wrong number of arguments (given 0, expected 1..2)" (ASCII-8BIT)
+wrong text: !TypeError: "no implicit conversion of Integer into String"
+three: !ArgumentError: "wrong number of arguments (given 3, expected 1..2)" (ASCII-8BIT)
+allocated: ["#<StringScanner (uninitialized)>" (ASCII-8BIT), false, "#<StringScanner (uninitialized)>" (ASCII-8BIT)]
+allocated string: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
+allocated pos: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
+allocated matched: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
+allocated eos?: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
+allocated rest: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
+allocated getch: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
+allocated scan: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
+allocated string=: ["xyz", "x"]
+inspect: ["#<StringScanner 0/5 @ \"ab\\ncd\">" (ASCII-8BIT), "ab", "#<StringScanner 2/5 \"ab\" @ \"\\ncd\">" (ASCII-8BIT), true]
+shrunk: [5, false, "a", nil, "", 5, 1, "", nil, nil, nil, true, "#<StringScanner fin>" (ASCII-8BIT)]
+pos = 2.7: [2.7, 2, "st string"]
+pos = -3: [-3, 8, "ing"]
+pos = 11: [11, 11, ""]
+pos = 12: !RangeError: "index out of range" (ASCII-8BIT)
+pos = -12: !RangeError: "index out of range" (ASCII-8BIT)
+pos = 18446744073709551616: !RangeError: "bignum too big to convert into 'long'" (ASCII-8BIT)
+pos = "a": !TypeError: "no implicit conversion of String into Integer"
+pos = nil: !TypeError: "no implicit conversion of nil into Integer"
+peek -1: !ArgumentError: "negative string size (or size too big)" (ASCII-8BIT)
+peek 0: ""
+peek 3: "tes"
+peek 99: "test string"
+peek 18446744073709551616: !RangeError: "bignum too big to convert into 'long'" (ASCII-8BIT)
+peek "a": !TypeError: "no implicit conversion of String into Integer"
+unscan: !StringScanner::Error: "unscan failed: previous match record not exist" (ASCII-8BIT)
+terminate: [11, nil, "", nil, nil, nil, nil, "", 0, false, ""]
+concat: [#<StringScanner fin>, "test stringtail", "tail"]
+concat wrong: !TypeError: "no implicit conversion of Integer into String"
+concat frozen: !FrozenError: "can't modify frozen String: \"a\"" (ASCII-8BIT)
+scan names: ["test", {"w" (ASCII-8BIT) => "t"}, true, ["t", nil], 3, 4, " string"]
+[0]: "test"
+[1]: "t"
+[1.9]: "t"
+[2]: nil
+[3]: nil
+[-1]: nil
+[-4]: nil
+[99]: nil
+[1180591620717411303424]: !RangeError: "bignum too big to convert into 'long'" (ASCII-8BIT)
+["w"]: "t"
+[:w]: "t"
+[to_str]: !TypeError: "no implicit conversion of ToStr into Integer"
+["zz"]: !IndexError: "undefined group name reference: zz"
+[:zz]: !IndexError: "undefined group name reference: zz" (US-ASCII)
+[:zé]: !IndexError: "undefined group name reference: zé"
+["\xE9"]: !IndexError: "undefined group name reference: \xE9" (ISO-8859-1)
+["w"]: !Encoding::CompatibilityError: "ASCII incompatible encoding: UTF-16LE" (ASCII-8BIT)
+["\xFF"]: !IndexError: "undefined group name reference: \xFF"
+[nil]: !TypeError: "no implicit conversion of nil into Integer"
+values_at: ["test", "t", nil, nil]
+values_at name: ["t"]
+no match: [nil, {"q" (ASCII-8BIT) => nil}, nil, nil, nil, nil, nil, nil, nil]
+getch: ["a", "a", nil, [], 1, {}]
+getch name: !IndexError: "undefined group name reference: a"
+integer_at: ["1", 1]
+get_byte: ["é", "\xE3", "\x81", "\x82"]
+binary String: !Encoding::CompatibilityError: "incompatible character encodings: UTF-8 and BINARY (ASCII-8BIT)" (ASCII-8BIT)
+scan String: ["b", "", "", true]
+scan 1: !TypeError: "no implicit conversion of Integer into String"
+scan nil: !TypeError: "no implicit conversion of nil into String"
+scan Object: !TypeError: "no implicit conversion of Class into String"
+exist?: [8, 8, "a1éあb", 8, 8]
+integer_at groups: [12, 12]
+integer_at base: [12, 13567, nil, nil]
+integer_at far: nil
+integer_at wrong base: !ArgumentError: "invalid radix 99" (ASCII-8BIT)
+integer_at no base: !TypeError: "no implicit conversion of String into Integer"
+integer_at name: !IndexError: "undefined group name reference: zz"
+integer_at none: !ArgumentError: "wrong number of arguments (given 0, expected 1..2)" (ASCII-8BIT)
+scan_integer + 10: [nil, 0, nil]
+scan_integer + 16: [nil, 0, nil]
+scan_integer - 10: [nil, 0, nil]
+scan_integer - 16: [nil, 0, nil]
+scan_integer +12a 10: [12, 3, "+12"]
+scan_integer +12a 16: [298, 4, "+12a"]
+scan_integer -0x1fg 10: [0, 2, "-0"]
+scan_integer -0x1fg 16: [-31, 5, "-0x1f"]
+scan_integer 0X1f 10: [0, 1, "0"]
+scan_integer 0X1f 16: [0, 1, "0"]
+scan_integer 0x 10: [0, 1, "0"]
+scan_integer 0x 16: [0, 1, "0"]
+scan_integer 0xg 10: [0, 1, "0"]
+scan_integer 0xg 16: [0, 1, "0"]
+scan_integer 1_000 10: [1, 1, "1"]
+scan_integer 1_000 16: [1, 1, "1"]
+scan_integer 12345678901234567890123 10: [12345678901234567890123, 23, "12345678901234567890123"]
+scan_integer 12345678901234567890123 16: [352125166682025326612644131, 23, "12345678901234567890123"]
+scan_integer base 8: !ArgumentError: "Unsupported integer base: 8, expected 10 or 16"
+scan_integer UTF-16: !Encoding::CompatibilityError: "ASCII incompatible encoding: UTF-16LE" (ASCII-8BIT)
+half a character: ["\xE3", 1, "\x81"]
+EUC-JP: [2, nil, nil, "\xA2" (EUC-JP), "b" (EUC-JP), 4]
+other String: !Encoding::CompatibilityError: "incompatible character encodings: EUC-JP and UTF-8" (ASCII-8BIT)
+other Regexp: !Encoding::CompatibilityError: "incompatible encoding regexp match (UTF-8 regexp with EUC-JP string)" (ASCII-8BIT)
+anchors: [["b", "b", "b", "foo ", "ar", "ar", "foo ba", "r"], [nil, nil, "b", "foo ", "ar", "ar", "foo ba", "r"]]
+\K: ["xab", "b", "b", 3, "xa", "c"]
+copy: ["a", "b", 2, "c", 3]
+copy of no scanner: !TypeError: "wrong argument type Integer (expected StringScanner)" (ASCII-8BIT)
+dump: !TypeError: "no _dump_data is defined for class StringScanner" (ASCII-8BIT)
+frozen: ["a", "b", #<StringScanner fin>, #<StringScanner fin>, #<StringScanner fin>, "#<StringScanner fin>" (ASCII-8BIT), true]
+frozen string=: "x"
+methods: [:<<, :[], :beginning_of_line?, :bol?, :captures, :charpos, :check, :check_until, :concat, :eos?, :exist?, :fixed_anchor?, :get_byte, :getch, :inspect, :integer_at, :match?, :matched, :matched?, :matched_size, :named_captures, :peek, :peek_byte, :pointer, :pointer=, :pos, :pos=, :post_match, :pre_match, :reset, :rest, :rest?, :rest_size, :scan, :scan_byte, :scan_full, :scan_integer, :scan_until, :search_full, :size, :skip, :skip_until, :string, :string=, :terminate, :unscan, :values_at]
+private methods: [:initialize, :initialize_copy, :scan_base10_integer, :scan_base16_integer]
+parameters: [[[:req]], [[:req]], [], [], [], [], [[:req]], [[:req]], [[:req]], [], [[:req]], [], [], [], [], [[:rest]], [[:req]], [], [], [], [], [[:req]], [], [], [[:req]], [], [[:req]], [], [], [], [], [], [], [[:req]], [], [[:req], [:req], [:req]], [[:key, :base]], [[:req]], [[:req], [:req], [:req]], [], [[:req]], [[:req]], [], [[:req]], [], [], [[:rest]]]

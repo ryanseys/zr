@@ -140,13 +140,14 @@ class Integer
       len = to_integer(len)
       return (self >> bit) & ((1 << len) - 1)
     end
-    if bit.is_a?(Range)
-      low = bit.begin
-      high = bit.end
+    if (range = Primitive.zr_range_operand(bit))
+      low = Primitive.zr_range_begin(range)
+      high = Primitive.zr_range_end(range)
+      excl = Primitive.zr_range_excl(range)
       if low.nil?
         return 0 if high < 0
 
-        high += 1 unless bit.exclude_end?
+        high += 1 unless excl
         return 0 if (self & ((1 << high) - 1)) == 0
 
         raise ArgumentError, +"The beginless range for Integer#[] results in infinity"
@@ -154,12 +155,12 @@ class Integer
       shifted = self >> low
       return shifted if high.nil? || low > high
       if low == high
-        return 0 if bit.exclude_end?
+        return 0 if excl
 
         return bit_at(low)
       end
       span = high - low
-      span += 1 unless bit.exclude_end?
+      span += 1 unless excl
       return shifted & ((1 << span) - 1)
     end
 
@@ -943,7 +944,9 @@ class Numeric
   def self.int_operand(n)
     Primitive.attr! :hidden
     n = Primitive.zr_index_operand_m(n)
-    return n if n.between?(-2**31, 2**31 - 1)
+    # Written out, because Integer#** reaches Rational, which the core does
+    # not have yet when its first split runs.
+    return n if n >= -0x8000_0000 && n <= 0x7fff_ffff
 
     raise RangeError, "integer #{n} too #{n.negative? ? "small" : "big"} to convert to 'int'"
   end
