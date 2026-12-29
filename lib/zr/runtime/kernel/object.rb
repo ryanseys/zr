@@ -203,6 +203,22 @@ module Zr::Kern
     v
   end
 
+  # `zr_state_set` at a site of the core that names the variable. The site's
+  # cache entry `ic` gets the place of `id` in objects of the shape that
+  # `obj` has now.
+  #: (value, word, value, ptr) -> value
+  def zr_state_put(obj, id, v, ic)
+    zr_ivar_put(obj, id, v)
+    if !zr_special_p(obj) && RBasic[obj].flags < 0
+      i = zr_shape_index(RBasic[obj].flags, id)
+      if i >= 0
+        IvarCache[ic].shape = Machine.i32(RBasic[obj].flags >> SHAPE_ROW_SHIFT)
+        IvarCache[ic].offset = Machine.i32(RObject.size + (i * 8))
+      end
+    end
+    v
+  end
+
   # An object that a ractor moved away. Its class becomes the husk class,
   # so each message that it gets finds only methods that raise. The cell
   # keeps its type, so the collector still scans it as that type.

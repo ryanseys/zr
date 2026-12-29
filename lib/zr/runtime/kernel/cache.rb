@@ -134,12 +134,14 @@ module Zr::Kern
   # Object's `===` when the class uses BasicObject's `==`. This is an
   # identity check, as in a `case` branch for a symbol, nil, true or false.
   FORM_EQQ = 11
+  # Kernel#block_given?. The site's own code has the block at hand.
+  FORM_GIVEN = 12
   # The builtin Class#new. A `new` site allocates the object and sends
   # `initialize` itself (`Zr::Lower::Function::Sends#new_send`).
-  FORM_NEW = 12
+  FORM_NEW = 13
   # A `new` that has only to make the object: the class's `initialize` is
   # the core's. The site calls the class's maker (zr_maker).
-  FORM_MADE = 13
+  FORM_MADE = 14
   class ConstCache < Layout
     attr_accessor :key #: value
     attr_accessor :stamp #: word
@@ -618,6 +620,9 @@ module Zr::Kern
     end
     if fn == Machine.addr(:zr_obj_eq)
       return FORM_EQ
+    end
+    if fn == Machine.addr(:zr_block_given_p)
+      return FORM_GIVEN
     end
     # A refined Class#new is a send at every site (zr_class_new_refined_p).
     if (fn == Machine.addr(:zr_class_new_instance) && !zr_class_new_refined_p()) || zr_class_new_estimate_p(fn)
@@ -1515,7 +1520,7 @@ module Zr::Kern
       zr_site_member(cc, recv, Machine.word(MEntry[e].fn))
       return zr_struct_get(recv, Machine.word(MEntry[e].fn))
     end
-    zr_site_ivar(cc, recv, Machine.word(MEntry[e].fn))
+    zr_ivar_get_placed(recv, Machine.word(MEntry[e].fn), Machine.ptr(CallCache[cc].place))
   end
 
   # The same for a write (FORM_WRITER). The site leaves a frozen object to
@@ -1540,17 +1545,17 @@ module Zr::Kern
     IvarCache[ic].offset = Machine.i32(RObject.size + (i * 8))
   end
 
-  # Reads the instance variable `id` of `recv`. The site's entry `cc` gets
-  # its place, also when `recv` does not have it.
-  #: (ptr, value, word) -> value
-  def zr_site_ivar(cc, recv, id)
-    ic = Machine.ptr(CallCache[cc].place)
-    if !zr_special_p(recv) && RBasic[recv].flags < 0 && zr_ivar_place(RBasic[recv].flags, id) == IVAR_UNSET
-      IvarCache[ic].shape = Machine.i32(RBasic[recv].flags >> SHAPE_ROW_SHIFT)
+  # The same as `zr_ivar_get_cached` for a site in compiled code. The site's
+  # entry gets the place of `id` in objects of the shape of `obj`, also when
+  # they do not have it.
+  #: (value, word, ptr) -> value
+  def zr_ivar_get_placed(obj, id, ic)
+    if !zr_special_p(obj) && RBasic[obj].flags < 0 && zr_ivar_place(RBasic[obj].flags, id) == IVAR_UNSET
+      IvarCache[ic].shape = Machine.i32(RBasic[obj].flags >> SHAPE_ROW_SHIFT)
       IvarCache[ic].offset = Machine.i32(IVAR_UNSET)
       return Machine.value(QNIL)
     end
-    zr_ivar_get_cached(recv, id, ic)
+    zr_ivar_get_cached(obj, id, ic)
   end
 
   # Writes the instance variables `ids`, a count and then the names, of

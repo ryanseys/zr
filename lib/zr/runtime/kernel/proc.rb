@@ -1471,6 +1471,10 @@ module Zr::Kern
     if home == 0
       return zr_unexpected_return(v)
     end
+    meta = Frame[home].meta
+    if FrameMeta[meta].kind == KIND_DEF && FrameMeta[meta].env != ENV_WALKED
+      return zr_signal(PENDING_RETURN, v, home, 0)
+    end
     zr_return_from(home, v)
   end
 

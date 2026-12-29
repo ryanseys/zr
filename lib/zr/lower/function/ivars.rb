@@ -209,6 +209,82 @@ module Zr
           set
         end
 
+        # What the core library keeps in an object, as the C of CRuby does in
+        # fields. `zr_state_set` also writes to a frozen object.
+        HIDDEN_STATE = %i[zr_hidden_get zr_hidden_set zr_state_set].freeze #: Array[Symbol]
+
+        # Whether a `Primitive` call reads or writes such state by a name in
+        # the source.
+        #: (Hir::Send node) -> bool
+        def hidden_state?(node)
+          name = node.args[1]
+          HIDDEN_STATE.include?(node.name) && name.is_a?(Hir::Literal) && name.value.is_a?(Symbol) && node.block.nil? && node.kwargs.nil?
+        end
+
+        # The call in place, as for an instance variable: self's is in the
+        # cache entry of the function, and another object's in one that the
+        # site has. So has a name of self with an `@`, because `ivar_name`
+        # would take away.
+        #: (Hir::Send node) -> String
+        def hidden_state(node)
+          obj, name, value = node.args
+          # @type var name: Hir::Literal
+          id = name.value #: Symbol
+          if obj.is_a?(Hir::SelfRef) && node.name != :zr_state_set && !id.start_with?("@")
+            return ivar_read(@l.noted(Hir::IvarRead.new(id, node.line), node)) if value.nil?
+
+            return ivar_write(@l.noted(Hir::IvarWrite.new(id, value, node.line), node), expr(value))
+          end
+          staged([obj, value].compact) do |_, base|
+            at_node(node)
+            owner = @f.fetch("i64", @rec, value_offset(base))
+            next hidden_read(owner, id) if value.nil?
+
+            hidden_write(owner, id, @f.fetch("i64", @rec, value_offset(base + 1)), frozen: node.name == :zr_state_set)
+          end
+        end
+
+        #: (String obj, Symbol id) -> String
+        def hidden_read(obj, id)
+          place = cache("ic", "IvarCache")
+          slow = @f.cold(@f.label)
+          cell = @f.label
+          merge, (v,) = @f.block(["i64"]) #: [String, [String]]
+          @f.brif(cellp(obj), cell, slow)
+          switch(cell)
+          same_shape(obj, place, slow)
+          @f.jump(merge, [field_value(obj, @f.fetch("i32", place, off(@l.layout("IvarCache"), "offset"), region: :sites), slow)])
+          switch(slow)
+          @f.jump(merge, [checked(kernel("zr_ivar_get_placed", obj, sym_word(id), place))])
+          switch(merge)
+          v
+        end
+
+        # `frozen` tells whether a frozen object takes the write too.
+        #: (String obj, Symbol id, String v, frozen: bool) -> String
+        def hidden_write(obj, id, v, frozen:)
+          place = cache("ic", "IvarCache")
+          slow = @f.cold(@f.label)
+          cell = @f.label
+          set = @f.label
+          done = @f.label
+          @f.brif(cellp(obj), cell, slow)
+          switch(cell)
+          same_shape(obj, place, slow)
+          offset = @f.fetch("i32", place, off(@l.layout("IvarCache"), "offset"), region: :sites)
+          @f.brif(@f.icmp("ugt", offset, @f.iconst("i32", @l.const("IVAR_UNSET"))), set, slow)
+          switch(set)
+          flags = frozen ? header(obj) : writable(obj, slow)
+          @f.store(v, @f.iadd(obj, @f.uextend("i64", offset)), 0, region: :fields)
+          cell_barrier(obj, v, flags)
+          @f.jump(done)
+          switch(slow)
+          checked(kernel(frozen ? "zr_state_put" : "zr_ivar_set_cached", obj, sym_word(id), v, place))
+          @f.jump(done)
+          switch(done)
+          v
+        end
+
         # The writes of a run (`ivar_runs`), and the value of the last one.
         # A value that is a new object stays in a slot of the record until
         # the writes are done.

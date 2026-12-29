@@ -70,7 +70,7 @@ module Zr
           forms.find do |form|
             case form
             when :reader then @l.hints.callee(node.name) == :accessor
-            when :writer, :nil_p, :frozen_p, :ary_length then true
+            when :writer, :nil_p, :frozen_p, :ary_length, :given then true
             when :eq then node.name == :equal?
             when :mod_eqq then literal_class(node.recv).nil?
             when :eqq then literal_class(node.recv)
@@ -95,6 +95,7 @@ module Zr
           when :mod_eqq then mod_eqq_in_place(recv, @f.fetch("i64", site.argv, 0), done, call)
           when :eq, :eqq then @f.jump(done, [ruby_bool(@f.icmp("eq", recv, @f.fetch("i64", site.argv, 0)))])
           when :ne then @f.jump(done, [ruby_bool(@f.icmp("ne", recv, @f.fetch("i64", site.argv, 0)))])
+          when :given then @f.jump(done, [ruby_bool(@f.icmp("ne", @blk, @qnil))])
           end
         end
 

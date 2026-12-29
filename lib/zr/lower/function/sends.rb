@@ -50,14 +50,16 @@ module Zr
         FORMS = {
           reader: "FORM_READER", writer: "FORM_WRITER", is_a: "FORM_IS_A", instance_of: "FORM_INSTANCE_OF",
           nil_p: "FORM_NIL_P", frozen_p: "FORM_FROZEN_P", ary_length: "FORM_ARY_LENGTH", mod_eqq: "FORM_MOD_EQQ",
-          eq: "FORM_EQ", ne: "FORM_NE", eqq: "FORM_EQQ"
+          eq: "FORM_EQ", ne: "FORM_NE", eqq: "FORM_EQQ", given: "FORM_GIVEN"
         }.freeze #: Hash[Symbol, String]
         # The forms that read or write one value of the receiver.
         ACCESSOR_FORMS = %i[reader writer].freeze #: Array[Symbol]
-        # The zero-argument checks that a site handles by name. `nil?` and
-        # `frozen?` cannot be attribute names, so the site does not test for
-        # a reader.
-        QUESTIONS = { nil?: [:nil_p], frozen?: [:frozen_p], size: %i[ary_length reader], length: %i[ary_length reader] }.freeze
+        # The zero-argument checks that a site handles by name. `nil?`,
+        # `frozen?` and `block_given?` cannot be attribute names, so the site
+        # does not test for a reader.
+        QUESTIONS = {
+          nil?: [:nil_p], frozen?: [:frozen_p], block_given?: [:given], size: %i[ary_length reader], length: %i[ary_length reader]
+        }.freeze #: Hash[Symbol, Array[Symbol]]
         # The one-argument checks. `case` sends `===` for each `when`, and
         # Module#=== does the class tests of a `case` on objects. `==`,
         # `equal?` and `!=` are identity tests if the cell has BasicObject's.
@@ -164,6 +166,7 @@ module Zr
           end
           return primitive(node) if primitive?(node)
           return identity(node) if identity?(node)
+          return ruby_bool(@f.icmp("ne", @blk, @qnil)) if given?(node)
           return forward_call(node) if @forward_at && Hir::Escape.forward_call?(node)
 
           return operated(node) if operator_site?(node) || root?(node)
@@ -243,6 +246,14 @@ module Zr
             same = @f.icmp(node.name == :!= ? "ne" : "eq", @f.fetch("i64", @rec, value_offset(base)), @f.fetch("i64", @rec, value_offset(base + 1)))
             @f.csel(same, imm(@l.const("QTRUE")), imm(@l.const("QFALSE")))
           end
+        end
+
+        # Whether the core asks for its own block, as C does with
+        # rb_block_given_p. A program's `block_given?` is a call, which its
+        # site answers (FORM_GIVEN).
+        #: (Hir::Send node) -> bool
+        def given?(node)
+          node.name == :block_given? && node.recv.nil? && node.args.empty? && node.block.nil? && node.kwargs.nil? && c_stand_in?
         end
 
         # In the runtime's own Ruby, `recv.send(:name, ...)` is rb_funcall
@@ -331,6 +342,7 @@ module Zr
         def primitive(node)
           return @qnil if node.name == :attr!
           return parameter_named(node) if node.name == :arg!
+          return hidden_state(node) if hidden_state?(node)
 
           d = @l.kernel_def(node.name.to_s)
           given = node.args.size + (node.block ? 1 : 0)
