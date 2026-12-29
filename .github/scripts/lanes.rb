@@ -77,7 +77,7 @@ module Lanes
     "aarch64-linux-gnu" => { os: "ubuntu-24.04-arm", shards: 4, seconds: "180" },
     "aarch64-linux-musl" => { os: "ubuntu-24.04-arm", container: true, vendor: true, shards: 4, seconds: "180" },
     "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1, workers: "3" },
-    "x86_64-linux-musl" => { os: "ubuntu-24.04", container: true, shards: 2, seconds: "180", workers: "3" },
+    "x86_64-linux-musl" => { os: "ubuntu-24.04", container: true, shards: 4, seconds: "180", workers: "3" },
     "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, seconds: "180", tier: 3, workers: "2" },
   }.freeze
 
