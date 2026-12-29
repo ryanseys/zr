@@ -141,7 +141,7 @@ module Zr
               name = id(t.name)
               warns = s.kind == :block
               lambda do |f, v, _ = nil|
-                @kern.zr_refinement_self_warn if warns
+                check(@kern.zr_refinement_self_warn) if warns
                 check(@kern.zr_cvar_set(f.cref, name, v))
               end
             when Hir::ConstWrite
@@ -150,7 +150,7 @@ module Zr
               warns = s.kind == :block
               lambda do |f, v, prepared = UNSTAGED|
                 klass = prepared.fetch(t) { scope.call(f) }
-                @kern.zr_refinement_self_warn if warns
+                check(@kern.zr_refinement_self_warn) if warns
                 check(@kern.zr_const_set(klass, name, v))
               end
             when Hir::MultiTarget

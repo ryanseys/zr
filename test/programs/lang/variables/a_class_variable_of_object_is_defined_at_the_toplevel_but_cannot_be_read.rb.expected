@@ -1,0 +1,15 @@
+nil
+nil
+"class variable"
+"class variable"
+#<RuntimeError: class variable access from toplevel>
+#<RuntimeError: class variable access from toplevel>
+#<RuntimeError: class variable access from toplevel>
+"class variable"
+"class variable"
+#<RuntimeError: class variable access from toplevel>
+"class variable"
+"class variable"
+"class variable"
+1
+#<RuntimeError: class variable access from toplevel>

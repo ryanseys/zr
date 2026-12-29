@@ -1,0 +1,13 @@
+thread break: [LocalJumpError, "break from proc-closure", :break, 5]
+thread return: [LocalJumpError, "unexpected return", :return, 5]
+thread outer break: 5
+thread place: " (eval at cli/lang/eval/a_walked_block_of_a_thread_a_fiber_or_a_ractor_runs_and_jumps_as_a_compiled_one_does.rb:15):1"
+thread arguments: [1, [2], {k: 3}]
+fiber break: [LocalJumpError, "break from proc-closure", :break, 5]
+fiber yields break: [LocalJumpError, "break from proc-closure", :break, 5]
+fiber return: [LocalJumpError, "unexpected return", :return, 5]
+fiber values: [2, 6]
+enumerator: [1, [2, 3], :end]
+ractor: [Ractor, 5]
+ractor argument: 12
+ractor unshareable: [Ractor::IsolationError, "cannot make a shareable Proc because it can refer to an unshareable instance of Array from variable 'k'", nil, nil]

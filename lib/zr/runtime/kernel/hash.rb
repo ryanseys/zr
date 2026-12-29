@@ -735,7 +735,8 @@ module Zr::Kern
       return zr_wrong_arity_range(argc, 1, 2)
     end
     if blk != QNIL && argc == 2
-      zr_warn_here(Machine.bytes("block supersedes default value argument"), 39)
+      r = zr_warn_here(Machine.bytes("block supersedes default value argument"), 39)
+      return r if r == QUNDEF
     end
     key = Machine.value(Machine.load64(argv, 0))
     found = zr_hash_entry(recv, key)
@@ -1129,9 +1130,8 @@ module Zr::Kern
       if unset != QTRUE
         return zr_wrong_arity(1, 0)
       end
-      RHash[recv].default = Machine.value(QNIL)
-      RHash[recv].default_proc = zr_block_proc(blk)
-      return recv
+      r = zr_hash_set_default_proc(recv, zr_block_proc(blk))
+      return r == QUNDEF ? r : recv
     end
     RHash[recv].default = unset == QTRUE ? Machine.value(QNIL) : ifnone
     RHash[recv].default_proc = Machine.value(QNIL)
@@ -1226,7 +1226,20 @@ module Zr::Kern
     if hash == QNIL || RHash[hash].live == 0
       return Machine.value(QNIL)
     end
-    zr_raise_arity_msg(Machine.bytes("no keywords accepted"), 20)
+    zr_kw_refused()
+  end
+
+  # The error of a keyword for a `**nil`. CRuby raises it before it makes
+  # the frame of the method (setup_parameters_complex), so a backtrace
+  # starts at the caller.
+  #: () -> value
+  def zr_kw_refused
+    t = zr_task()
+    rec = Task[t].top
+    Task[t].top = Frame[rec].prev
+    r = zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("no keywords accepted"), 20)
+    Task[t].top = rec
+    r
   end
 
   # Raises `unknown keyword: :x` or `unknown keywords: :x, :y` for the
@@ -1303,7 +1316,7 @@ module Zr::Kern
     r = zr_kw_missing_tab(tab, required, nreq)
     return r if r == QUNDEF
     if mode == 2 && Machine.load64(tab, 0) > 0
-      return zr_raise_arity_msg(Machine.bytes("no keywords accepted"), 20)
+      return zr_kw_refused()
     end
     if mode == 0
       r = zr_kw_unknown_tab(tab, ids, m)
@@ -1502,32 +1515,13 @@ module Zr::Kern
     zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8))
   end
 
-  # A call's keywords of a `**value` alone. A Hash is copied as rb_hash_dup
-  # copies it, with its class, default, compare_by_identity and instance
-  # variables, so no key's `hash` runs. An empty Hash goes as it is, which
-  # no callee sees (zr_kw_argc drops it), so `f(**{})` makes no Hash, as
-  # CRuby's VM passes no keywords. What `to_hash` gives goes as it is.
-  #: (value) -> value
-  def zr_kw_coerce(value)
-    # `**nil` passes no keywords either.
-    if value == QNIL
-      return zr_global(G_EMPTY_KWREST)
-    end
-    h = zr_hash_convert(value)
-    return h if h == QUNDEF
-    if h == value
-      if RHash[h].live == 0
-        return h
-      end
-      return zr_hash_dup_m(h)
-    end
-    h
-  end
-
-  # zr_kw_coerce for a `**value` that the call lends (zr_kw_argc_lent): a
-  # Hash goes as it is, and is copied only where the callee keeps it.
+  # A call's keywords of a `**value` alone, which the call lends
+  # (zr_kw_argc_lent): a Hash goes as it is, and is copied only where the
+  # callee keeps it. No callee sees an empty Hash, so `f(**{})` makes no
+  # Hash, as CRuby's VM passes no keywords.
   #: (value) -> value
   def zr_kw_lend(value)
+    # `**nil` passes no keywords either.
     if value == QNIL
       return zr_global(G_EMPTY_KWREST)
     end
@@ -1584,10 +1578,22 @@ module Zr::Kern
     v
   end
 
+  # set_proc_default: a lambda must take two arguments.
   #: (value, value) -> value
   def zr_hash_set_default_proc(h, p)
     if zr_modify_frozen_p(h)
       return zr_frozen_error(h)
+    end
+    if p != QNIL && RProc[p].lambda != 0
+      n = zr_fix2long(zr_proc_arity(p, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL)))
+      if n != 2 && (n >= 0 || n < 0 - 3)
+        b = Machine.slot(Buf.size)
+        zr_buf_init(b)
+        zr_buf_push(b, Machine.bytes("default_proc takes two arguments (2 for "), 40)
+        zr_buf_long(b, n < 0 ? 0 - n - 1 : n)
+        zr_buf_byte(b, 41)
+        return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+      end
     end
     RHash[h].default_proc = p
     RHash[h].default = Machine.value(QNIL)

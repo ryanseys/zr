@@ -165,6 +165,11 @@ module Zr::Kern
   def zr_thread_state_free(ts)
     Libc.pthread_mutex_destroy(ThreadState[ts].mutex)
     Libc.pthread_cond_destroy(ThreadState[ts].cond)
+    zr_thread_state_drop(ts)
+  end
+
+  #: (ptr) -> void
+  def zr_thread_state_drop(ts)
     zr_xfree(ThreadState[ts].mutex)
     zr_xfree(ThreadState[ts].cond)
     zr_xfree(ThreadState[ts].entry)
@@ -345,6 +350,7 @@ module Zr::Kern
     ts = zr_thread_state(RFiber[zr_fiber_current()].home, true)
     ThreadState[ts].pthread = Machine.word(Libc.pthread_self())
     ThreadState[ts].tid = zr_os_thread_id()
+    zr_thread_states_forked(ts)
     g = Machine.static(:gvl, Gvl.size)
     if Gvl[g].mutex != 0
       Libc.close(Machine.i32(Gvl[g].wake_r))
@@ -356,6 +362,26 @@ module Zr::Kern
       zr_gvl()
     end
     Machine.value(QNIL)
+  end
+
+  # Drops the states of the threads that only the parent has, all but
+  # `mine`. This process's copy of a condition variable counts the threads
+  # that wait on it in the parent, and glibc's pthread_cond_destroy waits
+  # until each has left. Here none does, so the collection that frees such
+  # a thread would wait forever.
+  #: (ptr) -> void
+  def zr_thread_states_forked(mine)
+    l = zr_fiber_list()
+    i = 0
+    while i < FiberList[l].len
+      f = Machine.value(Machine.load64(FiberList[l].ptr + (i * 8), 0) & (0 - 2))
+      ts = RFiber[f].native
+      if ts != 0 && ts != mine
+        RFiber[f].native = Machine.ptr(0)
+        zr_thread_state_drop(ts)
+      end
+      i += 1
+    end
   end
 
   # The most times a thread that waits for its turn reads it again before

@@ -13,7 +13,7 @@ module Zr
         # @rbs @env: String
         # @rbs @f: IR::Function
         # @rbs @funcalls: Hash[Hir::Send, bool]?
-        # @rbs @keywords: Hash[Hir::HashLit, Symbol]?
+        # @rbs @lent: Hash[Hir::HashLit, Hir::Send | Hir::Super | Hir::Yield]?
         # @rbs @forward_at: Integer?
         # @rbs @forwarding: bool?
         # @rbs @kind: Function::kind
@@ -162,7 +162,7 @@ module Zr
               # The arguments go in an Array of the spread stack, which
               # the call gives back when it returns (zr_spread_take).
               @f.store(kernel("zr_spread_mark"), @rec, value_offset(base + 2))
-              ary = gather(args, base + 1, spread: true)
+              ary = gather(args, base + 1, node, spread: true)
               # A write returns the value that it wrote (the last collected
               # element), not the writer's return value.
               r = if node.write
@@ -193,7 +193,7 @@ module Zr
           recv_node = node.recv || Hir::SelfRef.new(node.line)
           staged([recv_node], 2) do |slots, base|
             @f.store(kernel("zr_spread_mark"), @rec, value_offset(base + 2))
-            ary = gather(node.args[0...-1].to_a, base + 1, spread: true)
+            ary = gather(node.args[0...-1].to_a, base + 1, node, spread: true)
             argc, argv, kw = forwarded
             start = own_params.required.size
             kernel("zr_ary_push_words", ary, @f.iadd(argv, imm(8 * start)), @f.isub(argc, imm(start)))
@@ -596,17 +596,18 @@ module Zr
 
         # Pushes `parts` one at a time into an Array in the record slot
         # `slot`. A Splat spreads its value. Returns the Array. The frame
-        # stands at `at` (an Array literal), or else at the splat, while a
+        # stands at the line of `at`, the call or the Array literal, while a
         # splat converts its value, as splatarray's node is.
         # With `spread`, the Array is the spread stack's (a call's).
-        #: (Array[Hir::node?] parts, Integer slot, ?Hir::node? at, ?spread: bool) -> String
-        def gather(parts, slot, at = nil, spread: false)
+        #: (Array[Hir::node?] parts, Integer slot, Hir::node at, ?spread: bool) -> String
+        def gather(parts, slot, at, spread: false)
           @f.store(spread ? kernel("zr_spread_take") : kernel("zr_ary_new", imm(parts.size)), @rec, value_offset(slot))
           parts.each do |part|
             if part.is_a?(Hir::Splat)
               value = expr(part.value)
-              site = at && @l.node_id(at) != 0 ? at : part
-              at_node(site) if at && @l.node_id(site) != 0
+              # The build made the literal of `return 1, *b`, so it has no
+              # node of its own.
+              at_line(at.line, [at, part].map { |n| @l.node_id(n) }.find(&:nonzero?) || 0) unless @l.internal?
               checked(kernel("zr_ary_splat", @f.fetch("i64", @rec, value_offset(slot)), value))
             else
               kernel("zr_ary_push", @f.fetch("i64", @rec, value_offset(slot)), expr(part))
@@ -634,10 +635,12 @@ module Zr
           kwargs = node.kwargs
           return [] unless kwargs
           unless Scope.literal_keywords?(kwargs)
-            # The literal is a call's keywords: a lone `**h` is lent to the
-            # callee (`hash_literal`, `keyword_argc`).
-            fresh = {} #: Hash[Hir::HashLit, Symbol]
-            (@keywords ||= fresh.compare_by_identity)[kwargs] = lent_keywords?(node) ? :lent : :copied
+            # A lone `**h` is lent to the callee (`hash_literal`,
+            # `keyword_argc`).
+            if lent_keywords?(node)
+              fresh = {} #: Hash[Hir::HashLit, Hir::Send | Hir::Super | Hir::Yield]
+              (@lent ||= fresh.compare_by_identity)[kwargs] = node
+            end
             return [kwargs]
           end
 
@@ -694,8 +697,8 @@ module Zr
                  end
           # A literal `send` in the core is rb_funcall: the program's own
           # method answers it, as any send from CRuby's C does.
-          mode |= SEND_CORE if core_send?(node.name) && !@funcalls&.key?(node)
-          mode |= SEND_INTERNAL if (@l.support? || @l.internal?) && !sends_all?
+          mode |= SEND_CORE if (core_send?(node.name) || type_test?(node)) && !@funcalls&.key?(node)
+          mode |= SEND_INTERNAL if c_stand_in?
           node.using ? mode | SEND_USING : mode
         end
 
@@ -714,6 +717,11 @@ module Zr
 
           name == :each ? native_each? : !PROTOCOL.include?(name)
         end
+
+        # Whether `node` is the core's own `Const === x`, which reads any
+        # object: a type test in ruby's C, as its `when Const` is (`eqq_mode`).
+        #: (Hir::Send node) -> bool
+        def type_test?(node) = node.name == :=== && eqq_mode(node.recv) != 0
 
         #: (Hir::Send node, String recv, String argv, String argc) -> String
         def dispatch(node, recv, argv, argc)
@@ -1116,9 +1124,13 @@ module Zr
             # Proc, so `&:name` and a refined `to_proc` use them.
             value = expr(node.block.value)
             at_node(node)
-            argc = keyword_argc(node, argc, argv)
             activate(node)
             proc = checked(kernel("zr_block_pass", value))
+            # A `to_proc` that ran took what the task held for the next
+            # call, so the keywords and the refinements of this one go there
+            # after it.
+            argc = keyword_argc(node, argc, argv)
+            activate(node)
             # A program's `new(&blk)` is a send of Class#new with a frame,
             # also for `&nil`, as ruby compiles any block argument. The
             # core's `new` has no frame, as in C.
@@ -1269,7 +1281,7 @@ module Zr
           args = node.args + keyword_args(node)
           if args.any?(Hir::Splat)
             staged([], 1) do |_, base|
-              ary = gather(args, base)
+              ary = gather(args, base, node)
               super_staged(node, array_ptr(ary), array_len(ary))
             end
           else
@@ -1282,7 +1294,10 @@ module Zr
           site = nil #: Integer?
           blk = case node.block
                 when nil then @blk
-                when Hir::BlockPass then checked(kernel("zr_block_pass", expr(node.block.value)))
+                when Hir::BlockPass
+                  value = expr(node.block.value)
+                  at_node(node)
+                  checked(kernel("zr_block_pass", value))
                 else
                   site, block = make_block(node.block)
                   block

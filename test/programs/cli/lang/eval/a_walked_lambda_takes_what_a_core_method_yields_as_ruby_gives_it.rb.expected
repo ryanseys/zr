@@ -1,0 +1,242 @@
+one hash map: [[:a, 1]]
+one two map: [ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+one hash each: {a: 1}
+one hash select: [ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+one two select: [[1, 2], [3, 4]]
+one two sort_by: [[1, 2], [3, 4]]
+one hash any: true
+one hash count: 1
+one two find: [1, 2]
+one two partition: [[[1, 2], [3, 4]], []]
+one two each_with_index: [ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+one two flat_map: [ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+one hash group_by: {[:a, 1] => [[:a, 1]]}
+one ary each: [[1, 2]]
+one ary map: [[1, 2]]
+one filter_map: [ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+one each_entry: [[1, 2], [3, 4]]
+one transform: [ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+one default: [TypeError, "default_proc takes two arguments (2 for 1)"]
+one define: [ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+one curry: -1
+one arity: [1, [[:req, :k]], true]
+two hash map: [[:a, 1]]
+two two map: [[1, 2], [3, 4]]
+two hash each: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+two hash select: {a: 1}
+two two select: [[1, 2], [3, 4]]
+two two sort_by: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+two hash any: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+two hash count: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+two two find: [1, 2]
+two two partition: [[[1, 2], [3, 4]], []]
+two two each_with_index: [[[1, 2], 0], [[3, 4], 1]]
+two two flat_map: [1, 2, 3, 4]
+two hash group_by: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+two ary each: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+two ary map: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+two filter_map: [[1, 2], [3, 4]]
+two each_entry: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+two transform: {a: 1}
+two default: [{}, 1]
+two define: [1, 2]
+two curry: -1
+two arity: [2, [[:req, :k], [:req, :v]], true]
+opt hash map: [[[:a, 1], 9]]
+opt two map: [[1, 2], [3, 4]]
+opt hash each: {a: 1}
+opt hash select: {a: 1}
+opt two select: [[1, 2], [3, 4]]
+opt two sort_by: [[[1, 2], 9], [[3, 4], 9]]
+opt hash any: true
+opt hash count: 1
+opt two find: [1, 2]
+opt two partition: [[[1, 2], [3, 4]], []]
+opt two each_with_index: [[[1, 2], 0], [[3, 4], 1]]
+opt two flat_map: [1, 2, 3, 4]
+opt hash group_by: {[[:a, 1], 9] => [[:a, 1]]}
+opt ary each: [[1, 2]]
+opt ary map: [[[1, 2], 9]]
+opt filter_map: [[1, 2], [3, 4]]
+opt each_entry: [[[1, 2], 9], [[3, 4], 9]]
+opt transform: {a: 1}
+opt default: [{}, 1]
+opt define: [1, 2]
+opt curry: -1
+opt arity: [-2, [[:req, :k], [:opt, :v]], true]
+opts hash map: [[[:a, 1], 9]]
+opts two map: [[1, 2], [3, 4]]
+opts hash each: {a: 1}
+opts hash select: {a: 1}
+opts two select: [[1, 2], [3, 4]]
+opts two sort_by: [[[1, 2], 9], [[3, 4], 9]]
+opts hash any: true
+opts hash count: 1
+opts two find: [1, 2]
+opts two partition: [[[1, 2], [3, 4]], []]
+opts two each_with_index: [[[1, 2], 0], [[3, 4], 1]]
+opts two flat_map: [1, 2, 3, 4]
+opts hash group_by: {[[:a, 1], 9] => [[:a, 1]]}
+opts ary each: [[1, 2]]
+opts ary map: [[[1, 2], 9]]
+opts filter_map: [[1, 2], [3, 4]]
+opts each_entry: [[[1, 2], 9], [[3, 4], 9]]
+opts transform: {a: 1}
+opts default: [{}, 1]
+opts define: [1, 2]
+opts curry: -1
+opts arity: [-1, [[:opt, :k], [:opt, :v]], true]
+rest hash map: [[[:a, 1]]]
+rest two map: [[1, 2], [3, 4]]
+rest hash each: {a: 1}
+rest hash select: {a: 1}
+rest two select: [[1, 2], [3, 4]]
+rest two sort_by: [[[1, 2]], [[3, 4]]]
+rest hash any: true
+rest hash count: 1
+rest two find: [1, 2]
+rest two partition: [[[1, 2], [3, 4]], []]
+rest two each_with_index: [[[1, 2], 0], [[3, 4], 1]]
+rest two flat_map: [1, 2, 3, 4]
+rest hash group_by: {[[:a, 1]] => [[:a, 1]]}
+rest ary each: [[1, 2]]
+rest ary map: [[[1, 2]]]
+rest filter_map: [[1, 2], [3, 4]]
+rest each_entry: [[[1, 2]], [[3, 4]]]
+rest transform: {a: 1}
+rest default: [{}, 1]
+rest define: [1, 2]
+rest curry: -1
+rest arity: [-1, [[:rest, :k]], true]
+one_rest hash map: [[[:a, 1], []]]
+one_rest two map: [[1, [2]], [3, [4]]]
+one_rest hash each: {a: 1}
+one_rest hash select: {a: 1}
+one_rest two select: [[1, 2], [3, 4]]
+one_rest two sort_by: [[[1, 2], []], [[3, 4], []]]
+one_rest hash any: true
+one_rest hash count: 1
+one_rest two find: [1, 2]
+one_rest two partition: [[[1, 2], [3, 4]], []]
+one_rest two each_with_index: [[[1, 2], [0]], [[3, 4], [1]]]
+one_rest two flat_map: [1, [2], 3, [4]]
+one_rest hash group_by: {[[:a, 1], []] => [[:a, 1]]}
+one_rest ary each: [[1, 2]]
+one_rest ary map: [[[1, 2], []]]
+one_rest filter_map: [[1, [2]], [3, [4]]]
+one_rest each_entry: [[[1, 2], []], [[3, 4], []]]
+one_rest transform: {a: [1]}
+one_rest default: [{}, [1]]
+one_rest define: [1, [2]]
+one_rest curry: -1
+one_rest arity: [-2, [[:req, :k], [:rest, :v]], true]
+kw hash map: [[:a, 1, 1]]
+kw two map: [[1, 2, 1], [3, 4, 1]]
+kw hash each: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+kw hash select: {a: 1}
+kw two select: [[1, 2], [3, 4]]
+kw two sort_by: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+kw hash any: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+kw hash count: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+kw two find: [1, 2]
+kw two partition: [[[1, 2], [3, 4]], []]
+kw two each_with_index: [[[1, 2], 0, 1], [[3, 4], 1, 1]]
+kw two flat_map: [1, 2, 1, 3, 4, 1]
+kw hash group_by: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+kw ary each: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+kw ary map: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+kw filter_map: [[1, 2, 1], [3, 4, 1]]
+kw each_entry: [ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+kw transform: [ArgumentError, "element has wrong array length (expected 2, was 3)"]
+kw default: [{}, 1, 1]
+kw define: [1, 2, 1]
+kw curry: -1
+kw arity: [-3, [[:req, :k], [:req, :v], [:key, :z]], true]
+kwreq hash map: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq two map: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq hash each: [ArgumentError, "missing keyword: :z"]
+kwreq hash select: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq two select: [ArgumentError, "missing keyword: :z"]
+kwreq two sort_by: [ArgumentError, "missing keyword: :z"]
+kwreq hash any: [ArgumentError, "missing keyword: :z"]
+kwreq hash count: [ArgumentError, "missing keyword: :z"]
+kwreq two find: [ArgumentError, "missing keyword: :z"]
+kwreq two partition: [ArgumentError, "missing keyword: :z"]
+kwreq two each_with_index: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq two flat_map: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq hash group_by: [ArgumentError, "missing keyword: :z"]
+kwreq ary each: [ArgumentError, "missing keyword: :z"]
+kwreq ary map: [ArgumentError, "missing keyword: :z"]
+kwreq filter_map: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq each_entry: [ArgumentError, "missing keyword: :z"]
+kwreq transform: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq default: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq define: [ArgumentError, "wrong number of arguments (given 2, expected 1; required keyword: z)"]
+kwreq curry: -1
+kwreq arity: [2, [[:req, :k], [:keyreq, :z]], true]
+pone hash map: [[:a, 1]]
+pone two map: [1, 3]
+pone hash each: {a: 1}
+pone hash select: {a: 1}
+pone two select: [[1, 2], [3, 4]]
+pone two sort_by: [[1, 2], [3, 4]]
+pone hash any: true
+pone hash count: 1
+pone two find: [1, 2]
+pone two partition: [[[1, 2], [3, 4]], []]
+pone two each_with_index: [[1, 2], [3, 4]]
+pone two flat_map: [1, 3]
+pone hash group_by: {[:a, 1] => [[:a, 1]]}
+pone ary each: [[1, 2]]
+pone ary map: [[1, 2]]
+pone filter_map: [1, 3]
+pone each_entry: [[1, 2], [3, 4]]
+pone transform: [TypeError, "wrong element type Symbol (expected array)"]
+pone default: {}
+pone define: [ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+pone curry: -1
+pone arity: [1, [[:opt, :k]], false]
+ptwo hash map: [[:a, 1]]
+ptwo two map: [[1, 2], [3, 4]]
+ptwo hash each: {a: 1}
+ptwo hash select: {a: 1}
+ptwo two select: [[1, 2], [3, 4]]
+ptwo two sort_by: [[1, 2], [3, 4]]
+ptwo hash any: true
+ptwo hash count: 1
+ptwo two find: [1, 2]
+ptwo two partition: [[[1, 2], [3, 4]], []]
+ptwo two each_with_index: [[[1, 2], 0], [[3, 4], 1]]
+ptwo two flat_map: [1, 2, 3, 4]
+ptwo hash group_by: {[:a, 1] => [[:a, 1]]}
+ptwo ary each: [[1, 2]]
+ptwo ary map: [[1, 2]]
+ptwo filter_map: [[1, 2], [3, 4]]
+ptwo each_entry: [[1, 2], [3, 4]]
+ptwo transform: {a: 1}
+ptwo default: [{}, 1]
+ptwo define: [1, 2]
+ptwo curry: -1
+ptwo arity: [2, [[:opt, :k], [:opt, :v]], false]
+post hash map: [[:a, [], 1]]
+post two map: [[1, [], 2], [3, [], 4]]
+post hash each: [ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+post hash select: {a: 1}
+post two select: [[1, 2], [3, 4]]
+post two sort_by: [ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+post hash any: [ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+post hash count: [ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+post two find: [1, 2]
+post two partition: [[[1, 2], [3, 4]], []]
+post two each_with_index: [[[1, 2], [], 0], [[3, 4], [], 1]]
+post two flat_map: [1, [], 2, 3, [], 4]
+post hash group_by: [ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+post ary each: [ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+post ary map: [ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+post filter_map: [[1, [], 2], [3, [], 4]]
+post each_entry: [ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+post transform: [ArgumentError, "element has wrong array length (expected 2, was 3)"]
+post default: [{}, [], 1]
+post define: [1, [], 2]
+post curry: -1
+post arity: [-3, [[:req, :k], [:rest, :r], [:req, :v]], true]

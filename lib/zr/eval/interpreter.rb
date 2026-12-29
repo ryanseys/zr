@@ -58,7 +58,7 @@ module Zr
         path = @files.pop or return
 
         source = File.binread(path).force_encoding(Encoding::UTF_8)
-        Interpreter.evaluate(source, scope, file: path, line: 1, self_: scope.receiver, cref: cref, block: nil, loaded: true)
+        Interpreter.evaluate(source, scope, file: path, line: 1, self_: scope.receiver, cref: cref, loaded: true)
       end
 
       # A string that runs later: `RubyVM::InstructionSequence.compile`, a
@@ -110,7 +110,7 @@ module Zr
       # `box` (a Ruby::Box, or nil for main).
       #: (Deferred code, untyped self_, untyped cref, Binding scope, ?untyped box) -> untyped
       def walk_code(code, self_, cref, scope, box = nil)
-        Interpreter.evaluate(code.source, scope, file: code.file, line: code.line, self_: self_, cref: cref, block: nil, quiet: code.warned,
+        Interpreter.evaluate(code.source, scope, file: code.file, line: code.line, self_: self_, cref: cref, quiet: code.warned,
                                                  debug_frozen: code.debug_frozen, compiled: code.compiled, box: box)
       end
     end

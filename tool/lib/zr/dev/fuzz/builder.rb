@@ -60,8 +60,11 @@ $stdout.reopen($stderr)
 runtime = Zr::Runtime.for
 runtime.description
 objects = [Zr::Native::Build.runtime_object(runtime, jobs: 1), Zr::Native::Build.eval_support_object(Zr::EvalSupport.for, jobs: 1)]
-Zr::Native::Build.prelink([objects.first])
-Zr::Native::Build.prelink(objects)
+# The base that zr's own Mach-O linker starts from; an ELF link has none.
+if Zr::Target.default.link == :darwin
+  Zr::Native::Build.prelink([objects.first])
+  Zr::Native::Build.prelink(objects)
+end
 
 # The compiler directories whose lines count as coverage: the front end,
 # the lowering and the backends, not the kernel's source (the runtime).

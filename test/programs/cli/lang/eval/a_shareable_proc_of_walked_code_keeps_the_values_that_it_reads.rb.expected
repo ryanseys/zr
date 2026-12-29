@@ -1,0 +1,33 @@
+plain: 3
+captured: 7
+reassigned: Ractor::IsolationError: cannot make a shareable Proc because the outer variable 'y' may be reassigned.
+written: Ractor::IsolationError: can not make a Proc shareable because it accesses outer variables (y).
+unshareable: Ractor::IsolationError: cannot make a shareable Proc because it can refer to an unshareable instance of String from variable 'z'
+nested block: [4, 8]
+nested in block: [3, 6]
+param reassigned: Ractor::IsolationError: cannot make a shareable Proc because the outer variable 'v' may be reassigned.
+method param: [2, 3]
+anonymous rest: Ractor::IsolationError: cannot make a shareable Proc because it can refer to an unshareable instance of Array from variable '*'
+yield: Ractor::IsolationError: can not make a Proc shareable because it uses 'yield'.
+lambda: 8
+lambda?: true
+lambda arity: ArgumentError: wrong number of arguments (given 0, expected 1)
+lambda return: 6
+passed lambda: false
+self: 6
+self in block: [6]
+ivar self: nil
+frozen: [true, true]
+binding: ArgumentError: Can't create Binding from isolated Proc
+place: [["(eval at cli/lang/eval/a_shareable_proc_of_walked_code_keeps_the_values_that_it_reads.rb:12)", 3], "#<Ruby::SourceRange (eval at cli/lang/eval/a_shareable_proc_of_walked_code_keeps_the_values_that_it_reads.rb:12):(3,22)-(3,27)>"]
+inspect: "#<Proc:XX (eval at cli/lang/eval/a_shareable_proc_of_walked_code_keeps_the_values_that_it_reads.rb:12):1>"
+make nil self: 7
+make main self: Ractor::IsolationError: Proc's self is not shareable: #<Proc:XX (eval at cli/lang/eval/a_shareable_proc_of_walked_code_keeps_the_values_that_it_reads.rb:12):1>
+make in array: 3
+outer local: 3
+outer unshareable: Ractor::IsolationError: cannot make a shareable Proc because it can refer to an unshareable instance of String from variable 'ou'
+subclass: [Sub, 1, [[:opt, :a]], 1]
+binding locals: [[:aa, :bb], 1, "main", 3]
+binding of each local: ["1", "\"aa = 1; proc { aa }\"", "nil"]
+symbol: "5"
+method: 10

@@ -1,0 +1,95 @@
+const: [NameError, "uninitialized constant Nope_a", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+const at: [NameError, "uninitialized constant String::Nope_b", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+const top: [NameError, "uninitialized constant Nope_c", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+const scope not module: [TypeError, "5 is not a class/module", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+const missing: [:Foo, ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+warn: f.rb:11: warning: already initialized constant Frz
+f.rb:11: warning: previous definition of Frz was here
+const write: 2
+const write frozen: [FrozenError, "can't modify frozen Module: #<Module:0xADDR>", ["f.rb:12:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+const write bad scope: [TypeError, "5 is not a class/module", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+cvar: [RuntimeError, "class variable access from toplevel", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+warn: f.rb:10: warning: possibly useless use of self in void context
+cvar cls: [NameError, "uninitialized class variable @@nope in Cvc", ["f.rb:11:in '<class:Cvc>'", "f.rb:10:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+cvar w: [RuntimeError, "class variable access from toplevel", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+ivar frozen: [FrozenError, "can't modify frozen Integer: 1", ["f.rb:12:in 'block in Object#t'", "f.rb:11:in 'BasicObject#instance_eval'", "f.rb:11:in 'Object#t'"]]
+gvar ro: [NameError, "$$ is a read-only variable", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+gvar type: [TypeError, "value of $, must be String", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+gvar type2: [TypeError, "value of $; must be String or Regexp", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+gvar type3: [TypeError, "wrong argument type Integer (expected MatchData)", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+gvar stdout: [TypeError, "$stdout must have write method, Integer given", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+warn: f.rb:11: warning: global variable '$nope_gvar' not initialized
+gvar unset: nil
+splat: [["f.rb:11:in 'Object#t'"], ["cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+["f.rb:11:in 'Object#t'"]
+["cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]
+splat arg: [["f.rb:11:in 'Object#t'"], ["cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+splat bad: [TypeError, "can't convert BadA into Array (BadA#to_a gives Integer)", ["f.rb:12:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+masgn: [["f.rb:11:in 'Object#t'"], ["cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+masgn bad: [TypeError, "can't convert BadB into Array (BadB#to_ary gives Integer)", ["f.rb:12:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+interp: "[\"f.rb:11:in 'Object#t'\"] [\"cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'\"]"
+hash splat: {a: ["f.rb:11:in 'Object#t'"], b: ["cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]}
+hash splat arg: {a: ["f.rb:12:in 'Object#t'"], b: ["cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]}
+hash splat bad: [TypeError, "no implicit conversion of Integer into Hash", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+block pass: [["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+block pass bad: [TypeError, "no implicit conversion of Integer into Proc", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]
+hash key: 1
+yield none: [LocalJumpError, "no block given (yield)", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+yield none def: [LocalJumpError, "no block given (yield)", ["f.rb:11:in 'Object#yn'", "f.rb:13:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+range: [ArgumentError, "bad value for range", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+range2: [ArgumentError, "bad value for range", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+arity: [ArgumentError, "wrong number of arguments (given 0, expected 1)", ["f.rb:10:in 'Object#ar'", "f.rb:14:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+arity kw: [ArgumentError, "missing keyword: :a", ["f.rb:10:in 'Object#ark'", "f.rb:14:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+arity kw2: [ArgumentError, "unknown keyword: :b", ["f.rb:10:in 'Object#ark2'", "f.rb:14:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+no kw: [ArgumentError, "no keywords accepted", ["f.rb:14:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+default: [NameError, "uninitialized constant Nope_e", ["f.rb:11:in 'Object#df'", "f.rb:15:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+["f.rb:12:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]
+rescue class: :r
+rescue bad: [TypeError, "class or module required for rescue clause", ["f.rb:12:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+["f.rb:12:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]
+case: 1
+super none: [NoMethodError, "super: no superclass method 't' for main", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+super nosuch: [NoMethodError, "super: no superclass method 'zz' for an instance of Sn", ["f.rb:11:in 'Sn#zz'", "f.rb:13:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+alias bad: [NameError, "undefined method 'b' for class 'Ab'", ["f.rb:11:in '<class:Ab>'", "f.rb:10:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+undef bad: [NameError, "undefined method 'a' for class 'Ub'", ["f.rb:11:in '<class:Ub>'", "f.rb:10:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+warn: f.rb:11: warning: undefining 'object_id' may cause serious problems
+warn: f.rb:11: warning: redefining 'object_id' may cause serious problems
+undef core: nil
+warn: f.rb:11: warning: redefining 'object_id' may cause serious problems
+def core: :object_id
+warn: f.rb:12: warning: method redefined; discarding old a
+f.rb:11: warning: previous definition of a was here
+def twice: :a
+class mismatch: [TypeError, "superclass mismatch for class Cma", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+class not class: [TypeError, "Cnc is not a class", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+class sup: [TypeError, "superclass must be an instance of Class (given an instance of Integer)", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+module not module: [TypeError, "Mnm is not a module", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+sclass: [TypeError, "can't define singleton", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+def singleton: [SyntaxError, "f.rb:11: syntax error found", ["cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:78:in '<main>'"]]
+def frozen: [FrozenError, "can't modify frozen Class: Dff", ["f.rb:11:in '<class:Dff>'", "f.rb:10:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+op assign: [NoMethodError, "undefined method 'foo' for nil", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+op assign2: [TypeError, "nil can't be coerced into Integer", ["f.rb:11:in 'Integer#+'", "f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'"]]
+op assign3: [NoMethodError, "undefined method '[]' for an instance of Object", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+regexp: [RegexpError, "end pattern with unmatched parenthesis: /(/", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+flipflop: [2, 3, 4]
+nested raise: [RuntimeError, "deep", ["f.rb:12:in 'block (2 levels) in Object#t'", "f.rb:11:in 'Array#each'", "f.rb:11:in 'block in Object#t'"]]
+method_missing: [NameError, "undefined local variable or method 'nope_x' for main", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+method_missing2: [NoMethodError, "undefined method 'nope_y' for main", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+method_missing3: [NoMethodError, "undefined method 'foo' for nil", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+private: [NoMethodError, "private method 'puts' called for an instance of Integer", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+retry: 3
+local typo: [NameError, "undefined local variable or method 'foobaz' for main", ["f.rb:11:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+warn: f.rb:13: warning: possibly useless use of a constant in void context
+ensure: [NameError, "uninitialized constant Nope_f", ["f.rb:13:in 'Object#t'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Kernel#eval'", "cli/lang/eval/an_error_in_walked_code_gives_the_line_of_each_frame.rb:18:in 'Object#t'"]]
+defined: [nil, nil, nil, nil, nil, nil]
+alias gvar: 1
+b
+BEGIN: 1
+str freeze: "litx"
+redo: 3
+warn: f.rb:3: warning: assigned but unused variable - fooo_bar
+undefined local variable or method 'foo_bar' for main (NameError)
+Did you mean?  fooo_bar
+f.rb:4:in 'Object#did_a'
+f.rb:5:in '<main>'

@@ -1,0 +1,4 @@
+#<Thread:0xADDR run> terminated with exception (report_on_exception is true):
+core/ractor/a_call_of_another_ractor_s_block_method_fails_and_takes_its_keywords_along.rb:46:in 'block (2 levels) in <main>': ArgumentError
+#<Thread:0xADDR run> terminated with exception (report_on_exception is true):
+core/ractor/a_call_of_another_ractor_s_block_method_fails_and_takes_its_keywords_along.rb:46:in 'block (2 levels) in <main>': ArgumentError

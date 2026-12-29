@@ -1,0 +1,29 @@
+[:got, 5, "local"]
+[:got, 6, "local"]
+[:got, 7, "local"]
+8
+[[101, [2, 3], 5], 9, :blk]
+[[[3], 0, nil], :greet]
+"implicit argument passing of super from method defined by define_method() is not supported. Specify all arguments explicitly."
+[[8], 0, nil]
+[[5], 2, nil]
+[[9], 0, nil]
+[[[10], 0, :walked]]
+7
+[:included, [:base, 1]]
+"#<Object:X>"
+[:missing, :zork, [4]]
+"super called outside of method"
+"super called outside of method"
+"super called outside of method"
+["b", "y", "y", "y"]
+nil
+"2"
+nil
+[:a, :b]
+3
+main
+[2, 3, 4]
+true
+50
+[true, true]

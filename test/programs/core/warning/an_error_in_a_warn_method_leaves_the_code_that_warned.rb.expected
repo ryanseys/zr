@@ -1,0 +1,19 @@
+const_set: W: warning: already initialized constant X
+the constant: 2
+a constant in a string: W: warning: already initialized constant X
+the constant again: 3
+def in a string: W: warning: method redefined; discarding old zz
+the method: 2
+a global: W: warning: global variable '$not_there' not initialized
+an unused literal: W: warning: possibly useless use of self in void context
+object_id: W: warning: redefining 'object_id' may cause serious problems
+Kernel#warn: W: warning: hello
+to_f: Infinity
+Regexp: W: warning: character class has duplicated range: /[aa]/
+Struct: W: warning: redefining constant Struct::Foo
+$;: :set
+split: ["", " b"]
+$,: :set
+join: "1x2"
+undef: W: warning: undefining 'object_id' may cause serious problems
+not verbose: nil

@@ -426,7 +426,7 @@ module Zr
               end
               parse_warnings(Array(hir.warnings))
             end
-            run_body(s, f, jumps) { body.call(f) }
+            run_body(f, jumps) { body.call(f) }
           end
         end
 
@@ -641,7 +641,7 @@ module Zr
             body, jumps = run ||= [code(hir.body, s), jumps?(hir.body)]
             enter(s, self_, cref, blk, env: env, outer: k::REnv[env].parent) do |f|
               parse_warnings(warnings)
-              run_body(s, f, jumps) { body.call(f) }
+              run_body(f, jumps) { body.call(f) }
             end
           end)
           words = [fn, m, hir.locals.size, id_table(hir.locals)].map { |w| (w << 1) | 1 }

@@ -406,11 +406,14 @@ module Zr
             name == :each ? !(s.def_node && attributes(s.def_node).include?(:sends_each)) : !PROTOCOL.include?(name)
           end
 
+          # Whether a constant read finds the core library's own constant,
+          # whatever the program did to it (`Definitions#core_constants?`).
+          def core_constants?(s) = s.internal? && !(s.def_node && attributes(s.def_node).include?(:sends_all))
+
           # Whether the scope answers the core's operators natively
-          # (`Arith#native_operators?`): core code outside a method that
-          # CRuby writes in Ruby (`Primitive.attr! :ruby`) or whose C sends its
-          # operators by name (`:sends_ops`).
-          def native_operators?(s) = s.internal? && !(s.def_node && attributes(s.def_node).intersect?(%i[ruby sends_ops sends_all]))
+          # (`Arith#native_operators?`): core code outside a method whose
+          # operators CRuby sends by name (`:sends_ops`).
+          def native_operators?(s) = s.internal? && !(s.def_node && attributes(s.def_node).intersect?(%i[sends_ops sends_all]))
 
           # A call of a block's function (`Block.call`).
           def call_block(pr, argc, av, blk)
@@ -532,7 +535,7 @@ module Zr
             jumps = jumps?([node.body, node.params])
             again = redoes?(node.body) && s.meta
             lambda do |f, argc, argv, blk|
-              run_body(s, f, jumps, node) do
+              run_body(f, jumps, node) do
                 bind.call(f, argc, argv, blk)
                 opened(s, f, :block)
                 head&.call(f)

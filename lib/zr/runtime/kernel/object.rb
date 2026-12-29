@@ -2263,18 +2263,15 @@ module Zr::Kern
       if FrameMeta[Frame[caller].meta].file_len == 0 && Frame[caller].self == klass
         ivar = zr_intern_tagged(Buf[b].ptr + 1, Buf[b].len - 1, tag)
       end
-      # The scope's visibility keyword applies only inside this class's own
-      # body, or a block that runs with the class as self and definee (as
-      # `Class.new { }` runs). From any other place, the attribute is public.
+      # The body's visibility word applies, but not `module_function`'s
+      # copy: such an attribute is private, with a warning (rb_attr).
       cref = zr_cref_in_context(caller, klass)
-      if cref == QNIL
-        cref = Frame[caller].cref
-        if cref != QNIL && zr_cref_klass(zr_cref_lexical(cref)) != klass
-          cref = Machine.value(QNIL)
-        end
+      if cref != QNIL && RCref[cref].modfn != 0 && zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
+        r = zr_warn_here(Machine.bytes("attribute accessor as module_function"), 37)
+        return r if r == QUNDEF
       end
       if which != 2
-        r = zr_define_method(klass, id, Machine.ptr(ivar), 0, KIND_ATTR_READER, zr_meta_site(caller, id, klass), cref)
+        r = zr_define_attr(klass, id, Machine.ptr(ivar), 0, KIND_ATTR_READER, zr_meta_site(caller, id, klass), cref)
         if r == QUNDEF
           zr_buf_free(b)
           return r
@@ -2284,7 +2281,7 @@ module Zr::Kern
       if which != 1
         zr_buf_byte(b, 61)
         setter = zr_intern_tagged(Buf[b].ptr + 1, Buf[b].len - 1, tag)
-        r = zr_define_method(klass, setter, Machine.ptr(ivar), 1, KIND_ATTR_WRITER, zr_meta_site(caller, setter, klass), cref)
+        r = zr_define_attr(klass, setter, Machine.ptr(ivar), 1, KIND_ATTR_WRITER, zr_meta_site(caller, setter, klass), cref)
         if r == QUNDEF
           zr_buf_free(b)
           return r
@@ -2295,6 +2292,11 @@ module Zr::Kern
       i += 1
     end
     defined
+  end
+
+  #: (value, word, ptr, word, word, ptr, value) -> value
+  def zr_define_attr(klass, mid, ivar, arity, kind, meta, cref)
+    zr_define_method_as(klass, mid, ivar, arity, kind, meta, Machine.value(QNIL), zr_definition_vis(mid, cref))
   end
 
   #: (value, word, ptr, value, value) -> value

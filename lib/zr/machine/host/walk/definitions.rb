@@ -93,7 +93,7 @@ module Zr
             internal = s.internal?
             cover = node.cover
             lambda do |f, argc, argv, entry|
-              run_body(s, f, jumps, node) do
+              run_body(f, jumps, node) do
                 bound = bind.call(f, argc, argv)
                 next bound.value if bound.is_a?(Arguments::MoreArgs)
 
@@ -166,7 +166,7 @@ module Zr
             body = code(node.body, s)
             jumps = jumps?(node.body)
             lambda do |f|
-              run_body(s, f, jumps, node) do
+              run_body(f, jumps, node) do
                 # A `class << obj` body fires neither :class nor :end, as in
                 # ruby (`Tracing::OPENING`).
                 opened(s, f, :class) unless node.is_a?(Hir::SingletonClassDef)

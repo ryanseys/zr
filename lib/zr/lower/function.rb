@@ -95,7 +95,7 @@ module Zr
       # @rbs @bindings: Hash[Symbol, Integer]?
       # @rbs @bound: Array[Symbol]?
       # @rbs @funcalls: Hash[Hir::Send, bool]?
-      # @rbs @keywords: Hash[Hir::HashLit, Symbol]?
+      # @rbs @lent: Hash[Hir::HashLit, Hir::Send | Hir::Super | Hir::Yield]?
       # @rbs @landing: String?
       # @rbs @inline_scope: Iterators::InlineScope?
       # @rbs @line_rec: String?
@@ -389,7 +389,7 @@ module Zr
         @l.warnings.each do |line|
           verbose = line.start_with?(Hir::Build::Loader::VERBOSE_WARNING)
           text = "#{verbose ? line[1..] : line}\n"
-          kernel("zr_parse_warning", @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize), imm(verbose ? 1 : 0))
+          checked(kernel("zr_parse_warning", @f.symbol_value(@f.symbol(@l.literal(text))), imm(text.bytesize), imm(verbose ? 1 : 0)))
         end
       end
 
@@ -740,22 +740,24 @@ module Zr
       end
 
       # The landing block: a pending unwind leaves the function, unless
-      # it is a `return` from a block of this method. Then this function
-      # returns its value.
+      # it is a `return` that ends this one, from a block, an eval or a
+      # class body in it. Then this function returns its value.
       #: () -> void
       def land
         # `lower` calls this only when the landing block exists:
         # @type ivar @landing: String
         switch(@landing, open: true)
-        # A block frame also catches one: an unwind whose home is this
-        # frame belongs to it. This occurs when the block is a lambda and
-        # a block inside it, or in a class body inside it, returned.
-        if %i[def main top eval block].include?(@kind) && (@has_env || Hir::Locals.body_holds_block?(@body))
-          take(kernel("zr_catch_return", @rec))
-        end
-        # A `return` in an eval straight in a file's toplevel ends the file.
-        take(kernel("zr_catch_return_here")) if ((d = @def).is_a?(Hir::Def) && d.evals) || %i[main top].include?(@kind)
+        # A block's frame catches one when the block is a lambda, a file's
+        # one that ends the file, and an eval's one when it runs the code of
+        # an InstructionSequence, which is as a file (KIND_COMPILED).
+        take(kernel("zr_catch_return", @rec)) if catches_return?
         leave(qundef, unwinding: true)
+      end
+
+      # Whether a `return` from inside this scope can end it.
+      #: () -> bool
+      def catches_return?
+        %i[def main top eval block].include?(@kind) && (@has_env || [@body, default_expressions].any? { |node| Hir::Locals.body_returns?(node) })
       end
 
       # Returns the value if the catch that the landing block just ran

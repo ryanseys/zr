@@ -239,10 +239,7 @@ module Zr
       # a literal Symbol, so the check sees through a send or a fetch to
       # the method.
       #
-      # This result has two uses. A program with such a call links in the
-      # compiler. And the enclosing method arms the catch for a `return`
-      # in the source, because that return belongs to the method, not to
-      # the eval.
+      # A program with such a call links in the compiler.
       #: (Symbol? name, ?named: Symbol?, ?argc: Integer) -> bool
       def self.eval_call?(name, named: nil, argc: 0)
         return eval_call?(named, argc: argc - 1) if named && SENDS.include?(name)

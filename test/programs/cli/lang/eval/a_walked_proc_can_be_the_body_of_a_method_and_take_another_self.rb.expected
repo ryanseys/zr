@@ -1,0 +1,63 @@
+["#<Holder>", 1, 2]
+"wrong number of arguments (given 1, expected 2)"
+[[:req, :a], [:req, :b]]
+2
+2
+[[:opt, :a], [:opt, :b]]
+#<UnboundMethod: Holder#bar(a, b) (eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:8):1>
+["(eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:8)", 1]
+["(eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:8)", 1]
+["#<Holder>", 1, 2]
+#<Holder>
+[:@x]
+[:zork]
+:made
+[:@on_class]
+5
+5
+8
+#<UnboundMethod: Holder#zz(a, b=..., *c, d:, **e, &f) (eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31):1>
+-3
+[[:req, :a], [:opt, :b], [:rest, :c], [:keyreq, :d], [:keyrest, :e], [:block, :f]]
+["(eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31)", 1]
+#<UnboundMethod: Holder#yy(zz)(a, b=..., *c, d:, **e, &f) (eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31):1>
+-3
+[[:req, :a], [:opt, :b], [:rest, :c], [:keyreq, :d], [:keyrest, :e], [:block, :f]]
+["(eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31)", 1]
+#<Method: Holder#zz(a, b=..., *c, d:, **e, &f) (eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31):1>
+-3
+[[:req, :a], [:opt, :b], [:rest, :c], [:keyreq, :d], [:keyrest, :e], [:block, :f]]
+["(eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31)", 1]
+#<Method: Holder.sing(q) (eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31):1>
+1
+[[:req, :q]]
+["(eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31)", 1]
+#<UnboundMethod: Holder#hid() (eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31):1>
+0
+[]
+["(eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31)", 1]
+#<UnboundMethod: Holder#zz(a, b=..., *c, d:, **e, &f) (eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31):1>
+-3
+[[:req, :a], [:opt, :b], [:rest, :c], [:keyreq, :d], [:keyrest, :e], [:block, :f]]
+["(eval at cli/lang/eval/a_walked_proc_can_be_the_body_of_a_method_and_take_another_self.rb:31)", 1]
+true
+true
+["proc { |a, b = 5, *c| }", -2, false, [[:opt, :a], [:opt, :b], [:rest, :c]], [[:req, :a], [:opt, :b], [:rest, :c]], [[:opt, :a], [:opt, :b], [:rest, :c]]]
+["lambda { |a, b = 5| }", -2, true, [[:req, :a], [:opt, :b]], [[:req, :a], [:opt, :b]], [[:opt, :a], [:opt, :b]]]
+["proc { |a = 1| }", 0, false, [[:opt, :a]], [[:opt, :a]], [[:opt, :a]]]
+["proc { || }", 0, false, [], [], []]
+["proc { }", 0, false, [], [], []]
+["proc { |(a, b), c| }", 2, false, [[:opt], [:opt, :c]], [[:req], [:req, :c]], [[:opt], [:opt, :c]]]
+["proc { _1 + _2 }", 2, false, [[:opt, :_1], [:opt, :_2]], [[:req, :_1], [:req, :_2]], [[:opt, :_1], [:opt, :_2]]]
+["proc { it }", 1, false, [[:opt]], [[:req]], [[:opt]]]
+["lambda { it }", 1, true, [[:req]], [[:req]], [[:opt]]]
+["lambda { _1 }", 1, true, [[:req, :_1]], [[:req, :_1]], [[:opt, :_1]]]
+["->(a, *, **nil) { }", -2, true, [[:req, :a], [:rest, :*], [:nokey]], [[:req, :a], [:rest, :*], [:nokey]], [[:opt, :a], [:rest, :*], [:nokey]]]
+3
+8
+[1, {k: 2}]
+true
+true
+3
+true
+[Sub, 1, [[:opt, :a]], 1]

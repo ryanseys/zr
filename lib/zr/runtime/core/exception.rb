@@ -112,7 +112,8 @@ class Exception
     highlight = checked_highlight(opt[:highlight], true)
     bottom = checked_order(opt[:order])
     opt[:highlight] = highlight
-    at = caller_locations(1, 1).first
+    # None when the call is all that a thread runs.
+    at = caller_locations(1, 1)&.first
     # exc_full_message writes into rb_str_new2(""): binary until a part
     # with text past ASCII gives it that part's encoding.
     out = "".b
@@ -212,7 +213,7 @@ class Exception
   def report_message(exc, opt)
     Primitive.attr! :hidden
     # rb_get_detailed_message: rb_check_funcall, so no method means no
-    # message, and the report shows the class name alone.
+    # message, and the report is that of an empty one.
     return nil unless exc.respond_to?(:detailed_message, true)
 
     text = exc.detailed_message(**opt)
@@ -262,9 +263,7 @@ class Exception
       out << pos
     end
     if emesg.nil? || emesg.empty?
-      # No message at all (no detailed_message) shows the class; an
-      # empty one from a RuntimeError says so.
-      name = !emesg.nil? && Primitive.zr_class_of_is(exc, RuntimeError) ? +"unhandled exception" : Primitive.zr_class_name_of(exc)
+      name = Primitive.zr_class_of_is(exc, RuntimeError) ? +"unhandled exception" : Primitive.zr_class_name_of(exc)
       out << (highlight ? "#{UNDERLINE}#{name}#{RESET}" : name) << "\n"
     else
       # write_warn_enc: a message in an encoding the text cannot join
@@ -634,13 +633,15 @@ class LocalJumpError
   def reason = Primitive.zr_hidden_get(self, :@reason)
 
   # error_handle: a `return` that leaves an END block or an at_exit
-  # handler is no exception in ruby (TAG_RETURN), and ruby reports it as
-  # the file and "unexpected return". Any other jump is nil.
+  # handler of the main file is no exception in ruby (TAG_RETURN), and ruby
+  # reports it as the file and "unexpected return". Any other jump is nil,
+  # one in an eval there too, whose code has no absolute path.
   def exit_report
     Primitive.attr! :hidden
-    return unless reason == :return
+    place = backtrace_locations&.first
+    return unless reason == :return && place&.label&.end_with?(" in <main>") && place.absolute_path
 
-    "#{backtrace_locations&.first&.path}: unexpected return\n"
+    "#{place.path}: unexpected return\n"
   end
 end
 

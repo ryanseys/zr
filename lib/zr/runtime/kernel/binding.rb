@@ -17,14 +17,34 @@ module Zr::Kern
   # `x`. CRuby finds the same frame with rb_vm_get_ruby_level_next_cfp in
   # eval_string_with_cref, and uses all of that frame's block: its locals,
   # its ep, and its cref.
+  #
+  # It is 0 when the call has no Ruby code around it: a core method can be
+  # all that a thread or a fiber runs (`Thread.new("1", &method(:eval))`).
+  # An eval form raises for that first (zr_eval_check), and the functions
+  # that read this frame for it depend on that.
   #: () -> ptr
   def zr_eval_frame
     zr_frame_with_file(zr_caller_frame())
   end
 
+  # eval_string_with_cref's check, for the forms of eval that take their
+  # scope from the caller: there must be one.
+  #: () -> value
+  def zr_eval_check
+    if zr_eval_frame() == 0
+      return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("Can't eval on top of Fiber or Thread"), 36)
+    end
+    Machine.value(QNIL)
+  end
+
+  # The cref of the caller, as rb_vm_cbase finds it for Kernel#autoload.
   #: () -> value
   def zr_eval_cref
-    Frame[zr_eval_frame()].cref
+    rec = zr_eval_frame()
+    if rec == 0
+      return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("Can't call on top of Fiber or Thread"), 36)
+    end
+    Frame[rec].cref
   end
 
   # A copy of `cref` for an eval string: a `private` with no names there
@@ -56,17 +76,19 @@ module Zr::Kern
   end
 
   # `(eval at file:line)`: the name that ruby gives an eval with no file.
+  # A Binding's eval can have no caller in Ruby (get_eval_default_path).
   #: () -> value
   def zr_eval_source_name
     rec = zr_eval_frame()
+    if rec == 0
+      return zr_str_new(Machine.bytes("(eval)"), 6)
+    end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     zr_buf_push(b, Machine.bytes("(eval at "), 9)
-    if rec != 0
-      zr_buf_push(b, FrameMeta[Frame[rec].meta].file, FrameMeta[Frame[rec].meta].file_len)
-      zr_buf_byte(b, 58)
-      zr_buf_long(b, zr_frame_line(rec))
-    end
+    zr_buf_push(b, FrameMeta[Frame[rec].meta].file, FrameMeta[Frame[rec].meta].file_len)
+    zr_buf_byte(b, 58)
+    zr_buf_long(b, zr_frame_line(rec))
     zr_buf_byte(b, 41)
     zr_buf_take(b)
   end
@@ -226,9 +248,13 @@ module Zr::Kern
 
   # `Kernel#binding` as the program calls it. A core method between
   # (`Method#call`, `UnboundMethod#bind_call`) is a caller with no Ruby
-  # scope, and ruby raises for a C caller.
+  # scope, and ruby raises for a C caller. rb_vm_make_binding checks
+  # first that there is any Ruby code around the call.
   #: () -> value
   def zr_ruby_binding
+    if zr_eval_frame() == 0
+      return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("Can't create Binding Object on top of Fiber."), 44)
+    end
     rec = zr_caller_frame()
     kind = FrameMeta[Frame[rec].meta].kind
     if kind == KIND_BUILTIN || kind == KIND_HIDDEN
@@ -238,10 +264,12 @@ module Zr::Kern
   end
 
   # `Kernel#local_variables`: the scope of the nearest frame written in
-  # Ruby. A core method between is skipped, as ruby skips a C frame.
+  # Ruby. A core method between is skipped, as ruby skips a C frame. Nil
+  # when there is no such frame.
   #: () -> value
   def zr_local_binding
-    zr_binding_at(zr_eval_frame())
+    rec = zr_eval_frame()
+    rec == 0 ? Machine.value(QNIL) : zr_binding_at(rec)
   end
 
   # The scope of the running frame itself. The tree-walking interpreter's
@@ -263,6 +291,9 @@ module Zr::Kern
     using = zr_eval_using()
     if using != QNIL
       zr_hidden_set(b, zr_sym(Machine.id(:__using__)), using)
+    end
+    if FrameMeta[Frame[rec].meta].env == ENV_WALKED
+      zr_state_set(b, zr_sym(Machine.id(:__walked__)), Machine.value(Machine.load64(rec + Frame.size, 8)))
     end
     b
   end
@@ -310,7 +341,8 @@ module Zr::Kern
     if zr_special_p(zr_global(G_USING_TOPLEVEL))
       return using
     end
-    zr_using_latest(using, Frame[zr_eval_frame()].meta)
+    rec = zr_eval_frame()
+    rec == 0 ? using : zr_using_latest(using, Frame[rec].meta)
   end
 
   # The `using` entry that an eval in `binding` starts under: the one in
@@ -328,6 +360,16 @@ module Zr::Kern
   def zr_proc_binding(p)
     if (RBasic[p].flags & FL_ISOLATED) != 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("Can't create Binding from isolated Proc"), 39)
+    end
+    walked = zr_walked(p)
+    if walked != QNIL
+      b = zr_send(walked, Machine.id(:scope), 0, 0)
+      if b != QUNDEF
+        # The Proc's own self: a copy can have another one.
+        RProc[b].self = RProc[p].self
+        zr_write_barrier(b, RProc[p].self)
+      end
+      return b
     end
     # proc_binding of a Method's Proc: an empty scope (an empty iseq in
     # CRuby) whose self is the method's receiver.
@@ -367,14 +409,6 @@ module Zr::Kern
     if RProc[p].meta == 0 || RProc[p].meta == zr_anonymous_meta() || RProc[p].meta == zr_anonymous_meta1()
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("Can't create Binding from C level Proc"), 38)
     end
-    zr_proc_scope(p)
-  end
-
-  # The scope of a Proc written in Ruby, also for an isolated Proc.
-  # Ractor.shareable_proc reads a block's outer locals from it, as CRuby
-  # reads its env.
-  #: (value) -> value
-  def zr_proc_scope(p)
     b = zr_binding_of(RProc[p].meta, RProc[p].env, RProc[p].self, RProc[p].cref)
     RProc[b].blk = RProc[p].blk
     RProc[b].serial = FrameMeta[RProc[p].meta].line
@@ -407,38 +441,14 @@ module Zr::Kern
     zr_svars(home)
   end
 
-  # `return` in a string evaluated in the Binding's scope: it returns from
-  # the scope's method, or raises LocalJumpError, as zr_return_here does
-  # for compiled eval code.
-  #: (value, value) -> value
-  def zr_binding_return(b, v)
-    zr_return_scope(Task[zr_task()].top, RProc[b].meta, v)
-  end
-
-  # The name and the owner of the method that holds the Binding's scope,
-  # through its blocks, or nil outside a method.
-  #: (value) -> value
-  def zr_binding_method(b)
-    meta = RProc[b].meta
-    while meta != 0 && (FrameMeta[meta].kind == KIND_BLOCK || FrameMeta[meta].kind == KIND_HIDDEN || FrameMeta[meta].kind == KIND_EVAL)
-      meta = FrameMeta[meta].parent
-    end
-    if meta == 0 || FrameMeta[meta].kind != KIND_DEF
-      return Machine.value(QNIL)
-    end
-    out = zr_ary_new(2)
-    zr_ary_push(out, zr_sym(FrameMeta[meta].name))
-    zr_ary_push(out, FrameMeta[meta].owner)
-    out
-  end
-
   # `Module.nesting` under `cref`: its modules, innermost first, without
-  # the crefs of evals.
+  # the crefs of evals, which are not lexical, and without the toplevel's,
+  # which has none around it.
   #: (value) -> value
   def zr_cref_nesting(cref)
     out = zr_ary_new(4)
     c = cref
-    while c != QNIL && c != zr_global(G_TOP_CREF)
+    while c != QNIL && RCref[c].next != QNIL
       if RCref[c].eval == 0
         zr_ary_push(out, zr_cref_klass(c))
       end
@@ -542,27 +552,6 @@ module Zr::Kern
     Eval.call(Machine.ptr(zr_code_word(code, 0)), RProc[b].self, RProc[b].cref, e, RProc[b].blk)
   end
 
-  # The tree-walking interpreter's `Binding#eval`: the new locals of the
-  # string, an Array of Symbols, become one new scope inside the Binding's,
-  # as zr_binding_run makes the scope of a compiled string the Binding's.
-  # The Binding keeps the table, so zr never frees it.
-  #: (value, value) -> value
-  def zr_binding_push_m(b, names)
-    n = RArray[names].len
-    if n == 0
-      return Machine.value(QNIL)
-    end
-    table = zr_xmalloc((n + 1) * 8)
-    Machine.store64(table, 0, n)
-    i = 0
-    while i < n
-      Machine.store64(table + ((i + 1) * 8), 0, zr_sym2id(zr_ary_at(names, i)))
-      i += 1
-    end
-    RProc[b].env = zr_env_new(RProc[b].env, n, table)
-    Machine.value(QNIL)
-  end
-
   # Adds a name to the Binding, in a new scope inside the Binding's scope.
   # The Binding keeps the table, so zr never frees it.
   #: (value, value) -> value
@@ -636,17 +625,19 @@ module Zr::Kern
   # `id`.
   #: (word) -> value
   def zr_using_main(id)
-    b = zr_const_get(zr_global(G_TOP_CREF), Machine.id(:TOPLEVEL_BINDING))
-    return b if b == QUNDEF
+    b = zr_core_const(zr_global(G_OBJECT), Machine.id(:TOPLEVEL_BINDING))
     zr_hidden_set(b, zr_sym(Machine.id(:__using__)), zr_fix(id))
     Machine.value(QNIL)
   end
 
-  # `TOPLEVEL_BINDING`: main's scope, set when the program starts.
+  # `TOPLEVEL_BINDING`: main's scope, set when the program starts. The
+  # entry is the core's, which reads it too (zr_using_main).
   #: (value, value, value, ptr) -> value
   def zr_toplevel_binding(env, self_, cref, meta)
     b = zr_binding_of(meta, env, self_, cref)
     RProc[b].site = 1
-    zr_const_set(zr_global(G_OBJECT), Machine.id(:TOPLEVEL_BINDING), b)
+    r = zr_const_set(zr_global(G_OBJECT), Machine.id(:TOPLEVEL_BINDING), b)
+    CEntry[zr_const_row_kept(zr_global(G_OBJECT), Machine.id(:TOPLEVEL_BINDING))].core = 1
+    r
   end
 end

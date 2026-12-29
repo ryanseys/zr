@@ -311,7 +311,7 @@ module Zr
         # not when the code runs. A kept copy would not warn.
         warned_now = warn_now && hir.warnings.any?
         if warn_now
-          hir.warnings.each { |text| parse_warning(text) }
+          hir.warnings.each { |text| Runtime.parse_warning(text) }
           hir.warnings.clear
         end
         Eval.cover_eval(coverage, hir, source, line.to_int) if coverage
@@ -344,7 +344,7 @@ module Zr
       # (RubyVM.keep_script_lines).
       #: () -> bool
       def keep_script_lines?
-        vm = Object.const_get(:RubyVM) #: untyped
+        vm = ::RubyVM #: untyped
         vm.keep_script_lines ? true : false
       end
 
@@ -352,7 +352,7 @@ module Zr
       # (RubyVM::InstructionSequence.compile_option), so `new` is a send.
       #: () -> bool
       def plain_new?
-        vm = Object.const_get(:RubyVM) #: untyped
+        vm = ::RubyVM #: untyped
         vm::InstructionSequence.compile_option[:specialized_instruction] == false
       end
 
@@ -364,18 +364,8 @@ module Zr
         return error unless error.instance_variable_defined?(:@zr_warnings)
 
         warnings = error.remove_instance_variable(:@zr_warnings) #: Array[String]
-        warnings.each { |text| parse_warning(text) }
+        warnings.each { |text| Runtime.parse_warning(text) }
         error
-      end
-
-      # A warning of the parser, as zr_parse_warning writes it: one that
-      # only a true $VERBOSE prints starts with VERBOSE_WARNING.
-      #: (String text) -> void
-      def parse_warning(text)
-        verbose = text.start_with?(Hir::Build::Loader::VERBOSE_WARNING)
-        return if $VERBOSE.nil? || (verbose && !$VERBOSE)
-
-        Warning.warn("#{verbose ? text[1..] : text}\n")
       end
 
       # The Outer chain for `scopes`, innermost first, in lowering order:

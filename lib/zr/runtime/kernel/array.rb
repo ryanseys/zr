@@ -384,7 +384,8 @@ module Zr::Kern
     if argc == 0
       # rb_warning: under $VERBOSE, a block with no size is not used.
       if blk != QNIL && zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
-        zr_warn_here(Machine.bytes("given block not used"), 20)
+        r = zr_warn_here(Machine.bytes("given block not used"), 20)
+        return r if r == QUNDEF
       end
       return recv
     end
@@ -431,7 +432,8 @@ module Zr::Kern
     end
     fill = argc == 2 ? Machine.value(Machine.load64(argv, 8)) : Machine.value(QNIL)
     if blk != QNIL && argc == 2
-      zr_warn_here(Machine.bytes("block supersedes default value argument"), 39)
+      r = zr_warn_here(Machine.bytes("block supersedes default value argument"), 39)
+      return r if r == QUNDEF
     end
     if blk == QNIL
       # As rb_ary_initialize's fill: one store, then the stored words
@@ -652,9 +654,7 @@ module Zr::Kern
     end
     # An ArithmeticSequence slices with its stride.
     if !zr_special_p(first) && !zr_float_p(first)
-      seq = zr_const_get_at(zr_core_class(Machine.id(:Enumerator)), Machine.id(:ArithmeticSequence))
-      return seq if seq == QUNDEF
-      if zr_is_a(first, seq)
+      if zr_is_a(first, zr_core_const(zr_core_class(Machine.id(:Enumerator)), Machine.id(:ArithmeticSequence)))
         return zr_send(recv, Machine.id(:stride_slice), 1, argv)
       end
     end
@@ -1041,24 +1041,32 @@ module Zr::Kern
     zr_dispatch(0, recv, mid, argc, argv, mode, Machine.value(QNIL))
   end
 
-  # Returns the Array for a multiple assignment: the value if it is an
-  # Array, its `to_ary` if it has one, else an Array of the value.
+  # rb_check_array_type: `v` if it is an Array, else its `to_ary`, or nil
+  # when it has none.
   #: (value) -> value
-  def zr_masgn_ary(v)
+  def zr_check_ary(v)
     if !zr_special_p(v) && zr_type(v) == T_ARRAY
       return v
     end
     responds = zr_special_p(v) ? Machine.value(QFALSE) : zr_check_funcall(v, Machine.id(:to_ary))
     return responds if responds == QUNDEF
-    if responds == QTRUE
-      a = zr_send(v, Machine.id(:to_ary), 0, 0)
-      return a if a == QUNDEF
-      if !zr_special_p(a) && zr_type(a) == T_ARRAY
-        return a
-      end
-      if a != QNIL
-        return zr_raise_gives(v, Machine.bytes("Array"), 5, Machine.bytes("#to_ary gives "), 14, a)
-      end
+    if responds != QTRUE
+      return Machine.value(QNIL)
+    end
+    a = zr_send(v, Machine.id(:to_ary), 0, 0)
+    if a == QUNDEF || a == QNIL || (!zr_special_p(a) && zr_type(a) == T_ARRAY)
+      return a
+    end
+    zr_raise_gives(v, Machine.bytes("Array"), 5, Machine.bytes("#to_ary gives "), 14, a)
+  end
+
+  # Returns the Array for a multiple assignment: the value if it is an
+  # Array, its `to_ary` if it has one, else an Array of the value.
+  #: (value) -> value
+  def zr_masgn_ary(v)
+    given = zr_check_ary(v)
+    if given != QNIL
+      return given
     end
     a = zr_ary_new(1)
     zr_ary_push(a, v)

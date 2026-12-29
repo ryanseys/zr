@@ -820,10 +820,21 @@ module Zr::Kern
     v
   end
 
+  # Reads a bare constant under `cref` at a site of the core library or of
+  # eval support, which see the core's own constants (G_CORE_CONSTS).
+  #: (ptr, value, word) -> value
+  def zr_const_get_cached(cc, cref, id)
+    if !zr_special_p(zr_global(G_CORE_CONSTS))
+      v = zr_core_const_under(cref, id)
+      return v if v != QUNDEF
+    end
+    zr_const_under_cached(cc, cref, id)
+  end
+
   # Reads a bare constant under `cref` at a site. Returns the same value as
   # `zr_const_get`.
   #: (ptr, value, word) -> value
-  def zr_const_get_cached(cc, cref, id)
+  def zr_const_under_cached(cc, cref, id)
     stamp = Machine.load64(Machine.static(:const_stamp, 8), 0)
     if ConstCache[cc].key == cref && ConstCache[cc].stamp == stamp
       if Machine.load64(Machine.static(:mcache_mode, 8), 0) == MCACHE_VERIFY
@@ -844,8 +855,11 @@ module Zr::Kern
   # filled it: a switch to a task of another ractor changes the stamp.
   #: (ptr, value, word) -> value
   def zr_const_read_cached(cc, cref, id)
-    if (Machine.gates & GATE_RACTOR) == 0
+    if zr_core_consts_for_library()
       return zr_const_get_cached(cc, cref, id)
+    end
+    if (Machine.gates & GATE_RACTOR) == 0
+      return zr_const_under_cached(cc, cref, id)
     end
     v = zr_const_get(cref, id)
     return v if v == QUNDEF
@@ -853,14 +867,17 @@ module Zr::Kern
     if e != 0 && zr_ractor_const(CEntry[e].owner, id, v) == QUNDEF
       return Machine.value(QUNDEF)
     end
-    zr_const_get_cached(cc, cref, id)
+    zr_const_under_cached(cc, cref, id)
   end
 
   # Reads a program's `scope::Name` in the same way.
   #: (ptr, value, word) -> value
   def zr_const_read_at_cached(cc, scope, id)
-    if (Machine.gates & GATE_RACTOR) == 0
+    if zr_core_consts_for_library()
       return zr_const_get_at_cached(cc, scope, id)
+    end
+    if (Machine.gates & GATE_RACTOR) == 0
+      return zr_const_scoped_cached(cc, scope, id, false)
     end
     v = zr_const_get_at(scope, id)
     return v if v == QUNDEF
@@ -871,16 +888,24 @@ module Zr::Kern
     if e != 0 && zr_ractor_const(CEntry[e].owner, id, v) == QUNDEF
       return Machine.value(QUNDEF)
     end
-    zr_const_get_at_cached(cc, scope, id)
+    zr_const_scoped_cached(cc, scope, id, false)
   end
 
   # Reads a program's `A::Name`, where the scope is a path of constants.
   #: (ptr, value, word) -> value
   def zr_const_read_path_cached(cc, scope, id)
-    if (Machine.gates & GATE_RACTOR) == 0
+    if (Machine.gates & GATE_RACTOR) == 0 && !zr_core_consts_for_library()
       return zr_const_scoped_cached(cc, scope, id, true)
     end
     zr_const_read_at_cached(cc, scope, id)
+  end
+
+  # Whether the code that runs is a file of ruby's library that eval
+  # support loaded for itself (digest.rb), in a program that changed a
+  # constant of the core: such a file reads the core's own constants too.
+  #: () -> bool
+  def zr_core_consts_for_library
+    !zr_special_p(zr_global(G_CORE_CONSTS)) && zr_hidden_now()
   end
 
   # Checks `v`, a constant of `owner`: a ractor that did not create
@@ -893,16 +918,22 @@ module Zr::Kern
     zr_ractor_refuse(Machine.id(:const_read), owner, zr_sym(id), v)
   end
 
+  # Reads `scope::Name` at a site of the core library or of eval support
+  # (zr_const_get_cached).
+  #: (ptr, value, word) -> value
+  def zr_const_get_at_cached(cc, scope, id)
+    if !zr_special_p(zr_global(G_CORE_CONSTS)) && !zr_special_p(scope) && (zr_type(scope) == T_CLASS || zr_type(scope) == T_MODULE)
+      v = zr_core_const_in(scope, id)
+      return v if v != QUNDEF
+    end
+    zr_const_scoped_cached(cc, scope, id, false)
+  end
+
   # Reads `scope::Name` at a site. Returns the same value as
   # `zr_const_get_at`. A private constant raises each time, so its constant
   # entry never goes into the cache entry. Neither does a deprecated one,
   # which warns each time where the scope is not a path of constants: CRuby
   # has no inline cache for that read.
-  #: (ptr, value, word) -> value
-  def zr_const_get_at_cached(cc, scope, id)
-    zr_const_scoped_cached(cc, scope, id, false)
-  end
-
   #: (ptr, value, word, bool) -> value
   def zr_const_scoped_cached(cc, scope, id, path)
     stamp = Machine.load64(Machine.static(:const_stamp, 8), 0)

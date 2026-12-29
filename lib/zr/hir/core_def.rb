@@ -13,8 +13,9 @@ module Zr
       BACKREF_PRIMITIVES = %i[zr_backref_set zr_backref_get zr_lastline_set zr_lastline_get].freeze #: Array[Symbol]
 
       # The operators that a def marked `:sends_ops` sends by name, as
-      # complex.c's f_add, f_sub, f_mul, f_quo and rb_funcall do: the
-      # program's redefinition answers them.
+      # complex.c's f_add, f_sub, f_mul, f_quo and rb_funcall do, and
+      # Integer#ceildiv, which CRuby writes in Ruby: the program's
+      # redefinition answers them.
       SENT_OPS = %i[+ - * / % ** -@ +@ quo fdiv].freeze #: Array[Symbol]
 
       # The sends that match, for an extension's def.

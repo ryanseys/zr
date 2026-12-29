@@ -414,9 +414,11 @@ module Zr
 
         # Whether the fast paths ignore the gates. The core library and
         # the compiler that eval carries are ruby's C, which compares and
-        # counts its own values natively whatever a program redefines. A
-        # method that CRuby writes in Ruby (`:ruby`) sends as Ruby does, and
-        # so does one whose C sends its operators by name (`:sends_ops`).
+        # counts its own values natively whatever a program redefines or
+        # removes. A method whose operators CRuby sends by name
+        # (`:sends_ops`) does not ignore them. Most methods that CRuby
+        # writes in Ruby (`:ruby`), such as Array#last, have a C body
+        # behind their Ruby signature.
         #: () -> bool
         def native_operators?
           # Nil only until the first call sets it.
@@ -430,7 +432,7 @@ module Zr
             fn = up
           end
           # False, not nil, for a program's code, so the memo holds.
-          @native_operators = @l.internal? || @l.support? ? !fn.attributes.intersect?(%i[ruby sends_ops sends_all]) : false
+          @native_operators = @l.internal? || @l.support? ? !fn.attributes.intersect?(%i[sends_ops sends_all]) : false
         end
 
         # Whether `each` finds the core's own method. Ruby's C walks its

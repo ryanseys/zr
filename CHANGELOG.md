@@ -60,6 +60,56 @@ can change the command line or the environment variables.
   gives it away with nothing to run.
 - `Thread#status` is `"sleep"` and `Thread#stop?` is true while the thread
   runs C without the GVL.
+- A program can remove, undefine or replace a method of the core, such as
+  `Array#each`, or a constant of it, such as `ArgumentError`. The core
+  library and eval go on with their own, as ruby's C does. Such a program
+  crashed, or stopped in the middle of an error message. A `Module#===`
+  that the program wrote decides its `rescue` clauses, as in ruby.
+- A core method that asks for the code that called it can be all that a
+  thread, a fiber or an `at_exit` runs: `Thread.new("1", &method(:eval))`
+  crashed. `binding`, `local_variables`, `autoload`, `Module.nesting`,
+  `block_given?` and their like now give ruby's answer or error there.
+- `f(k: 1, &object)` passes the keywords to `f` when the block comes from
+  `object.to_proc`. They went to `to_proc`, or the call crashed.
+- The keywords of a call that a Ractor cannot make (the method is another
+  Ractor's block) no longer go to a later call, which could crash. An
+  `initialize` of an exception that raises each time ends in a
+  SystemStackError in a Ractor too.
+- The report of a RuntimeError whose `detailed_message` gives no String says
+  `unhandled exception`, as ruby's does.
+- A program's own `Warning.warn` can raise, and it can change the class or
+  the constant that the warning is about. zr dropped the exception, and
+  wrote into memory that it had freed.
+- `private`, `module_function` and their like take an Array only as their
+  one argument, make the copies that ruby's make, and give their warnings
+  in the order of ruby 4.1, as `def`, `alias` and `remove_method` do.
+- A child process no longer waits forever in a collection when the parent
+  forked while another of its threads waited or ended.
+- zr builds `send("\xFF")`, a `redo` in an argument, and a superclass or a
+  receiver that is an expression with a block. It stopped with an internal
+  error, or the program crashed.
+- A `return` in an eval, in a class body or in a block of either ends what
+  it ends in ruby: the method, the lambda or the file around it, or, in a
+  thread or a fiber of its own, nothing (LocalJumpError).
+- A bare `super` in an eval passes the parameters of the method also from
+  inside a block or another eval.
+- `Thread.new`, `Thread.start`, `Fiber#transfer`, `Enumerable#entries`,
+  `to_a` and `reverse_each` pass keywords on.
+- An error in the conversion of a `*value`, a `**value` or a `&value` has
+  the line that ruby gives. The parser's warnings for the string of an eval
+  go to the program's `Warning.warn`.
+- `define_method` and `attr_accessor` in a method make public methods,
+  whatever the class body around the method set. `Module.nesting` in the
+  string of an eval starts at the scope of the eval. `Hash.new` refuses a
+  lambda that does not take two arguments. `Method#parameters` lists the
+  required keywords first. `Thread#inspect` names the line of the block.
+- Eval on wasm32-wasi (and with `ZR_EVAL=walk`), which walks the tree of the
+  string: `Ractor.shareable_proc` of a block in the string crashed. An eval,
+  a `binding` or a block in the string has the locals of the string, not
+  copies. A `break`, `next`, `redo`, `retry` or `return` ends the scope that
+  it ends in ruby, and no `rescue` sees it. Backtraces, `caller`, `super`,
+  `block_given?`, `$~`, `parameters`, `arity` and `source_location` are
+  those of the string's code.
 
 ## [0.1.0] - 2026-10-20
 

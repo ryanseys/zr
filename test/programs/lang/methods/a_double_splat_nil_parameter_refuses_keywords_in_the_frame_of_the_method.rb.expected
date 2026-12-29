@@ -1,0 +1,20 @@
+no keywords accepted: 10 block in <main> | 6 Object#bt | 10 <main>
+no keywords accepted: 11 block in <main> | 6 Object#bt | 11 <main>
+no keywords accepted: 12 block in <main> | 6 Object#bt | 12 <main>
+no keywords accepted: 14 block in <main> | 6 Object#bt | 14 <main>
+no keywords accepted: 15 block in <main> | 6 Object#bt | 15 <main>
+no keywords accepted: 17 block in <main> | 6 Object#bt | 17 <main>
+no keywords accepted: 18 block (2 levels) in <main> | 18 Array#each | 18 block in <main>
+no keywords accepted: 20 block in <main> | 6 Object#bt | 20 <main>
+no keywords accepted: 22 block in <main> | 6 Object#bt | 22 <main>
+no keywords accepted: 23 block in <main> | 6 Object#bt | 23 <main>
+no block accepted: 24 Object#nb | 25 block in <main> | 6 Object#bt
+wrong number of arguments (given 1, expected 0): 24 Object#nb | 26 block in <main> | 6 Object#bt
+wrong number of arguments (given 0, expected 1): 4 Object#nk | 27 block in <main> | 6 Object#bt
+no keywords accepted: 28 Method#call | 28 block in <main> | 6 Object#bt
+no keywords accepted: 29 block in <main> | 6 Object#bt | 29 <main>
+no keywords accepted: 30 block in <main> | 6 Object#bt | 30 <main>
+[32, nil, "no keywords accepted"]
+no keywords accepted: 32 block (2 levels) in <main> | 6 Object#bt | 32 block in <main>
+[33, nil, "wrong number of arguments (given 0, expected 1)"]
+wrong number of arguments (given 0, expected 1): 4 Object#nk | 33 block (2 levels) in <main> | 6 Object#bt

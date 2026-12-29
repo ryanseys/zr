@@ -235,16 +235,12 @@ module Zr
           #
           # A scope that fired its opening event fires its closing event as
           # it leaves, with its value, or QUNDEF while it unwinds.
-          #: (Scope s, Frame f, bool jumps, ?untyped node) { () -> Integer } -> Integer
-          def run_body(s, f, jumps, node = nil)
+          #: (Frame f, bool jumps, ?untyped node) { () -> Integer } -> Integer
+          def run_body(f, jumps, node = nil)
             r = begin
               jumps ? catch(f) { yield } : yield
             rescue Unwind
-              caught = k.zr_catch_return(f.rec)
-              # A `return` in an eval string goes to the main scope or to the
-              # def that runs the eval (`zr_return_here`).
-              here = s.kind == :main || (s.kind == :def && s.def_node&.evals)
-              caught == @qundef && here ? k.zr_catch_return_here : caught
+              k.zr_catch_return(f.rec)
             end
             f.opened ? closed(f, node, r) : r
           end

@@ -1016,6 +1016,10 @@ module Zr::Kern
   #: (ptr) -> value
   def zr_frame_defined(rec)
     meta = zr_method_meta_of(rec)
+    if FrameMeta[meta].env == ENV_WALKED
+      call = zr_walk_call(rec, meta)
+      return call == QNIL ? call : RProc[call].found
+    end
     r = rec
     while r != 0 && Frame[r].meta != meta
       r = Frame[r].prev
@@ -1117,7 +1121,7 @@ module Zr::Kern
   def zr_bmethod_body_p(rec, e)
     body = RProc[MEntry[e].cref].meta
     meta = Frame[rec].meta
-    while meta != 0 && meta != body
+    while meta != 0 && meta != body && !(FrameMeta[meta].env == ENV_WALKED && zr_walked_body_p(e, meta))
       if FrameMeta[meta].kind == KIND_DEF
         return false
       end
