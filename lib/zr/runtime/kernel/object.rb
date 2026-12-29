@@ -1,14 +1,14 @@
 module Zr::Kern
-  # Objects: a class and an ivar table of (id, value) ivar entries. A
-  # class or module keeps the same table in its extension. An object's
-  # first ivar entries are in its cell after the table. Entries past them
-  # are malloc'd, and a release or a copy frees only those. A site reads
-  # and writes the ivar entry at its cached index inline (the lowering's
-  # `guessed_ivar_row`), and calls here for all other cases. This file
-  # also contains reflection, identity, inspect and p.
-  # `names` has bit `id & 63` set for each name that an ivar entry got. A
-  # clear bit shows, with no scan, that no entry contains the name. A
-  # removed entry keeps its bit.
+  # Tables of (id, value) entries: the instance and class variables of a
+  # class or module, in its extension; the instance variables of every type
+  # that is not a plain object, next to the arena (zr_exivar_tab), and those
+  # of a plain object for which its cell has no room (shape.rb); the global
+  # variables. The entries are malloc'd. This file also contains reflection,
+  # identity, inspect and p.
+  #
+  # `names` has bit `id & 63` set for each name that an entry got. A clear
+  # bit shows, with no scan, that no entry contains the name. A removed
+  # entry keeps its bit.
   class IvTab < Layout
     attr_accessor :rows #: ptr
     attr_accessor :len #: word
@@ -19,11 +19,6 @@ module Zr::Kern
   class IvEntry < Layout
     attr_accessor :id #: word
     attr_accessor :value #: value
-  end
-
-  class RObject < Layout
-    attr_reader :basic #: RBasic
-    attr_reader :iv #: IvTab
   end
 
   #: (ptr) -> void
@@ -40,18 +35,17 @@ module Zr::Kern
     Machine.shl_wrap(Machine.word(1), id & 63)
   end
 
-  # Returns the ivar table of `v`, or 0 when it has none. This is the
-  # table of the object or class itself, else the table kept next to the
-  # arena.
+  # Returns the ivar table of `v`, or 0 when it has none: the table of the
+  # class or module itself, else the table next to the arena. For a plain
+  # object, that one has only the instance variables that are not in its
+  # cell.
   #: (value) -> ptr
   def zr_ivtab(v)
     if zr_special_p(v)
       return 0
     end
     t = RBasic[v].flags & T_MASK
-    if t == T_OBJECT || t == T_BIGNUM || t == T_RATIONAL || t == T_COMPLEX
-      Machine.ptr(RObject[v].iv)
-    elsif t == T_CLASS || t == T_MODULE
+    if t == T_CLASS || t == T_MODULE
       Machine.ptr(ClassExt[RClass[v].ext].iv)
     elsif (RBasic[v].flags & FL_EXIVAR) != 0
       zr_exivar_tab(v)
@@ -86,176 +80,7 @@ module Zr::Kern
 
   #: (ptr) -> void
   def zr_release_ivtab(t)
-    if !zr_ivtab_embedded_p(t)
-      zr_sized_xfree(IvTab[t].rows, IvTab[t].cap * IvEntry.size)
-    end
-  end
-
-  # Whether `t`'s ivar entries are in the cell immediately after the
-  # table, which is the T_OBJECT layout of `zr_obj_ivtab_init`. The address
-  # alone is not sufficient: a heap table whose entries were allocated
-  # immediately after its header gives the same result, and a bump
-  # allocator makes that case common. Thus, call this only for a table
-  # that an object owns, where the entries are in the cell or on the heap
-  # and nothing else can be between.
-  #: (ptr) -> bool
-  def zr_ivtab_embedded_p(t)
-    IvTab[t].rows == t + IvTab.size
-  end
-
-  # The types whose cells have a plain object's layout, with its ivar
-  # table: an object, and the T_BIGNUM, T_RATIONAL and T_COMPLEX that the
-  # core makes of one, so that C reads ruby's type (RB_TYPE_P).
-  #: (word) -> bool
-  def zr_object_shaped_p(t)
-    t == T_OBJECT || t == T_BIGNUM || t == T_RATIONAL || t == T_COMPLEX
-  end
-
-  # Gives `obj`, made as a plain object, the type `t` (T_RATIONAL,
-  # T_COMPLEX), which keeps a plain object's layout.
-  #: (value, value) -> value
-  def zr_retype_m(obj, t)
-    RBasic[obj].flags = (RBasic[obj].flags & (0 - T_MASK - 1)) | zr_fix2long(t)
-    obj
-  end
-
-  # Returns the object whose cell contains `t`'s ivar entries, or nil when
-  # they are on the heap. Only a cell with a plain object's layout keeps
-  # its entries in itself (zr_object_shaped_p), so only one can return
-  # non-nil.
-  #: (value) -> value
-  def zr_ivtab_owner(obj)
-    if !zr_special_p(obj) && zr_object_shaped_p(RBasic[obj].flags & T_MASK)
-      return obj
-    end
-    Machine.value(QNIL)
-  end
-
-  # Makes an instance of `klass` in a cell of the size that the class's
-  # instances needed until now (ClassExt.obj_bytes): one ivar entry in 64
-  # bytes, 5 in 128, 13 in 256.
-  #: (value) -> value
-  def zr_obj_alloc(klass)
-    zr_obj_alloc_as(T_OBJECT, klass)
-  end
-
-  # The same, for an RObject of the type `type` (T_OBJECT or T_BIGNUM).
-  #: (word, value) -> value
-  def zr_obj_alloc_as(type, klass)
-    o = zr_alloc(type, klass, ClassExt[RClass[klass].ext].obj_bytes)
-    zr_obj_ivtab_init(o)
-    o
-  end
-
-  # An object's table became too large for its cell. The class's next
-  # instances get a cell with space for `n` ivar entries, or the largest
-  # cell. Object and BasicObject keep the smallest cell, as CRuby's
-  # RCLASS_SET_MAX_IV_COUNT leaves them: one plain object with many ivars
-  # does not make each Object.new larger.
-  #: (value, word) -> void
-  def zr_obj_ivars_seen(o, n)
-    klass = zr_real_class(o)
-    if klass == zr_global(G_OBJECT) || klass == zr_global(G_BASIC_OBJECT)
-      return
-    end
-    ext = RClass[klass].ext
-    bytes = RObject.size + (n * IvEntry.size)
-    if bytes > CELL_MAX
-      bytes = CELL_MAX
-    end
-    if bytes > ClassExt[ext].obj_bytes
-      ClassExt[ext].obj_bytes = bytes
-    end
-  end
-
-  # `def initialize` in `klass` that writes `n` instance variables: the
-  # class's next plain objects get room for them and for those that its
-  # superclass's objects get, as vm_define_method sets max_iv_count from
-  # rb_estimate_iv_count. It replaces what the class learned before. A
-  # module, Object, and a class whose objects are not plain keep theirs.
-  #: (value, word) -> value
-  def zr_class_estimate_ivars(klass, n)
-    if zr_type(klass) != T_CLASS || klass == zr_global(G_OBJECT) || zr_alloc_kind(klass) != ALLOC_OBJECT
-      return Machine.value(QNIL)
-    end
-    count = n
-    sup = zr_real_superclass(klass)
-    if sup != QNIL
-      count += (ClassExt[RClass[sup].ext].obj_bytes - RObject.size) / IvEntry.size
-    end
-    bytes = RObject.size + (count * IvEntry.size)
-    ClassExt[RClass[klass].ext].obj_bytes = bytes > CELL_MAX ? CELL_MAX : bytes
-    Machine.value(QNIL)
-  end
-
-  # The fields that ruby keeps in the slot of an object whose class
-  # expects `n`: the slot is the smallest of its heaps' sizes (32, 40, 64,
-  # 80, 96, 128, 160, 256, 512, 640, 768, 1024) that holds a 16-byte
-  # header and `n` fields of 8 bytes (rb_obj_embedded_size).
-  #: (word) -> word
-  def zr_ruby_slot_fields(n)
-    need = 16 + (n * 8)
-    slot = 1024
-    if need <= 32
-      slot = 32
-    elsif need <= 40
-      slot = 40
-    elsif need <= 64
-      slot = 64
-    elsif need <= 80
-      slot = 80
-    elsif need <= 96
-      slot = 96
-    elsif need <= 128
-      slot = 128
-    elsif need <= 160
-      slot = 160
-    elsif need <= 256
-      slot = 256
-    elsif need <= 512
-      slot = 512
-    elsif need <= 640
-      slot = 640
-    elsif need <= 768
-      slot = 768
-    end
-    (slot - 16) / 8
-  end
-
-  # The fields that ruby keeps in the slot of `o`, a T_OBJECT, from the
-  # count that its class expects now.
-  #: (value) -> word
-  def zr_obj_slot_fields(o)
-    ext = RClass[zr_real_class(o)].ext
-    zr_ruby_slot_fields((ClassExt[ext].obj_bytes - RObject.size) / IvEntry.size)
-  end
-
-  # A cell here can have room for more entries than ruby's slot for the
-  # same object: a program's own ivar past the slot's fields moves the
-  # fields out, as ruby's does. The runtime's hidden entries do not count,
-  # so the scan for them runs only when the table has as many entries as
-  # the slot has fields.
-  #: (ptr, word, value) -> bool
-  def zr_ivtab_slot_full_p(t, id, owner)
-    if owner == QNIL || zr_type(owner) != T_OBJECT || !zr_ivtab_embedded_p(t)
-      return false
-    end
-    fields = zr_obj_slot_fields(owner)
-    if IvTab[t].len < fields || !zr_ivar_id_visible_p(id)
-      return false
-    end
-    zr_ivtab_visible_len(t) >= fields
-  end
-
-  # Sets up an empty object table, with its ivar entries in the object's
-  # own cell.
-  #: (value) -> void
-  def zr_obj_ivtab_init(o)
-    t = Machine.ptr(RObject[o].iv)
-    IvTab[t].rows = t + IvTab.size
-    IvTab[t].len = 0
-    IvTab[t].cap = (zr_cell_bytes(o) - RObject.size) / IvEntry.size
-    IvTab[t].names = 0
+    zr_sized_xfree(IvTab[t].rows, IvTab[t].cap * IvEntry.size)
   end
 
   # Returns the ivar entry for `id` in the table `t`, or 0.
@@ -320,11 +145,7 @@ module Zr::Kern
 
   #: (value, word) -> value
   def zr_ivar_defined(obj, id)
-    t = zr_ivtab(obj)
-    if t == 0
-      return Machine.value(QFALSE)
-    end
-    zr_bool(zr_ivtab_row(t, id) != 0)
+    zr_bool(zr_ivar_at(obj, id) != 0)
   end
 
   # `defined?(recv.name)`: whether the call can reach a method. A private
@@ -351,18 +172,14 @@ module Zr::Kern
     Machine.value(QTRUE)
   end
 
-  # A receiver with no table returns nil.
+  # The instance variable `id` of `obj`, nil when it is not set.
   #: (value, word) -> value
   def zr_ivar_get(obj, id)
-    t = zr_ivtab(obj)
-    if t == 0
+    at = zr_ivar_at(obj, id)
+    if at == 0
       return Machine.value(QNIL)
     end
-    v = zr_ivtab_get(t, id)
-    if v == QUNDEF
-      return Machine.value(QNIL)
-    end
-    zr_class_ivar_read(obj, id, v)
+    zr_class_ivar_read(obj, id, Machine.value(Machine.load64(at, 0)))
   end
 
   # A hidden instance variable has a name with no `@`. `instance_variables`
@@ -382,8 +199,23 @@ module Zr::Kern
   # lock, as with the C fields of CRuby's Mutex.
   #: (value, value, value) -> value
   def zr_state_set(obj, name, v)
-    zr_ivtab_set_in(zr_ivtab_for_write(obj), zr_sym2id(name), v, zr_ivtab_owner(obj))
-    zr_write_barrier(obj, v)
+    zr_ivar_put(obj, zr_sym2id(name), v)
+    v
+  end
+
+  # `zr_state_set` at a site of the core that names the variable. The site's
+  # cache entry `ic` gets the place of `id` in objects of the shape that
+  # `obj` has now.
+  #: (value, word, value, ptr) -> value
+  def zr_state_put(obj, id, v, ic)
+    zr_ivar_put(obj, id, v)
+    if !zr_special_p(obj) && RBasic[obj].flags < 0
+      i = zr_shape_index(RBasic[obj].flags, id)
+      if i >= 0
+        IvarCache[ic].shape = Machine.i32(RBasic[obj].flags >> SHAPE_ROW_SHIFT)
+        IvarCache[ic].offset = Machine.i32(RObject.size + (i * 8))
+      end
+    end
     v
   end
 
@@ -405,21 +237,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_ivar_all_names_m(obj)
     out = zr_ary_new(4)
-    if zr_special_p(obj)
-      return out
-    end
-    t = zr_ivtab(obj)
-    if t == 0
-      return out
-    end
-    i = 0
-    while i < IvTab[t].len
-      e = IvTab[t].rows + (i * IvEntry.size)
-      if IvEntry[e].id != Machine.id(:__object_id__) && IvEntry[e].value != QUNDEF
-        zr_ary_push(out, zr_sym(IvEntry[e].id))
-      end
-      i += 1
-    end
+    zr_ivar_names(obj, out, true)
     out
   end
 
@@ -427,13 +245,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_ivar_names_m(obj)
     out = zr_ary_new(4)
-    if zr_special_p(obj)
-      return out
-    end
-    t = zr_ivtab(obj)
-    if t != 0
-      zr_ivtab_names(t, out, 64)
-    end
+    zr_ivar_names(obj, out, false)
     out
   end
 
@@ -465,17 +277,15 @@ module Zr::Kern
       # The word itself, also outside the fixnum range, as in CRuby.
       return zr_int_from_word(Machine.word(recv))
     end
-    t = zr_ivtab_for_write(recv)
-    id = zr_ivtab_get(t, Machine.id(:__object_id__))
-    if id != QUNDEF
-      return id
+    at = zr_ivar_at(recv, Machine.id(:__object_id__))
+    if at != 0
+      return Machine.value(Machine.load64(at, 0))
     end
     counter = Machine.static(:object_id_counter, 8)
     n = Machine.load64(counter, 0) + 8
     Machine.store64(counter, 0, n)
     id = zr_fix(n)
-    zr_ivtab_set_in(t, Machine.id(:__object_id__), id, zr_ivtab_owner(recv))
-    zr_write_barrier(recv, id)
+    zr_ivar_add(recv, Machine.id(:__object_id__), id)
     id
   end
 
@@ -509,24 +319,17 @@ module Zr::Kern
     end
     owned = zr_class_ivar_write_check(obj, id)
     return owned if owned == QUNDEF
-    t = zr_ivtab_for_write(obj)
-    zr_ivtab_set_in(t, id, v, zr_ivtab_owner(obj))
-    zr_write_barrier(obj, v)
+    zr_ivar_put(obj, id, v)
     v
   end
 
-  # Sets an entry in a table that no object owns: the class variables,
-  # the globals, the caches. Their entries are always on the heap.
+  # Sets the entry for `id` of the table `t`. The caller does the write
+  # barrier, if an object owns the table.
   #: (ptr, word, value) -> void
   def zr_ivtab_set(t, id, v)
-    zr_ivtab_set_in(t, id, v, Machine.value(QNIL))
-  end
-
-  #: (ptr, word, value, value) -> void
-  def zr_ivtab_set_in(t, id, v, owner)
     e = zr_ivtab_row(t, id)
     if e == 0
-      zr_ivtab_append(t, id, v, owner)
+      zr_ivtab_append(t, id, v)
     else
       IvEntry[e].value = v
     end
@@ -534,30 +337,15 @@ module Zr::Kern
 
   # Adds an entry for `id`, which no entry contains yet, after the last
   # entry. The entries grow when full.
-  #: (ptr, word, value, value) -> void
-  def zr_ivtab_append(t, id, v, owner)
+  #: (ptr, word, value) -> void
+  def zr_ivtab_append(t, id, v)
     n = IvTab[t].len
-    if n == IvTab[t].cap || zr_ivtab_slot_full_p(t, id, owner)
-      cap = n * 2
-      if cap < 4
-        cap = 4
-      end
+    if n == IvTab[t].cap
+      cap = n < 4 ? 4 : n * 2
       rows = zr_xmalloc(cap * IvEntry.size)
       if IvTab[t].rows != 0
         zr_memcpy(rows, IvTab[t].rows, n * IvEntry.size)
-        # Entries in the cell stay where they are, and a program's own
-        # ivar tells the class that its objects need space for one more.
-        # The runtime's hidden entries do not: CRuby keeps that state
-        # outside its objects, so it does not change their size (ENV is a
-        # plain Object with hidden entries). Otherwise, the old entries
-        # are a heap block that the table no longer needs.
-        if owner != QNIL && zr_ivtab_embedded_p(t)
-          if zr_ivar_id_visible_p(id)
-            zr_obj_ivars_seen(owner, zr_ivtab_visible_len(t) + 1)
-          end
-        else
-          zr_sized_xfree(IvTab[t].rows, IvTab[t].cap * IvEntry.size)
-        end
+        zr_sized_xfree(IvTab[t].rows, IvTab[t].cap * IvEntry.size)
       end
       IvTab[t].rows = rows
       IvTab[t].cap = cap
@@ -569,7 +357,8 @@ module Zr::Kern
     IvEntry[e].value = v
   end
 
-  # A Range is a plain frozen object of class Range with three ivars. Its
+  # A Range is a plain frozen object of class Range with three instance
+  # variables, which it gets in this order: `begin`, `end` and `excl`. Its
   # methods are in the core library.
   G_RANGE = 12
   G_RANGE_LITERALS = 51
@@ -624,14 +413,14 @@ module Zr::Kern
   # Range, which then makes the call.
   #: (value, ptr) -> bool
   def zr_range_fix_bounds(range, out)
-    low = zr_ivar_get(range, Machine.id(:begin))
-    high = zr_ivar_get(range, Machine.id(:end))
+    low = zr_range_begin(range)
+    high = zr_range_end(range)
     if !zr_fixnum_p(low) || !zr_fixnum_p(high)
       return false
     end
     Machine.store64(out, 0, Machine.word(low))
     last = Machine.word(high)
-    if zr_ivar_get(range, Machine.id(:excl)) != QFALSE
+    if zr_range_excl(range) != QFALSE
       last -= 2
     end
     # The site increments past the last value before it compares again,
@@ -641,6 +430,49 @@ module Zr::Kern
     end
     Machine.store64(out, 8, last)
     true
+  end
+
+  #: (value) -> value
+  def zr_range_begin(range)
+    zr_field_get(range, Machine.id(:begin), Machine.static(:range_begin, IvarCache.size))
+  end
+
+  #: (value) -> value
+  def zr_range_end(range)
+    zr_field_get(range, Machine.id(:end), Machine.static(:range_end, IvarCache.size))
+  end
+
+  #: (value) -> value
+  def zr_range_excl(range)
+    zr_field_get(range, Machine.id(:excl), Machine.static(:range_excl, IvarCache.size))
+  end
+
+  # A new frozen Range with these values, which the caller checked.
+  #: (value, value, value) -> value
+  def zr_range_made(low, high, excl)
+    r = zr_obj_alloc(zr_global(G_RANGE))
+    flags = RBasic[r].flags
+    store = Machine.static(:range_store, IvarStore.size)
+    if ((flags - IvarStore[store].flags) & (0 - 1 - OBJ_SLOT_MASK)) == 0
+      at = Machine.ptr(r) + IvarStore[store].offset
+      Machine.store64(at, 0, Machine.word(low))
+      Machine.store64(at, 8, Machine.word(high))
+      Machine.store64(at, 16, Machine.word(excl))
+      RBasic[r].flags = (flags + IvarStore[store].delta) | FL_FREEZE
+      return r
+    end
+    values = Machine.slot(24)
+    Machine.store64(values, 0, Machine.word(low))
+    Machine.store64(values, 8, Machine.word(high))
+    Machine.store64(values, 16, Machine.word(excl))
+    ids = Machine.slot(32)
+    Machine.store64(ids, 0, 3)
+    Machine.store64(ids, 8, Machine.id(:begin))
+    Machine.store64(ids, 16, Machine.id(:end))
+    Machine.store64(ids, 24, Machine.id(:excl))
+    zr_ivars_init(r, values, ids, store)
+    RBasic[r].flags = RBasic[r].flags | FL_FREEZE
+    r
   end
 
   #: (value, value, word) -> value
@@ -654,12 +486,7 @@ module Zr::Kern
         return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("bad value for range"), 19)
       end
     end
-    r = zr_obj_alloc(zr_global(G_RANGE))
-    zr_ivar_set(r, Machine.id(:begin), low)
-    zr_ivar_set(r, Machine.id(:end), high)
-    zr_ivar_set(r, Machine.id(:excl), zr_bool(excl != 0))
-    RBasic[r].flags = RBasic[r].flags | FL_FREEZE
-    r
+    zr_range_made(low, high, zr_bool(excl != 0))
   end
 
   # rb_range_values for an object that is no Range: one that answers
@@ -690,13 +517,8 @@ module Zr::Kern
       Machine.store64(values + (i * 8), 0, Machine.word(x))
       i += 1
     end
-    r = zr_obj_alloc(zr_global(G_RANGE))
-    zr_ivar_set(r, Machine.id(:begin), Machine.value(Machine.load64(values, 0)))
-    zr_ivar_set(r, Machine.id(:end), Machine.value(Machine.load64(values, 8)))
     excl = Machine.value(Machine.load64(values, 16))
-    zr_ivar_set(r, Machine.id(:excl), zr_bool(excl != QNIL && excl != QFALSE))
-    RBasic[r].flags = RBasic[r].flags | FL_FREEZE
-    r
+    zr_range_made(Machine.value(Machine.load64(values, 0)), Machine.value(Machine.load64(values, 8)), zr_bool(excl != QNIL && excl != QFALSE))
   end
 
   #: (value) -> value
@@ -752,6 +574,9 @@ module Zr::Kern
     if kind == ALLOC_OBJECT
       return zr_obj_alloc(recv)
     end
+    if kind == ALLOC_STRUCT
+      return zr_struct_made(recv, 0, Machine.ptr(0), 0)
+    end
     # A subclass of Module allocates the same type as its ancestor, never
     # a plain object.
     if kind == ALLOC_MODULE
@@ -803,6 +628,8 @@ module Zr::Kern
   # An allocator that raises NotImplementedError, as backtrace_no_allocator
   # does: Marshal needs the class to have one.
   ALLOC_NOTIMPLEMENT = 12
+  # A class that Struct.new or Data.define made (zr_struct_define).
+  ALLOC_STRUCT = 13
   # A kind at or above this is the address of a C extension's allocation
   # function (rb_define_alloc_func), which a subclass inherits as it
   # inherits the others.
@@ -899,7 +726,7 @@ module Zr::Kern
   end
 
   # rb_define_alloc_func with a plain object, for a class that core makes
-  # under a class whose allocator is undefined (Struct.new, Data.define).
+  # under a class whose allocator is undefined.
   #: (value) -> value
   def zr_define_alloc(klass)
     ClassExt[RClass[klass].ext].alloc = ALLOC_OBJECT
@@ -915,10 +742,16 @@ module Zr::Kern
   # Raises NoMethodError for a class whose allocator is undefined.
   #: (value) -> value
   def zr_class_new_object(recv)
-    # A class that recorded plain objects, outside a box and not a
-    # singleton, passes each check below: allocate directly.
-    if ClassExt[RClass[recv].ext].alloc == ALLOC_OBJECT && (RBasic[recv].flags & FL_SINGLETON) == 0 && zr_box_current() == QNIL
-      return zr_obj_alloc(recv)
+    # A class that recorded plain objects or structs, outside a box and not
+    # a singleton, passes each check below: allocate directly.
+    if (RBasic[recv].flags & FL_SINGLETON) == 0 && zr_box_current() == QNIL
+      kind = ClassExt[RClass[recv].ext].alloc
+      if kind == ALLOC_OBJECT
+        return zr_obj_alloc(recv)
+      end
+      if kind == ALLOC_STRUCT
+        return zr_struct_made(recv, 0, Machine.ptr(0), 0)
+      end
     end
     if zr_alloc_kind(recv) == ALLOC_UNDEF
       b = Machine.slot(Buf.size)
@@ -978,6 +811,12 @@ module Zr::Kern
     r = zr_core_send_blk(o, Machine.id(:zr_init), argc, argv, blk)
     return r if r == QUNDEF
     o
+  end
+
+  # The maker (zr_maker) of a class with no `initialize` of its own.
+  #: (value, word, ptr) -> value
+  def zr_obj_make(klass, argc, argv)
+    argc == 0 && Task[zr_task()].kw == 0 ? zr_obj_alloc(klass) : Machine.value(QFALSE)
   end
 
   # Whether `fn` is a `new` that opt_new also runs in place: those of
@@ -1050,22 +889,6 @@ module Zr::Kern
       return zr_hash_mix(Machine.word(obj) ^ zr_hash_seed_word())
     end
     zr_hash_mix(zr_fix2long(zr_obj_object_id(obj, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))))
-  end
-
-  # Returns a bignum's hash, from its sign and limbs, so equal bignums
-  # have the same hash.
-  #: (value) -> value
-  def zr_big_hash(v)
-    limbs = zr_hidden_get(v, zr_sym(Machine.id(:__limbs__)))
-    # The run's seed comes first, so a code differs from run to run, as
-    # rb_big_hash's does.
-    h = zr_hash_seed_word() ^ (zr_hidden_get(v, zr_sym(Machine.id(:__neg__))) == QTRUE ? 1 : 2)
-    i = 0
-    while i < RArray[limbs].len
-      h = zr_hash_mix(h ^ Machine.word(zr_ary_at(limbs, i)))
-      i += 1
-    end
-    zr_fix(h & 4611686018427387903)
   end
 
   # `String#hash`: FNV-1a over the bytes with the process's seed. When the
@@ -1426,17 +1249,6 @@ module Zr::Kern
     zr_str_set_index(text, ENC_BINARY)
   end
 
-  # vm_objtostring under refinements: a String or a Symbol goes into an
-  # interpolation as it is, whatever `to_s` a refinement gives it. Any other
-  # part gets the refined `to_s`.
-  #: (value) -> bool
-  def zr_interp_plain_p(v)
-    if zr_symbol_p(v)
-      return true
-    end
-    !zr_special_p(v) && (zr_type(v) == T_STRING || zr_type(v) == T_SYMBOL)
-  end
-
   # rb_obj_as_string: returns a String unchanged, else the result of
   # `to_s`. When that is also not a String, it returns `v` as rb_any_to_s
   # writes it. Returns undef when `to_s` raised.
@@ -1447,6 +1259,13 @@ module Zr::Kern
     end
     s = zr_send(v, Machine.id(:to_s), 0, 0)
     return s if s == QUNDEF
+    zr_obj_as_string_result(s, v)
+  end
+
+  # The String `s` that `v.to_s` returned. When it is not a String, `v` as
+  # rb_any_to_s writes it.
+  #: (value, value) -> value
+  def zr_obj_as_string_result(s, v)
     if !zr_special_p(s) && (RBasic[s].flags & T_MASK) == T_STRING
       return s
     end
@@ -1497,7 +1316,7 @@ module Zr::Kern
       zr_buf_free(b)
       return filter
     end
-    if filter != QNIL && (zr_special_p(filter) || zr_type(filter) != T_ARRAY)
+    if filter != QNIL && !zr_cell_p(filter, T_ARRAY)
       zr_buf_free(b)
       m = Machine.slot(Buf.size)
       zr_buf_init(m)
@@ -1535,10 +1354,7 @@ module Zr::Kern
   #: (value, value) -> value
   def zr_ivar_pairs(recv, filter)
     names = zr_ary_new(4)
-    t = zr_ivtab(recv)
-    if t != 0
-      zr_ivtab_names(t, names, 64)
-    end
+    zr_ivar_names(recv, names, false)
     pairs = zr_ary_new(RArray[names].len * 2)
     i = 0
     while i < RArray[names].len
@@ -2061,13 +1877,13 @@ module Zr::Kern
       return converted if converted == QUNDEF
       if converted == QTRUE
         s = Machine.value(Machine.load64(out, 0))
-        if zr_special_p(s) || zr_type(s) != T_STRING
+        if !zr_cell_p(s, T_STRING)
           return zr_raise_gives(m, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, s)
         end
         return s
       end
     end
-    if zr_special_p(m) || zr_type(m) != T_STRING
+    if !zr_cell_p(m, T_STRING)
       return zr_send(m, Machine.id(:to_s), 0, 0)
     end
     m
@@ -2420,11 +2236,14 @@ module Zr::Kern
     Machine.value(QFALSE)
   end
 
-  # CRuby's rb_eql, which Array#-, Array#& and Array#eql? compare with:
-  # identity, then the answer without a send where rb_eql_opt has one (the
-  # same rule as for `==`, which rb_eql_opt reads), then `eql?`.
-  #: (value, value) -> value
-  def zr_rb_eql(a, b)
+  # Whether `a` equals `b` by the method `mid`, `==` or `eql?`, when no code
+  # of a program can run to answer it: the same object, two Integers, two
+  # Floats, two Strings, or an `a` that uses BasicObject's `==` or Kernel's
+  # `eql?` (a Symbol, an Object). Else undef: the method must answer. This
+  # is CRuby's opt_equality_specialized, for the methods that no class
+  # redefines.
+  #: (value, value, word) -> value
+  def zr_equal_leaf(a, b, mid)
     if a == b
       return Machine.value(QTRUE)
     end
@@ -2434,14 +2253,39 @@ module Zr::Kern
     if zr_flonum_p(a) && zr_flonum_p(b) && (Machine.gates & GATE_FLO_EQ) == 0
       return Machine.value(QFALSE)
     end
-    if zr_key_builtin_p(a, Machine.id(:eql?), Machine.addr(:zr_obj_eql_p))
+    e = zr_find_method(zr_class_of(a), mid)
+    if e == 0
+      return Machine.value(QUNDEF)
+    end
+    fn = MEntry[e].fn
+    if fn == Machine.addr(:zr_obj_eq) || fn == Machine.addr(:zr_obj_eql_p)
       return Machine.value(QFALSE)
     end
+    # A TracePoint hears the call for a String of a subclass.
+    if (fn == Machine.addr(:zr_str_equal) || fn == Machine.addr(:zr_str_eq)) && zr_cell_p(b, T_STRING) &&
+       (RBasic[a].klass == zr_global(G_STRING) || !zr_trace_sends_p())
+      return zr_str_same(a, b)
+    end
+    Machine.value(QUNDEF)
+  end
+
+  # `a.mid(b)` as true or false, or undef when it raised.
+  #: (value, value, word) -> value
+  def zr_equal_send(a, b, mid)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(b))
-    r = zr_send(a, Machine.id(:eql?), 1, slot)
+    r = zr_send(a, mid, 1, slot)
     return r if r == QUNDEF
-    (r == QNIL || r == QFALSE) ? Machine.value(QFALSE) : Machine.value(QTRUE)
+    zr_bool(r != QNIL && r != QFALSE)
+  end
+
+  # CRuby's rb_eql, which Array#-, Array#& and Array#eql? compare with:
+  # identity, then the answer without a send where rb_eql_opt has one (the
+  # same rule as for `==`, which rb_eql_opt reads), then `eql?`.
+  #: (value, value) -> value
+  def zr_rb_eql(a, b)
+    r = zr_equal_leaf(a, b, Machine.id(:eql?))
+    r == QUNDEF ? zr_equal_send(a, b, Machine.id(:eql?)) : r
   end
 
   # CRuby's rb_equal: an object is equal to itself, with no call of `==`.
@@ -2452,22 +2296,12 @@ module Zr::Kern
     if a == b
       return Machine.value(QTRUE)
     end
-    # Two different fixnums or flonums while their class's `==` is ruby's
-    # own, or a receiver that uses BasicObject's `==` (a Symbol, an
-    # Object), are not equal, with no send (opt_equality_specialized).
-    if zr_fixnum_p(a) && zr_fixnum_p(b) && (Machine.gates & GATE_EQ) == 0
-      return Machine.value(QFALSE)
-    end
-    if zr_flonum_p(a) && zr_flonum_p(b) && (Machine.gates & GATE_FLO_EQ) == 0
-      return Machine.value(QFALSE)
-    end
-    if zr_key_builtin_p(a, Machine.id(:==), Machine.addr(:zr_obj_eq))
-      return Machine.value(QFALSE)
-    end
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(b))
-    r = zr_send(a, Machine.id(:==), 1, slot)
-    return r if r == QUNDEF
-    (r == QNIL || r == QFALSE) ? Machine.value(QFALSE) : Machine.value(QTRUE)
+    zr_rb_equal_to(a, b)
+  end
+
+  #: (value, value) -> value
+  def zr_rb_equal_to(a, b)
+    r = zr_equal_leaf(a, b, Machine.id(:==))
+    r == QUNDEF ? zr_equal_send(a, b, Machine.id(:==)) : r
   end
 end

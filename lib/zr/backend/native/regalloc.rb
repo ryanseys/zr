@@ -1,496 +1,353 @@
 # frozen_string_literal: true
 
+require_relative "grid"
+require_relative "groups"
 require_relative "pools"
+require_relative "ranges"
 require_relative "../../ir/inst"
 
 module Zr
   module Backend
     module Native
-      # Selects the values that stay in a register for all of their life.
-      # The other values stay in the frame.
+      # Selects the register of each value. A value keeps one register for
+      # all of its life, or it stays in its frame home, where each read
+      # loads it. `Split` ran before, so few values live across a call.
       #
-      # Linear scan over intervals in block layout order. Every value keeps
-      # its frame home from the backend. A value that gets no register uses
-      # that home, so the allocator can be conservative and still correct.
-      # When it has no free register, it spills a value by leaving it in its home.
+      # The values take registers in the order of their worth: the estimated
+      # reads and writes, for each point where the value is live. Bits say
+      # at which points each register is taken (`Grid`), so two values share
+      # a register when they are not live at the same point, also when one
+      # lives in a gap of the other.
       #
-      # Two pools, which the architecture gives (`Pools`). A value live
-      # across a call gets a callee-saved register, which the frame saves
-      # and restores once for each one that the function uses. A value that
-      # crosses no call gets a caller-saved one first, which nothing saves:
-      # most values in a kernel function live between two calls, and a
-      # callee-saved register for each costs the saves of all of them. It
-      # gets a callee-saved register only when the caller-saved pool is
-      # empty. A crossing value never gets a caller-saved register.
+      # Values that a move connects, such as an argument of a jump and the
+      # block's parameter, take one register together when they are not live
+      # at the same point (`Groups`). The moves that run most come first. A
+      # group that gets no register comes apart, and its values ask one by
+      # one.
       #
-      # The argument registers can be in the caller-saved pool (on aarch64,
-      # `x0`..`x7`). A call clobbers them, but a value that crosses no call
-      # is dead at that point. Arguments and parameters move as one parallel
-      # copy (`Aarch64::Codegen#load_args`, `#prologue`), so a value can use
-      # an argument register. The registers that the codegen keeps for
-      # itself are in no pool (on aarch64: `x9`..`x12` for scratch, `x16`
-      # and `x17` for the linker, `x18` for the platform, and `x28` for the
-      # gate word).
+      # A group first asks for the register that saves a move: the one of a
+      # value that it goes to or comes from, the argument register of a call
+      # that reads it, the register that it arrives in, or the one of the
+      # function's result.
       #
-      # Every value, block and instruction gets a number first, and the
-      # code indexes arrays by these numbers. Allocation is most of the
-      # backend time (20 seconds of backend against 4 for all earlier steps
-      # when compiling the compiler), and a String key hashes its bytes at each use.
+      # A value that lives across a call needs a callee-saved register,
+      # which the frame saves and restores. There is one exception: when
+      # each such call is on a slow path, a caller-saved register will do,
+      # and the backend saves it around these calls (`Plan#saves`). So a slow
+      # path costs the common path nothing.
       class Regalloc
         # @rbs @f: IR::Function
         # @rbs @pools: Pools
-        # @rbs @skip: Set[String]?
-        # @rbs @via: Hash[String, String]?
-        # @rbs @order: Hash[String, Integer]
-        # @rbs @id: Hash[String, Integer]
-        # @rbs @first: Array[Integer]
-        # @rbs @last: Array[Integer]
-        # @rbs @uses: Array[Array[Integer]]
-        # @rbs @results: Array[Array[Integer]]
-        # @rbs @params: Array[Array[Integer]]
-        # @rbs @defined_in: Array[Integer]
-        # @rbs @calls: Array[Integer]
-        # @rbs @points: Integer
-        # @rbs @successors: Array[Array[Integer]]?
+        # @rbs @ranges: Ranges
+        # @rbs @types: Hash[String, String?]
+        # @rbs @registers: Array[register]
+        # @rbs @saved: Integer
+        # @rbs @grid: Grid
+        # @rbs @taken: Array[Array[Integer]]
+        # @rbs @opened: Array[bool]
+        # @rbs @groups: Groups
+        # @rbs @pairs: Array[untyped]
+        # @rbs @wishes: Array[Array[untyped]?]
+        # @rbs @fixed: Hash[register, Integer]
+        # @rbs @asked: Hash[Integer, Integer?]
+        # @rbs @given: Array[Integer?]
 
-        # Returns `{ "v3" => X19, ... }` for the values that get a register
-        # of `pools`.
-        # `skip` gives the values that the backend makes at each read. They
-        # need no register and must not block one. `via` maps a value that
-        # the backend reads through another value to that other value, which
-        # is then live at every read of the first.
-        #: (IR::Function function, Pools pools, ?skip: Set[String]?, ?via: Hash[String, String]?) -> Hash[String, register]
-        def self.of(function, pools, skip: nil, via: nil) = new(function, pools, skip, via).assign
+        # `registers` is `{ value => register }`. `saves` gives, for a call,
+        # the values whose registers the backend saves before it and restores
+        # after it.
+        # @rbs skip -- in sig/zr/backend/native/regalloc.rbs
+        Plan = Data.define(:registers, :saves)
 
-        #: (IR::Function function, Pools pools, ?Set[String]? skip, ?Hash[String, String]? via) -> void
-        def initialize(function, pools, skip = nil, via = nil)
+        # The instructions that write over their first operand on a machine
+        # with two-address operations.
+        TWO_ADDRESS = (IR::Inst::BINOPS + IR::Inst::PAIRS - %i[udiv sdiv urem srem]).freeze #: Array[IR::op]
+
+        # `skip` and `via` are for `Ranges`. `types` is `{ value => type }`.
+        # `opened` is true when the frame saves every callee-saved register
+        # anyway.
+        # @rbs function: IR::Function
+        # @rbs pools: Pools
+        # @rbs frequency: IR::Frequency
+        # @rbs types: Hash[String, String?]
+        # @rbs skip: Set[String]?
+        # @rbs via: Hash[String, String]?
+        # @rbs opened: bool
+        # @rbs return: Plan
+        def self.of(function, pools, frequency, types:, skip: nil, via: nil, opened: false)
+          new(function, pools, Ranges.new(function, frequency, skip: skip, via: via), types, opened).plan
+        end
+
+        #: (IR::Function function, Pools pools, Ranges ranges, Hash[String, String?] types, bool opened) -> void
+        def initialize(function, pools, ranges, types, opened)
           @f = function
           @pools = pools
-          @skip = skip
-          @via = via
+          @ranges = ranges
+          @types = types
+          @registers = pools.callee + pools.caller_saved
+          @saved = pools.callee.size
+          @grid = Grid.new(function)
+          @taken = Array.new(@registers.size) { @grid.words }
+          @opened = Array.new(@saved, opened)
+          @groups = Groups.new(ranges, @grid)
+          @pairs = []
+          @wishes = []
+          @asked = {}
+          @given = []
         end
 
-        #: () -> Hash[String, register]
-        def assign
-          # A block emitted two times gives one name two positions in the
-          # numbering, and every interval is then wrong. The builder does
-          # not do this. If it does, spill all values.
-          return {} if @f.blocks.map(&:name).uniq.size != @f.blocks.size
-
-          number
-          order, from, to, crossing = intervals
-          named(scan(order, from, to, crossing))
+        #: () -> Plan
+        def plan
+          wish
+          @groups.join(@pairs)
+          reserve unless @pools.clobbers.empty?
+          share
+          names = @ranges.names
+          registers = {} #: Hash[String, register]
+          @given.each_with_index { |r, v| registers[names[v]] = @registers[r] if r }
+          Plan.new(registers, saves)
         end
-
-        # The instructions that call. At these, a value loses its register
-        # unless the callee saves it.
-        CALLS = %i[call call_indirect].freeze #: Array[IR::op]
-        NOTHING = Array.new.freeze #: Array[Integer]
 
         private
 
-        # A number for every block, every instruction and every value.
-        # `@uses` and `@results` contain value numbers at the index of the
-        # instruction, so the code below does not hash a name or an object again.
-        #
-        # A block's first point is its entry, where its parameters arrive and
-        # its live-in values are live. Its instructions start at the next
-        # point. Thus a call at the first instruction is strictly after both,
-        # as `crosses_call?` requires.
-        #
-        # A value in `skip` gets no number: it has no interval, so it must not
-        # add liveness work. The other values keep their order, so the tie
-        # breaks in `intervals` do not change.
+        # Gives the groups their registers in the order of their worth. The
+        # values of a group that gets none have a turn of their own.
         #: () -> void
-        def number
-          @order = {}
-          @f.blocks.each_with_index { |b, i| @order[b.name] = i }
-          # A Hash that numbers each new key does one lookup.
-          # `@id[name] ||= @id.size` does two.
-          @id = Hash.new { |h, name| h[name] = h.size }
-          @first = []
-          @last = []
-          @uses = []
-          @results = []
-          @params = []
-          @defined_in = []
-          @calls = []
+        def share
+          queue = @groups.leaders.map { |v| -rank(v) }.sort!
           at = 0
-          @f.blocks.each_with_index do |b, bi|
-            @first[bi] = at
-            @params[bi] = b.params.filter_map { |v, _| numbered(v) }
-            @params[bi].each { |v| @defined_in[v] = bi }
-            @uses[at] = @results[at] = NOTHING
+          while (key = queue[at])
             at += 1
+            next if give(v = ranked(key))
+
+            @asked.delete(v)
+            @groups.part(v).map { |w| -rank(w) }.sort.each do |k|
+              # A value that is worth more than its group has its turn now.
+              if k < key then give(ranked(k))
+              else queue.insert(queue.bsearch_index { |other| other > k } || queue.size, k)
+              end
+            end
+          end
+        end
+
+        # The group with the rank `-key`.
+        #: (Integer key) -> Integer
+        def ranked(key)
+          count = @ranges.weights.size
+          count - 1 - (-key % count)
+        end
+
+        # The worth of a group. One that lives across a call comes first,
+        # because it can use fewer registers. The key is one Integer, with the
+        # number of the group last: Ruby's sort is not stable, and the same
+        # function must give the same code.
+        #: (Integer v) -> Integer
+        def rank(v)
+          count = @ranges.weights.size
+          weight = @groups.weight(v)
+          worth = @ranges.hot[v] ? (weight * 256.0) + (1 << 40) : weight * 4096.0 / @groups.size(v)
+          (worth.to_i * count) + (count - 1 - v)
+        end
+
+        # --- wishes -------------------------------------------------------
+
+        # Collects what each value asks for: `[wish, weight, ...]`. A wish is
+        # the number of another value, to share its register, or `-1 - r` for
+        # register r itself.
+        #: () -> void
+        def wish
+          numbers = @ranges.numbers
+          params = @f.blocks.to_h { |b| [b.name, b.params] }
+          @fixed = @registers.each_with_index.to_h { |r, n| [r, -1 - n] }
+          pass(@f.entry_block.params.map(&:first), 1.0)
+          @f.blocks.each_with_index do |b, n|
+            runs = @ranges.runs(n)
             b.insts.each do |i|
-              @uses[at] = operands(i)
-              @results[at] = i.results.filter_map { |v| numbered(v) }
-              @results[at].each { |v| @defined_in[v] = bi }
-              @calls << at if CALLS.include?(i.op)
-              at += 1
-            end
-            @last[bi] = at - 1
-          end
-          @points = at
-        end
+              case i.op
+              when :call
+                pass(i.args, runs)
+                answer(i.results[0], runs)
+              when :return then answer(i.args[0], runs)
+              when :call_indirect
+                pass(i.args.drop(1), runs)
+                answer(i.results[0], runs)
+                if (r = @fixed[@pools.pointer]) && (v = numbers.fetch(i.args[0], nil))
+                  (@wishes[v] ||= []).push(r, runs)
+                end
+              when :ireduce, :uextend, :sextend, :bitcast
+                # With one register for both, a move is no instruction.
+                pair(numbers, i.results[0], i.args[0], runs)
+              else
+                pair(numbers, i.results[0], i.args[0], runs) if @pools.two_address && TWO_ADDRESS.include?(i.op)
+              end
+              next unless (targets = i.targets)
 
-        # Returns the number of `name`, or nil when the backend makes it at its reads.
-        #: (String name) -> Integer?
-        def numbered(name) = (@id[name] unless @skip&.include?(name))
-
-        # The values that an instruction reads, by number: its operands, and
-        # the arguments that it gives to a branch target block.
-        #: (IR::Inst inst) -> Array[Integer]
-        def operands(inst)
-          used = [] #: Array[Integer]
-          inst.args.each { |a| (v = read(a)) && used << v }
-          inst.targets&.each { |(_, args)| args.each { |a| (v = read(a)) && used << v } }
-          used
-        end
-
-        # Returns the number of the value that a read of `a` keeps live, or
-        # nil when `a` is not a value or is made at its reads.
-        #: (untyped a) -> Integer?
-        def read(a)
-          return nil unless IR.value?(a)
-
-          via = @via
-          a = via[a] || a if via
-          numbered(a)
-        end
-
-        #: () -> Array[Array[Integer]]
-        def predecessors
-          before = Array.new(@f.blocks.size) { [] } #: Array[Array[Integer]]
-          successors.each_with_index { |ss, bi| ss.each { |s| before[s] << bi } }
-          before
-        end
-
-        #: () -> Array[Array[Integer]]
-        def successors
-          @successors ||= @f.blocks.map do |b|
-            (b.insts.last&.targets || []).map { |t| @order.fetch(t.first) }
-          end
-        end
-
-        # One interval for each value. It covers every point where the value
-        # can be read: its definition, its uses, and all of each block that
-        # it is live across. The interval also covers the holes. This is
-        # conservative, and thus correct.
-        #
-        # Returns `[order, from, to, crossing]`: the values that have an
-        # interval in scan order, the start and end of each, and whether a
-        # call is strictly inside it. These are parallel Arrays, not tuples,
-        # because one tuple for each value is a fifth of all backend allocations.
-        #: () -> [Array[Integer], Array[Integer], Array[Integer], Hash[Integer, bool]]
-        def intervals
-          count = @id.size
-          # Every value in the scan order has a start and an end.
-          from = Array.new(count) #: Array[Integer]
-          to = Array.new(count) #: Array[Integer]
-          # For each value, the blocks other than its defining block that read it.
-          away = Array.new(count) #: Array[Array[Integer]?]
-          @f.blocks.each_index do |bi|
-            first = @first[bi]
-            @params[bi].each { |v| reach(from, to, v, first) }
-            first.upto(@last[bi]) do |point|
-              @results[point].each { |v| reach(from, to, v, point) }
-              @uses[point].each do |v|
-                reach(from, to, v, point)
-                (away[v] ||= []) << bi unless @defined_in[v] == bi
+              targets.each do |to, args|
+                into = params.fetch(to)
+                args.each_with_index { |a, k| pair(numbers, into[k][0], a, runs) }
               end
             end
           end
-          live = Array.new(@f.blocks.size) #: Array[Integer?]
-          before = predecessors
-          # A value that the entry block makes (every constant is one) is
-          # live through every block that flows into a block that reads it.
-          # Its interval ends at the latest of those blocks. One pass over the
-          # blocks finds this for all such values, in place of one walk for
-          # each value (blocks times constants).
-          entry = @order.fetch(@f.entry_block.name)
-          latest = before[entry].empty? && away.any? && latest_before(before, entry) #: Array[Integer] | false
-          away.each_with_index do |blocks, v|
-            next unless blocks
+        end
 
-            if latest && @defined_in[v] == entry
-              blocks.each { |bi| reach(from, to, v, latest[bi]) }
-            else
-              blocks.each { |bi| live_into(bi, v, from, to, live:, before:) }
+        # The register that the group of `v` asks for most, or nil when it
+        # asks only for the registers of other groups. A group that lives
+        # across a call cannot use the registers of a call.
+        #: (Integer v) -> Integer?
+        def asked(v)
+          v = @groups.leader(v)
+          @asked.fetch(v) { @asked[v] = @ranges.hot[v] ? nil : fixed(v) }
+        end
+
+        #: (Integer v) -> Integer?
+        def fixed(v)
+          best = nil #: Integer?
+          most = 0.0
+          @groups.members(v).each do |m|
+            wishes = @wishes[m] or next
+            k = 0
+            while k < wishes.size
+              w = wishes[k]
+              best, most = -1 - w, wishes[k + 1] if w.negative? && wishes[k + 1] > most
+              k += 2
             end
           end
-          # Sort by start, then by end, then by the value's number. Ruby's
-          # sort is not stable. Without the last key, the sort alone selects
-          # which of two intervals with the same start and end gets a register.
-          # The value number makes the order fixed. One Integer contains all three keys.
-          span = @points + 1
-          order = (0...count).select { |v| from[v] }
-          order.sort_by! { |v| (((from[v] * span) + to[v]) * count) + v }
-          crossing = order.to_h { |v| [v, crosses_call?(from[v], to[v])] }
-          refine_crossing(crossing, from, to, away, before)
-          [order, from, to, crossing]
+          best
         end
 
-        # Whether a call is strictly between `from` and `to`. A value that a
-        # call makes starts at the call, and a value that a call reads last
-        # ends at the call. Neither value must survive the call.
-        #: (Integer from, Integer to) -> bool
-        def crosses_call?(from, to)
-          i = @calls.bsearch_index { |c| c > from }
-          !i.nil? && @calls[i] < to
-        end
-
-        # An interval covers its holes, so the hull test above counts a call
-        # in a hole as crossed. The value then gets a callee-saved register
-        # that it does not need. Example: the arity check and its failure
-        # call read a method's argument count, and the stack check's call is
-        # between them, in a block where the count is not live.
-        #
-        # A value is live at a call only when some path from the call reads
-        # it. Thus each crossing value is checked again against the blocks it
-        # is live in. It does not cross when each call in its hull is in a
-        # block where it is not live, or after its last read in a block where
-        # it dies. Then nothing reads its register after the call, so a
-        # caller-saved register is safe. The cost is values times blocks, so
-        # a function past this bound keeps the hull test's result.
-        REFINE_BOUND = 1_000_000
-
-        # @rbs crossing: Hash[Integer, bool]
-        # @rbs from: Array[Integer]
-        # @rbs to: Array[Integer]
-        # @rbs away: Array[Array[Integer]?]
-        # @rbs before: Array[Array[Integer]]
-        # @rbs return: void
-        def refine_crossing(crossing, from, to, away, before)
-          candidates = crossing.select { |_, c| c }.keys
-          return if candidates.empty? || candidates.size * @f.blocks.size > REFINE_BOUND
-
-          # The block of each call and, for each candidate, the last point
-          # of each block that reads it. One pass over the points finds both.
-          call_block = @calls.map { |c| block_of(c) }
-          last_read = {} #: Hash[Integer, Hash[Integer, Integer]]
-          candidates.each { |v| last_read[v] = {} }
-          @f.blocks.each_index do |bi|
-            @first[bi].upto(@last[bi]) do |point|
-              @uses[point].each { |v| (reads = last_read[v]) && reads[bi] = point }
-            end
-          end
-          candidates.each do |v|
-            live_in = {} #: Hash[Integer, bool]
-            (away[v] || NOTHING).each { |bi| mark_live_in(bi, v, live_in, before) }
-            crossing[v] = crossed?(v, from[v], to[v], live_in, call_block:, last_read: last_read[v])
-          end
-        end
-
-        # The block that contains `point`.
-        #: (Integer point) -> Integer
-        def block_of(point)
-          b = @first.bsearch_index { |s| s > point }
-          b.nil? ? @first.size - 1 : b - 1
-        end
-
-        # Marks `{ block => true }` for every block that `v` is live into:
-        # each block other than its definition that reads it, and every block
-        # that flows into one of those, back to the block that makes it.
-        #: (Integer bi, Integer v, Hash[Integer, bool] live_in, Array[Array[Integer]] before) -> void
-        def mark_live_in(bi, v, live_in, before)
-          return if live_in[bi]
-
-          live_in[bi] = true
-          work = [bi]
-          until work.empty?
-            b = work.pop #: Integer
-            before[b].each do |p|
-              next if @defined_in[v] == p || live_in[p]
-
-              live_in[p] = true
-              work << p
-            end
-          end
-        end
-
-        # Whether `v` is live at a call in its hull. That is a call in a
-        # block where `v` is live-in or defined, before its last read there,
-        # or a call in a block where `v` is live-out (live into a successor).
-        # @rbs v: Integer
-        # @rbs from: Integer
-        # @rbs to: Integer
-        # @rbs live_in: Hash[Integer, bool]
-        # @rbs call_block: Array[Integer]
-        # @rbs last_read: Hash[Integer, Integer]
-        # @rbs return: bool
-        def crossed?(v, from, to, live_in, call_block:, last_read:)
-          i = @calls.bsearch_index { |c| c > from }
-          return false if i.nil?
-
-          while i < @calls.size && @calls[i] < to
-            c = @calls[i]
-            b = call_block[i]
-            i += 1
-            next unless live_in[b] || @defined_in[v] == b
-            return true if successors[b].any? { |s| live_in[s] }
-
-            last = last_read[b]
-            return true if last && c < last
-          end
-          false
-        end
-
-        # Block `bi` reads `v`, and another block makes it. Thus `v` is live
-        # into `bi`, and live out of every block that flows into a block where
-        # it is live, back to its definition. Its interval covers all of those blocks.
-        #
-        # This works per value, not with a set of live values for each block,
-        # because those sets grow as blocks times values. `live` gives the
-        # value that last marked a block live-in. All reads of one value are
-        # walked before the next value, so each block is walked once per
-        # value. The walk uses a list, not recursion, because a chain of
-        # blocks can be as long as the function.
-        # @rbs bi: Integer
-        # @rbs v: Integer
-        # @rbs from: Array[Integer]
-        # @rbs to: Array[Integer]
-        # @rbs live: Array[Integer?]
-        # @rbs before: Array[Array[Integer]]
-        # @rbs return: void
-        def live_into(bi, v, from, to, live:, before:)
-          return if live[bi] == v
-
-          live[bi] = v
-          work = [bi]
-          until work.empty?
-            b = work.pop #: Integer
-            reach(from, to, v, @first[b])
-            before[b].each do |p|
-              reach(from, to, v, @last[p])
-              next if @defined_in[v] == p || live[p] == v
-
-              live[p] = v
-              work << p
-            end
-          end
-        end
-
-        # For each block, the last point of the latest block that flows into
-        # it, directly or not, excluding the entry block's predecessors. This
-        # is how long a value made in the entry block and read in that block
-        # stays live. A loop can increase a block's result after its successors
-        # have read it, so the pass repeats until no result changes. That is
-        # one more pass than the deepest nest of back edges.
-        #: (Array[Array[Integer]] before, Integer entry) -> Array[Integer]
-        def latest_before(before, entry)
-          latest = Array.new(@f.blocks.size, -1)
-          moved = true
-          while moved
-            moved = false
-            before.each_with_index do |ps, b|
-              best = latest[b]
-              ps.each do |p|
-                best = @last[p] if @last[p] > best
-                best = latest[p] if p != entry && latest[p] > best
+        # Takes the registers that an instruction writes besides its result,
+        # where it reads and where it writes.
+        #: () -> void
+        def reserve
+          clobbers = @pools.clobbers
+          @f.blocks.each_with_index do |b, n|
+            b.insts.each_with_index do |i, at|
+              registers = clobbers[i.op] or next
+              registers.each do |r|
+                Grid.take(@taken[-1 - @fixed.fetch(r)], @grid.cells([n, (2 * at) + 1, (2 * at) + 2]))
               end
-              next if best == latest[b]
-
-              latest[b] = best
-              moved = true
             end
           end
-          latest
         end
 
-        # `v` reaches `point`, so its interval must contain it.
-        #: (Array[Integer] from, Array[Integer] to, Integer v, Integer point) -> void
-        def reach(from, to, v, point)
-          low = from[v]
-          if low.nil?
-            from[v] = point
-            to[v] = point
-            return
+        # The integer arguments of a call, or the parameters of the function,
+        # are in the argument registers in order.
+        #: (Array[String] args, Float runs) -> void
+        def pass(args, runs)
+          n = 0
+          args.each do |a|
+            next if @types[a] == "f64"
+
+            r = @fixed[@pools.args[n]]
+            n += 1
+            v = @ranges.numbers.fetch(a, nil)
+            (@wishes[v] ||= []).push(r, runs) if r && v
           end
-          from[v] = point if point < low
-          to[v] = point if point > to[v]
         end
 
-        # Linear scan: give a register to each interval in start order, and
-        # free the registers of dead values. When the pools for an interval
-        # are empty, the longest interval that could give up a register
-        # loses it, because it uses a register for the longest time.
-        #
-        # The lowest free register goes first. The frame saves and restores
-        # every callee-saved register that a function uses. Thus a function
-        # whose values each live for one line must use two registers, not all
-        # ten. In a three-line predicate, the saves for ten were 20 of 62 instructions.
-        # @rbs order: Array[Integer]
-        # @rbs from: Array[Integer]
-        # @rbs to: Array[Integer]
-        # @rbs crossing: Hash[Integer, bool]
-        # @rbs return: Hash[Integer, register]
-        def scan(order, from, to, crossing)
-          free = { callee: @pools.callee.dup, caller: @pools.caller_saved.dup }
-          active = [] #: Array[Integer]
-          taken = {} #: Hash[Integer, register]
-          arrives = arrival_registers
-          order.each do |value|
-            first = from[value]
-            active.reject! do |other|
-              next false if to[other] >= first
+        # The result of a call, or of the function, is in one register.
+        #: (String? value, Float runs) -> void
+        def answer(value, runs)
+          return if value.nil? || @types[value] == "f64"
 
-              release(free, taken.fetch(other))
-              true
+          r = @fixed[@pools.result]
+          v = @ranges.numbers.fetch(value, nil)
+          (@wishes[v] ||= []).push(r, runs) if r && v
+        end
+
+        #: (Hash[String, Integer] numbers, String a, untyped b, Float runs) -> void
+        def pair(numbers, a, b, runs)
+          v = numbers.fetch(a, nil) or return
+          w = numbers.fetch(b, nil) or return
+          return if v == w
+
+          @pairs.push(v, w, runs)
+          (@wishes[v] ||= []).push(w, runs)
+          (@wishes[w] ||= []).push(v, runs)
+        end
+
+        # --- registers ----------------------------------------------------
+
+        # Gives the group `v` a register that is free at each point where it
+        # is live. Returns it, or nil when there is none.
+        #: (Integer v) -> Integer?
+        def give(v)
+          cells = @groups.cells(v)
+          r = wished(v, cells) || first_free(v, cells) or return
+          @groups.members(v).each { |m| @given[m] = r }
+          @opened[r] = true if r < @saved
+          Grid.take(@taken[r], cells)
+          r
+        end
+
+        # The register with the most weight among the wishes that `v` can use.
+        # A group that `v` wants to share with and that has no register yet
+        # counts with the register that it asks for itself.
+        #: (Integer v, Array[Integer] cells) -> Integer?
+        def wished(v, cells)
+          tally = {} #: Hash[Integer, untyped]
+          @groups.members(v).each do |m|
+            wishes = @wishes[m] or next
+            k = 0
+            while k < wishes.size
+              w = wishes[k]
+              r = w.negative? ? -1 - w : @given[w] || asked(w)
+              tally[r] = (tally[r] || 0.0) + wishes[k + 1] if r
+              k += 2
             end
-            # A parameter that crosses no call keeps its arrival register
-            # when that register is free, so no move is necessary.
-            reg = free[:caller].delete(arrives[value]) || free[:caller].shift unless crossing[value]
-            reg ||= free[:callee].shift
-            if reg.nil?
-              held = crossing[value] ? active.select { |other| @pools.callee?(taken.fetch(other)) } : active
-              longest = held.max_by { |other| to[other] }
-              next if longest.nil? || to[value] > to[longest]
+          end
+          until tally.empty?
+            r, = tally.max_by { |_, weight| weight } #: [Integer, Float]
+            return r if allowed?(v, r) && Grid.free?(@taken[r], cells)
 
-              reg = taken.delete(longest)
-              active.delete(longest)
+            tally.delete(r)
+          end
+          nil
+        end
+
+        # Whether the group `v` can be in register `r`.
+        #: (Integer v, Integer r) -> bool
+        def allowed?(v, r)
+          return !@ranges.hot[v] if r >= @saved
+
+          @opened[r] || @ranges.hot[v] || @groups.weight(v) > @pools.open_cost
+        end
+
+        # The first free register in the order that costs least: a group
+        # that lives across a slow path takes a callee-saved register that
+        # the frame saves anyway, and any other one leaves those for it. A
+        # callee-saved register that nothing uses yet comes last.
+        #: (Integer v, Array[Integer] cells) -> Integer?
+        def first_free(v, cells)
+          across = @ranges.hot[v] || @groups.cold?(v)
+          (r = opened(cells)) && (return r) if across
+          unless @ranges.hot[v]
+            r = @saved
+            while r < @registers.size
+              return r if Grid.free?(@taken[r], cells)
+
+              r += 1
             end
-            taken[value] = reg
-            active << value
+            (r = opened(cells)) && (return r) unless across
+            return if @groups.weight(v) <= @pools.open_cost
           end
-          taken
+          (0...@saved).find { |n| !@opened[n] && Grid.free?(@taken[n], cells) }
         end
 
-        # Returns `{ value number => register }` for the integer parameters
-        # of the entry block, from the argument register of each.
-        #: () -> Hash[Integer, register]
-        def arrival_registers
-          arrives = {} #: Hash[Integer, register]
-          args = @pools.args
-          ints = 0
-          @f.entry_block.params.each do |v, t|
-            next if t == "f64"
+        #: (Array[Integer] cells) -> Integer?
+        def opened(cells) = (0...@saved).find { |n| @opened[n] && Grid.free?(@taken[n], cells) }
 
-            n = numbered(v)
-            arrives[n] = args.fetch(ints) if n && ints < args.size
-            ints += 1
+        # `{ call => [value, ...] }`: the values in caller-saved registers
+        # that are live across the call. Each such call is on a slow path.
+        #: () -> Hash[IR::Inst, Array[String]]
+        def saves
+          saves = {} #: Hash[IR::Inst, Array[String]]
+                  .compare_by_identity
+          @given.each_with_index do |r, v|
+            next if r.nil? || r < @saved || !@ranges.cold[v]
+
+            @ranges.across(v) { |i| (saves[i] ||= []) << @ranges.names[v] }
           end
-          arrives
-        end
-
-        # Puts `reg` back in its pool, in pool order.
-        #: (Hash[Symbol, Array[register]] free, register reg) -> void
-        def release(free, reg)
-          pools = @pools
-          pool = free.fetch(pools.callee?(reg) ? :callee : :caller)
-          rank = pools.rank(reg)
-          at = pool.index { |other| pools.rank(other) > rank } || pool.size
-          pool.insert(at, reg)
-        end
-
-        # The backend looks up values by name, so this is the one place
-        # where numbers change back to names.
-        #: (Hash[Integer, register] taken) -> Hash[String, register]
-        def named(taken)
-          return {} if taken.empty?
-
-          names = @id.keys
-          taken.to_h { |v, reg| [names[v], reg] }
+          saves
         end
       end
     end

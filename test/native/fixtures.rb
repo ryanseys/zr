@@ -11,7 +11,7 @@ module Zr
     # checks becomes one bit of the exit status, so a wrong answer names
     # itself.
     module Fixtures
-      NAMES = %w[arith bits divide hello indirect loops table].freeze
+      NAMES = %w[arith bits divide halves hello indirect loops table].freeze
 
       module_function
 
@@ -83,6 +83,48 @@ module Zr
         f.call(exit, [bits])
         f.ret(f.iconst("i32", 0))
         [[check, f], []]
+      end
+
+      # The two halves of a product with two sums, whose largest value fills
+      # both, and a narrow value read as a wide one: its other bits are
+      # clear, or copies of its sign. The operands pass through a call, so
+      # no backend sees a constant it could fold.
+      def halves
+        same = IR::Function.new("same", %w[i64], "i64")
+        same.ret(same.args[0])
+
+        f = IR::Function.new("main", %w[i32 i64], "i32")
+        id = f.callee("same", %w[i64], "i64")
+        exit = f.callee("exit", %w[i64], nil, colocated: false)
+        zero = f.iconst("i64", 0)
+        one = f.iconst("i64", 1)
+        wide = ->(n) { f.call_val(id, [f.iconst("i64", n)]) }
+        holds = ->(value, want) { f.csel(f.icmp("eq", value, f.iconst("i64", want)), zero, one) }
+
+        # (2^64 - 1)^2 + 2 * (2^64 - 1) = 2^128 - 1, and 2^63 * 6 + 5 + 2^63.
+        full = wide.call(-1)
+        low, high = f.umul_add(full, full, full, full)
+        top = wide.call(1 << 63)
+        less, more = f.umul_add(top, f.iconst("i64", 6), f.iconst("i64", 5), top)
+        # A sum with a carry, whose factor is 1.
+        sum, carry = f.umul_add(full, one, top, one)
+
+        # Each fact answers 0 when it holds; eight of them fit the status.
+        bits = nil
+        [f.bor(holds.call(low, -1), holds.call(high, -1)),
+         holds.call(less, (1 << 63) + 5),
+         holds.call(more, 3),
+         holds.call(sum, 1 << 63),
+         holds.call(carry, 1),
+         holds.call(f.uextend("i64", f.ireduce("i8", wide.call(0x1234))), 0x34),
+         holds.call(f.sextend("i64", f.ireduce("i8", wide.call(0x12F0))), -16),
+         holds.call(f.sextend("i64", f.ireduce("i32", wide.call(0x1_8000_0000))), -(2**31))].each do |bit|
+          bits = bits.nil? ? bit : f.iadd(f.iadd(bits, bits), bit)
+        end
+
+        f.call(exit, [bits])
+        f.ret(f.iconst("i32", 0))
+        [[same, f], []]
       end
 
       # What the IR says a division by zero, an overflowing division and a

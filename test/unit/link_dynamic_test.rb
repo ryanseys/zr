@@ -27,16 +27,19 @@ class LinkDynamicTest < Minitest::Test
     assert_equal ["-lm", "-lcrypt"], Dynamic::LIBRARIES
   end
 
-  # mold when it is on PATH (CI installs it), else the cc's own ld.
-  def test_an_elf_link_takes_mold_when_path_has_it
-    Dir.mktmpdir("zr-mold-") do |dir|
-      mold = File.join(dir, "mold")
-      File.write(mold, "#!/bin/sh\n")
-      File.chmod(0o755, mold)
-      [[dir, ["-fuse-ld=mold"]], [File.join(dir, "none"), []]].each do |path, flags|
-        with_env("PATH" => path) do
+  # mold (CI installs it) or lld when it is on PATH, else the cc's own ld.
+  def test_an_elf_link_takes_the_first_fast_linker_on_path
+    Dir.mktmpdir("zr-linkers-") do |dir|
+      mold, lld = %w[mold ld.lld].map do |tool|
+        File.join(dir, "for-#{tool}").tap do |bin|
+          Dir.mkdir(bin)
+          File.write(File.join(bin, tool), "#!/bin/sh\n", perm: 0o755)
+        end
+      end
+      { [mold] => "mold", [lld] => "lld", [lld, mold] => "mold", [File.join(dir, "none")] => nil }.each do |path, linker|
+        with_env("PATH" => path.join(File::PATH_SEPARATOR)) do
           Zr::Session.current.forget(:elf_linker_flags)
-          assert_equal flags, Zr::Native::Toolchain.elf_linker_flags, path
+          assert_equal [("-fuse-ld=#{linker}" if linker)].compact, Zr::Native::Toolchain.elf_linker_flags, path
         end
       end
     ensure

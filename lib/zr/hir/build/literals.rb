@@ -44,7 +44,7 @@ module Zr
       # frozen String of its text, with no send of `freeze` (ruby never
       # sends it for this case).
       #: (String text, Integer line) -> FrozenString
-      def frozen_literal_string(text, line) = FrozenString.new(text, line, text.encoding == ::Encoding::UTF_8)
+      def frozen_literal_string(text, line) = FrozenString.new(text, line, true)
 
       # Whether `node` is a String literal with no code in it.
       #: (Prism::node? node) -> bool
@@ -61,11 +61,7 @@ module Zr
         inner = node.statements&.body&.first if node.is_a?(Prism::EmbeddedStatementsNode) || node.is_a?(Prism::BeginNode)
         return static_text(inner) if inner
 
-        node.parts.map { |part| static_text(part) }.reduce do |left, right|
-          left + right
-        rescue ::Encoding::CompatibilityError
-          invalid(node, "string literal encodings differ (#{left.encoding} / #{right.encoding})")
-        end
+        joined_text(node, node.parts.map { |part| static_text(part) })
       end
 
       # A string part's text with ruby's encoding: a \u escape makes it
@@ -265,7 +261,7 @@ module Zr
           value.high = frozen_literal(node.right, value.high, line) if node.right
         when Prism::StringNode
           text = value.value #: String
-          return FrozenString.new(text, line, text.encoding == ::Encoding::UTF_8)
+          return frozen_literal_string(text, line)
         end
         value
       end
@@ -572,8 +568,8 @@ module Zr
         invalid(node, "#{e.message.sub(/: \/.*\z/m, "")}: /#{node.unescaped}/")
       end
 
-      # The parts of an interpolated string, each a String or the value
-      # of an embedded expression.
+      # An interpolated string: its literal parts, and the text of each
+      # embedded expression.
       #: (interpolated node, Integer line) -> Interp
       def interpolation(node, line)
         alone = node.parts.size == 1
@@ -584,12 +580,39 @@ module Zr
                   else alone
                   end
         parts = fragments(node.parts, line, leading, [])
-        # If refinements are active, each part gets `to_s` at its own site,
-        # which does the lookup with them. Ruby folds a String or Symbol
-        # part into the text first, and a String or Symbol value skips the
-        # refined `to_s` at run time.
-        parts = parts.map { |part| folded?(part) ? part : Send.of(part, :to_s, [], line, interp: true) } if @using
+        # A regexp reads each piece of its text in an encoding of its own.
+        parts = joined(node, parts) unless node.is_a?(Prism::InterpolatedRegularExpressionNode) || node.is_a?(Prism::InterpolatedMatchLastLineNode)
         Interp.new(parts, line)
+      end
+
+      # `parts` with each row of String literals as one, as
+      # pm_concat_literal_text joins them.
+      #: (interpolated node, Array[node] parts) -> Array[node]
+      def joined(node, parts)
+        rows = [] #: Array[Array[node]]
+        parts.each { |part| text_literal?(part) && text_literal?(rows.last&.first) ? rows.last << part : rows << [part] }
+        joined = rows.map do |row|
+          texts = row.filter_map do |part|
+            text = part.value if part.is_a?(Literal)
+            text if text.is_a?(String)
+          end
+          texts.size > 1 ? Literal.new(joined_text(node, texts), row[0].line) : row[0]
+        end
+        # The peephole step of compile.c drops an empty literal that is the
+        # last part, whose encoding then does not count.
+        last = joined.last
+        joined.pop if joined.size > 1 && last.is_a?(Literal) && last.value == ""
+        joined
+      end
+
+      # The one text of adjacent literals.
+      #: (untyped node, Array[String] texts) -> String
+      def joined_text(node, texts)
+        texts.reduce do |left, right|
+          left + right
+        rescue ::Encoding::CompatibilityError
+          invalid(node, "string literal encodings differ (#{left.encoding} / #{right.encoding})")
+        end #: String
       end
 
       # Adds the parts of a string to `out` as pm_compile_string_fragments
@@ -611,8 +634,9 @@ module Zr
           out << Literal.new(String.new(encoding: text_encoding), line) if i.zero? && leading && !text && !text_literal?(out.last)
           out << case part
                  when Prism::StringNode then Literal.new(unescaped(part), part.location.start_line)
-                 when Prism::EmbeddedStatementsNode then (statements = part.statements) ? embedded(statements) : Literal.new(nil, line)
-                 when Prism::EmbeddedVariableNode then expr(part.variable)
+                 when Prism::EmbeddedStatementsNode
+                   embedded(part, (statements = part.statements) ? embedded_code(statements) : Literal.new(nil, line))
+                 when Prism::EmbeddedVariableNode then embedded(part, expr(part.variable))
                  else unsupported(part, "#{Refused.form_of(part)} in a string")
                  end
         end
@@ -623,10 +647,55 @@ module Zr
       #: (node? node) -> bool
       def text_literal?(node) = node.is_a?(Literal) && node.value.is_a?(String)
 
+      # `#{value}`, which is the value itself when that is always a String
+      # (pm_string_result_p). A String literal there joins the text beside
+      # it (pm_literal_interpolation_p).
+      #: (Prism::EmbeddedStatementsNode | Prism::EmbeddedVariableNode part, node value) -> node
+      def embedded(part, value)
+        return noted(Embedded.new(value, part.location.start_line), part) unless text?(value)
+
+        # @type var text: node
+        text = shared_text(value) #: node
+        if part.is_a?(Prism::EmbeddedStatementsNode) && part.literal_content?
+          text = text.stmts.last while text.is_a?(Seq)
+        end
+        text.is_a?(FrozenString) ? Literal.new(text.value, text.line) : text
+      end
+
+      # Whether each run of `node` gives a String.
+      #: (node? node) -> bool
+      def text?(node)
+        case node
+        when Literal then node.value.is_a?(String)
+        when FrozenString then node.shared == true
+        when Interp, PathLiteral then true
+        when Seq then text?(node.stmts.last)
+        when If then text?(node.yes) && text?(node.no)
+        else false
+        end
+      end
+
+      # `node`, a `text?`, with its literals as shared frozen Strings: no
+      # program gets a part of an interpolation, so each run needs no new
+      # one.
+      #: (node? node) -> node?
+      def shared_text(node)
+        case node
+        when Literal then return FrozenString.new(node.value, node.line, true)
+        when Seq
+          last = shared_text(node.stmts.last) #: node
+          node.stmts[-1] = last
+        when If
+          node.yes = shared_text(node.yes)
+          node.no = shared_text(node.no)
+        end
+        node
+      end
+
       # The code of a `#{}`, whose own literals keep the source's encoding
       # in a raise's message too.
       #: (Prism::StatementsNode statements) -> node
-      def embedded(statements)
+      def embedded_code(statements)
         message = @in_c_message
         begin
           @in_c_message = nil
@@ -634,12 +703,6 @@ module Zr
         ensure
           @in_c_message = message
         end
-      end
-
-      #: (node part) -> bool
-      def folded?(part)
-        part = part.stmts.first if part.is_a?(Seq) && part.stmts.size == 1
-        part.is_a?(Interp) || (part.is_a?(Literal) && [String, Symbol].include?(part.value.class))
       end
     end
   end

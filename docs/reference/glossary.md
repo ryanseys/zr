@@ -18,8 +18,8 @@ compilation units. `tmp/cache` in a checkout; see `ZR_CACHE` in
 [Environment variables](environment-variables.md). Not the same as an
 inline cache.
 
-**Cache entry.** One entry of an inline cache: a receiver class, a
-method stamp, and the method that a send found for them.
+**Cache entry.** One entry of an inline cache: a receiver class, and the
+method that a send found for it.
 
 **Cell.** A fixed-size block of the heap that contains one object: 32,
 64, 128 or 256 bytes.
@@ -95,8 +95,9 @@ by its address and serial number.
 
 **Host.** The machine that runs zr.
 
-**Inline cache.** The cache entries that a send site owns: four
-`CallCache` entries. The site tests the first entry itself. See
+**Inline cache.** The cache entry that a send site owns, a `CallCache`,
+which the site tests itself, and up to three more that the kernel makes
+for a site with receivers of more classes. See
 [Method dispatch and unwinding](../explanation/method-dispatch-and-unwinding.md).
 
 **IR.** The compiler's control-flow graph in SSA form, with block
@@ -119,8 +120,9 @@ changed it to typed Ruby. See **Typed Ruby**.
 
 **Method stamp.** A global word that every change to a method table or
 an ancestor chain changes. The collector also changes it when it frees
-a class. A cache entry is correct only while its method stamp is the
-same as the global one.
+a class. The global method cache, a `super` site's entry and the table of
+a `case` are correct only while their stamp is the same as this one. A
+change empties the inline caches of send sites, so they have no stamp.
 
 **Object file.** The output of `zr build --emit obj`: Mach-O, or ELF for
 `aarch64-linux-musl`. It contains only the program's own code.

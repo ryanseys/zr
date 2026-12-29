@@ -77,13 +77,15 @@
           (send self puts
             (interp
               (str "")
-              (seq
-                (send inspect
-                  (local k)))
+              (embedded
+                (seq
+                  (send inspect
+                    (local k))))
               (str "=")
-              (seq
-                (send inspect
-                  (local v))))))))
+              (embedded
+                (seq
+                  (send inspect
+                    (local v)))))))))
     (send each_pair
       (local h)
       (block (pair) locals (pair)
@@ -130,8 +132,9 @@
           (seq
             (interp
               (str "block ")
-              (seq
-                (local k)))))))
+              (embedded
+                (seq
+                  (local k))))))))
     (assign s
       (str "key"))
     (assign h2

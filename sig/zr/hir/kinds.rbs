@@ -1,0 +1,12 @@
+# A type of lib/zr/hir/kinds/reader.rb, which inline RBS cannot declare.
+module Zr
+  module Hir
+    class Kinds
+      class Reader
+        # What the reader knows of an expression's value: where it is, its
+        # kinds when it is always the same ones, or nothing.
+        type value = Place | Integer | nil
+      end
+    end
+  end
+end

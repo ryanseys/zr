@@ -1,0 +1,442 @@
+"" in UTF-8
+  "" in UTF-8: "" UTF-8 7bit 7bit | "" UTF-8 unknown 7bit
+  "abc" in UTF-8: "abc" UTF-8 7bit 7bit | "abc" UTF-8 unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "\xC3\xA9t\xC3\xA9" UTF-8 valid valid | "\xC3\xA9t\xC3\xA9" UTF-8 unknown valid
+  "\xE3\x81" in UTF-8: "\xE3\x81" UTF-8 broken broken
+  "" in US-ASCII: "" UTF-8 7bit 7bit | "" UTF-8 unknown 7bit
+  "abc" in US-ASCII: "abc" UTF-8 7bit 7bit | "abc" UTF-8 unknown 7bit
+  "\xFF" in US-ASCII: "\xFF" US-ASCII broken broken
+  "" in BINARY: "" UTF-8 7bit 7bit | "" UTF-8 unknown 7bit
+  "abc" in BINARY: "abc" UTF-8 7bit 7bit | "abc" UTF-8 unknown 7bit
+  "\xFF\xFE" in BINARY: "\xFF\xFE" ASCII-8BIT valid valid
+  "" in Shift_JIS: "" UTF-8 7bit 7bit | "" UTF-8 unknown 7bit
+  "abc" in Shift_JIS: "abc" UTF-8 7bit 7bit | "abc" UTF-8 unknown 7bit
+  "\x82\xA0" in Shift_JIS: "\x82\xA0" Shift_JIS valid valid
+  "\x82" in Shift_JIS: "\x82" Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: "a\x00b\x00" UTF-16LE valid valid
+  "" in UTF-16LE: "" UTF-8 7bit valid | "" UTF-8 unknown valid
+  "\x00\xD8" in UTF-16LE: "\x00\xD8" UTF-16LE broken broken
+  "\xE9" in ISO-8859-1: "\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: "abc" UTF-7 valid valid
+"abc" in UTF-8
+  "" in UTF-8: "abc" UTF-8 7bit 7bit | "abc" UTF-8 unknown 7bit
+  "abc" in UTF-8: "abcabc" UTF-8 7bit 7bit | "abcabc" UTF-8 unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "abc\xC3\xA9t\xC3\xA9" UTF-8 valid valid | "abc\xC3\xA9t\xC3\xA9" UTF-8 unknown valid
+  "\xE3\x81" in UTF-8: "abc\xE3\x81" UTF-8 broken broken | "abc\xE3\x81" UTF-8 unknown broken
+  "" in US-ASCII: "abc" UTF-8 7bit 7bit | "abc" UTF-8 unknown 7bit
+  "abc" in US-ASCII: "abcabc" UTF-8 7bit 7bit | "abcabc" UTF-8 unknown 7bit
+  "\xFF" in US-ASCII: "abc\xFF" US-ASCII broken broken
+  "" in BINARY: "abc" UTF-8 7bit 7bit | "abc" UTF-8 unknown 7bit
+  "abc" in BINARY: "abcabc" UTF-8 7bit 7bit | "abcabc" UTF-8 unknown 7bit
+  "\xFF\xFE" in BINARY: "abc\xFF\xFE" ASCII-8BIT valid valid
+  "" in Shift_JIS: "abc" UTF-8 7bit 7bit | "abc" UTF-8 unknown 7bit
+  "abc" in Shift_JIS: "abcabc" UTF-8 7bit 7bit | "abcabc" UTF-8 unknown 7bit
+  "\x82\xA0" in Shift_JIS: "abc\x82\xA0" Shift_JIS valid valid
+  "\x82" in Shift_JIS: "abc\x82" Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: UTF-8 and UTF-16LE 7bit valid | incompatible character encodings: UTF-8 and UTF-16LE unknown valid
+  "" in UTF-16LE: "abc" UTF-8 7bit valid | "abc" UTF-8 unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: UTF-8 and UTF-16LE 7bit broken | incompatible character encodings: UTF-8 and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: "abc\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: incompatible character encodings: UTF-8 and UTF-7 7bit valid | incompatible character encodings: UTF-8 and UTF-7 unknown valid
+"\xC3\xA9t\xC3\xA9" in UTF-8
+  "" in UTF-8: "\xC3\xA9t\xC3\xA9" UTF-8 valid 7bit | "\xC3\xA9t\xC3\xA9" UTF-8 unknown 7bit
+  "abc" in UTF-8: "\xC3\xA9t\xC3\xA9abc" UTF-8 valid 7bit | "\xC3\xA9t\xC3\xA9abc" UTF-8 unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "\xC3\xA9t\xC3\xA9\xC3\xA9t\xC3\xA9" UTF-8 valid valid | "\xC3\xA9t\xC3\xA9\xC3\xA9t\xC3\xA9" UTF-8 unknown valid
+  "\xE3\x81" in UTF-8: "\xC3\xA9t\xC3\xA9\xE3\x81" UTF-8 broken broken | "\xC3\xA9t\xC3\xA9\xE3\x81" UTF-8 unknown broken
+  "" in US-ASCII: "\xC3\xA9t\xC3\xA9" UTF-8 valid 7bit | "\xC3\xA9t\xC3\xA9" UTF-8 unknown 7bit
+  "abc" in US-ASCII: "\xC3\xA9t\xC3\xA9abc" UTF-8 valid 7bit | "\xC3\xA9t\xC3\xA9abc" UTF-8 unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: UTF-8 and US-ASCII valid broken
+  "" in BINARY: "\xC3\xA9t\xC3\xA9" UTF-8 valid 7bit | "\xC3\xA9t\xC3\xA9" UTF-8 unknown 7bit
+  "abc" in BINARY: "\xC3\xA9t\xC3\xA9abc" UTF-8 valid 7bit | "\xC3\xA9t\xC3\xA9abc" UTF-8 unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: UTF-8 and BINARY (ASCII-8BIT) valid valid
+  "" in Shift_JIS: "\xC3\xA9t\xC3\xA9" UTF-8 valid 7bit | "\xC3\xA9t\xC3\xA9" UTF-8 unknown 7bit
+  "abc" in Shift_JIS: "\xC3\xA9t\xC3\xA9abc" UTF-8 valid 7bit | "\xC3\xA9t\xC3\xA9abc" UTF-8 unknown 7bit
+  "\x82\xA0" in Shift_JIS: incompatible character encodings: UTF-8 and Shift_JIS valid valid
+  "\x82" in Shift_JIS: incompatible character encodings: UTF-8 and Shift_JIS valid broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: UTF-8 and UTF-16LE valid valid | incompatible character encodings: UTF-8 and UTF-16LE unknown valid
+  "" in UTF-16LE: "\xC3\xA9t\xC3\xA9" UTF-8 valid valid | "\xC3\xA9t\xC3\xA9" UTF-8 unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: UTF-8 and UTF-16LE valid broken | incompatible character encodings: UTF-8 and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: UTF-8 and ISO-8859-1 valid valid
+  "abc" in UTF-7: incompatible character encodings: UTF-8 and UTF-7 valid valid | incompatible character encodings: UTF-8 and UTF-7 unknown valid
+"\xE3\x81" in UTF-8
+  "" in UTF-8: "\xE3\x81" UTF-8 unknown 7bit
+  "abc" in UTF-8: "\xE3\x81abc" UTF-8 unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "\xE3\x81\xC3\xA9t\xC3\xA9" UTF-8 unknown valid
+  "\xE3\x81" in UTF-8: "\xE3\x81\xE3\x81" UTF-8 unknown broken
+  "" in US-ASCII: "\xE3\x81" UTF-8 unknown 7bit
+  "abc" in US-ASCII: "\xE3\x81abc" UTF-8 unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: UTF-8 and US-ASCII broken broken
+  "" in BINARY: "\xE3\x81" UTF-8 unknown 7bit
+  "abc" in BINARY: "\xE3\x81abc" UTF-8 unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: UTF-8 and BINARY (ASCII-8BIT) broken valid
+  "" in Shift_JIS: "\xE3\x81" UTF-8 unknown 7bit
+  "abc" in Shift_JIS: "\xE3\x81abc" UTF-8 unknown 7bit
+  "\x82\xA0" in Shift_JIS: incompatible character encodings: UTF-8 and Shift_JIS broken valid
+  "\x82" in Shift_JIS: incompatible character encodings: UTF-8 and Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: UTF-8 and UTF-16LE unknown valid
+  "" in UTF-16LE: "\xE3\x81" UTF-8 unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: UTF-8 and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: UTF-8 and ISO-8859-1 broken valid
+  "abc" in UTF-7: incompatible character encodings: UTF-8 and UTF-7 unknown valid
+"" in US-ASCII
+  "" in UTF-8: "" US-ASCII 7bit 7bit | "" US-ASCII unknown 7bit
+  "abc" in UTF-8: "abc" US-ASCII 7bit 7bit | "abc" US-ASCII unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "\xC3\xA9t\xC3\xA9" UTF-8 valid valid
+  "\xE3\x81" in UTF-8: "\xE3\x81" UTF-8 broken broken
+  "" in US-ASCII: "" US-ASCII 7bit 7bit | "" US-ASCII unknown 7bit
+  "abc" in US-ASCII: "abc" US-ASCII 7bit 7bit | "abc" US-ASCII unknown 7bit
+  "\xFF" in US-ASCII: "\xFF" US-ASCII broken broken
+  "" in BINARY: "" US-ASCII 7bit 7bit | "" US-ASCII unknown 7bit
+  "abc" in BINARY: "abc" US-ASCII 7bit 7bit | "abc" US-ASCII unknown 7bit
+  "\xFF\xFE" in BINARY: "\xFF\xFE" ASCII-8BIT valid valid
+  "" in Shift_JIS: "" US-ASCII 7bit 7bit | "" US-ASCII unknown 7bit
+  "abc" in Shift_JIS: "abc" US-ASCII 7bit 7bit | "abc" US-ASCII unknown 7bit
+  "\x82\xA0" in Shift_JIS: "\x82\xA0" Shift_JIS valid valid
+  "\x82" in Shift_JIS: "\x82" Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: "a\x00b\x00" UTF-16LE valid valid
+  "" in UTF-16LE: "" US-ASCII 7bit valid | "" US-ASCII unknown valid
+  "\x00\xD8" in UTF-16LE: "\x00\xD8" UTF-16LE broken broken
+  "\xE9" in ISO-8859-1: "\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: "abc" UTF-7 valid valid
+"abc" in US-ASCII
+  "" in UTF-8: "abc" US-ASCII 7bit 7bit | "abc" US-ASCII unknown 7bit
+  "abc" in UTF-8: "abcabc" US-ASCII 7bit 7bit | "abcabc" US-ASCII unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "abc\xC3\xA9t\xC3\xA9" UTF-8 valid valid
+  "\xE3\x81" in UTF-8: "abc\xE3\x81" UTF-8 broken broken
+  "" in US-ASCII: "abc" US-ASCII 7bit 7bit | "abc" US-ASCII unknown 7bit
+  "abc" in US-ASCII: "abcabc" US-ASCII 7bit 7bit | "abcabc" US-ASCII unknown 7bit
+  "\xFF" in US-ASCII: "abc\xFF" US-ASCII broken broken | "abc\xFF" US-ASCII unknown broken
+  "" in BINARY: "abc" US-ASCII 7bit 7bit | "abc" US-ASCII unknown 7bit
+  "abc" in BINARY: "abcabc" US-ASCII 7bit 7bit | "abcabc" US-ASCII unknown 7bit
+  "\xFF\xFE" in BINARY: "abc\xFF\xFE" ASCII-8BIT valid valid
+  "" in Shift_JIS: "abc" US-ASCII 7bit 7bit | "abc" US-ASCII unknown 7bit
+  "abc" in Shift_JIS: "abcabc" US-ASCII 7bit 7bit | "abcabc" US-ASCII unknown 7bit
+  "\x82\xA0" in Shift_JIS: "abc\x82\xA0" Shift_JIS valid valid
+  "\x82" in Shift_JIS: "abc\x82" Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: US-ASCII and UTF-16LE 7bit valid | incompatible character encodings: US-ASCII and UTF-16LE unknown valid
+  "" in UTF-16LE: "abc" US-ASCII 7bit valid | "abc" US-ASCII unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: US-ASCII and UTF-16LE 7bit broken | incompatible character encodings: US-ASCII and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: "abc\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: incompatible character encodings: US-ASCII and UTF-7 7bit valid | incompatible character encodings: US-ASCII and UTF-7 unknown valid
+"\xFF" in US-ASCII
+  "" in UTF-8: "\xFF" US-ASCII unknown 7bit
+  "abc" in UTF-8: "\xFFabc" US-ASCII unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: incompatible character encodings: US-ASCII and UTF-8 broken valid
+  "\xE3\x81" in UTF-8: incompatible character encodings: US-ASCII and UTF-8 broken broken
+  "" in US-ASCII: "\xFF" US-ASCII unknown 7bit
+  "abc" in US-ASCII: "\xFFabc" US-ASCII unknown 7bit
+  "\xFF" in US-ASCII: "\xFF\xFF" US-ASCII unknown broken
+  "" in BINARY: "\xFF" US-ASCII unknown 7bit
+  "abc" in BINARY: "\xFFabc" US-ASCII unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: US-ASCII and BINARY (ASCII-8BIT) broken valid
+  "" in Shift_JIS: "\xFF" US-ASCII unknown 7bit
+  "abc" in Shift_JIS: "\xFFabc" US-ASCII unknown 7bit
+  "\x82\xA0" in Shift_JIS: incompatible character encodings: US-ASCII and Shift_JIS broken valid
+  "\x82" in Shift_JIS: incompatible character encodings: US-ASCII and Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: US-ASCII and UTF-16LE unknown valid
+  "" in UTF-16LE: "\xFF" US-ASCII unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: US-ASCII and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: US-ASCII and ISO-8859-1 broken valid
+  "abc" in UTF-7: incompatible character encodings: US-ASCII and UTF-7 unknown valid
+"" in BINARY
+  "" in UTF-8: "" ASCII-8BIT 7bit 7bit | "" ASCII-8BIT unknown 7bit
+  "abc" in UTF-8: "abc" ASCII-8BIT 7bit 7bit | "abc" ASCII-8BIT unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "\xC3\xA9t\xC3\xA9" UTF-8 valid valid
+  "\xE3\x81" in UTF-8: "\xE3\x81" UTF-8 broken broken
+  "" in US-ASCII: "" ASCII-8BIT 7bit 7bit | "" ASCII-8BIT unknown 7bit
+  "abc" in US-ASCII: "abc" ASCII-8BIT 7bit 7bit | "abc" ASCII-8BIT unknown 7bit
+  "\xFF" in US-ASCII: "\xFF" US-ASCII broken broken
+  "" in BINARY: "" ASCII-8BIT 7bit 7bit | "" ASCII-8BIT unknown 7bit
+  "abc" in BINARY: "abc" ASCII-8BIT 7bit 7bit | "abc" ASCII-8BIT unknown 7bit
+  "\xFF\xFE" in BINARY: "\xFF\xFE" ASCII-8BIT valid valid | "\xFF\xFE" ASCII-8BIT unknown valid
+  "" in Shift_JIS: "" ASCII-8BIT 7bit 7bit | "" ASCII-8BIT unknown 7bit
+  "abc" in Shift_JIS: "abc" ASCII-8BIT 7bit 7bit | "abc" ASCII-8BIT unknown 7bit
+  "\x82\xA0" in Shift_JIS: "\x82\xA0" Shift_JIS valid valid
+  "\x82" in Shift_JIS: "\x82" Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: "a\x00b\x00" UTF-16LE valid valid
+  "" in UTF-16LE: "" ASCII-8BIT 7bit valid | "" ASCII-8BIT unknown valid
+  "\x00\xD8" in UTF-16LE: "\x00\xD8" UTF-16LE broken broken
+  "\xE9" in ISO-8859-1: "\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: "abc" UTF-7 valid valid
+"abc" in BINARY
+  "" in UTF-8: "abc" ASCII-8BIT 7bit 7bit | "abc" ASCII-8BIT unknown 7bit
+  "abc" in UTF-8: "abcabc" ASCII-8BIT 7bit 7bit | "abcabc" ASCII-8BIT unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "abc\xC3\xA9t\xC3\xA9" UTF-8 valid valid
+  "\xE3\x81" in UTF-8: "abc\xE3\x81" UTF-8 broken broken
+  "" in US-ASCII: "abc" ASCII-8BIT 7bit 7bit | "abc" ASCII-8BIT unknown 7bit
+  "abc" in US-ASCII: "abcabc" ASCII-8BIT 7bit 7bit | "abcabc" ASCII-8BIT unknown 7bit
+  "\xFF" in US-ASCII: "abc\xFF" US-ASCII broken broken
+  "" in BINARY: "abc" ASCII-8BIT 7bit 7bit | "abc" ASCII-8BIT unknown 7bit
+  "abc" in BINARY: "abcabc" ASCII-8BIT 7bit 7bit | "abcabc" ASCII-8BIT unknown 7bit
+  "\xFF\xFE" in BINARY: "abc\xFF\xFE" ASCII-8BIT valid valid | "abc\xFF\xFE" ASCII-8BIT unknown valid
+  "" in Shift_JIS: "abc" ASCII-8BIT 7bit 7bit | "abc" ASCII-8BIT unknown 7bit
+  "abc" in Shift_JIS: "abcabc" ASCII-8BIT 7bit 7bit | "abcabc" ASCII-8BIT unknown 7bit
+  "\x82\xA0" in Shift_JIS: "abc\x82\xA0" Shift_JIS valid valid
+  "\x82" in Shift_JIS: "abc\x82" Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE 7bit valid | incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE unknown valid
+  "" in UTF-16LE: "abc" ASCII-8BIT 7bit valid | "abc" ASCII-8BIT unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE 7bit broken | incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: "abc\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: incompatible character encodings: BINARY (ASCII-8BIT) and UTF-7 7bit valid | incompatible character encodings: BINARY (ASCII-8BIT) and UTF-7 unknown valid
+"\xFF\xFE" in BINARY
+  "" in UTF-8: "\xFF\xFE" ASCII-8BIT valid 7bit | "\xFF\xFE" ASCII-8BIT unknown 7bit
+  "abc" in UTF-8: "\xFF\xFEabc" ASCII-8BIT valid 7bit | "\xFF\xFEabc" ASCII-8BIT unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: incompatible character encodings: BINARY (ASCII-8BIT) and UTF-8 valid valid
+  "\xE3\x81" in UTF-8: incompatible character encodings: BINARY (ASCII-8BIT) and UTF-8 valid broken
+  "" in US-ASCII: "\xFF\xFE" ASCII-8BIT valid 7bit | "\xFF\xFE" ASCII-8BIT unknown 7bit
+  "abc" in US-ASCII: "\xFF\xFEabc" ASCII-8BIT valid 7bit | "\xFF\xFEabc" ASCII-8BIT unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: BINARY (ASCII-8BIT) and US-ASCII valid broken
+  "" in BINARY: "\xFF\xFE" ASCII-8BIT valid 7bit | "\xFF\xFE" ASCII-8BIT unknown 7bit
+  "abc" in BINARY: "\xFF\xFEabc" ASCII-8BIT valid 7bit | "\xFF\xFEabc" ASCII-8BIT unknown 7bit
+  "\xFF\xFE" in BINARY: "\xFF\xFE\xFF\xFE" ASCII-8BIT valid valid | "\xFF\xFE\xFF\xFE" ASCII-8BIT unknown valid
+  "" in Shift_JIS: "\xFF\xFE" ASCII-8BIT valid 7bit | "\xFF\xFE" ASCII-8BIT unknown 7bit
+  "abc" in Shift_JIS: "\xFF\xFEabc" ASCII-8BIT valid 7bit | "\xFF\xFEabc" ASCII-8BIT unknown 7bit
+  "\x82\xA0" in Shift_JIS: incompatible character encodings: BINARY (ASCII-8BIT) and Shift_JIS valid valid
+  "\x82" in Shift_JIS: incompatible character encodings: BINARY (ASCII-8BIT) and Shift_JIS valid broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE valid valid | incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE unknown valid
+  "" in UTF-16LE: "\xFF\xFE" ASCII-8BIT valid valid | "\xFF\xFE" ASCII-8BIT unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE valid broken | incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: BINARY (ASCII-8BIT) and ISO-8859-1 valid valid
+  "abc" in UTF-7: incompatible character encodings: BINARY (ASCII-8BIT) and UTF-7 valid valid | incompatible character encodings: BINARY (ASCII-8BIT) and UTF-7 unknown valid
+"" in Shift_JIS
+  "" in UTF-8: "" Shift_JIS 7bit 7bit
+  "abc" in UTF-8: "abc" Shift_JIS 7bit 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "\xC3\xA9t\xC3\xA9" UTF-8 valid valid
+  "\xE3\x81" in UTF-8: "\xE3\x81" UTF-8 broken broken
+  "" in US-ASCII: "" Shift_JIS 7bit 7bit
+  "abc" in US-ASCII: "abc" Shift_JIS 7bit 7bit
+  "\xFF" in US-ASCII: "\xFF" US-ASCII broken broken
+  "" in BINARY: "" Shift_JIS 7bit 7bit
+  "abc" in BINARY: "abc" Shift_JIS 7bit 7bit
+  "\xFF\xFE" in BINARY: "\xFF\xFE" ASCII-8BIT valid valid
+  "" in Shift_JIS: "" Shift_JIS 7bit 7bit
+  "abc" in Shift_JIS: "abc" Shift_JIS 7bit 7bit
+  "\x82\xA0" in Shift_JIS: "\x82\xA0" Shift_JIS valid valid
+  "\x82" in Shift_JIS: "\x82" Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: "a\x00b\x00" UTF-16LE valid valid
+  "" in UTF-16LE: "" Shift_JIS 7bit valid | "" Shift_JIS unknown valid
+  "\x00\xD8" in UTF-16LE: "\x00\xD8" UTF-16LE broken broken
+  "\xE9" in ISO-8859-1: "\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: "abc" UTF-7 valid valid
+"abc" in Shift_JIS
+  "" in UTF-8: "abc" Shift_JIS 7bit 7bit | "abc" Shift_JIS unknown 7bit
+  "abc" in UTF-8: "abcabc" Shift_JIS 7bit 7bit | "abcabc" Shift_JIS unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "abc\xC3\xA9t\xC3\xA9" UTF-8 valid valid
+  "\xE3\x81" in UTF-8: "abc\xE3\x81" UTF-8 broken broken
+  "" in US-ASCII: "abc" Shift_JIS 7bit 7bit | "abc" Shift_JIS unknown 7bit
+  "abc" in US-ASCII: "abcabc" Shift_JIS 7bit 7bit | "abcabc" Shift_JIS unknown 7bit
+  "\xFF" in US-ASCII: "abc\xFF" US-ASCII broken broken
+  "" in BINARY: "abc" Shift_JIS 7bit 7bit | "abc" Shift_JIS unknown 7bit
+  "abc" in BINARY: "abcabc" Shift_JIS 7bit 7bit | "abcabc" Shift_JIS unknown 7bit
+  "\xFF\xFE" in BINARY: "abc\xFF\xFE" ASCII-8BIT valid valid
+  "" in Shift_JIS: "abc" Shift_JIS 7bit 7bit | "abc" Shift_JIS unknown 7bit
+  "abc" in Shift_JIS: "abcabc" Shift_JIS 7bit 7bit | "abcabc" Shift_JIS unknown 7bit
+  "\x82\xA0" in Shift_JIS: "abc\x82\xA0" Shift_JIS valid valid | "abc\x82\xA0" Shift_JIS unknown valid
+  "\x82" in Shift_JIS: "abc\x82" Shift_JIS broken broken | "abc\x82" Shift_JIS unknown broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: Shift_JIS and UTF-16LE 7bit valid | incompatible character encodings: Shift_JIS and UTF-16LE unknown valid
+  "" in UTF-16LE: "abc" Shift_JIS 7bit valid | "abc" Shift_JIS unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: Shift_JIS and UTF-16LE 7bit broken | incompatible character encodings: Shift_JIS and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: "abc\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: incompatible character encodings: Shift_JIS and UTF-7 7bit valid | incompatible character encodings: Shift_JIS and UTF-7 unknown valid
+"\x82\xA0" in Shift_JIS
+  "" in UTF-8: "\x82\xA0" Shift_JIS valid 7bit | "\x82\xA0" Shift_JIS unknown 7bit
+  "abc" in UTF-8: "\x82\xA0abc" Shift_JIS valid 7bit | "\x82\xA0abc" Shift_JIS unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: incompatible character encodings: Shift_JIS and UTF-8 valid valid
+  "\xE3\x81" in UTF-8: incompatible character encodings: Shift_JIS and UTF-8 valid broken
+  "" in US-ASCII: "\x82\xA0" Shift_JIS valid 7bit | "\x82\xA0" Shift_JIS unknown 7bit
+  "abc" in US-ASCII: "\x82\xA0abc" Shift_JIS valid 7bit | "\x82\xA0abc" Shift_JIS unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: Shift_JIS and US-ASCII valid broken
+  "" in BINARY: "\x82\xA0" Shift_JIS valid 7bit | "\x82\xA0" Shift_JIS unknown 7bit
+  "abc" in BINARY: "\x82\xA0abc" Shift_JIS valid 7bit | "\x82\xA0abc" Shift_JIS unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: Shift_JIS and BINARY (ASCII-8BIT) valid valid
+  "" in Shift_JIS: "\x82\xA0" Shift_JIS valid 7bit | "\x82\xA0" Shift_JIS unknown 7bit
+  "abc" in Shift_JIS: "\x82\xA0abc" Shift_JIS valid 7bit | "\x82\xA0abc" Shift_JIS unknown 7bit
+  "\x82\xA0" in Shift_JIS: "\x82\xA0\x82\xA0" Shift_JIS valid valid | "\x82\xA0\x82\xA0" Shift_JIS unknown valid
+  "\x82" in Shift_JIS: "\x82\xA0\x82" Shift_JIS broken broken | "\x82\xA0\x82" Shift_JIS unknown broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: Shift_JIS and UTF-16LE valid valid | incompatible character encodings: Shift_JIS and UTF-16LE unknown valid
+  "" in UTF-16LE: "\x82\xA0" Shift_JIS valid valid | "\x82\xA0" Shift_JIS unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: Shift_JIS and UTF-16LE valid broken | incompatible character encodings: Shift_JIS and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: Shift_JIS and ISO-8859-1 valid valid
+  "abc" in UTF-7: incompatible character encodings: Shift_JIS and UTF-7 valid valid | incompatible character encodings: Shift_JIS and UTF-7 unknown valid
+"\x82" in Shift_JIS
+  "" in UTF-8: "\x82" Shift_JIS unknown 7bit
+  "abc" in UTF-8: "\x82abc" Shift_JIS unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: incompatible character encodings: Shift_JIS and UTF-8 broken valid
+  "\xE3\x81" in UTF-8: incompatible character encodings: Shift_JIS and UTF-8 broken broken
+  "" in US-ASCII: "\x82" Shift_JIS unknown 7bit
+  "abc" in US-ASCII: "\x82abc" Shift_JIS unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: Shift_JIS and US-ASCII broken broken
+  "" in BINARY: "\x82" Shift_JIS unknown 7bit
+  "abc" in BINARY: "\x82abc" Shift_JIS unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: Shift_JIS and BINARY (ASCII-8BIT) broken valid
+  "" in Shift_JIS: "\x82" Shift_JIS unknown 7bit
+  "abc" in Shift_JIS: "\x82abc" Shift_JIS unknown 7bit
+  "\x82\xA0" in Shift_JIS: "\x82\x82\xA0" Shift_JIS unknown valid
+  "\x82" in Shift_JIS: "\x82\x82" Shift_JIS unknown broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: Shift_JIS and UTF-16LE unknown valid
+  "" in UTF-16LE: "\x82" Shift_JIS unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: Shift_JIS and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: Shift_JIS and ISO-8859-1 broken valid
+  "abc" in UTF-7: incompatible character encodings: Shift_JIS and UTF-7 unknown valid
+"a\x00b\x00" in UTF-16LE
+  "" in UTF-8: "a\x00b\x00" UTF-16LE valid 7bit | "a\x00b\x00" UTF-16LE unknown 7bit
+  "abc" in UTF-8: incompatible character encodings: UTF-16LE and UTF-8 valid 7bit | incompatible character encodings: UTF-16LE and UTF-8 unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: incompatible character encodings: UTF-16LE and UTF-8 valid valid | incompatible character encodings: UTF-16LE and UTF-8 unknown valid
+  "\xE3\x81" in UTF-8: incompatible character encodings: UTF-16LE and UTF-8 valid broken | incompatible character encodings: UTF-16LE and UTF-8 unknown broken
+  "" in US-ASCII: "a\x00b\x00" UTF-16LE valid 7bit | "a\x00b\x00" UTF-16LE unknown 7bit
+  "abc" in US-ASCII: incompatible character encodings: UTF-16LE and US-ASCII valid 7bit | incompatible character encodings: UTF-16LE and US-ASCII unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: UTF-16LE and US-ASCII valid broken | incompatible character encodings: UTF-16LE and US-ASCII unknown broken
+  "" in BINARY: "a\x00b\x00" UTF-16LE valid 7bit | "a\x00b\x00" UTF-16LE unknown 7bit
+  "abc" in BINARY: incompatible character encodings: UTF-16LE and BINARY (ASCII-8BIT) valid 7bit | incompatible character encodings: UTF-16LE and BINARY (ASCII-8BIT) unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: UTF-16LE and BINARY (ASCII-8BIT) valid valid | incompatible character encodings: UTF-16LE and BINARY (ASCII-8BIT) unknown valid
+  "" in Shift_JIS: "a\x00b\x00" UTF-16LE valid 7bit | "a\x00b\x00" UTF-16LE unknown 7bit
+  "abc" in Shift_JIS: incompatible character encodings: UTF-16LE and Shift_JIS valid 7bit | incompatible character encodings: UTF-16LE and Shift_JIS unknown 7bit
+  "\x82\xA0" in Shift_JIS: incompatible character encodings: UTF-16LE and Shift_JIS valid valid | incompatible character encodings: UTF-16LE and Shift_JIS unknown valid
+  "\x82" in Shift_JIS: incompatible character encodings: UTF-16LE and Shift_JIS valid broken | incompatible character encodings: UTF-16LE and Shift_JIS unknown broken
+  "a\x00b\x00" in UTF-16LE: "a\x00b\x00a\x00b\x00" UTF-16LE valid valid | "a\x00b\x00a\x00b\x00" UTF-16LE unknown valid
+  "" in UTF-16LE: "a\x00b\x00" UTF-16LE valid valid | "a\x00b\x00" UTF-16LE unknown valid
+  "\x00\xD8" in UTF-16LE: "a\x00b\x00\x00\xD8" UTF-16LE broken broken | "a\x00b\x00\x00\xD8" UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: UTF-16LE and ISO-8859-1 valid valid | incompatible character encodings: UTF-16LE and ISO-8859-1 unknown valid
+  "abc" in UTF-7: incompatible character encodings: UTF-16LE and UTF-7 valid valid | incompatible character encodings: UTF-16LE and UTF-7 unknown valid
+"" in UTF-16LE
+  "" in UTF-8: "" UTF-16LE valid 7bit | "" UTF-16LE unknown 7bit
+  "abc" in UTF-8: "abc" UTF-8 7bit 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: "\xC3\xA9t\xC3\xA9" UTF-8 valid valid
+  "\xE3\x81" in UTF-8: "\xE3\x81" UTF-8 broken broken
+  "" in US-ASCII: "" UTF-16LE valid 7bit | "" UTF-16LE unknown 7bit
+  "abc" in US-ASCII: "abc" US-ASCII 7bit 7bit
+  "\xFF" in US-ASCII: "\xFF" US-ASCII broken broken
+  "" in BINARY: "" UTF-16LE valid 7bit | "" UTF-16LE unknown 7bit
+  "abc" in BINARY: "abc" ASCII-8BIT 7bit 7bit
+  "\xFF\xFE" in BINARY: "\xFF\xFE" ASCII-8BIT valid valid
+  "" in Shift_JIS: "" UTF-16LE valid 7bit | "" UTF-16LE unknown 7bit
+  "abc" in Shift_JIS: "abc" Shift_JIS 7bit 7bit
+  "\x82\xA0" in Shift_JIS: "\x82\xA0" Shift_JIS valid valid
+  "\x82" in Shift_JIS: "\x82" Shift_JIS broken broken
+  "a\x00b\x00" in UTF-16LE: "a\x00b\x00" UTF-16LE valid valid
+  "" in UTF-16LE: "" UTF-16LE valid valid
+  "\x00\xD8" in UTF-16LE: "\x00\xD8" UTF-16LE broken broken
+  "\xE9" in ISO-8859-1: "\xE9" ISO-8859-1 valid valid
+  "abc" in UTF-7: "abc" UTF-7 valid valid
+"\x00\xD8" in UTF-16LE
+  "" in UTF-8: "\x00\xD8" UTF-16LE unknown 7bit
+  "abc" in UTF-8: incompatible character encodings: UTF-16LE and UTF-8 unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: incompatible character encodings: UTF-16LE and UTF-8 unknown valid
+  "\xE3\x81" in UTF-8: incompatible character encodings: UTF-16LE and UTF-8 unknown broken
+  "" in US-ASCII: "\x00\xD8" UTF-16LE unknown 7bit
+  "abc" in US-ASCII: incompatible character encodings: UTF-16LE and US-ASCII unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: UTF-16LE and US-ASCII unknown broken
+  "" in BINARY: "\x00\xD8" UTF-16LE unknown 7bit
+  "abc" in BINARY: incompatible character encodings: UTF-16LE and BINARY (ASCII-8BIT) unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: UTF-16LE and BINARY (ASCII-8BIT) unknown valid
+  "" in Shift_JIS: "\x00\xD8" UTF-16LE unknown 7bit
+  "abc" in Shift_JIS: incompatible character encodings: UTF-16LE and Shift_JIS unknown 7bit
+  "\x82\xA0" in Shift_JIS: incompatible character encodings: UTF-16LE and Shift_JIS unknown valid
+  "\x82" in Shift_JIS: incompatible character encodings: UTF-16LE and Shift_JIS unknown broken
+  "a\x00b\x00" in UTF-16LE: "\x00\xD8a\x00b\x00" UTF-16LE unknown valid
+  "" in UTF-16LE: "\x00\xD8" UTF-16LE unknown valid
+  "\x00\xD8" in UTF-16LE: "\x00\xD8\x00\xD8" UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: UTF-16LE and ISO-8859-1 unknown valid
+  "abc" in UTF-7: incompatible character encodings: UTF-16LE and UTF-7 unknown valid
+"\xE9" in ISO-8859-1
+  "" in UTF-8: "\xE9" ISO-8859-1 valid 7bit | "\xE9" ISO-8859-1 unknown 7bit
+  "abc" in UTF-8: "\xE9abc" ISO-8859-1 valid 7bit | "\xE9abc" ISO-8859-1 unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: incompatible character encodings: ISO-8859-1 and UTF-8 valid valid
+  "\xE3\x81" in UTF-8: incompatible character encodings: ISO-8859-1 and UTF-8 valid broken
+  "" in US-ASCII: "\xE9" ISO-8859-1 valid 7bit | "\xE9" ISO-8859-1 unknown 7bit
+  "abc" in US-ASCII: "\xE9abc" ISO-8859-1 valid 7bit | "\xE9abc" ISO-8859-1 unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: ISO-8859-1 and US-ASCII valid broken
+  "" in BINARY: "\xE9" ISO-8859-1 valid 7bit | "\xE9" ISO-8859-1 unknown 7bit
+  "abc" in BINARY: "\xE9abc" ISO-8859-1 valid 7bit | "\xE9abc" ISO-8859-1 unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: ISO-8859-1 and BINARY (ASCII-8BIT) valid valid
+  "" in Shift_JIS: "\xE9" ISO-8859-1 valid 7bit | "\xE9" ISO-8859-1 unknown 7bit
+  "abc" in Shift_JIS: "\xE9abc" ISO-8859-1 valid 7bit | "\xE9abc" ISO-8859-1 unknown 7bit
+  "\x82\xA0" in Shift_JIS: incompatible character encodings: ISO-8859-1 and Shift_JIS valid valid
+  "\x82" in Shift_JIS: incompatible character encodings: ISO-8859-1 and Shift_JIS valid broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: ISO-8859-1 and UTF-16LE valid valid | incompatible character encodings: ISO-8859-1 and UTF-16LE unknown valid
+  "" in UTF-16LE: "\xE9" ISO-8859-1 valid valid | "\xE9" ISO-8859-1 unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: ISO-8859-1 and UTF-16LE valid broken | incompatible character encodings: ISO-8859-1 and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: "\xE9\xE9" ISO-8859-1 valid valid | "\xE9\xE9" ISO-8859-1 unknown valid
+  "abc" in UTF-7: incompatible character encodings: ISO-8859-1 and UTF-7 valid valid | incompatible character encodings: ISO-8859-1 and UTF-7 unknown valid
+"abc" in UTF-7
+  "" in UTF-8: "abc" UTF-7 valid 7bit | "abc" UTF-7 unknown 7bit
+  "abc" in UTF-8: incompatible character encodings: UTF-7 and UTF-8 valid 7bit | incompatible character encodings: UTF-7 and UTF-8 unknown 7bit
+  "\xC3\xA9t\xC3\xA9" in UTF-8: incompatible character encodings: UTF-7 and UTF-8 valid valid | incompatible character encodings: UTF-7 and UTF-8 unknown valid
+  "\xE3\x81" in UTF-8: incompatible character encodings: UTF-7 and UTF-8 valid broken | incompatible character encodings: UTF-7 and UTF-8 unknown broken
+  "" in US-ASCII: "abc" UTF-7 valid 7bit | "abc" UTF-7 unknown 7bit
+  "abc" in US-ASCII: incompatible character encodings: UTF-7 and US-ASCII valid 7bit | incompatible character encodings: UTF-7 and US-ASCII unknown 7bit
+  "\xFF" in US-ASCII: incompatible character encodings: UTF-7 and US-ASCII valid broken | incompatible character encodings: UTF-7 and US-ASCII unknown broken
+  "" in BINARY: "abc" UTF-7 valid 7bit | "abc" UTF-7 unknown 7bit
+  "abc" in BINARY: incompatible character encodings: UTF-7 and BINARY (ASCII-8BIT) valid 7bit | incompatible character encodings: UTF-7 and BINARY (ASCII-8BIT) unknown 7bit
+  "\xFF\xFE" in BINARY: incompatible character encodings: UTF-7 and BINARY (ASCII-8BIT) valid valid | incompatible character encodings: UTF-7 and BINARY (ASCII-8BIT) unknown valid
+  "" in Shift_JIS: "abc" UTF-7 valid 7bit | "abc" UTF-7 unknown 7bit
+  "abc" in Shift_JIS: incompatible character encodings: UTF-7 and Shift_JIS valid 7bit | incompatible character encodings: UTF-7 and Shift_JIS unknown 7bit
+  "\x82\xA0" in Shift_JIS: incompatible character encodings: UTF-7 and Shift_JIS valid valid | incompatible character encodings: UTF-7 and Shift_JIS unknown valid
+  "\x82" in Shift_JIS: incompatible character encodings: UTF-7 and Shift_JIS valid broken | incompatible character encodings: UTF-7 and Shift_JIS unknown broken
+  "a\x00b\x00" in UTF-16LE: incompatible character encodings: UTF-7 and UTF-16LE valid valid | incompatible character encodings: UTF-7 and UTF-16LE unknown valid
+  "" in UTF-16LE: "abc" UTF-7 valid valid | "abc" UTF-7 unknown valid
+  "\x00\xD8" in UTF-16LE: incompatible character encodings: UTF-7 and UTF-16LE valid broken | incompatible character encodings: UTF-7 and UTF-16LE unknown broken
+  "\xE9" in ISO-8859-1: incompatible character encodings: UTF-7 and ISO-8859-1 valid valid | incompatible character encodings: UTF-7 and ISO-8859-1 unknown valid
+  "abc" in UTF-7: "abcabc" UTF-7 valid valid | "abcabc" UTF-7 unknown valid
+"" in UTF-8 << 97: "a" UTF-8 7bit | "a" UTF-8 unknown
+"" in UTF-8 << 233: "\xC3\xA9" UTF-8 valid | "\xC3\xA9" UTF-8 unknown
+"" in UTF-8 << 12354: "\xE3\x81\x82" UTF-8 valid | "\xE3\x81\x82" UTF-8 unknown
+"abc" in UTF-8 << 97: "abca" UTF-8 7bit | "abca" UTF-8 unknown
+"abc" in UTF-8 << 233: "abc\xC3\xA9" UTF-8 valid | "abc\xC3\xA9" UTF-8 unknown
+"abc" in UTF-8 << 12354: "abc\xE3\x81\x82" UTF-8 valid | "abc\xE3\x81\x82" UTF-8 unknown
+"\xC3\xA9t\xC3\xA9" in UTF-8 << 97: "\xC3\xA9t\xC3\xA9a" UTF-8 valid | "\xC3\xA9t\xC3\xA9a" UTF-8 unknown
+"\xC3\xA9t\xC3\xA9" in UTF-8 << 233: "\xC3\xA9t\xC3\xA9\xC3\xA9" UTF-8 valid | "\xC3\xA9t\xC3\xA9\xC3\xA9" UTF-8 unknown
+"\xC3\xA9t\xC3\xA9" in UTF-8 << 12354: "\xC3\xA9t\xC3\xA9\xE3\x81\x82" UTF-8 valid | "\xC3\xA9t\xC3\xA9\xE3\x81\x82" UTF-8 unknown
+"\xE3\x81" in UTF-8 << 97: "\xE3\x81a" UTF-8 unknown
+"\xE3\x81" in UTF-8 << 233: "\xE3\x81\xC3\xA9" UTF-8 unknown
+"\xE3\x81" in UTF-8 << 12354: "\xE3\x81\xE3\x81\x82" UTF-8 unknown
+"" in US-ASCII << 97: "a" US-ASCII 7bit
+"" in US-ASCII << 233: "\xE9" ASCII-8BIT unknown
+"" in US-ASCII << 12354: 12354 out of char range
+"abc" in US-ASCII << 97: "abca" US-ASCII 7bit | "abca" US-ASCII unknown
+"abc" in US-ASCII << 233: "abc\xE9" ASCII-8BIT unknown | "abc\xE9" US-ASCII unknown
+"abc" in US-ASCII << 12354: 12354 out of char range
+"\xFF" in US-ASCII << 97: "\xFFa" US-ASCII unknown
+"\xFF" in US-ASCII << 233: "\xFF\xE9" US-ASCII unknown
+"\xFF" in US-ASCII << 12354: 12354 out of char range
+"" in BINARY << 97: "a" ASCII-8BIT 7bit
+"" in BINARY << 233: "\xE9" ASCII-8BIT valid
+"" in BINARY << 12354: 12354 out of char range
+"abc" in BINARY << 97: "abca" ASCII-8BIT 7bit | "abca" ASCII-8BIT unknown
+"abc" in BINARY << 233: "abc\xE9" ASCII-8BIT valid | "abc\xE9" ASCII-8BIT unknown
+"abc" in BINARY << 12354: 12354 out of char range
+"\xFF\xFE" in BINARY << 97: "\xFF\xFEa" ASCII-8BIT valid | "\xFF\xFEa" ASCII-8BIT unknown
+"\xFF\xFE" in BINARY << 233: "\xFF\xFE\xE9" ASCII-8BIT valid | "\xFF\xFE\xE9" ASCII-8BIT unknown
+"\xFF\xFE" in BINARY << 12354: 12354 out of char range
+"" in Shift_JIS << 97: "a" Shift_JIS 7bit | "a" Shift_JIS unknown
+"" in Shift_JIS << 233: invalid codepoint 0xE9 in Shift_JIS
+"" in Shift_JIS << 12354: invalid codepoint 0x3042 in Shift_JIS
+"abc" in Shift_JIS << 97: "abca" Shift_JIS 7bit | "abca" Shift_JIS unknown
+"abc" in Shift_JIS << 233: invalid codepoint 0xE9 in Shift_JIS
+"abc" in Shift_JIS << 12354: invalid codepoint 0x3042 in Shift_JIS
+"\x82\xA0" in Shift_JIS << 97: "\x82\xA0a" Shift_JIS valid | "\x82\xA0a" Shift_JIS unknown
+"\x82\xA0" in Shift_JIS << 233: invalid codepoint 0xE9 in Shift_JIS
+"\x82\xA0" in Shift_JIS << 12354: invalid codepoint 0x3042 in Shift_JIS
+"\x82" in Shift_JIS << 97: "\x82a" Shift_JIS unknown
+"\x82" in Shift_JIS << 233: invalid codepoint 0xE9 in Shift_JIS
+"\x82" in Shift_JIS << 12354: invalid codepoint 0x3042 in Shift_JIS
+"a\x00b\x00" in UTF-16LE << 97: "a\x00b\x00a\x00" UTF-16LE valid | "a\x00b\x00a\x00" UTF-16LE unknown
+"a\x00b\x00" in UTF-16LE << 233: "a\x00b\x00\xE9\x00" UTF-16LE valid | "a\x00b\x00\xE9\x00" UTF-16LE unknown
+"a\x00b\x00" in UTF-16LE << 12354: "a\x00b\x00B0" UTF-16LE valid | "a\x00b\x00B0" UTF-16LE unknown
+"" in UTF-16LE << 97: "a\x00" UTF-16LE valid | "a\x00" UTF-16LE unknown
+"" in UTF-16LE << 233: "\xE9\x00" UTF-16LE valid | "\xE9\x00" UTF-16LE unknown
+"" in UTF-16LE << 12354: "B0" UTF-16LE valid | "B0" UTF-16LE unknown
+"\x00\xD8" in UTF-16LE << 97: "\x00\xD8a\x00" UTF-16LE unknown
+"\x00\xD8" in UTF-16LE << 233: "\x00\xD8\xE9\x00" UTF-16LE unknown
+"\x00\xD8" in UTF-16LE << 12354: "\x00\xD8B0" UTF-16LE unknown
+"\xE9" in ISO-8859-1 << 97: "\xE9a" ISO-8859-1 valid | "\xE9a" ISO-8859-1 unknown
+"\xE9" in ISO-8859-1 << 233: "\xE9\xE9" ISO-8859-1 valid | "\xE9\xE9" ISO-8859-1 unknown
+"\xE9" in ISO-8859-1 << 12354: invalid codepoint 0x3042 in ISO-8859-1
+"abc" in UTF-7 << 97: "abca" UTF-7 valid | "abca" UTF-7 unknown
+"abc" in UTF-7 << 233: "abc\xE9" UTF-7 valid | "abc\xE9" UTF-7 unknown
+"abc" in UTF-7 << 12354: invalid codepoint 0x3042 in UTF-7
+768
+true
+"valid"
+can't modify frozen String: "early"
+"early"

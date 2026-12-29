@@ -229,7 +229,7 @@ module Zr::Kern
         at += 2
       end
     end
-    if zr_special_p(scope) || zr_type(scope) != T_CLASS
+    if !zr_cell_p(scope, T_CLASS)
       return Machine.value(QUNDEF)
     end
     scope
@@ -424,7 +424,7 @@ module Zr::Kern
       if k == QUNDEF
         return k
       end
-      if !zr_symbol_p(k) && !zr_fixnum_p(k) && (zr_special_p(k) || zr_type(k) != T_STRING)
+      if !zr_symbol_p(k) && !zr_fixnum_p(k) && !zr_cell_p(k, T_STRING)
         return zr_mr_bail(r)
       end
       v = zr_mr_value(r, objects, symbols)
@@ -473,7 +473,7 @@ module Zr::Kern
         return item
       end
       if id == Machine.id(:E)
-        if zr_special_p(v) || zr_type(v) != T_STRING
+        if !zr_cell_p(v, T_STRING)
           return zr_mr_bail(r)
         end
         zr_str_set_index(v, item == QTRUE ? ENC_UTF8 : ENC_USASCII)
@@ -557,22 +557,15 @@ module Zr::Kern
   #: (ptr, value, value) -> value
   def zr_mr_struct(r, objects, symbols)
     klass = zr_mr_named_class(r, symbols)
-    if klass == QUNDEF || zr_alloc_kind(klass) != ALLOC_OBJECT
+    if klass == QUNDEF || zr_alloc_kind(klass) != ALLOC_STRUCT || zr_class_inherits(klass, zr_core_class(Machine.id(:Data)))
       return zr_mr_bail(r)
     end
-    members = zr_mr_members(klass)
-    if members == QNIL || zr_mr_data_p(klass)
-      return zr_mr_bail(r)
-    end
+    members = zr_struct_members(klass)
     built = zr_class_allocate(klass)
     if built == QUNDEF
       return built
     end
     zr_ary_push(objects, built)
-    values = zr_struct_values_new(built)
-    if values == QUNDEF
-      return values
-    end
     n = zr_mr_long(r)
     if n != RArray[members].len
       return zr_mr_bail(r)
@@ -591,30 +584,10 @@ module Zr::Kern
       if v == QUNDEF
         return v
       end
-      if zr_ary_store(values, at, v) == QUNDEF
-        return Machine.value(QUNDEF)
-      end
+      zr_struct_put(built, i, v)
       i += 1
     end
     built
-  end
-
-  # Returns the members of a struct class, from the nearest class that has
-  # them, or nil for a class that is not a struct.
-  #: (value) -> value
-  def zr_mr_members(klass)
-    k = klass
-    while k != QNIL
-      if zr_special_p(k) || zr_type(k) != T_CLASS
-        return Machine.value(QNIL)
-      end
-      members = zr_ivar_get(k, Machine.id(:__members__))
-      if members != QNIL
-        return members
-      end
-      k = RClass[k].superclass
-    end
-    Machine.value(QNIL)
   end
 
   #: (value, word) -> word
@@ -628,11 +601,5 @@ module Zr::Kern
       i += 1
     end
     0 - 1
-  end
-
-  # Whether `klass` is a subclass of Data. The core defines Data in Ruby.
-  #: (value) -> bool
-  def zr_mr_data_p(klass)
-    zr_class_inherits(klass, zr_core_class(Machine.id(:Data)))
   end
 end

@@ -352,9 +352,9 @@ class String
   end
 
   # The case methods that the kernel maps: by their tables' order
-  # (zr_str_case_utf8_m) and, for ASCII text, by zr_str_map_case's codes.
+  # (zr_str_case_utf8_m) and, for ASCII text, by zr_str_map_case's kinds.
   CASE_KINDS = { up: 0, down: 1, title: 2, swap: 3 }.freeze
-  KERNEL_CASE = { up: 1, down: 2, title: 3 }.freeze
+  KERNEL_CASE = { up: 1, down: 2, swap: 3, title: 4 }.freeze
   private_constant :CASE_KINDS, :KERNEL_CASE
 
   # The four case mappings, each character through the Unicode tables.
@@ -365,12 +365,12 @@ class String
   # more_args, which says "too many options" as check_case_options does.
   def upcase(option = (given = 0; nil), other = (given ||= 1; nil))
     Primitive.attr! :more_args
-    mapped_case(:up, case_mode(:up, given || 2, option, other))
+    (Primitive.zr_str_case_plain(self, 1) if given == 0) || mapped_case(:up, case_mode(:up, given || 2, option, other))
   end
 
   def downcase(option = (given = 0; nil), other = (given ||= 1; nil))
     Primitive.attr! :more_args
-    mapped_case(:down, case_mode(:down, given || 2, option, other))
+    (Primitive.zr_str_case_plain(self, 2) if given == 0) || mapped_case(:down, case_mode(:down, given || 2, option, other))
   end
 
   def capitalize(option = (given = 0; nil), other = (given ||= 1; nil))
@@ -379,12 +379,12 @@ class String
     # rb_str_capitalize returns an empty String itself, not a copy.
     return self if Primitive.zr_str_bytesize(self) == 0
 
-    mapped_case(:title, mode)
+    (Primitive.zr_str_case_plain(self, 4) if given == 0) || mapped_case(:title, mode)
   end
 
   def swapcase(option = (given = 0; nil), other = (given ||= 1; nil))
     Primitive.attr! :more_args
-    mapped_case(:swap, case_mode(:swap, given || 2, option, other))
+    (Primitive.zr_str_case_plain(self, 3) if given == 0) || mapped_case(:swap, case_mode(:swap, given || 2, option, other))
   end
 
   # The bang forms read their options, then refuse a frozen receiver,
@@ -720,6 +720,8 @@ class String
   end
 
   def squeeze(*sets)
+    text = Primitive.zr_str_squeeze_set(self, sets)
+    return text if text
     raise ArgumentError, "invalid byte sequence in #{Encoding.at(Primitive.zr_str_encoding_index_m(self))}" unless Primitive.zr_str_valid_p(self)
 
     member = sets.empty? ? nil : charset_test(sets)
@@ -1176,6 +1178,8 @@ class String
   # The characters are walked by byte offset and read as code points:
   # no String a character, as `rb_str_count` makes none.
   def count(*sets)
+    found = Primitive.zr_str_count_set(self, sets)
+    return found if found
     raise ArgumentError, +"wrong number of arguments (given 0, expected 1+)" if sets.empty?
 
     member = charset_test(sets)
@@ -1190,6 +1194,9 @@ class String
     # rb_str_delete_bang: an empty String is done before the arguments
     # are counted or read.
     return String.new(self) if Primitive.zr_str_bytesize(self) == 0
+
+    text = Primitive.zr_str_delete_set(self, sets)
+    return text if text
     raise ArgumentError, +"wrong number of arguments (given 0, expected 1+)" if sets.empty?
 
     member = charset_test(sets)
@@ -1384,6 +1391,9 @@ class String
   def tr(from = (given = 0; nil), to = (given ||= 1; nil))
     Primitive.attr! :more_args
     tr_arity(given ||= 2)
+    text = Primitive.zr_str_tr_set(self, from, to, false) if given == 2
+    return text if text
+
     copy = String.new(self)
     given == 1 ? copy.send(:tr_pairs, from) : copy.send(:tr_trans, from, to, false)
     copy
@@ -1706,6 +1716,9 @@ class String
   end
 
   def tr_s(from, to)
+    text = Primitive.zr_str_tr_set(self, from, to, true)
+    return text if text
+
     copy = String.new(self)
     copy.send(:tr_trans, from, to, true)
     copy
@@ -2063,7 +2076,17 @@ class String
     raise RangeError, "#{point} out of char range" if point < 0
     raise RangeError, "invalid codepoint 0x#{format('%X', point)} in #{Encoding.at(Primitive.zr_str_encoding_index_m(self))}" if point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF)
 
-    self << [point].pack("U").encode(Encoding.at(Primitive.zr_str_encoding_index_m(self)))
+    append_point([point].pack("U").encode(Encoding.at(Primitive.zr_str_encoding_index_m(self))))
+  end
+
+  # Appends `char`, the text of a code point. As in rb_str_concat, a String
+  # with bytes that nothing scanned stays so. The `<<` of a String would take
+  # an empty one for known ASCII.
+  def append_point(char)
+    Primitive.attr! :hidden
+    unknown = Primitive.zr_str_coderange_m(self) == 0
+    self << char
+    unknown ? Primitive.zr_str_forget_m(self) : self
   end
 
   # The text that `dump` wrote, read back; a trailing
@@ -2198,12 +2221,12 @@ class String
 
   def hex
     ascii_compatible!
-    lenient_integer(16)
+    Primitive.zr_str_to_int(self, 16)
   end
 
   def oct
     ascii_compatible!
-    lenient_integer(-8)
+    Primitive.zr_str_to_int(self, -8)
   end
 
   def center(width, pad = (nopad = true)) = justify(width, nopad ? nil : pad, :center)
@@ -2216,34 +2239,8 @@ class String
     ascii_compatible!
     base = Primitive.zr_index_operand_m(base)
     raise ArgumentError, "invalid radix #{base}" if base < 0 || base == 1 || base > 36
-    if base == 10
-      fast = Primitive.zr_str_to_i10(self)
-      return fast unless fast.nil?
-    end
-    return lenient_integer(base == 0 ? -10 : base) if base != 10 || OWN[:include?].bind_call(self, "0d") || OWN[:include?].bind_call(self, "0D")
 
-    i = 0
-    i += 1 while i < Primitive.zr_str_bytesize(self) && space_byte?(Primitive.zr_str_byte_at(self, i))
-    sign = 1
-    if i < Primitive.zr_str_bytesize(self) && (Primitive.zr_str_byte_at(self, i) == 45 || Primitive.zr_str_byte_at(self, i) == 43)
-      sign = -1 if Primitive.zr_str_byte_at(self, i) == 45
-      i += 1
-    end
-    n = 0
-    seen = false
-    while i < Primitive.zr_str_bytesize(self)
-      b = Primitive.zr_str_byte_at(self, i)
-      if b == 95 && seen && i + 1 < Primitive.zr_str_bytesize(self) && digit_byte?(Primitive.zr_str_byte_at(self, i + 1))
-        i += 1
-        next
-      end
-      break unless digit_byte?(b)
-
-      n = n * 10 + (b - 48)
-      seen = true
-      i += 1
-    end
-    sign * n
+    Primitive.zr_str_to_int(self, base == 0 ? -10 : base)
   end
 
   # `casecmp` folds ASCII only; `casecmp?` folds all of Unicode. Two
@@ -2402,7 +2399,7 @@ class String
   # that spell it, which the encoding must hold as one character.
   def append_mb_point(point)
     Primitive.attr! :hidden
-    self << point.chr(Encoding.at(Primitive.zr_str_encoding_index_m(self)))
+    append_point(point.chr(Encoding.at(Primitive.zr_str_encoding_index_m(self))))
   end
 
   # A String in a multibyte encoding, as CRuby's rb_str_inspect writes
@@ -2530,7 +2527,13 @@ class String
       Primitive.zr_str_initialize_m(self, string)
     end
     Primitive.zr_str_reserve_m(self, capacity) if capacity > 0
-    OWN[:force_encoding].bind_call(self, encoding) unless same
+    return self if same
+
+    # A copy with a capacity and in the encoding of its source has the
+    # source's coderange. Any other String with an encoding has none.
+    OWN[:force_encoding].bind_call(self, encoding)
+    copied = !none && capacity > 0 && Primitive.zr_str_encoding_index_m(string) == Primitive.zr_str_encoding_index_m(self)
+    Primitive.zr_str_forget_m(self) unless copied
     self
   end
   private :zr_init, :zr_fill
@@ -2934,6 +2937,13 @@ class String
     src = Primitive.zr_str_operand(src)
     repl = Primitive.zr_str_operand(repl)
     return false if Primitive.zr_str_bytesize(self) == 0
+
+    text = Primitive.zr_str_tr_set(self, src, repl, sflag)
+    unless text.nil?
+      modifiable
+      Primitive.zr_str_replace(self, text) if text
+      return text && true
+    end
     return !mutate(OWN[:delete].bind_call(self, src)).nil? if Primitive.zr_str_bytesize(repl) == 0
 
     e1 = Encoding.compatible?(self, src) || Encoding.incompatible(self, src)
@@ -3387,12 +3397,8 @@ class String
   SPACE_BYTES = [9, 10, 11, 12, 13, 32].freeze
   private_constant :SPACE_BYTES
 
-  # An Integer read the way `hex` and `oct` read one: whitespace, a
-  # sign, a base prefix, digits with single underscores, and nothing
-  # past the first stray byte. A negative base means the prefix picks
-  # the base.
   # rb_int_parse_cstr with an end pointer, as MatchData#integer_at calls
-  # it: lenient_integer's number, or nil where the text has none. That is
+  # it: the number that `to_i` reads, or nil where the text has none. That is
   # where the text ends after its spaces, its sign or its radix prefix, or
   # where its first byte is no digit and nothing came before it. A base of
   # 0 reads the prefix; 1 and past 36 are no radix.
@@ -3419,57 +3425,7 @@ class String
             end
     return nil if i == 0 && digit >= (base == 0 ? 10 : base)
 
-    lenient_integer(base == 0 ? -10 : base)
-  end
-
-  def lenient_integer(base)
-    Primitive.attr! :hidden
-    # rb_int_parse_cstr skips ASCII space bytes only, so bytes that make
-    # no character after them are just not digits.
-    start = 0
-    start += 1 while start < Primitive.zr_str_bytesize(self) && SPACE_BYTES.include?(Primitive.zr_str_byte_at(self, start))
-    text = byteslice_of(start, Primitive.zr_str_bytesize(self) - start)
-    i = 0
-    sign = 1
-    if text.getbyte(i) == 45 || text.getbyte(i) == 43
-      sign = -1 if text.getbyte(i) == 45
-      i += 1
-    end
-    if text.getbyte(i) == 48 && text.getbyte(i + 1)
-      chosen = { 120 => 16, 88 => 16, 98 => 2, 66 => 2, 111 => 8, 79 => 8, 100 => 10, 68 => 10 }[text.getbyte(i + 1)]
-      if chosen && (base < 0 || chosen == base)
-        base = chosen
-        i += 2
-      elsif base == -10
-        base = 8
-      end
-    end
-    base = -base if base < 0
-    value = 0
-    count = 0
-    from = i
-    seen = false
-    while i < text.bytesize
-      b = text.getbyte(i)
-      if b == 95 && seen && i + 1 < text.bytesize && text.getbyte(i + 1) != 95
-        i += 1
-        next
-      end
-      digit = if b >= 48 && b <= 57 then b - 48
-              elsif b >= 97 && b <= 122 then b - 87
-              elsif b >= 65 && b <= 90 then b - 55
-              else 99
-              end
-      break if digit >= base
-
-      value = value * base + digit if (count += 1) <= 15
-      seen = true
-      i += 1
-    end
-    # A long run of digits converts at once: a product for each digit
-    # would take the square of the length.
-    value = Integer.send(:big_parse, text.byteslice(from, i - from), base) if count > 15
-    sign * value
+    Primitive.zr_str_to_int(self, base == 0 ? -10 : base)
   end
 
   # The receiver becomes `result`; nil when no byte changes. The bytes
@@ -3515,16 +3471,6 @@ class String
     Primitive.attr! :hidden
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
     Primitive.zr_str_replace(self, result)
-  end
-
-  def space_byte?(b)
-    Primitive.attr! :hidden
-    b == 32 || (b >= 9 && b <= 13) || b == 0
-  end
-
-  def digit_byte?(b)
-    Primitive.attr! :hidden
-    b >= 48 && b <= 57
   end
 
   # The start and length a Range names in a string of `size` bytes,
@@ -4016,7 +3962,7 @@ class String
     # An encoding with no case table of its own maps ASCII letters and
     # leaves every other byte (rb_str_ascii_casemap).
     return ascii_cased(kind, encoding) unless encoding.equal?(Encoding::UTF_8) || Encoding.cased?(encoding)
-    return Primitive.zr_str_map_case_m(self, KERNEL_CASE[kind]) if mode != :turkic && KERNEL_CASE.key?(kind) && Primitive.zr_str_ascii_check(self)
+    return Primitive.zr_str_map_case_m(self, KERNEL_CASE[kind]) if mode != :turkic && Primitive.zr_str_ascii_check(self)
     # The fold is Onigmo's case fold, which the kernel reads.
     return Primitive.zr_str_fold_utf8_m(self) if mode == :fold
 

@@ -167,7 +167,7 @@ module Zr::Kern
   # Whether `v` is a block of the core library's own code.
   #: (value) -> bool
   def zr_core_finalizer_p(v)
-    if zr_special_p(v) || zr_type(v) != T_PROC
+    if !zr_cell_p(v, T_PROC)
       return false
     end
     meta = RProc[v].meta

@@ -21,7 +21,7 @@ module Zr::Kern
     h = zr_heap()
     Heap[h].malloced = Heap[h].malloced + n
     if Heap[h].malloced > Heap[h].malloc_limit
-      Heap[h].slow = 1
+      zr_heap_slow()
     end
     p
   end
@@ -54,6 +54,24 @@ module Zr::Kern
       Heap[h].malloced = n > Heap[h].malloced ? 0 : Heap[h].malloced - n
       Libc.free(p)
     end
+  end
+
+  # Gives the block `p` of `old` bytes room for `n`, and returns where it
+  # is now. The bytes keep their values. libc makes a long block longer in
+  # place, or maps its pages at another address, so a buffer that grows is
+  # not copied, and is not in memory two times.
+  #: (ptr, word, word) -> ptr
+  def zr_sized_xrealloc(p, old, n)
+    q = Libc.realloc(p, n)
+    if q == 0
+      zr_memory_exhausted()
+    end
+    h = zr_heap()
+    Heap[h].malloced = (old > Heap[h].malloced ? 0 : Heap[h].malloced - old) + n
+    if Heap[h].malloced > Heap[h].malloc_limit
+      zr_heap_slow()
+    end
+    q
   end
 
   # Whether the machine can allocate a buffer of `n` bytes. CRuby finds
@@ -95,9 +113,9 @@ module Zr::Kern
   T_MODULE = 3
   T_STRING = 5
   T_ARRAY = 7
-  # A bignum is an RObject whose limbs and sign are hidden ivars, with
-  # CRuby's tag, so a C extension's RB_TYPE_P(v, T_BIGNUM) knows it.
-  # Each reader of an RObject's ivar table takes both tags.
+  # An instance of a Struct or Data class (struct.rb).
+  T_STRUCT = 9
+  # An Integer that is no fixnum (bignum.rb).
   T_BIGNUM = 10
   T_NIL = 17
   T_TRUE = 18
@@ -106,7 +124,16 @@ module Zr::Kern
   T_FIXNUM = 21
   T_MASK = 31
   # Flag bits above the type.
-  FL_ALLOCATED = 1 << 5
+  #
+  # Each cell in use has FL_ALLOCATED. It is in the upper half of the word,
+  # so the upper half of a live cell's flags is never 0, and the zeroed
+  # cache of a site that reads an instance variable (IvarCache) matches no
+  # object.
+  FL_ALLOCATED = 1 << 62
+  # An old cell: a minor collection does not trace it, so a store into it
+  # needs the write barrier. The sweep that makes a cell old sets the bit
+  # (zr_cells_old). Bit 5 is CRuby's RUBY_FL_PROMOTED.
+  FL_OLD = 1 << 5
   # An object that every ractor reaches, but that is not frozen: a Ractor,
   # ENV, or a Proc that a ractor isolated. It takes no instance variable
   # (rb_check_ivar_modifiable). Bit 8 is CRuby's RUBY_FL_SHAREABLE.
@@ -173,11 +200,12 @@ module Zr::Kern
     (Machine.word(v) & 1) == 1
   end
 
-  # Whether `v` is not a pointer to a cell.
+  # Whether `v` is not a pointer to a cell. Only false has the low bits of
+  # a pointer.
   #: (value) -> bool
   def zr_special_p(v)
     w = Machine.word(v)
-    (w & 7) != 0 || w == QFALSE || w == QNIL
+    (w & 7) != 0 || w == QFALSE
   end
 
   # CRuby's INT2FIX: a word outside the Fixnum range loses its top bit.
@@ -216,13 +244,25 @@ module Zr::Kern
     t == T_CLASS || t == T_MODULE
   end
 
+  # Whether `v` is a cell of the type `t`, which no special value has.
+  #: (value, word) -> bool
+  def zr_cell_p(v, t)
+    !zr_special_p(v) && (RBasic[v].flags & T_MASK) == t
+  end
+
+  # The type of any value. A cell has it in its header, which each call site
+  # reads itself (`Passes::Inline`).
   #: (value) -> word
   def zr_type(v)
-    # Check for a heap object first. Its type is in its header
-    # (zr_class_of).
     if (Machine.word(v) & 7) == 0 && Machine.word(v) > QUNDEF
       return RBasic[v].flags & T_MASK
     end
+    zr_special_type(v)
+  end
+
+  # The type of a value that is no pointer to a cell.
+  #: (value) -> word
+  def zr_special_type(v)
     if zr_fixnum_p(v)
       T_FIXNUM
     elsif v == QNIL
@@ -233,10 +273,8 @@ module Zr::Kern
       T_FALSE
     elsif zr_symbol_p(v)
       T_SYMBOL
-    elsif zr_flonum_p(v)
-      T_FLOAT
     else
-      RBasic[v].flags & T_MASK
+      T_FLOAT
     end
   end
 
@@ -263,6 +301,79 @@ module Zr::Kern
   #: (ptr, ptr, word) -> void
   def zr_memcpy(to, from, n)
     Libc.memmove(to, from, n)
+  end
+
+  # Copies `n` bytes, which the two places do not share. A short run, as
+  # most Strings are, needs no call: its first and its last bytes go in as
+  # words, which can overlap.
+  #: (ptr, ptr, word) -> void
+  def zr_copy_bytes(to, from, n)
+    if n > 16
+      zr_memcpy(to, from, n)
+    elsif n >= 8
+      Machine.store64(to, 0, Machine.load64(from, 0))
+      Machine.store64(to + (n - 8), 0, Machine.load64(from + (n - 8), 0))
+    elsif n >= 4
+      Machine.store32(to, 0, Machine.load32(from, 0))
+      Machine.store32(to + (n - 4), 0, Machine.load32(from + (n - 4), 0))
+    elsif n > 0
+      Machine.store8(to, 0, Machine.load8(from, 0))
+      Machine.store8(to + (n >> 1), 0, Machine.load8(from + (n >> 1), 0))
+      Machine.store8(to + (n - 1), 0, Machine.load8(from + (n - 1), 0))
+    end
+  end
+
+  # Writes the ASCII character `c` to `n` bytes.
+  #: (ptr, word, word) -> void
+  def zr_fill_bytes(to, c, n)
+    row = c * 0x0101010101010101
+    while n >= 8
+      Machine.store64(to, 0, row)
+      to += 8
+      n -= 8
+    end
+    while n > 0
+      Machine.store8(to, 0, Machine.i8(c))
+      to += 1
+      n -= 1
+    end
+  end
+
+  # The first ASCII character `c` between `p` and `stop`, or `stop`. In the
+  # eight bytes that `^` makes zero where they are `c`, a borrow marks the
+  # first zero byte.
+  #: (ptr, ptr, word) -> ptr
+  def zr_find_byte(p, stop, c)
+    row = c * 0x0101010101010101
+    while p + 8 <= stop
+      w = Machine.load64(p, 0) ^ row
+      hit = Machine.sub_wrap(w, 0x0101010101010101) & (w ^ (0 - 1)) & Machine.word(0x8080808080808080)
+      if hit != 0
+        return p + (Machine.ctz(hit) >> 3)
+      end
+      p += 8
+    end
+    while p < stop && Machine.u8(Machine.load8(p, 0)) != c
+      p += 1
+    end
+    p
+  end
+
+  # Copies `n` words, which the two places do not share. The few that most
+  # Arrays have need no call.
+  #: (ptr, ptr, word) -> void
+  def zr_copy_words(to, from, n)
+    if n > 4
+      zr_memcpy(to, from, n * 8)
+    elsif n > 0
+      last = (n * 8) - 8
+      Machine.store64(to, 0, Machine.load64(from, 0))
+      Machine.store64(to + last, 0, Machine.load64(from + last, 0))
+      if n > 2
+        Machine.store64(to, 8, Machine.load64(from, 8))
+        Machine.store64(to, 16, Machine.load64(from, 16))
+      end
+    end
   end
 
   # Stops a core method that gets a case it does not support. It raises a

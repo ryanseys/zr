@@ -1,0 +1,13 @@
+[:c_call, Struct, :initialize]
+[:c_return, Struct, :initialize]
+[:c_call, #<Class:Coord>, :new]
+[:c_return, #<Class:Coord>, :new]
+[:c_call, BasicObject, :initialize]
+[:c_return, BasicObject, :initialize]
+["Object", :point, 9]
+[nil, :new, 10]
+["Object", :bare, 11]
+nil
+nil
+nil
+[:point, :initialize, :disable]

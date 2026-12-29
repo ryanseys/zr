@@ -1,0 +1,46 @@
+to_s
+later
+loud!
+to_s
+later
+loud!
+to_s
+later
+(?-mix:loud!)
+to_s
+later
+loud!
+abcdabcdabcd
+c!!!-c!!!-c!!!
+a #<Object:XX> b #<Object:XX>
+a #<Object:XX> b #<Object:XX>
+a #<Object:XX> b #<Object:XX>
+a #<Object:XX> b #<Object:XX>
+a #<Object:XX> b #<Object:XX>
+to_s [] private
+undefined method 'to_s' for an instance of Silent
+one 69 <main>, two 69 <main>, three 70 <main>
+75 <main>
+78 <main>
+  79 <main> and
+80 <main>
+in 85 Object#lines
+  86 Object#lines
+in a part
+:91
+incompatible character encodings: UTF-8 and BINARY (ASCII-8BIT)
+:98
+run
+yes yes a x x
+ytrue 
+run
+no  c false x
+74 not
+run
+no  b  x
+74 not
+   [nil, 1, "a", :b] {a: 1} 1.5 1208925819614629174706176 -4611686018427387904 4611686018427387903 -7 1..2 String Kernel
+50
+12345678910-11twelve131516.017181920
+false
+UTF-8

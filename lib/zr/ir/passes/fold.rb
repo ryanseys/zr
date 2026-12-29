@@ -14,8 +14,24 @@ module Zr
       # selected arm. A widened constant becomes a constant. A `brif` on a
       # constant becomes a `jump`. The pass renames uses in place. `Blocks`
       # removes blocks that become unreachable.
+      #
+      # Two operations with constants in a row become one: `(x + 8) + 16` is
+      # `x + 24`, and `(x & 5) & 1` is `x & 1`. Then the first value does not
+      # stay in a register for the second.
+      #
+      # A load or a store through such a sum takes the base, and adds the
+      # constant to its own offset. So two accesses of one word have one
+      # address, and the sum is often dead.
+      #
+      # The pass also keeps the bits that it knows of a value: `x | 1` has
+      # its lowest bit set, so the test for a small integer that follows a
+      # tagging becomes a constant.
       class Fold
-        # @rbs @const: Hash[String, [Integer, String?]]
+        # The number in each constant, masked to its type, and the type.
+        # @rbs @const: Hash[String, Integer]
+        # @rbs @const_type: Hash[String, String?]
+        # @rbs @parts: Hash[String, [op, String, Integer]]
+        # @rbs @known: Hash[String, [Integer, Integer]]
         # @rbs @jumped: bool
         # @rbs @added: Array[[Integer, Inst]]
         # @rbs @at: Integer
@@ -35,6 +51,9 @@ module Zr
         def initialize(f)
           @f = f
           @const = {}
+          @const_type = {}
+          @parts = {}
+          @known = {}
           @rename = {}
           @jumped = false
         end
@@ -87,45 +106,80 @@ module Zr
         def constant_before(n, type)
           v = @f.value
           @added << [@at, Inst.new(:iconst, type: type, args: [n], results: [v])]
-          @const[v] = [n, type]
+          constant_is(v, n, type)
           v
         end
 
+        # The pass does not follow an f64.
+        #: (String v, Integer n, String? type) -> void
+        def constant_is(v, n, type)
+          mask = MASK[type] or return
+          @const[v] = n & mask
+          @const_type[v] = type
+        end
+
         # Sets each parameter of `b` to a constant when every edge in `edges`
-        # gives it that same constant.
+        # gives it that same constant. If not, the bits that every edge
+        # agrees on are known.
         #: (Block b, Array[Array[String]] edges) -> void
         def enter(b, edges)
           b.params.each_with_index do |(v, type), k|
             first = constant(edges[0][k])
-            next unless first && edges.all? { |args| constant(args[k]) == first }
-
-            @const[v] = [first, type]
+            if first && edges.all? { |args| constant(args[k]) == first }
+              constant_is(v, first, type)
+            elsif type == "i64"
+              set = clear = MASK.fetch("i64")
+              edges.each do |args|
+                ones, zeros = bits(args[k])
+                set &= ones
+                clear &= zeros
+                break if (set | clear).zero?
+              end
+              know(v, set, clear)
+            end
           end
+        end
+
+        # The bits of the i64 value `v` that are known to be set, and the ones
+        # that are known to be clear, as two masks.
+        #: (untyped v) -> [Integer, Integer]
+        def bits(v)
+          if (k = constant(v))
+            return [k, ~k & MASK.fetch("i64")]
+          end
+          @known[v] || UNKNOWN
+        end
+
+        UNKNOWN = [0, 0].freeze #: [Integer, Integer]
+
+        #: (String v, Integer set, Integer clear) -> void
+        def know(v, set, clear)
+          @known[v] = [set, clear] unless (set | clear).zero?
         end
 
         # The number in `v`, masked to its type, or nil.
         #: (untyped v) -> Integer?
-        def constant(v)
-          k, type = @const[v]
-          k && k & MASK.fetch(type)
-        end
+        def constant(v) = @const[v]
 
         # The type of the constant `v`.
         #: (untyped v) -> String?
-        def constant_type(v) = @const.fetch(v).last
+        def constant_type(v) = @const_type.fetch(v)
 
         #: (Inst i) -> void
         def fold(i)
           case i.op
-          when :iconst then @const[i.results[0]] = [i.args[0], i.type]
+          when :iconst then constant_is(i.results[0], i.args[0], i.type)
           # IR::Inst::BINOPS, written out: a splat arm builds an Array for
           # each instruction (test/unit/case_lists_test.rb checks it).
           when :iadd, :isub, :imul, :udiv, :sdiv, :urem, :srem, :band, :bor, :bxor, :ishl, :ushr, :sshr then fold_binop(i)
           # IR::Inst::BITOPS, written out.
           when :ctz, :clz, :popcnt, :bswap then fold_bitop(i)
           when :icmp then fold_compare(i)
+          when :sadd_overflow, :ssub_overflow then learn(i, i.args[0], i.args[1])
           when :select then fold_select(i)
           when :uextend, :ireduce, :sextend then fold_width(i)
+          when :load then fold_address(i, 0, Types::WIDTH.fetch(i.type))
+          when :store then fold_address(i, 1, 1)
           when :brif then fold_branch(i)
           when :switch then fold_switch(i)
           end
@@ -150,7 +204,7 @@ module Zr
           i.op = :iconst
           i.type = type
           i.args = [n & MASK.fetch(type)]
-          @const[i.results[0]] = [i.args[0], type]
+          constant_is(i.results[0], n, type)
         end
 
         #: (Inst i, untyped v) -> void
@@ -169,9 +223,13 @@ module Zr
           return become_constant(i, binop(i.op, ka, kb, bits_of(type)), type) if ka && kb
 
           # `x op 0`, `x op 1` and their commuted forms.
-          a, kb = b, ka if ka && !kb && Inst::COMMUTATIVE.include?(i.op)
-          return unless kb
+          if ka && !kb && Inst::COMMUTATIVE.include?(i.op)
+            i.args = [b, a]
+            kb = ka
+          end
+          return learn(i, a, b) unless kb
 
+          a, kb = joined(i, i.args[0], kb, type)
           case i.op
           when :iadd, :isub, :bor, :bxor, :ishl, :ushr, :sshr then become(i, a) if kb.zero?
           when :imul
@@ -187,6 +245,95 @@ module Zr
             become_constant(i, 0, type) if kb.zero?
             become(i, a) if kb == MASK.fetch(type)
           end
+          learn(i, i.args[0], i.args[1]) if type == "i64" && i.op != :iconst && !@rename.key?(i.results[0])
+        end
+
+        # The operations where two in a row, each with a constant, are one
+        # with a constant that comes from both.
+        JOINED = { iadd: :iadd, isub: :iadd, band: :band, bor: :bor, bxor: :bxor }.freeze #: Hash[op, op]
+
+        # Makes `i`, an operation on `a` and the constant `k`, read the operand
+        # of the operation that made `a`, when both can be one. Returns the
+        # operand and the constant that `i` then has.
+        #: (Inst i, String a, Integer k, String? type) -> [String, Integer]
+        def joined(i, a, k, type)
+          op = JOINED[i.op] or return [a, k]
+          bits = bits_of(type)
+          own = i.op == :isub ? -k & ((1 << bits) - 1) : k
+          before, x, j = @parts[a]
+          if before == op
+            k = own = binop(op, j, own, bits)
+            a = x
+            i.op = op
+            i.args = [a, constant_before(k, type)]
+          end
+          @parts[i.results[0]] = [op, a, own]
+          [a, k]
+        end
+
+        # The largest offset that each target encodes in one load or store, in
+        # units of the access.
+        REACH = 4095
+
+        # Operand `n` of the access `i` is its address. `width` is the size of
+        # the access, or 1 when the instruction does not give it.
+        #: (Inst i, Integer n, Integer width) -> void
+        def fold_address(i, n, width)
+          op, base, k = @parts[i.args[n]]
+          return unless op == :iadd
+
+          at = i.offset + signed(k, 64)
+          return unless at.between?(0, REACH) || (at.between?(0, REACH * width) && (at % width).zero?)
+
+          i.args[n] = base
+          i.offset = at
+        end
+
+        # Notes the known bits of the first result of `i`, an i64 operation on
+        # `a` and `b`. When they are all of its bits, it is a constant. The
+        # known bits say that a value is an i64, so with none on either side
+        # there is nothing to note.
+        #: (Inst i, String a, String b) -> void
+        def learn(i, a, b)
+          k = constant(b)
+          return unless @known.key?(a) || @known.key?(b) || (k && constant_type(b) == "i64")
+
+          all = MASK.fetch("i64")
+          set, clear = bits(a)
+          other, blank = bits(b)
+          case i.op
+          when :band
+            set &= other
+            clear |= blank
+          when :bor
+            set |= other
+            clear &= blank
+          when :bxor
+            set, clear = (set & blank) | (clear & other), (set & other) | (clear & blank)
+          when :ishl
+            return unless k
+
+            k %= 64
+            set = (set << k) & all
+            clear = ((clear << k) | ((1 << k) - 1)) & all
+          when :ushr
+            return unless k
+
+            k %= 64
+            set >>= k
+            clear = (clear >> k) | (all & ~(all >> k))
+          when :iadd, :isub, :sadd_overflow, :ssub_overflow
+            # The bits below the first one that is not known on both sides.
+            low = (set | clear) & (other | blank)
+            low &= ~(low + 1)
+            sum = i.op == :iadd || i.op == :sadd_overflow ? set + other : set - other
+            set = sum & low
+            clear = ~sum & low
+          else return
+          end
+          return become_constant(i, set, "i64") if (set | clear) == all && i.results.size == 1
+
+          know(i.results[0], set, clear)
         end
 
         #: (Integer n) -> bool
@@ -232,7 +379,7 @@ module Zr
         def fold_compare(i)
           a = constant(i.args[0])
           b = constant(i.args[1])
-          return unless a && b
+          return apart(i, a || b, a ? i.args[1] : i.args[0]) unless a && b
 
           bits = bits_of(constant_type(i.args[0]))
           a, b = signed(a, bits), signed(b, bits) if SIGNED.include?(i.cond)
@@ -245,6 +392,16 @@ module Zr
                  when "sge", "uge" then a >= b
                  end
           become_constant(i, held ? 1 : 0, "i8")
+        end
+
+        # A value with a known bit that a constant does not have is not equal
+        # to the constant.
+        #: (Inst i, Integer? k, untyped v) -> void
+        def apart(i, k, v)
+          return unless k && (i.cond == "eq" || i.cond == "ne") && (known = @known[v])
+
+          set, clear = known
+          become_constant(i, i.cond == "ne" ? 1 : 0, "i8") if set.anybits?(~k) || clear.anybits?(k)
         end
 
         #: (Inst i) -> void

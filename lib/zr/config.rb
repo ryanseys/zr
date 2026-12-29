@@ -64,7 +64,7 @@ module Zr
     # build writes, so the test harness keys a kept binary on it.
     SETTINGS = [
       row("ZR_LINKER", "--linker", :choice, LINKERS, "the macOS linker: auto, ruby (zr's own) or cc"),
-      row("ZR_JOBS", "--jobs", :value, "N", "the workers that assemble a large unit (-j N)"),
+      row("ZR_JOBS", "--jobs", :value, "N", "the workers that compile at one time (-j N)"),
       row("ZR_EVAL", "--eval-mode", :choice, %w[walk], "walk: eval in a native program walks the tree"),
       row("ZR_TIMING", "--timing", :switch, nil, "print each phase of a build and its seconds", steers: false),
       row("ZR_QUIET", "--quiet", :switch, nil, "print no notice of a long build, and no progress line", steers: false),

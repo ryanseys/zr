@@ -29,6 +29,7 @@ module Zr
           # @rbs @cells: Hash[untyped, Hash[Symbol, Integer]]
           # @rbs @path_cells: Hash[untyped, Hash[Array[Symbol], Integer]]
           # @rbs @once: Hash[untyped, untyped]
+          # @rbs @funcalls: Hash[Hir::Send, bool]
           # @rbs @tables: Hash[Array[Integer], Integer]
           # @rbs @boot_classes: Hash[Symbol, Integer]
           # @rbs @record: Integer
@@ -70,6 +71,7 @@ module Zr
             when Hir::HashLit then hash(node, s)
             when Hir::RangeLit then range(node, s)
             when Hir::Interp then interp(node, s)
+            when Hir::Embedded then embedded(node, s)
             when Hir::IvarRead then ivar_read(node, s)
             when Hir::IvarWrite then ivar_write(node, s)
             when Hir::GvarRead then gvar_read(node, s)
@@ -206,31 +208,39 @@ module Zr
           ENCODING_INDEX = ::Encoding.list.each_with_index.to_h.freeze #: Hash[::Encoding, Integer]
 
           def frozen_string(node, _s)
-            bytes = node.value.b
             case node.shared
-            when true then shared_literal(node, bytes)
-            when false then string_literal(node.value, :zr_str_literal_shared)
-            when :uminus
-              literal = string_literal(node.value, :zr_str_literal_uminus)
-              ->(f) { check(literal.call(f)) }
-            else
-              literal = string_literal(node.value, :zr_str_literal_freeze)
-              ->(f) { check(literal.call(f)) }
+            when nil then sent_literal(node, :zr_str_literal_freeze)
+            when :uminus then sent_literal(node, :zr_str_literal_uminus)
+            else shared_literal(node, node.value)
             end
           end
 
-          # The one shared frozen String of a UTF-8 literal, which the site's
+          # The one shared frozen String of a literal, which the site's
           # first run makes and keeps in the site's word
           # (`Expressions#shared_literal`). Later runs read the word.
-          def shared_literal(node, bytes)
+          def shared_literal(node, text)
             at = cell(node, :str, 8)
-            ptr = @host.bytes(bytes)
-            size = bytes.bytesize
+            args = literal_words(text)
             kern = @kern
             lambda do |_|
               word = Memory.word(at)
-              word.zero? ? kern.zr_str_literal_cell(at, ptr, size) : word
+              word.zero? ? kern.zr_str_literal_cell(at, *args) : word
             end
+          end
+
+          # `"text".freeze` or `-"text"`. The kernel's `fn` sends the method
+          # when the program redefined it, so each run asks it.
+          def sent_literal(node, fn)
+            at = cell(node, :str, 8)
+            args = literal_words(node.value)
+            kern = @kern
+            ->(_) { check(kern.public_send(fn, at, *args)) }
+          end
+
+          # The bytes, the size and the encoding of a literal.
+          def literal_words(text)
+            bytes = text.b
+            [@host.bytes(bytes), bytes.bytesize, ENCODING_INDEX.fetch(text.encoding)]
           end
 
           def regexp(node)
@@ -319,16 +329,34 @@ module Zr
 
           def interp(node, s)
             parts = node.parts.map do |part|
-              # A part in another script encoding is a plain literal.
-              if part.is_a?(Hir::Literal) && part.value.is_a?(String) && part.value.encoding == ::Encoding::UTF_8
-                shared_literal(part, part.value.b)
-              else
-                code(part, s)
-              end
+              part.is_a?(Hir::Literal) && part.value.is_a?(String) ? shared_literal(part, part.value) : code(part, s)
             end
             lambda do |f|
               values = parts.map { |part| part.call(f) }
-              slots(f) { check(@kern.zr_str_interp(values.size, argv(f, values))) }
+              slots(f) { check(@kern.zr_str_interp(values.size, 0, 0, values.size, argv(f, values))) }
+            end
+          end
+
+          # `#{value}` (`Expressions#embedded`): under refinements, a value
+          # that is not its own text gets a send of `to_s`.
+          def embedded(node, s)
+            value = code(node.value, s)
+            word = line_word(node, s)
+            unless node.using
+              return lambda do |f|
+                v = value.call(f)
+                line!(f, word)
+                check(@kern.zr_interp_text(v))
+              end
+            end
+
+            v = nil #: Integer?
+            send = Hir::Send.of(node.value, :to_s, [], node.line, using: node.using)
+            @funcalls[send] = true
+            said = send_node(send, s, ->(_) { v })
+            lambda do |f|
+              held = v = value.call(f)
+              @kern.zr_interp_plain_p(held) ? held : @kern.zr_obj_as_string_result(said.call(f), held)
             end
           end
 

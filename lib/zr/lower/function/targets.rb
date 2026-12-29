@@ -36,7 +36,7 @@ module Zr
           @f.store(expr(node.value), @rec, at)
           destructure(node.target, @f.fetch("i64", @rec, at), prepared)
           value = @f.fetch("i64", @rec, at)
-          @sp = base
+          release(base)
           value
         end
 
@@ -54,19 +54,29 @@ module Zr
           # `spread_assign?` found an ArrayLit.
           list = node.value #: Hir::ArrayLit
           elements = list.elements
-          staged(elements) do |_, at|
-            target.lefts.each_with_index do |t, i|
-              assign_target(t, i < elements.size ? @f.fetch("i64", @rec, value_offset(at + i)) : @qnil, prepared)
-            end
-            rest = target.rest
-            unless rest.nil? || rest.is_a?(Symbol)
-              n = [elements.size - target.lefts.size, 0].max
-              assign_target(rest, kernel("zr_ary_of", imm(n), @f.iadd(@rec, imm(value_offset(at + elements.size - n)))), prepared)
-            end
+          at = reserve(elements.size)
+          doubles = elements.each_with_index.map do |element, i|
+            o = target_double(target.lefts[i]) ? number(element, shared: true) : Operand.new(expr(element), nil)
+            @f.store(slot_word(o), @rec, value_offset(at + i))
+            o.double
           end
-          @sp = base
+          target.lefts.each_with_index do |t, i|
+            v = i < elements.size ? @f.fetch("i64", @rec, value_offset(at + i)) : @qnil
+            slot = target_double(t)
+            slot ? write_number(slot, Operand.new(v, doubles[i])) : assign_target(t, v, prepared)
+          end
+          rest = target.rest
+          unless rest.nil? || rest.is_a?(Symbol)
+            n = [elements.size - target.lefts.size, 0].max
+            assign_target(rest, kernel("zr_ary_of", imm(n), @f.iadd(@rec, imm(value_offset(at + elements.size - n)))), prepared)
+          end
+          release(base)
           @qnil
         end
+
+        # The slot of a target that is a local with a double, or nil.
+        #: (Hir::node? target) -> Integer?
+        def target_double(target) = target.is_a?(Hir::Assign) ? double_slot(target) : nil
 
         # Stages the send targets' receivers and arguments into slots. Each
         # send gets a receiver slot, its argument slots, and a value slot.
@@ -114,7 +124,7 @@ module Zr
           rest = target.rest
           assign_target(rest, kernel("zr_masgn_rest", ary.call, nl, nr), prepared) unless rest.nil? || rest.is_a?(Symbol)
           target.rights.each_with_index { |t, i| assign_target(t, kernel("zr_masgn_right", ary.call, nl, nr, imm(i)), prepared) }
-          @sp -= 1
+          release(@sp - 1)
         end
 
         # `recv[args] op= value`: the receiver and arguments are evaluated
@@ -147,7 +157,7 @@ module Zr
           opt = node.args.none?(Hir::Splat) && !node.recv.is_a?(Hir::SelfRef)
           read = @l.noted(Hir::Send.of(recv, :[], args, node.line, opt: opt, using: node.using), node)
           result = op_assign(node, read) { |v| @l.noted(Hir::Send.of(recv, :[]=, args + [v], node.line, opt: opt, using: node.using), node) }
-          @sp = base
+          release(base)
           result
         end
 
@@ -167,7 +177,7 @@ module Zr
                    else
                      op_assign(node, read, &write)
                    end
-          @sp = base
+          release(base)
           result
         end
 
@@ -218,44 +228,6 @@ module Zr
           end
         end
 
-        # `@name = v`: an inline store into the guessed ivar entry, else
-        # the kernel's write, which raises for a frozen receiver at this
-        # line.
-        #: (Hir::IvarWrite node, String v) -> String
-        def ivar_write(node, v)
-          at_node(node)
-          ivar = ivar_name(node.name)
-          ic = cache("iv", "IvarCache")
-          slow = @f.label
-          done = @f.label
-          row = guessed_ivar_row(ic, ivar, slow, writing: true) do |t, len|
-            append_ivar_row(t, len, ivar, v)
-            @f.jump(done)
-          end
-          @f.store(v, row, off(@l.layout("IvEntry"), "value"), region: :malloc)
-          ivar_barrier(v)
-          @f.jump(done)
-          switch(slow)
-          checked(kernel("zr_ivar_set_cached", @self, sym_word(ivar), v, ic))
-          @f.jump(done)
-          switch(done)
-          v
-        end
-
-        # Appends an entry for `ivar` with `v` after the last entry of table
-        # `t` (length `len`), and sets the name's bit in the table's names.
-        #: (String t, String len, Symbol ivar, String v) -> void
-        def append_ivar_row(t, len, ivar, v)
-          table = @l.layout("IvTab")
-          entry = @l.layout("IvEntry")
-          row = @f.iadd(@f.fetch("i64", t, off(table, "rows")), @f.ishl(len, imm(Math.log2(entry.size).to_i)))
-          @f.store(sym_word(ivar), row, off(entry, "id"), region: :malloc)
-          @f.store(v, row, off(entry, "value"), region: :malloc)
-          ivar_barrier(v)
-          @f.store(@f.iadd(len, imm(1)), t, off(table, "len"), region: :malloc)
-          @f.store(@f.bor(@f.fetch("i64", t, off(table, "names")), sym_bit(ivar)), t, off(table, "names"), region: :malloc)
-        end
-
         #: (Hir::node target, String v, Hash[Hir::node, Integer] prepared) -> void
         def assign_target(target, v, prepared)
           case target
@@ -294,16 +266,16 @@ module Zr
             argc, argv = imm(target.args.size + 1), @f.iadd(@rec, imm(value_offset(slot + 1)))
           end
           at_node(target)
-          # The site's form counts the value too: the cell's shapes, its
-          # direct entry and the inline Array path read the argument count
+          # The site counts the value too: the cell's forms, its direct
+          # entry and the inline Array path read the argument count
           # from the node, and `a[0, 2], b = ...` writes a range, not the
           # element `a[0]`.
           site = target.dup
           site.args = target.args + [Hir::Literal.new(nil, target.line)]
-          return checked(opt_send(site, recv, argc, argv)) if target.opt
+          return opt_send(site, recv, argc, argv) if target.opt
 
           # An explicit receiver cannot call a private writer. `self` can.
-          checked(cached_send(site, recv, argc, argv, @qnil))
+          cached_send(site, recv, argc, argv, @qnil)
         end
       end
     end

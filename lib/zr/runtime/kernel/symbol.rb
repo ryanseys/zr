@@ -81,18 +81,27 @@ module Zr::Kern
   end
 
   # Whether the `alen` bytes at `a` are equal to the `blen` bytes at `b`.
-  # It compares eight bytes at a time, then the rest one at a time.
+  # It compares eight bytes at a time. The last eight can be bytes that it
+  # compared before, so no loop goes over the rest one at a time.
   #: (ptr, word, ptr, word) -> bool
   def zr_bytes_eq(a, alen, b, blen)
     if alen != blen
       return false
     end
     i = 0
-    while i + 8 <= alen
-      if Machine.load64(a + i, 0) != Machine.load64(b + i, 0)
-        return false
+    if alen >= 8
+      last = alen - 8
+      while i < last
+        if Machine.load64(a + i, 0) != Machine.load64(b + i, 0)
+          return false
+        end
+        i += 8
       end
-      i += 8
+      return Machine.load64(a + last, 0) == Machine.load64(b + last, 0)
+    end
+    if alen >= 4
+      last = alen - 4
+      return Machine.load32(a, 0) == Machine.load32(b, 0) && Machine.load32(a + last, 0) == Machine.load32(b + last, 0)
     end
     while i < alen
       if Machine.load8(a + i, 0) != Machine.load8(b + i, 0)
@@ -249,6 +258,11 @@ module Zr::Kern
     # ASCII text; a name in UTF-16, UTF-32 or a dummy encoding keeps it.
     index = zr_symbol_encoding_index(id)
     zr_str_set_index(s, zr_enc_ascii_compat_p(index) && zr_str_ascii_only(s) ? ENC_USASCII : index)
+    # Ruby scans a name when it makes the Symbol, so the String of it has
+    # its coderange.
+    if (RBasic[s].flags & FL_CR_MASK) == 0
+      zr_str_valid_p(s)
+    end
     s
   end
 

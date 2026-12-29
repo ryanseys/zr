@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "registers"
+require_relative "../../obj/model"
 require_relative "../../refused"
 
 module Zr
@@ -12,9 +13,10 @@ module Zr
       # `to_binary` fills in once each label has its place.
       #
       # A memory operand is `[base, disp]` or `[base, disp, index, scale]`
-      # with 64-bit registers and a signed 32-bit displacement. A form
-      # whose name ends in `_rip` addresses `[rip + disp32]`: the caller's
-      # block gets the offset of the displacement, where a relocation goes.
+      # with 64-bit registers and a signed 32-bit displacement, or a `Rip`:
+      # a word of a symbol, from `rip`. A form whose name ends in `_rip` has
+      # no operand of its own: the caller's block gets the offset of the
+      # displacement, where a relocation goes.
       class Assembler
         # @rbs @code: String
         # @rbs @fixups: Array[[Integer, Label, Label?]]
@@ -35,6 +37,11 @@ module Zr
           o: 0x0, no: 0x1, b: 0x2, ae: 0x3, e: 0x4, ne: 0x5, be: 0x6, a: 0x7,
           s: 0x8, ns: 0x9, p: 0xA, np: 0xB, l: 0xC, ge: 0xD, le: 0xE, g: 0xF
         }.freeze #: Hash[Symbol, Integer]
+
+        # The memory `offset` bytes into `symbol`. The assembler adds the
+        # relocation of its displacement to `relocs`.
+        # @rbs skip -- in sig/zr/backend/x86_64/assembler.rbs
+        Rip = Struct.new(:relocs, :symbol, :offset)
 
         class Label
           attr_reader :name #: String
@@ -97,7 +104,8 @@ module Zr
         #: (Registers::Register d, Registers::Register s) -> self
         def mov(d, s)
           return movq(d, s) if d.float? || s.float?
-          return self if d.equal?(s)
+          # Between the low halves of one register, it clears the high half.
+          return self if d.equal?(s) && d.size != 32
 
           rr(d.byte? ? [0x88] : [0x89], s, d, w: d.wide?, byte: d.byte?)
         end
@@ -140,15 +148,20 @@ module Zr
           rm(s.byte? ? [0x88] : [0x89], s, mem, w: s.wide?, byte: s.byte?)
         end
 
-        # `mov qword [mem], simm32`.
-        #: (untyped mem, Integer n) -> self
-        def store_imm(mem, n)
-          rm([0xC7], 0, mem, w: true)
+        # `mov [mem], n` of `size` bits, from an immediate that a 64-bit
+        # store sign-extends from 32 bits.
+        #: (untyped mem, Integer n, ?Integer size) -> self
+        def store_imm(mem, n, size = 64)
+          if size == 8
+            rm([0xC6], 0, mem, w: false, trail: 1)
+            return byte(n & 0xFF)
+          end
+          rm([0xC7], 0, mem, w: size == 64, trail: 4)
           imm32(n)
         end
 
         #: (Registers::Register d, untyped mem) -> self
-        def lea(d, mem) = rm([0x8D], d, mem, w: true)
+        def lea(d, mem) = rm([0x8D], d, mem, w: d.wide?)
 
         # `movzx d32, s8`.
         #: (Registers::Register d, Registers::Register s) -> self
@@ -172,12 +185,12 @@ module Zr
         # --- arithmetic ---------------------------------------------------
 
         # The opcode of the r/m, reg form and the /digit of the immediate form.
-        ALU = { add: [0x01, 0], or: [0x09, 1], and: [0x21, 4],
+        ALU = { add: [0x01, 0], or: [0x09, 1], adc: [0x11, 2], and: [0x21, 4],
                 sub: [0x29, 5], xor: [0x31, 6], cmp: [0x39, 7] }.freeze #: Hash[Symbol, [Integer, Integer]]
 
         ALU.each do |op, (opcode, digit)|
-          # `op d, s` of two registers (8-bit ones too), or of a register
-          # and a signed 32-bit immediate.
+          # `op d, s` of two registers (8-bit ones too), of a register and
+          # memory, or of a register and a signed 32-bit immediate.
           define_method(op) do |d, s|
             # @type self: Assembler
             if s.is_a?(Integer)
@@ -188,6 +201,8 @@ module Zr
                 rr([0x81], digit, d, w: d.wide?)
                 imm32(s)
               end
+            elsif !s.is_a?(Registers::Register)
+              rm([opcode + 2], d, s, w: d.wide?)
             elsif d.byte?
               rr([opcode - 1], s, d, w: false, byte: true)
             else
@@ -196,21 +211,52 @@ module Zr
           end
         end
 
+        # `cmp [mem], s`: with a register, or with an immediate and the
+        # `size` of the word in bits.
+        #: (untyped mem, Registers::Register | Integer s, ?Integer size) -> self
+        def cmp_mem(mem, s, size = 64)
+          return rm([s.byte? ? 0x38 : 0x39], s, mem, w: s.wide?, byte: s.byte?) unless s.is_a?(Integer)
+
+          if size == 8 || s.between?(-128, 127)
+            rm([size == 8 ? 0x80 : 0x83], 7, mem, w: size == 64, trail: 1)
+            byte(s & 0xFF)
+          else
+            rm([0x81], 7, mem, w: size == 64, trail: 4)
+            imm32(s)
+          end
+        end
+
+        # `test d, s` of two registers of one width, or of a register and an
+        # immediate.
         #: (Registers::Register d, Registers::Register | Integer s) -> self
         def tst(d, s)
-          return rr([0x85], s, d, w: d.wide?) unless s.is_a?(Integer)
+          return rr([d.byte? ? 0x84 : 0x85], s, d, w: d.wide?, byte: d.byte?) unless s.is_a?(Integer)
 
-          rr([0xF7], 0, d, w: d.wide?)
+          rr([d.byte? ? 0xF6 : 0xF7], 0, d, w: d.wide?, byte: d.byte?)
+          d.byte? ? byte(s) : imm32(s)
+        end
+
+        # `test [mem], s`: with a register, or with an immediate and the
+        # `size` of the word in bits.
+        #: (untyped mem, Registers::Register | Integer s, ?Integer size) -> self
+        def tst_mem(mem, s, size = 64)
+          return rm([s.byte? ? 0x84 : 0x85], s, mem, w: s.wide?, byte: s.byte?) unless s.is_a?(Integer)
+          return rm([0xF6], 0, mem, w: false, trail: 1).byte(s) if size == 8
+
+          rm([0xF7], 0, mem, w: size == 64, trail: 4)
           imm32(s)
         end
 
-        # `imul d, s` or `imul d, s, imm32`.
-        #: (Registers::Register d, Registers::Register s, ?Integer? k) -> self
+        # `imul d, s` or `imul d, s, k`, where `s` is a register or memory.
+        #: (Registers::Register d, untyped s, ?Integer? k) -> self
         def imul(d, s, k = nil)
-          return rr([0x0F, 0xAF], d, s, w: d.wide?) unless k
+          opcode, trail = [0x0F, 0xAF], 0
+          opcode, trail = [0x69], 4 if k
+          opcode, trail = [0x6B], 1 if k&.between?(-128, 127)
+          s.is_a?(Registers::Register) ? rr(opcode, d, s, w: d.wide?) : rm(opcode, d, s, w: d.wide?, trail: trail)
+          return self unless k
 
-          rr([0x69], d, s, w: d.wide?)
-          imm32(k)
+          trail == 1 ? byte(k) : imm32(k)
         end
 
         SHIFTS = { shl: 4, shr: 5, sar: 7 }.freeze #: Hash[Symbol, Integer]
@@ -230,6 +276,11 @@ module Zr
 
         #: (Registers::Register d) -> self
         def neg(d) = rr([0xF7], 3, d, w: d.wide?)
+        # `mul s`: rdx:rax is rax by `s`, a register or memory.
+        #: (untyped s) -> self
+        def mul(s)
+          s.is_a?(Registers::Register) ? rr([0xF7], 4, s, w: s.wide?) : rm([0xF7], 4, s, w: true)
+        end
         # `div s` and `idiv s`: rdx:rax by `s`.
         #: (Registers::Register s) -> self
         def div(s) = rr([0xF7], 6, s, w: s.wide?)
@@ -268,9 +319,12 @@ module Zr
           bytes(0x0F, 0xC8 + (d.to_i & 7))
         end
 
-        # `cmovcc d, s`.
-        #: (Symbol cond, Registers::Register d, Registers::Register s) -> self
-        def cmov(cond, d, s) = rr([0x0F, 0x40 | CONDITIONS.fetch(cond)], d, s, w: d.wide?)
+        # `cmovcc d, s`, where `s` is a register or memory.
+        #: (Symbol cond, Registers::Register d, untyped s) -> self
+        def cmov(cond, d, s)
+          opcode = [0x0F, 0x40 | CONDITIONS.fetch(cond)]
+          s.is_a?(Registers::Register) ? rr(opcode, d, s, w: d.wide?) : rm(opcode, d, s, w: d.wide?)
+        end
 
         # `setcc d8`.
         #: (Symbol cond, Registers::Register d) -> self
@@ -300,6 +354,8 @@ module Zr
 
         #: (Registers::Register s) -> self
         def call_reg(s) = rr([0xFF], 2, s, w: false)
+        #: (untyped mem) -> self
+        def call_mem(mem) = rm([0xFF], 2, mem, w: false)
         #: (Registers::Register s) -> self
         def jmp_reg(s) = rr([0xFF], 4, s, w: false)
         #: () -> self
@@ -383,13 +439,14 @@ module Zr
         #: (untyped mem) -> self
         def fldcw(mem) = rm([0xD9], 5, mem, w: false)
 
-        private
-
+        # One byte: an immediate, for this class.
         #: (Integer b) -> self
         def byte(b)
           @code << (b & 0xFF)
           self
         end
+
+        private
 
         #: (*Integer list) -> self
         def bytes(*list)
@@ -432,15 +489,28 @@ module Zr
           self
         end
 
-        # A memory form: `reg` in ModRM's reg field, and `[base + disp]` or
-        # `[base + index * scale + disp]`.
-        #: (Array[Integer] opcode, Registers::Register | Integer reg, untyped mem, w: bool, ?byte: bool, ?prefix: Integer?) -> self
-        def rm(opcode, reg, mem, w:, byte: false, prefix: nil)
-          base, disp, index, scale = mem
+        # A memory form: `reg` in ModRM's reg field, and `[base + disp]`,
+        # `[base + index * scale + disp]` or `[rip + symbol + offset]`.
+        # `trail` is the number of bytes of the immediate that follows: a
+        # displacement from `rip` counts from the end of the instruction.
+        #: (Array[Integer] opcode, Registers::Register | Integer reg, untyped mem, w: bool, ?byte: bool, ?prefix: Integer?, ?trail: Integer) -> self
+        def rm(opcode, reg, mem, w:, byte: false, prefix: nil, trail: 0)
           r = reg.is_a?(Integer) ? reg : reg.to_i
+          if mem.is_a?(Rip)
+            @code << prefix if prefix
+            rex(w, r, 0, 0, byte: byte && !reg.is_a?(Integer))
+            opcode.each { |o| @code << o }
+            @code << (0x05 | ((r & 7) << 3))
+            mem.relocs << Obj::Reloc.new(@code.bytesize, :pc32, mem.symbol, mem.offset - 4 - trail)
+            return imm32(0)
+          end
+
+          base, disp, index, scale = mem
           x = index ? index.to_i : 0
           @code << prefix if prefix
-          rex(w, r, x, base.to_i, byte: byte)
+          bits = (w ? 8 : 0) | ((r >> 3) << 2) | ((x >> 3) << 1) | (base.to_i >> 3)
+          # Only a byte register in `reg` needs an empty REX, not the base.
+          @code << (0x40 | bits) if bits.positive? || (byte && r.between?(4, 7) && !reg.is_a?(Integer))
           opcode.each { |o| @code << o }
           b = base.to_i & 7
           mod = if disp.zero? && b != 5 then 0

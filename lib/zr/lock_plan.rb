@@ -69,21 +69,26 @@ module Zr
 
       [:gvl, :atomic, "a stamp that every inline cache compares; writers bump it",
        %w[const_stamp mcache_stamp site_stamp mcache_mode class_serial master_serial]],
+      [:gvl, :atomic, "the last shape and place of one field, for each kernel routine that reads or sets it",
+       %w[match_offsets match_string range_begin range_end range_excl range_store]],
       [:gvl, :atomic, "a counter that hands out ids",
        %w[object_id_counter box_slots]],
 
       [:gvl, :stopped, "the collector's state: it runs with every other thread at a safe point",
-       %w[heap size_classes mark_stack marking full_word gc_profile alloc_trace mark_every]],
+       %w[heap size_classes mark_stack marking gc_profile alloc_trace mark_every]],
       [:gvl, :stopped, "the lists of fibers, weak references, finalizers and C roots that each collection reads and prunes",
        %w[fiber_list weak_list finalizer_queue finalizers_running data_frees unprotected c_root_addresses c_root_objects
          finalizing_at_exit]],
 
-      [:gvl, :vm_lock, "the symbol table and its C names",
-       %w[symtab capi_id_names]],
+      [:gvl, :vm_lock, "the symbol table and its C names, and the table of the shared frozen Strings, which each collection prunes",
+       %w[symtab capi_id_names fstrings]],
+      [:gvl, :vm_lock, "the shapes of plain objects, which only grow",
+       %w[shapes]],
       [:gvl, :vm_lock, "global variables, their aliases, guesses, mirrors and trace_var commands",
        %w[gvars gvar_aliases gvar_guesses gvar_mirrors gvar_traced]],
-      [:gvl, :vm_lock, "the method cache, the gates and their rows, and Refinement#import_methods' functions",
-       %w[mcache gate_rows gates gates_taken ruby2_fns c_undef core_touched]],
+      [:gvl, :vm_lock, "the method cache, the list of the call cells that hold a method, the gates and their rows, " \
+                       "and Refinement#import_methods' functions",
+       %w[mcache cells gate_rows gates gates_taken ruby2_fns c_undef core_touched]],
       [:gvl, :vm_lock, "boxes' constant and class snapshots",
        %w[master_consts]],
       [:gvl, :vm_lock, "the globals table (G_*): each slot has an entry of its own below",
@@ -150,8 +155,8 @@ module Zr
           G_HASH G_KEY_ERROR G_METHOD G_UNBOUND_METHOD G_SYSTEM_STACK_ERROR G_FIBER G_FLOAT G_FATAL G_REGEXP G_REFINEMENT
           G_BOX G_NIL_TO_S G_TRUE_TO_S G_FALSE_TO_S G_START_DIR G_ARGV0 G_EMPTY_REST G_EMPTY_KWREST G_MATH_META]],
       [:gvl, :vm_lock, "a table that the program's definitions, requires and literals grow",
-       %w[G_COVERAGE_METHODS G_AUTOLOAD_PROVIDED G_REGEXP_LITERALS G_FSTRINGS G_FSTRINGS_OTHER G_FINALIZERS G_ACTIVATIONS
-          G_MASTER_GVARS G_HIDDEN_FEATURES G_RANGE_LITERALS G_FROZEN_LITERALS G_BIG_LITERALS G_REAL_FEATURES G_SYM_PROCS
+       %w[G_COVERAGE_METHODS G_AUTOLOAD_PROVIDED G_REGEXP_LITERALS G_FINALIZERS G_ACTIVATIONS
+          G_MASTER_GVARS G_HIDDEN_FEATURES G_RANGE_LITERALS G_BIG_LITERALS G_REAL_FEATURES G_SYM_PROCS
           G_LOADING_FEATURES G_BLOCK_NAMES G_META_CLASSES G_VIS_COPIES G_AUTOLOADING G_SITE_METAS G_UNUSED_BLOCK_SITES
           G_DEBUG_STRINGS G_CORE_CONSTS G_USING_TOPLEVEL G_META_OWNERS]],
       [:gvl, :vm_lock, "ARGV and the at_exit list, which the program changes",

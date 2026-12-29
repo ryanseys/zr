@@ -3,16 +3,23 @@
 module Zr
   module IR
     module Passes
-      # Inlines the small leaf functions of a unit at their call sites. A leaf
-      # has no call, at most LIMIT instructions and at most SLOT_BYTES of
-      # stack (for example a type or class test, or a frozen test, that the
-      # kernel leaves as a call in a loop). The pass copies the callee into
-      # the caller: the parameters become the arguments, the slots become
-      # caller slots, and each `return` becomes a jump to the block after the
-      # call, which takes the result as its parameter. The pass inlines the
-      # calls in a callee first, so a callee can become a leaf (zr_class_of
-      # after zr_fixnum_p). A cycle stays as calls. The original function
-      # stays in the unit, because the unit exports it.
+      # Inlines the small functions of a unit at their call sites: a type or
+      # class test, a read with a bounds test, that the kernel leaves as a
+      # call in a loop. Such a function has at most LIMIT instructions, at
+      # most SLOT_BYTES of stack, and calls only where its work is done or
+      # where it is on a slow path (`small?`). The pass copies the callee
+      # into the caller: the parameters become the arguments, the slots
+      # become caller slots, and each `return` becomes a jump to the block
+      # after the call, which takes the result as its parameter. The pass
+      # inlines the calls in a callee first, so a callee can become small
+      # (zr_class_of after zr_fixnum_p). A cycle stays as calls. The original
+      # function stays in the unit, because the unit exports it.
+      #
+      # A function with a root frame stays a call, and so does one that reads
+      # the frames of its callers, or the chain of the kernel's root frames
+      # (`Function#peeks`). `RecordWords` knows such an access only by the
+      # effects of a call: in a copy, it would be a plain load of an address
+      # that nothing connects with the caller's record.
       class Inline
         # @rbs @by_name: Hash[String, Function]
         # @rbs @outputs: Array[Function]
@@ -21,6 +28,8 @@ module Zr
         # @rbs @calls: Hash[String, Hash[String, bool]]
 
         LIMIT = 24
+        # The most instructions on the slow paths of a callee.
+        SLOW_LIMIT = 16
         # Each call site gets a copy of the callee slots, so a callee with a
         # large buffer stays a call.
         SLOT_BYTES = 128
@@ -47,10 +56,10 @@ module Zr
           @outputs
         end
 
-        # Whether the function `name` is a leaf that this pass inlines, once
-        # it ran.
+        # Whether the function `name` is one that this pass inlines, once it
+        # ran.
         #: (String name) -> bool
-        def settled_leaf?(name) = @state[name] == :leaf
+        def inlined?(name) = @state[name] == :small
 
         # The colocated symbols that the calls of the function `name` named,
         # before this pass inlined any of them: a `Cache::Lowering::Core` entry depends on
@@ -60,37 +69,55 @@ module Zr
 
         private
 
-        # Whether the function is a leaf that is small enough to inline, after
-        # its own calls are inlined. The first question inlines them (not
-        # those of a source, which are inlined already).
+        # Whether the function is small enough to inline, after its own calls
+        # are inlined. The first question inlines them (not those of a
+        # source, which are inlined already).
         #: (String name) -> bool
         def inlinable?(name)
           case @state[name]
-          when :leaf then return true
+          when :small then return true
           when :no, :busy then return false
           end
           @state[name] = :busy
           f = @by_name.fetch(name)
           inline_into(f) unless @sources.key?(name)
-          @state[name] = leaf?(f) ? :leaf : :no
-          @state[name] == :leaf
+          @state[name] = small?(f) ? :small : :no
+          @state[name] == :small
         end
 
-        # No call, not too many instructions, and little stack in the slots that
-        # are still read (a slot that Mem2Reg promoted does not count).
+        # Not too many instructions, and little stack in the slots that are
+        # still read (a slot that Mem2Reg promoted does not count). A call
+        # is on a slow path, or it is the last thing that the function does:
+        # then a copy costs its few instructions, and saves a call.
         #: (Function f) -> bool
-        def leaf?(f)
-          count = 0
+        def small?(f)
+          return false if f.record || f.peeks
+
+          count = slow = 0
           read = [] #: Array[String]
           f.blocks.each do |b|
-            b.insts.each do |i|
-              return false if %i[call call_indirect va_list].include?(i.op)
-
-              read << i.args[0] if i.op == :stack_addr
-              count += 1
+            b.insts.each_with_index do |i, k|
+              case i.op
+              when :call_indirect, :va_list then return false
+              when :call then return false unless b.cold || last_call?(f, b, k)
+              when :stack_addr then read << i.args[0]
+              end
+              b.cold ? slow += 1 : count += 1
             end
           end
-          count <= LIMIT && read.uniq.sum { |slot| slot_of(f, slot).bytes } <= SLOT_BYTES
+          count <= LIMIT && slow <= SLOW_LIMIT && read.uniq.sum { |slot| slot_of(f, slot).bytes } <= SLOT_BYTES
+        end
+
+        # Whether only a `return` comes after the instruction at `k` of `b`,
+        # in the block or in the one that it jumps to.
+        #: (Function f, Block b, Integer k) -> bool
+        def last_call?(f, b, k)
+          follows = b.insts[k + 1]
+          return false if follows.nil?
+          return true if follows.op == :return
+          return false unless follows.op == :jump
+
+          f.block_named(follows.targets[0][0]).insts.first.op == :return
         end
 
         #: (Function f, String name) -> Slot

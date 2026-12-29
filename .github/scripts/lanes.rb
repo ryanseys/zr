@@ -42,11 +42,13 @@ module Lanes
   # - container: the lane runs in the pinned ruby's Alpine image.
   # - host: the runtime that the lane's tests also build for, as the test
   #   harness builds its host's (test/support/built.rb, `targets`).
-  # - workers: MT_CPU, the test workers. A runner runs nothing else, so it
-  #   needs no core and no quarter of the memory kept free, as
-  #   Zr::Test::Workers keeps on a developer's machine: four workers of
-  #   lang/methods held under 2 GB. wasm32-wasi keeps one fewer, because a
-  #   build of its heavy programs takes 8 GB. macOS has 3 cores and 7 GB.
+  # - workers: MT_CPU, the test workers, 4 without it, as measured on full
+  #   runs. A runner runs nothing else, so it needs no core and no memory
+  #   kept free, as Zr::Test::Workers keeps on a developer's machine. Four
+  #   made the shards of arm64 Linux 1.1 to 1.6 times as fast as two, and
+  #   two made macOS's 1.4 times as fast as one. On x86_64, four gained
+  #   little and slowed a musl shard down. wasm32-wasi was slower with
+  #   three than with two.
   # - shards: the number of nightly program shards, for about 45 minutes
   #   each.
   # - seconds: ZR_TEST_SECONDS, the bound of one program's build and run,
@@ -74,9 +76,9 @@ module Lanes
                                 stage1: true, tier: 1, workers: "2" },
     "aarch64-linux-gnu" => { os: "ubuntu-24.04-arm", shards: 4, seconds: "180" },
     "aarch64-linux-musl" => { os: "ubuntu-24.04-arm", container: true, vendor: true, shards: 4, seconds: "180" },
-    "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1 },
-    "x86_64-linux-musl" => { os: "ubuntu-24.04", container: true, shards: 2, seconds: "180" },
-    "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, seconds: "180", tier: 3, workers: "3" },
+    "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1, workers: "3" },
+    "x86_64-linux-musl" => { os: "ubuntu-24.04", container: true, shards: 4, seconds: "180", workers: "3" },
+    "wasm32-wasi" => { os: "ubuntu-24.04-arm", host: "aarch64-linux-gnu", shards: 4, seconds: "180", tier: 3, workers: "2" },
   }.freeze
 
   # The lanes of a pull request: both native back ends, both linkers and

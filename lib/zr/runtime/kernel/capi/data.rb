@@ -121,7 +121,7 @@ module Zr::Kern
   #: (value, ptr, ptr) -> value
   def zr_capi_typed_data(klass, datap, type)
     zr_capi_data_check(klass)
-    v = zr_alloc(T_DATA, klass, RTypedData.size)
+    v = zr_alloc_owner(T_DATA, klass, RTypedData.size)
     RTypedData[v].fields_obj = Machine.value(QFALSE)
     RTypedData[v].type = Machine.word(type)
     RTypedData[v].data = datap
@@ -189,7 +189,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     k = klass
-    while !zr_special_p(k) && zr_type(k) == T_CLASS
+    while zr_cell_p(k, T_CLASS)
       ext = RClass[k].ext
       if ext != 0 && ClassExt[ext].alloc != 0
         return Machine.ptr(ClassExt[ext].alloc)

@@ -23,6 +23,7 @@ require_relative "../config"
 require_relative "../ext"
 require_relative "../ext/c_api"
 require_relative "parallel"
+require_relative "order"
 require_relative "../cache/code"
 
 module Zr
@@ -254,7 +255,7 @@ module Zr
         runtime.description
         runtime_object(runtime, jobs: jobs)
         runtime.release
-        Program.build(source, file, options, sources: sources) { |f, entry| assemble(f, entry, target: target) }
+        Program.build(source, file, options, jobs: jobs, sources: sources) { |f, entry| assemble(f, entry, target: target) }
       end
 
       # Prepares and assembles one function immediately after `Program.build`
@@ -378,7 +379,7 @@ module Zr
           core = runtime.core_cache
           cache = core&.code || Cache::Code.for("runtime", runtime.target)
           why = Timing.phase("assembling and writing the runtime object", "runtime object assembled and written") do
-            object(runtime.functions, runtime.data, fresh, raw: runtime.raw, export: true, target: runtime.target, jobs: jobs,
+            object(runtime.functions, runtime.data, fresh, raw: runtime.raw, export: true, ordered: true, target: runtime.target, jobs: jobs,
                                                                          cache: cache, inlined: !core.nil?, known: core&.known || {})
           end
           raise Failed, "the zr runtime for #{runtime.target} did not build: #{why}" if why
@@ -391,14 +392,17 @@ module Zr
       # Writes functions and data to one object file. `export` makes all
       # data visible to the linker, for an object that other objects refer to.
       # `cache` is the code cache of the object's kind, or nil. `inlined`
-      # and `known` are `unit`'s. `release` lets the caller drop the IR once
-      # it is machine code, before the writer allocates: then a collection
-      # does not mark the IR again (4 s of eval support's write).
+      # and `known` are `unit`'s. `ordered` puts the functions and the data
+      # in the order in which programs use them (`Order`). `release` lets the
+      # caller drop the IR once it is machine code, before the writer
+      # allocates: then a collection does not mark the IR again (4 s of
+      # eval support's write).
       # @rbs functions: Array[IR::Function | Obj::Code]
       # @rbs data: Array[Obj::Datum]
       # @rbs obj: String
       # @rbs raw: Array[String]
       # @rbs export: bool
+      # @rbs ordered: bool
       # @rbs target: Target
       # @rbs jobs: Integer
       # @rbs cache: Cache::Code?
@@ -406,14 +410,15 @@ module Zr
       # @rbs known: Hash[String, [String, String]]
       # @rbs release: (^() -> void)?
       # @rbs return: String?
-      def object(functions, data, obj, raw: [], export: false, target: Target.default, jobs: Build.jobs, cache: nil, inlined: false,
-                 known: {}, release: nil)
+      def object(functions, data, obj, raw: [], export: false, ordered: false, target: Target.default, jobs: Build.jobs, cache: nil,
+                 inlined: false, known: {}, release: nil)
         built = unit(functions, data, raw: raw, export: export, target: target, jobs: jobs, cache: cache, inlined: inlined,
                                       known: known)
         if release
           functions = nil # rubocop:disable Lint/UselessAssignment -- the frame would keep the IR alive
           release.call
         end
+        Order.arrange(built) if ordered
         File.binwrite(obj, Timing.phase("writing the object file", "object file written") { object_bytes(built, target) })
         nil
       rescue Backend::Refused => e
@@ -604,13 +609,13 @@ module Zr
       #: (Runtime runtime, Backend::Wasm::Codegen::pending pending, EvalSupport? support, String path) -> Backend::Wasm::Codegen::Prelude
       def wasm_prelude_built(runtime, pending, support, path)
         preludes = Session.current.memo(:wasm_preludes) { {} } #: Hash[String, Backend::Wasm::Codegen::Prelude | false]
-        functions, leaves = wasm_inlined(runtime)
+        functions, small = wasm_inlined(runtime)
         data = runtime.data.dup
         if support
           # The wasm backend takes only IR.
           own = support.functions #: Array[IR::Function]
           functions += Timing.phase("inlining eval support (#{own.size} functions)", "eval support inlined") do
-            IR::Passes::Inline.new(own, sources: leaves).run
+            IR::Passes::Inline.new(own, sources: small).run
           end
           data += support.data
         end
@@ -678,7 +683,7 @@ module Zr
       end
 
       # The runtime's functions for a wasm prelude, inlined once for each
-      # process, and the leaves among them that eval support can inline.
+      # process, and the small ones among them that eval support can inline.
       # The passes never run on these: a prelude prepares a copy of each
       # (`prepared_bodies`), so the next prelude finds them as inlining left
       # them.
@@ -689,7 +694,7 @@ module Zr
           functions = runtime.functions #: Array[IR::Function]
           inliner = IR::Passes::Inline.new(functions)
           Timing.phase("inlining the runtime (#{functions.size} functions)", "runtime inlined") { inliner.run }
-          [functions, functions.select { |f| inliner.settled_leaf?(f.name) }]
+          [functions, functions.select { |f| inliner.inlined?(f.name) }]
         end
       end
 

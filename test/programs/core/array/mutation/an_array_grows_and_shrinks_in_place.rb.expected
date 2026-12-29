@@ -1,0 +1,46 @@
+400
+[0, 1, 2]
+["197", "198", "199"]
+[997, 998, 999]
+496512
+[999, 998, 997]
+nil
+nil
+[]
+[[...]]
+1
+append: FrozenError: can't modify frozen Array: [1, 2]
+push: FrozenError: can't modify frozen Array: [1, 2]
+pop: FrozenError: can't modify frozen Array: [1, 2]
+shift: FrozenError: can't modify frozen Array: [1, 2]
+empty: false
+empty pop: FrozenError: can't modify frozen Array: []
+empty shift: FrozenError: can't modify frozen Array: []
+false
+[2]
+1
+true
+[:a]
+:b
+:a
+false
+Doubling
+:mine
+1
+true
+:mine
+text: "ab"
+number: 16
+nil: NoMethodError: undefined method '<<' for nil
+hash: true
+string: true
+symbol: true
+nil pop: NoMethodError: undefined method 'pop' for nil
+50
+"item 19950"
+"item 19999"
+true
+[:popped, 1]
+:shifted
+:perhaps
+[0, [1]]

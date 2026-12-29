@@ -1,11 +1,20 @@
-# The record of lib/zr/lower.rb that a traced build keeps of the scopes in a scope.
+# The records of lib/zr/lower.rb.
 module Zr
   class Lower
+    # What a traced build keeps of the scopes in a scope.
     class Nested < Struct[untyped]
       attr_accessor lines: Array[Integer]
       attr_accessor children: Array[String]
 
       def self.new: (Array[Integer] lines, Array[String] children) -> instance
+    end
+
+    # A scope's cache entries for the instance variables of its self.
+    class SelfCells < Struct[untyped]
+      attr_accessor rows: Hash[Symbol, Integer]
+      attr_accessor cells: Array[String]
+
+      def self.new: (Hash[Symbol, Integer] rows, Array[String] cells) -> instance
     end
   end
 end

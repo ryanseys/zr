@@ -20,6 +20,7 @@ module Zr
     # @rbs @symbols: Machine::Symbols?
     # @rbs @fixed: Hash[String, Integer] | Hash[String?, Integer] | nil
     # @rbs @units: Cache::Unit?
+    # @rbs @unit_keys: Array[String?]?
     # @rbs @entry: String
     # @rbs @internal: bool
     # @rbs @plain_new: bool
@@ -46,12 +47,16 @@ module Zr
     # @rbs @file_bytes: Hash[String, String]
     # @rbs @keyword_tables: Hash[Array[Integer | String | Symbol | nil], String]
     # @rbs @unit_body: Hir::node?
+    # @rbs @unit_defs: Hash[Hir::Def, bool]?
     # @rbs @inline_defs: Hash[Symbol, Hir::Def]?
+    # @rbs @hints: Hir::Hints?
+    # @rbs @kinds: Hir::Kinds?
     # @rbs @def_names: Hash[Hir::Def, String]
     # @rbs @defined: Hash[Hir::Def, bool]
     # @rbs @block_names: Hash[Hir::Block, String]
     # @rbs @site_cells: Hash[untyped, String]
     # @rbs @path_cells: Hash[untyped, Hash[Array[Symbol], String]]
+    # @rbs @self_cells: Hash[untyped, SelfCells]
 
     # A scope that an eval runs inside: the names of its locals in Env
     # order, and the enclosing scope. It is used in place of a block's
@@ -99,14 +104,6 @@ module Zr
     #: (Integer id, Integer tag) -> Integer
     def self.symbol_value(id, tag) = (id << 8) | tag
 
-    # The bit in an ivar table's `names` for the name `id`
-    # (lib/zr/runtime/kernel/object.rb, zr_ivtab_name_bit), as a signed word.
-    #: (Integer id) -> Integer
-    def self.ivar_name_bit(id)
-      bit = 1 << (id & 63)
-      bit < 1 << 63 ? bit : bit - (1 << 64)
-    end
-
     # `fixed`: the ids that this lowering's code has as immediates (the
     # kernel's), or nil when the lowering owns the table.
     attr_reader :program #: Hir::Program
@@ -127,11 +124,12 @@ module Zr
     end
 
     # Gives `made` (a node that the lowering builds for `node`) the same
-    # node id as `node`.
+    # node id as `node`, and the same kinds of operands.
     #: [T < Object] (T made, untyped node) -> T
     def noted(made, node)
       ids = @ids
       ids[made] ||= ids[node] if ids&.key?(node)
+      kinds.adopt(made, node)
       made
     end
 
@@ -231,6 +229,7 @@ module Zr
       @symbols = symbols
       @fixed = fixed
       @units = units
+      @unit_keys = nil
       @entry = entry
       @internal = internal
       @ext = ext
@@ -265,7 +264,10 @@ module Zr
       # `Function::Inline`), the function name of each def, and the cells
       # that a site and its inlined copies share.
       @unit_body = body
+      @unit_defs = nil
       @inline_defs = nil
+      @hints = nil
+      @kinds = nil
       @def_names = {} #: Hash[Hir::Def, String]
       @def_names.compare_by_identity
       @defined = {} #: Hash[Hir::Def, bool]
@@ -276,6 +278,8 @@ module Zr
       @site_cells.compare_by_identity
       @path_cells = {} #: Hash[untyped, Hash[Array[Symbol], String]]
       @path_cells.compare_by_identity
+      @self_cells = {} #: Hash[untyped, SelfCells]
+      @self_cells.compare_by_identity
     end
 
     # The def in this unit that a send of `name` can inline, or nil. It
@@ -284,9 +288,36 @@ module Zr
     # the site's cell decides at run time.
     #: (Symbol name) -> Hir::Def?
     def inline_def(name)
-      defs = @inline_defs ||= Function::Inline.candidates(@unit_body)
+      defs = @inline_defs ||= Function::Inline.candidates(unit_defs.keys)
       defs[name]
     end
+
+    # What the names in this unit tell of the methods that its calls find.
+    #: () -> Hir::Hints
+    def hints = @hints ||= Hir::Hints.new(@unit_body)
+
+    # Which kinds of numbers the unit's operators get. The runtime's own
+    # code is not read: its operators count and index.
+    #: () -> Hir::Kinds
+    def kinds = @kinds ||= Hir::Kinds.new((@unit_body unless internal? || support?), hints)
+
+    # Whether the def `node` is directly in a `class << self`, so its self is
+    # a class or a module.
+    #: (Hir::Def node) -> bool
+    def singleton_def?(node) = unit_defs[node] || false
+
+    # The defs in this unit's tree, each with whether it is a
+    # `singleton_def?`.
+    #: () -> Hash[Hir::Def, bool]
+    def unit_defs
+      @unit_defs ||= begin
+        defs = {} #: Hash[Hir::Def, bool]
+        defs.compare_by_identity
+        Function::Inline.each_def(@unit_body) { |d, singleton| defs[d] = singleton }
+        defs
+      end
+    end
+    private :unit_defs
 
     # The function name of the def `node`. It is made once, whether the
     # def or a site that inlines it needs it first.
@@ -302,6 +333,39 @@ module Zr
     def site_cell(node, prefix, bytes)
       @site_cells[node] ||= cache_cell(prefix, bytes)
     end
+
+    # The names of the instance variables that the code of a scope reads and
+    # writes, each with its row, and the scope's cache entries
+    # (`Function::Ivars`).
+    # @rbs skip -- typed in sig/zr/lower/nested.rbs
+    SelfCells = Struct.new(:rows, :cells)
+
+    # The cache entry with the instance variable `name` of the self of
+    # `scope`, a def, a block or a file, and its row there. All code of the
+    # scope shares the entry, and so does each inlined copy.
+    #: (untyped scope, Symbol name) -> [String, Integer]
+    def ivar_row(scope, name)
+      cells = @self_cells[scope] ||= SelfCells.new({}, [])
+      k, row = (cells.rows[name] ||= cells.rows.size).divmod(Function::Ivars::ROWS)
+      cells.cells[k] ||= "#{@prefix}_cell_self_#{number}"
+      [cells.cells[k], row]
+    end
+
+    # The cache entries of `ivar_row` as data. A scope's names are known only
+    # after all code of the unit is lowered.
+    #: () -> void
+    def close_self_cells
+      head = layout("SelfCache").size
+      row = layout("SelfIvar").size
+      @self_cells&.each_value do |cells|
+        cells.cells.each_with_index do |name, k|
+          rows = [cells.rows.size - (k * Function::Ivars::ROWS), Function::Ivars::ROWS].min #: Integer
+          @data << Obj::Datum.new(name, :bss, head + (rows * row), align: 8)
+        end
+      end
+      @self_cells&.clear
+    end
+    private :close_self_cells
 
     # The cell of the constant `path` for every read of it in `scope`.
     #: (untyped scope, Array[Symbol] path, Integer bytes) -> String
@@ -334,9 +398,11 @@ module Zr
     end
 
     # The pool as data: one zero word per entry, each with the relocation
-    # that tells the link what to write there.
+    # that tells the link what to write there. The unit's other data that
+    # is complete only now goes with it.
     #: () -> void
     def close_pool
+      close_self_cells
       return if @pool.nil? || @pool.empty?
 
       relocs = @pool.each_with_index.map { |(kind, name), i| Obj::Reloc.new(i * 8, kind, name) }
@@ -376,15 +442,32 @@ module Zr
       name
     end
 
-    # The words of an Array or Hash literal that contains only
-    # immediates, as data that zr_ary_of and zr_hash_of copy into the
-    # object's slots. Each word is an Integer, or a name whose Symbol the
-    # link writes.
-    #: (Array[Integer | String | Symbol | nil] words) -> String
-    def word_table(words)
+    # The values of an Array or Hash literal that contains only literals, as
+    # data (lib/zr/runtime/kernel/literal.rb): the table of their words, and
+    # the text of its Strings, if it has any. A value is its word, or a name
+    # whose Symbol the link writes, or the bytes of a String with its word:
+    # the word gets the place of the bytes here. The runtime writes to a
+    # table that has frozen Strings.
+    #: (Array[Integer | Symbol | [String, Integer]] values) -> [String, String?]
+    def literal_table(values)
+      text = "".b
+      places = {} #: Hash[String, Integer]
+      fresh = const("LITERAL_NEW")
+      written = false
+      words = values.map do |value| #$ Integer | Symbol
+        next value unless value.is_a?(Array)
+
+        bytes, word = value
+        at = places[bytes] || text.bytesize
+        text << bytes if places[bytes] != at
+        places[bytes] = at
+        written ||= word.nobits?(fresh)
+        word | (at << const("LITERAL_AT_SHIFT"))
+      end
       name = "#{@prefix}_lit_#{@lits}"
       @lits += 1
-      id_table(name, words, tagged: true)
+      id_table(name, words, section: written ? :data : :text_const, tagged: true)
+      [name, (literal(text) unless places.empty?)]
     end
 
     # `[functions, data]`: the program's toplevel, then one function
@@ -397,29 +480,63 @@ module Zr
     def run(&finish)
       finished = [] #: Array[Obj::Code]
       lower_top
+      close_pool
       finished.concat(finished_functions(&finish)) if finish
       (@program.units || []).each_with_index do |u, i|
-        enter_unit(u, i)
-        key = finish && @units&.key(u, @prefix)
-        kept = taken(key)
-        if kept
-          spent(u)
-          next finished.concat(kept)
+        unless finish
+          enter_unit(u, i)
+          next lower_body(u)
         end
 
-        from = @data.size
-        lower_body(u)
-        next unless finish
-
-        close_pool
-        made = finished_functions(&finish)
-        @units&.keep(key, made, @data[from..]) if key
+        key = unit_keys[i]
+        finished.concat(taken(key) || unit_code(u, i, key) { |functions| functions.map(&finish) })
         spent(u)
-        finished.concat(made)
       end
       leave_units
       [finish ? finished : @functions, @data]
     end
+
+    # The indexes of the units whose code no earlier build kept. `keep_unit`
+    # makes one of them for the cache, in a process of its own, and `run` then
+    # takes it from there.
+    #: () -> Array[Integer]
+    def uncached
+      units = @units or return []
+      unit_keys.each_index.select { |i| (key = unit_keys[i]) && !units.kept?(key) }
+    end
+
+    # Makes the code of the unit at `index` and keeps it in the cache, and
+    # only there. The block finishes the functions of the unit.
+    #: (Integer index) { (Array[IR::Function]) -> Array[Obj::Code] } -> void
+    def keep_unit(index, &)
+      from = @data.size
+      unit_code(@program.units[index], index, unit_keys[index], &)
+      @data.slice!(from..)
+      leave_units
+    end
+
+    # The key of each unit in the cache, or nil for one that has none.
+    #: () -> Array[String?]
+    def unit_keys
+      units = @units
+      @unit_keys ||= (@program.units || []).each_with_index.map { |u, i| units&.key(u, unit_entry(i)) }
+    end
+    private :unit_keys
+
+    # Lowers `u`, the unit at `index`, and keeps its code under `key`. The
+    # block finishes its functions. Its data goes to this build's data.
+    #: (Hir::Unit u, Integer index, String? key) { (Array[IR::Function]) -> Array[Obj::Code] } -> Array[Obj::Code]
+    def unit_code(u, index, key)
+      enter_unit(u, index)
+      from = @data.size
+      lower_body(u)
+      close_pool
+      made = yield @functions
+      @functions = []
+      @units&.keep(key, made, @data[from..]) if key
+      made
+    end
+    private :unit_code
 
     # The program's toplevel alone, as `run` lowers it first: its
     # `[functions, data]`. With `lower_unit`, a caller can lower the units
@@ -638,13 +755,17 @@ module Zr
       ["#{@prefix}_pool", at * 8]
     end
 
+    # The bytes of a cache line. A send's cell (CallCache) has this size.
+    LINE = 64
+
     # A zeroed cell of `bytes` for one site's cache (lib/zr/runtime/kernel/cache.rb).
     # Its name includes the site count, so two lowerings that share a
-    # symbol table never make the same cell name.
+    # symbol table never make the same cell name. A cell of a whole cache
+    # line starts on one, so a send reads one line of its cell.
     #: (String prefix, Integer bytes) -> String
     def cache_cell(prefix, bytes)
       name = "#{@prefix}_cell_#{prefix}_#{number}"
-      @data << Obj::Datum.new(name, :bss, bytes, align: 8)
+      @data << Obj::Datum.new(name, :bss, bytes, align: (bytes % LINE).zero? ? LINE : 8)
       name
     end
 
@@ -668,10 +789,11 @@ module Zr
     # @rbs parent: String?
     # @rbs params: Hir::Params?
     # @rbs locals: Array[Symbol]
+    # @rbs doubles: Array[Integer]
     # @rbs twin: String?
     # @rbs lexical: String?
     # @rbs return: String
-    def meta(fn, kind, words, name: 0, parent: nil, params: nil, locals: [], twin: nil, lexical: nil)
+    def meta(fn, kind, words, name: 0, parent: nil, params: nil, locals: [], doubles: [], twin: nil, lexical: nil)
       layout = layout("FrameMeta")
       file = file_bytes
       bytes = ("\0" * layout.size).b
@@ -686,7 +808,7 @@ module Zr
       relocs << Obj::Reloc.new(layout.fields.fetch("name").first, :symid, name.to_s) if !name.is_a?(Integer) && !fixed_id(name)
       relocs << Obj::Reloc.new(layout.fields.fetch("parent").first, :abs64, parent) if parent
       relocs << Obj::Reloc.new(layout.fields.fetch("params").first, :abs64, param_table(fn, params)) if params
-      relocs << Obj::Reloc.new(layout.fields.fetch("locals").first, :abs64, local_table(fn, locals))
+      relocs << Obj::Reloc.new(layout.fields.fetch("locals").first, :abs64, local_table(fn, locals, doubles))
       # A scope's captures are known only after its body is lowered, so
       # the caller writes that table later (`captures_table`), by this name.
       relocs << Obj::Reloc.new(layout.fields.fetch("captures").first, :abs64, "zr_captures_#{fn}")
@@ -742,10 +864,12 @@ module Zr
     def nested_scopes = @nested_scopes ||= []
 
     # The scope's locals as data: the count, then one name id for each,
-    # in slot order. An eval and a Binding read the scope's names here.
-    #: (String fn, Array[Symbol] locals) -> String
-    def local_table(fn, locals)
-      id_table("zr_locals_#{fn}", [locals.size, *locals])
+    # in slot order. An eval and a Binding read the scope's names here. A
+    # def that keeps some of them as doubles also has where each double is
+    # (`Function::Numbers#double_offsets`).
+    #: (String fn, Array[Symbol] locals, Array[Integer] doubles) -> String
+    def local_table(fn, locals, doubles)
+      id_table("zr_locals_#{fn}", [locals.size, *locals, *doubles])
     end
 
     # The scope's captures (outer locals) as data: the count, then a name

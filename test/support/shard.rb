@@ -11,8 +11,11 @@ module Zr
     # even. The big examples (a class's `big?`, as ForkPool reads it) are all
     # in the first shard: they compile the same library files, such as
     # prism's and rdoc's, and the first one leaves them in that machine's
-    # cache for the others. The program tier asks the same filter, so a shard builds only
-    # its own programs (test/programs_test.rb).
+    # cache for the others. Not on wasm: there most of a big example's time
+    # is wasmtime's compile of the whole module, which no other example
+    # shares, and one shard with all of them took 70 minutes. The program
+    # tier asks the same filter, so a shard builds only its own programs
+    # (test/programs_test.rb).
     module Shard
       module_function
 
@@ -41,7 +44,8 @@ module Zr
           index, count = Shard.parse(ENV.fetch("ZR_TEST_SHARD", nil))
           return super unless count
 
-          super.select { |name| Shard.mine?(to_s, name, index, count, big: respond_to?(:big?) && big?(name)) }
+          together = respond_to?(:big?) && !ENV.fetch("ZR_TARGET", "").start_with?("wasm")
+          super.select { |name| Shard.mine?(to_s, name, index, count, big: together && big?(name)) }
         end
       end
     end

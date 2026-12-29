@@ -245,7 +245,7 @@ module Zr::Kern
   def rb_define_dummy_encoding(name)
     Machine.gates_enter
     zr_c_entered()
-    arg = Machine.slot(8)
+    arg = Machine.roots(1)
     Machine.store64(arg, 0, Machine.word(zr_str_new(name, zr_cstr_len(name))))
     Machine.i32(zr_fix2long(zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:c_define_dummy), 1, arg))))
   end
@@ -260,7 +260,7 @@ module Zr::Kern
 
   #: (ptr) -> word
   def zr_capi_find_index(name)
-    arg = Machine.slot(8)
+    arg = Machine.roots(1)
     Machine.store64(arg, 0, Machine.word(zr_str_new(name, zr_cstr_len(name))))
     enc = zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg)
     if enc == QUNDEF
@@ -315,7 +315,7 @@ module Zr::Kern
 
   #: (value, word) -> void
   def zr_capi_associate(obj, index)
-    if zr_special_p(obj) || zr_type(obj) != T_STRING
+    if !zr_cell_p(obj, T_STRING)
       return
     end
     if zr_frozen_p(obj)
@@ -443,7 +443,7 @@ module Zr::Kern
   def rb_enc_check(a, b)
     Machine.gates_enter
     zr_c_entered()
-    args = Machine.slot(16)
+    args = Machine.roots(2)
     Machine.store64(args, 0, Machine.word(a))
     Machine.store64(args, 8, Machine.word(b))
     enc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:compatible?), 2, args))

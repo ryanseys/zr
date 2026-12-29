@@ -84,7 +84,6 @@ module Zr
         # @rbs @proc_ret_serial: Integer
         # @rbs @proc_lambda: Integer
         # @rbs @cc_klass: Integer
-        # @rbs @cc_stamp: Integer
         # @rbs @cc_entry: Integer
         # @rbs @cc_found: Integer
         # @rbs @cc_fn: Integer
@@ -95,7 +94,6 @@ module Zr
         # @rbs @task_kw: ^(Integer) -> untyped
         # @rbs @task_set_kw: ^(Integer, untyped) -> untyped
         # @rbs @task_eval_using: ^(Integer, untyped) -> untyped
-        # @rbs @site_stamp: Integer
         # @rbs @poll: Integer
         # @rbs @trace_events: Integer
         # @rbs @integer: Integer
@@ -381,7 +379,6 @@ module Zr
           @proc_ret_serial = offset(k::RProc, "ret_serial")
           @proc_lambda = offset(k::RProc, "lambda")
           @cc_klass = offset(k::CallCache, "klass")
-          @cc_stamp = offset(k::CallCache, "stamp")
           @cc_entry = offset(k::CallCache, "entry")
           @cc_found = offset(k::CallCache, "found")
           @cc_fn = offset(k::CallCache, "fn")
@@ -393,7 +390,6 @@ module Zr
           @task_kw = Memory.reader(TYPES["Word"], task.fetch("kw").first)
           @task_set_kw = Memory.writer(TYPES["Word"], task.fetch("kw").first)
           @task_eval_using = Memory.writer(TYPES["Word"], task.fetch("eval_using").first)
-          @site_stamp = @host.static("site_stamp", 8)
           @poll = @host.static("current_task", 16) + 8
           @trace_events = @host.static("trace_events", 8)
           @integer = k.zr_global(k::G_INTEGER)

@@ -1,0 +1,25 @@
+{a: 1}
+{a: 1}
+{a: 1}
+{a: 4, b_or_c: 8, d: 4, other: 4}
+{a: 4, b_or_c: 8, d: 4, other: 4}
+{a: 4, b_or_c: 8, d: 4, other: 4}
+{a: 7, b_or_c: 14, d: 6, other: 6}
+{a: 7, b_or_c: 14, d: 6, other: 6}
+{a: 7, b_or_c: 14, d: 6, other: 6}
+{a: 20, b_or_c: 40, d: 20, other: 20}
+{a: 20, b_or_c: 40, d: 20, other: 20}
+{a: 20, b_or_c: 40, d: 20, other: 20}
+{a: 120, b_or_c: 240, d: 120, other: 120}
+{a: 120, b_or_c: 240, d: 120, other: 120}
+{a: 120, b_or_c: 240, d: 120, other: 120}
+true
+[:number, :number, :string, :other, :other, :other, :other]
+{a: 120, b_or_c: 240, other: 120, d: 120}
+{a: 120, b_or_c: 240, other: 120, d: 120}
+{a: 120, other: 240, d: 120, b_or_c: 120}
+:b_or_c
+{a: 120, other: 240, d: 120, b_or_c: 120}
+:b_or_c
+{a: 120, other: 360, b_or_c: 120}
+{a: 120, other: 360, b_or_c: 120}

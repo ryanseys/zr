@@ -15,11 +15,11 @@ class Integer
   end
 
   def odd?
-    self % 2 == 1
+    self & 1 == 1
   end
 
   def even?
-    self % 2 == 0
+    self & 1 == 0
   end
 
   def zero?
@@ -49,14 +49,10 @@ end
 
 class Integer
   def <=>(other)
-    if other.is_a?(Float)
-      return Primitive.zr_int_float_spaceship(self, other) if Primitive.zr_fixnum_p_m(self)
-
-      return Integer.send(:big_cmp_float, self, other)
-    end
+    return Primitive.zr_int_float_spaceship(self, other) if other.is_a?(Float)
     return Primitive.zr_num_coerce_m(self, other, :<=>, 2) unless other.is_a?(Integer)
 
-    self < other ? -1 : (self > other ? 1 : 0)
+    Primitive.zr_int_cmp_m(self, other)
   end
 
 end
@@ -69,6 +65,9 @@ class Integer
   def integer? = true
 
   def **(other)
+    power = Primitive.zr_int_pow(self, other)
+    return power unless power.nil?
+
     if other.is_a?(Float)
       # fix_pow: a zero exponent, and a base of 0 or 1, answer before
       # C's pow, which gives NaN for 0**NaN.
@@ -90,23 +89,7 @@ class Integer
     return 0 if self == 0
     raise ArgumentError, +"exponent is too large" if pow_too_large?(other)
 
-    # A power of two is a shift: 4**40000000 is one, where squaring a
-    # number of millions of bits is not.
-    magnitude = abs
-    if (magnitude & (magnitude - 1)).zero?
-      shifted = 1 << ((magnitude.bit_length - 1) * other)
-      return negative? && other.odd? ? -shifted : shifted
-    end
-
-    result = 1
-    base = self
-    n = other
-    while n > 0
-      result *= base if n.odd?
-      n >>= 1
-      base *= base if n > 0
-    end
-    result
+    Primitive.zr_int_power(self, other)
   end
 
   # rb_big_pow refuses a result of more than 2**34 bits: an exponent that
@@ -146,15 +129,7 @@ class Integer
     raise TypeError, +"Integer#pow() 2nd argument not allowed unless all arguments are integers" unless modulus.is_a?(Integer)
     raise ZeroDivisionError, +"divided by 0" if modulus.zero?
 
-    result = 1 % modulus
-    base = self % modulus
-    n = exponent
-    while n > 0
-      result = (result * base) % modulus if n.odd?
-      n >>= 1
-      base = (base * base) % modulus if n > 0
-    end
-    result
+    Primitive.zr_int_powmod(self, exponent, modulus)
   end
 
   # `n[i]` is bit i; `n[i, len]` and `n[i..j]` are the bits from i as
@@ -202,7 +177,7 @@ class Integer
   def bit_at(bit)
     Primitive.attr! :hidden
     return 0 if bit < 0
-    return Integer.send(:big_bit_at, self, bit) unless Primitive.zr_fixnum_p_m(self)
+    return Primitive.zr_big_bit(self, bit) unless Primitive.zr_fixnum_p_m(self)
     # Past the last bit every bit reads as the sign.
     return negative? ? 1 : 0 if bit >= 62
 
@@ -278,7 +253,9 @@ class Integer
     raise ZeroDivisionError, +"divided by 0" if zero_divisor?(other)
     return to_f.divmod(other) if other.is_a?(Float)
 
-    [div(other), modulo(other)]
+    return Primitive.zr_int_divmod(self, other) if other.is_a?(Integer)
+
+    Primitive.zr_num_coerce_m(self, other, :divmod, 0)
   end
 
   # Whether `other` is a zero that this divides by in its own frame: an
@@ -561,10 +538,7 @@ class Integer
   def gcd(other)
     raise TypeError, +"not an integer" unless other.is_a?(Integer)
 
-    a = abs
-    b = other.abs
-    a, b = b, a % b until b.zero?
-    a
+    Primitive.zr_int_gcd(self, other)
   end
 
   def lcm(other)
@@ -574,18 +548,12 @@ class Integer
     (self * other).abs / gcd(other)
   end
 
-  # A fixnum's from its highest bit (zr_fix_bit_length); a bignum's
-  # from its limbs.
-  def bit_length
-    return Primitive.zr_fix_bit_length(self) if Primitive.zr_fixnum_p_m(self)
-
-    Integer.send(:big_bit_length, self)
-  end
+  def bit_length = Primitive.zr_int_bit_length(self)
 
   # rb_int_bit_count (ruby 4.1): the 1 bits of a number that is not
-  # negative (zr_fix_bit_count); a bignum's, limb by limb.
+  # negative.
   def bit_count
-    count = Primitive.zr_fixnum_p_m(self) ? Primitive.zr_fix_bit_count(self) : Integer.send(:big_bit_count, self)
+    count = Primitive.zr_int_bit_count(self)
     raise ArgumentError, +"bit_count is undefined for negative integers" if count.nil?
 
     count
@@ -601,6 +569,7 @@ class Integer
     raise ArgumentError, "invalid radix #{base}" if base < 2
 
     return [0] if zero?
+    return Primitive.zr_int_digits(self, base) if Primitive.zr_fixnum_p_m(base)
 
     out = []
     n = self
@@ -683,6 +652,7 @@ class Integer
 
     mode = Numeric.send(:half_mode, opts.fetch(:half, nil))
     return self if digits >= 0
+    return 0 if round_zero?(digits)
 
     unit = 10**-digits
     rem = abs % unit
@@ -734,17 +704,31 @@ class Integer
 
   private
 
+  # int_round_zero_p: whether half of 10**-digits is above any number of as
+  # many bytes, so that the rounded number is 0.
+  def round_zero?(digits)
+    Primitive.attr! :hidden
+    -0.415241 * digits - 0.125 > size
+  end
+
   # Rounding to a negative number of digits; a non-negative count
   # leaves an Integer as it is.
   def round_to(digits, how)
     Primitive.attr! :hidden
     return self if digits >= 0
+    return 0 if round_zero?(digits) && !(how == :floor && negative?) && !(how == :ceil && positive?)
 
     unit = 10**-digits
     low = self - self % unit
     return low if how == :floor
     return low == self ? self : low + unit if how == :ceil
-    return negative? ? -(-self - (-self) % unit) : low if how == :truncate
+    if how == :truncate
+      return low unless negative?
+
+      # rb_int_truncate: where a Bignum takes part, a multiple of the unit
+      # below zero goes up by one unit too.
+      return Primitive.zr_fixnum_p_m(self) && Primitive.zr_fixnum_p_m(unit) && low == self ? self : low + unit
+    end
 
     rem = abs % unit
     nearest = abs - rem
@@ -935,23 +919,6 @@ class Numeric
     end
   end
   private :interval_enum
-
-  # upto and int_downto over a stop that is no number: `>` or `<`
-  # decides each step, and a step is `succ` or takes 1 with `-`.
-  def interval_each(name, stop)
-    Primitive.attr! :hidden
-    up = name == :upto
-    i = self
-    loop do
-      past = up ? i > stop : i < stop
-      Primitive.zr_cmperr(i, stop) if past.nil?
-      return self if past
-
-      yield i
-      i = up ? i.succ : i - 1
-    end
-  end
-  private :interval_each
 
   # The `half:` keyword as one of :up, :even, :down.
   def self.half_mode(half)

@@ -70,7 +70,7 @@ module Zr::Kern
   # start.
   #: (value) -> value
   def zr_regexp_alloc(klass)
-    re = zr_alloc(T_REGEXP, klass, RRegexp.size)
+    re = zr_alloc_owner(T_REGEXP, klass, RRegexp.size)
     RRegexp[re].variants = 0
     RRegexp[re].source = Machine.value(QNIL)
     RRegexp[re].options = 0
@@ -314,7 +314,7 @@ module Zr::Kern
       end
       # Thread.pass would leave a sleeping maker asleep: a tick of sleep
       # lets the scheduler wake it.
-      tick = Machine.slot(8)
+      tick = Machine.roots(1)
       Machine.store64(tick, 0, Machine.word(zr_float_new(Machine.f64(ONCE_WAIT_BITS))))
       r = zr_core_send(zr_fiber_current(), Machine.id(:sleep), 1, tick)
       return r if r == QUNDEF
@@ -378,8 +378,8 @@ module Zr::Kern
     if re != QNIL
       return re
     end
-    slot = Machine.slot(24)
-    Machine.store64(slot, 0, Machine.word(zr_str_frozen(bytes, len)))
+    slot = Machine.roots(3)
+    Machine.store64(slot, 0, Machine.word(zr_str_fstring(bytes, len, ENC_UTF8)))
     Machine.store64(slot, 8, Machine.word(zr_fix(options)))
     Machine.store64(slot, 16, Machine.word(pinned < 0 ? Machine.value(QNIL) : zr_fix(pinned)))
     # The compile is the core's own work, which ruby does as it parses:
@@ -646,35 +646,18 @@ module Zr::Kern
     home == 0 ? Machine.value(QNIL) : zr_svar_get(home, 0)
   end
 
-  # The hidden ivar `id` of a MatchData. `MatchData#matched` sets its
-  # fields in order, so the ivar is at `row` of the table unless a copy
-  # or a subclass put it elsewhere. Then it is found by name.
-  #: (value, word, word) -> value
-  def zr_match_field(m, id, row)
-    if !zr_special_p(m) && (RBasic[m].flags & T_MASK) == T_OBJECT
-      t = Machine.ptr(RObject[m].iv)
-      if t != 0 && row < IvTab[t].len
-        e = IvTab[t].rows + (row * IvEntry.size)
-        if IvEntry[e].id == id && IvEntry[e].value != QUNDEF
-          return IvEntry[e].value
-        end
-      end
-    end
-    zr_ivar_get(m, id)
-  end
-
-  inline :zr_match_field
-
+  # The String and the offsets of a MatchData, hidden instance variables
+  # that `MatchData#matched` sets.
   #: (value) -> value
   def zr_match_string(m)
-    zr_match_field(m, Machine.id(:string), 1)
+    zr_field_get(m, Machine.id(:string), Machine.static(:match_string, IvarCache.size))
   end
 
   inline :zr_match_string
 
   #: (value) -> value
   def zr_match_offsets(m)
-    zr_match_field(m, Machine.id(:offsets), 2)
+    zr_field_get(m, Machine.id(:offsets), Machine.static(:match_offsets, IvarCache.size))
   end
 
   inline :zr_match_offsets

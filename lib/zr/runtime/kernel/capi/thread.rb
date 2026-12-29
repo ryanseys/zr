@@ -290,7 +290,7 @@ module Zr::Kern
   def zr_offload_submit(pool, fn, data, ubf, ubf_data)
     fds = Machine.slot(8)
     if Libc.pipe(fds) != Machine.i32(0)
-      args = Machine.slot(16)
+      args = Machine.roots(2)
       Machine.store64(args, 0, Machine.word(zr_str_new(Machine.bytes("pipe"), 4)))
       Machine.store64(args, 8, Machine.word(zr_fix(zr_errno())))
       zr_c_result(zr_raise(zr_c_result(zr_core_send(zr_core_class(Machine.id(:SystemCallError)), Machine.id(:new), 2, args))))
@@ -530,7 +530,7 @@ module Zr::Kern
   def rb_ractor_local_storage_ptr_set(key, ptr)
     Machine.gates_enter
     zr_c_entered()
-    args = Machine.slot(16)
+    args = Machine.roots(2)
     Machine.store64(args, 0, Machine.load64(key, 0))
     Machine.store64(args, 8, Machine.word(zr_int_from_word(Machine.word(ptr))))
     zr_c_result(zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:[]=), 2, args))

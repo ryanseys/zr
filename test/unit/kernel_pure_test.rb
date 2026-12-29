@@ -29,6 +29,11 @@ class KernelPureTest < Minitest::Test
   FLOATS = [0.0, -0.0, 1.0, -1.0, 0.5, 1.5, -2.5, 3.0e-308, 5.0e-324, 1.0e300, -1.0e300,
             Float::INFINITY, -Float::INFINITY, Float::NAN].freeze
 
+  # The defs that take fewer numbers than `WORDS` has: the last value of
+  # an argument, by its place. The slots that a mask names are 0 to 61, and a
+  # reader goes one past the last.
+  LAST = { "zr_live_slot" => { 1 => 62 } }.freeze
+
   # The pure defs of the darwin kernel, and one kernel file of them with
   # the constants they read, as machine code and on CRuby.
   def self.unit
@@ -106,6 +111,8 @@ class KernelPureTest < Minitest::Test
       rng = Random.new(Zlib.crc32(d.name))
       CASES.times.filter_map do
         args = d.params.map { |_, type| argument(type, rng) }
+        next if LAST.fetch(d.name, {}).any? { |at, last| args.fetch(at) > last }
+
         expected = begin
           answer = unit[:host].call(d.name.to_sym, *args)
           next unless in_range?(answer, d.ret)

@@ -383,7 +383,7 @@ module Zr::Kern
       return false
     end
     h = Machine.value(Machine.load64(argv + ((argc - 1) * 8), 0))
-    !zr_special_p(h) && zr_type(h) == T_HASH && (RBasic[h].flags & FL_RUBY2) != 0
+    zr_cell_p(h, T_HASH) && (RBasic[h].flags & FL_RUBY2) != 0
   end
 
   # The same for a yield, where an empty flagged Hash still counts as
@@ -657,7 +657,7 @@ module Zr::Kern
       Task[zr_task()].pending = Machine.value(QNIL)
       return Machine.value(QNIL)
     end
-    if zr_special_p(s) || zr_type(s) != T_STRING
+    if !zr_cell_p(s, T_STRING)
       return Machine.value(QNIL)
     end
     s
@@ -678,7 +678,7 @@ module Zr::Kern
     if MEntry[e].vis == VIS_PROTECTED && mode != 3
       owner = FrameMeta[MEntry[e].meta].owner
       # A refinement's protected method checks the class it refines.
-      if !zr_special_p(owner) && zr_type(owner) == T_MODULE && ClassExt[RClass[owner].ext].refined != QNIL
+      if zr_cell_p(owner, T_MODULE) && ClassExt[RClass[owner].ext].refined != QNIL
         owner = ClassExt[RClass[owner].ext].refined
       end
       caller = Task[zr_task()].top
@@ -712,11 +712,21 @@ module Zr::Kern
   # reach any object, as the C that it stands in for asks them with no
   # send (zr_object_question_p).
   SEND_INTERNAL = 64
+  # A site that gives the same number of arguments each time, four at most,
+  # with no keywords. It passes them in registers, so its cache entry has
+  # a function that takes them there (zr_entry_call).
+  SEND_COUNTED = 128
+  # A site that reads or writes an accessor's instance variable itself. Its
+  # cache entry then has the variable's place, and no function to call.
+  SEND_PLACE = 256
   # With SEND_CORE: the send passes by only what the program did to a core
   # class, and a class of its own answers with its own method. So does a
   # send from eval support, which has classes of its own, and the
   # `initialize` of a `new`, which C sends by name (rb_obj_call_init).
-  SEND_REOPENED = 128
+  SEND_REOPENED = 512
+  # The first bit of the form that the site tests before all others
+  # (FORM_NONE is the call): zr_call_cache_fill marks an entry that has it.
+  SEND_FIRST = 10
 
   # Whether `mid` is a question that CRuby's C answers for any object
   # with no send (zr_dispatch): rb_obj_is_kind_of, NIL_P, CLASS_OF, and
@@ -951,7 +961,7 @@ module Zr::Kern
     # :c_return, with the class that has the method.
     if traced && zr_trace_c_entry_p(e)
       above = Task[t].found
-      if !zr_special_p(above) && zr_type(above) == T_ICLASS
+      if zr_cell_p(above, T_ICLASS)
         above = RClass[above].attached
       end
       r = zr_trace_owned_invoke(e, above, recv, argc, argv, blk, kw, TRACE_C_CALL)
@@ -1272,8 +1282,8 @@ module Zr::Kern
     # A module's method bound to an object whose class does not include
     # the module (`bind_call`) goes on from the object's class, as through
     # the proxy that umethod_bind puts on it (rb_include_class_new).
-    if k == QNIL && !zr_special_p(owner) && zr_type(owner) == T_MODULE
-      k = zr_alloc(T_ICLASS, owner, RClass.size)
+    if k == QNIL && zr_cell_p(owner, T_MODULE)
+      k = zr_alloc_owner(T_ICLASS, owner, RClass.size)
       RClass[k].name = Machine.value(QNIL)
       RClass[k].superclass = zr_class_of(recv)
       RClass[k].ext = RClass[owner].ext
@@ -1352,13 +1362,13 @@ module Zr::Kern
       if argc != 0
         return zr_wrong_arity(argc, 0)
       end
-      return zr_struct_get(recv, e)
+      return zr_struct_get(recv, Machine.word(MEntry[e].fn))
     end
     if MEntry[e].kind == KIND_STRUCT_ASET
       if argc != 1
         return zr_wrong_arity(argc, 1)
       end
-      return zr_struct_set(recv, e, Machine.value(Machine.load64(argv, 0)))
+      return zr_struct_set(recv, Machine.word(MEntry[e].fn), Machine.value(Machine.load64(argv, 0)))
     end
     if MEntry[e].kind == KIND_FRAMELESS
       Task[zr_task()].kw = kw
@@ -1386,7 +1396,7 @@ module Zr::Kern
     Frame[rec].self = recv
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = blk
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     # The entry gives the name used in the call, which can be an alias. An
     # enumerator that the builtin returns records that name.
     Frame[rec].entry = e
@@ -1418,7 +1428,7 @@ module Zr::Kern
     Frame[rec].self = recv
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = Machine.value(QNIL)
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     Frame[rec].entry = e
     Frame[rec].svars = Machine.value(QNIL)
     Frame[rec].defined = Machine.value(QNIL)
@@ -1523,7 +1533,7 @@ module Zr::Kern
 
   #: (value) -> value
   def zr_ruby2_hash_p(h)
-    zr_bool(!zr_special_p(h) && zr_type(h) == T_HASH && (RBasic[h].flags & FL_RUBY2) != 0)
+    zr_bool(zr_cell_p(h, T_HASH) && (RBasic[h].flags & FL_RUBY2) != 0)
   end
 
   # Preemption. A green thread that only computes makes no blocking call,

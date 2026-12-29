@@ -52,6 +52,8 @@ module Zr
         def global(name, size = 8) = static(:"global #{name}", size)
         #: (Integer size) -> Integer
         def slot(size) = @host.slot(size)
+        #: (Integer count) -> Integer
+        def roots(count) = @host.slot(8 * count)
         #: (Symbol name) -> Integer
         def addr(name) = @addrs[name] ||= @host.addr(name.to_s)
 
@@ -131,6 +133,13 @@ module Zr
         def umul_wrap(a, b) = Host.unsigned(a * b)
         #: (Integer a, Integer b) -> Integer
         def ushl_wrap(a, b) = Host.unsigned(a << (b & 63))
+
+        # The low and the high half of `x * y + a + b`, all unsigned.
+        #: (Integer x, Integer y, Integer a, Integer b) -> [Integer, Integer]
+        def umul_add(x, y, a, b)
+          wide = (Host.unsigned(x) * Host.unsigned(y)) + Host.unsigned(a) + Host.unsigned(b)
+          [wide & MASK, wide >> 64]
+        end
 
         # Division that truncates toward zero, as C's.
         #: (Integer a, Integer b) -> Integer

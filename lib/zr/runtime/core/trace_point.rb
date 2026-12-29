@@ -309,16 +309,16 @@ class TracePoint
       name = method.original_name
       # A module_function's copy on the module shares the def.
       if owner.singleton_class?
-        BUILTIN_LINES["#{owner.attached_object}.#{name}"] || (BUILTIN_LINES["#{owner.attached_object}##{name}"] if owner.attached_object.is_a?(Module))
+        builtin_lines["#{owner.attached_object}.#{name}"] || (builtin_lines["#{owner.attached_object}##{name}"] if owner.attached_object.is_a?(Module))
       else
-        BUILTIN_LINES["#{owner}##{name}"]
+        builtin_lines["#{owner}##{name}"]
       end
     end
 
     def marked_builtins
       Primitive.attr! :hidden
       places = {}.compare_by_identity
-      BUILTIN_LINES.each do |key, place|
+      builtin_lines.each do |key, place|
         singleton = key.include?(".")
         owner_path, name = key.split(singleton ? "." : "#", 2)
         owner = Object.const_get(owner_path, false) rescue next
@@ -332,7 +332,7 @@ class TracePoint
 
     # The :line events that a builtin's body fires for a call of `shape`
     # (the argument count times 4, plus 2 for keywords and 1 for a block),
-    # from what BUILTIN_LINES knows: a call of only the mandatory
+    # from what `builtin_lines` knows: a call of only the mandatory
     # arguments runs the body that CRuby compiles for it alone
     # (rb_check_overloaded_cme).
     def body_lines(known, shape)
@@ -346,7 +346,7 @@ class TracePoint
     end
 
     # The line of an error that a builtin's body raises for a call of
-    # `shape`, or the line of its :call when BUILTIN_LINES knows none. A
+    # `shape`, or the line of its :call when `builtin_lines` knows none. A
     # call of only the mandatory arguments raises in the body that CRuby
     # compiles for it alone.
     def raise_line(place, shape)
@@ -356,7 +356,7 @@ class TracePoint
       line || given_lines(known, shape)[:raise] || place[1]
     end
 
-    # What BUILTIN_LINES knows of a call of `shape`: a body that tests
+    # What `builtin_lines` knows of a call of `shape`: a body that tests
     # whether an optional argument was given has its own lines for that.
     def given_lines(known, shape)
       Primitive.attr! :hidden
@@ -379,7 +379,7 @@ class TracePoint
       Primitive.attr! :hidden
       return Primitive.zr_hidden_set(self, :__enabled_before__, true) unless Primitive.zr_hidden_get(self, :__enabled_before__)
 
-      path, _call, line = BUILTIN_LINES.fetch(+"TracePoint#enable")
+      path, _call, line = builtin_lines.fetch(+"TracePoint#enable")
       fire([EVENTS[:return], value, path, line, :enable, :enable, TracePoint, point, nil, 0, 0])
     end
 

@@ -1,49 +1,92 @@
 # frozen_string_literal: true
 
+require_relative "../counting"
+
 module Zr
   module IR
     module Passes
       # Dead code elimination. The pass removes an instruction with no
-      # effect whose result nothing reads. It continues to a fixpoint, so it
-      # removes a full chain in one run. A call, a store and a terminator
+      # effect whose result nothing reads, and a block parameter that nothing
+      # reads, with the arguments for it. A call, a store and a terminator
       # always stay.
+      #
+      # One walk from the last instruction to the first finds a full chain,
+      # because the layout has each definition before its readers. The
+      # argument of a back edge is the exception: when one goes, the walk
+      # starts again.
+      #
+      # The pass keeps the counts of `Analysis#uses` right as it goes, so the
+      # next reader of the analysis does not count again.
       class DCE
+        # @rbs @f: Function
+        # @rbs @again: bool
+
+        include Counting
+
         PURE = (%i[iconst stack_addr symbol_value func_addr gates icmp fcmp select ireduce uextend sextend bitcast load
-                   fcvt_from_sint fcvt_to_sint_sat] +
+                   fcvt_from_sint fcvt_to_sint_sat umul_add] +
                 Inst::BINOPS + Inst::BITOPS + Inst::FBINOPS + Inst::FUNOPS + Inst::PAIRS).to_set.freeze
 
-        # Counts the readers of each value one time. When the pass removes an
-        # instruction, it subtracts one reader from each operand. An operand
-        # with zero readers is then dead.
         #: (Function f) -> Function
-        def self.run(f)
-          readers = f.analysis.uses.dup
-          readers.default = 0
-          defined = {} #: Hash[String, Inst]
-          f.blocks.each { |b| b.insts.each { |i| i.results.each { |r| defined[r] = i } } }
-          dead = {} #: Hash[Inst, bool]
-                 .compare_by_identity
-          work = f.blocks.flat_map { |b| b.insts.select { |i| unread?(i, readers) } }
-          while (i = work.pop)
-            next if dead.key?(i)
+        def self.run(f) = new(f).run
 
-            dead[i] = true
-            i.args.each do |a|
-              next unless IR.value?(a)
-
-              readers[a] -= 1
-              d = defined[a]
-              work << d if d && readers[a].zero? && unread?(d, readers)
-            end
-          end
-          return f if dead.empty?
-
-          f.blocks.each { |b| b.insts.reject! { |i| dead.key?(i) } }
-          f.changed!(:insts)
+        #: (Function f) -> void
+        def initialize(f)
+          @f = f
+          @uses = f.analysis.uses
         end
 
-        #: (Inst i, Hash[String, Integer] readers) -> bool
-        def self.unread?(i, readers) = PURE.include?(i.op) && i.results.none? { |r| readers[r].positive? }
+        #: () -> Function
+        def run
+          loop do
+            @again = false
+            @f.blocks.reverse_each do |b|
+              sweep(b)
+              drop_params(b) unless b.params.empty? || b.equal?(@f.entry_block)
+            end
+            break unless @again
+          end
+          @f
+        end
+
+        private
+
+        # Removes the dead instructions of `b`.
+        #: (Block b) -> void
+        def sweep(b)
+          insts = b.insts
+          n = insts.size - 1
+          while n >= 0
+            i = insts[n]
+            v = i.results[0]
+            if v && !@uses.key?(v) && PURE.include?(i.op) && (i.results.size == 1 || !@uses.key?(i.results[1]))
+              i.args.each { |a| read_less(a) if IR.value?(a) }
+              insts.delete_at(n)
+            end
+            n -= 1
+          end
+        end
+
+        # Removes the parameters of `b` that nothing reads.
+        #: (Block b) -> void
+        def drop_params(b)
+          k = b.params.size
+          while (k -= 1) >= 0
+            next if @uses.key?(b.params[k][0])
+
+            b.params.delete_at(k)
+            # Only a jump passes arguments, so each edge has its own block.
+            @f.analysis.preds.fetch(b.name).each do |p|
+              targets = @f.block_named(p).insts.last.targets
+              # Two jumps can share the pair, so this makes a new one.
+              args = targets[0][1].dup
+              a = args.delete_at(k) #: String
+              targets[0] = [b.name, args]
+              read_less(a)
+              @again ||= !@uses.key?(a) && @f.analysis.dominates?(b.name, p)
+            end
+          end
+        end
       end
     end
   end

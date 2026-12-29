@@ -31,8 +31,9 @@
                     (interp
                       (str ""))
                     (interp
-                      (seq
-                        (local pattern ^1))))
+                      (embedded
+                        (seq
+                          (local pattern ^1)))))
                   (int 0)
                   (const nil))))))))
     (send self p
@@ -57,8 +58,9 @@
                   (interp
                     (str ""))
                   (interp
-                    (seq
-                      (local x ^1))))
+                    (embedded
+                      (seq
+                        (local x ^1)))))
                 (int 0)
                 (const nil)))))))
     (send self p

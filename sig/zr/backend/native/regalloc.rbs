@@ -1,0 +1,45 @@
+# The records of lib/zr/backend/native/{regalloc,split,sink}.rb. They are
+# assigned to constants, which inline RBS cannot type.
+module Zr
+  module Backend
+    module Native
+      class Regalloc
+        # The register of each value, and the values that the backend saves
+        # around a call.
+        class Plan < Data
+          attr_reader registers: Hash[String, register]
+          attr_reader saves: Hash[IR::Inst, Array[String]]
+
+          def self.new: (Hash[String, register] registers, Hash[IR::Inst, Array[String]] saves) -> instance
+                      | (registers: Hash[String, register], saves: Hash[IR::Inst, Array[String]]) -> instance
+        end
+      end
+
+      class Split
+        class Site < Struct[untyped]
+          attr_accessor block: String
+          attr_accessor before: IR::Inst?
+          attr_accessor uses: Array[IR::Inst]
+          attr_accessor word: Integer?
+          attr_accessor inst: IR::Inst
+
+          def self.new: (String block, IR::Inst? before, Array[IR::Inst] uses, ?Integer? word, ?IR::Inst? inst) -> instance
+        end
+      end
+
+      class Sink
+        # A read of a value: the block, the instruction that the new one goes
+        # before, and the instruction that reads.
+        type read = [String, IR::Inst, IR::Inst]
+
+        class Value < Struct[untyped]
+          attr_accessor inst: IR::Inst
+          attr_accessor block: String
+          attr_accessor reads: Array[read]
+
+          def self.new: (IR::Inst inst, String block, Array[read] reads) -> instance
+        end
+      end
+    end
+  end
+end

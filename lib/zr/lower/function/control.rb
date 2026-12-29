@@ -38,11 +38,11 @@ module Zr
         # else to `no`. An `&&` or `||` branches on its left side, and
         # evaluates its right side only if the left side does not decide.
         # Its value is never made, so a test with several parts is a chain
-        # of branches with no join. A comparison of plain reads branches
-        # on the comparison (`Sends#relation_jump`). All other nodes are
-        # tested as values.
+        # of branches with no join. A comparison branches on what it compares
+        # (`Sends#relation_jump`). All other nodes are tested as values.
         #: (Hir::node node, String yes, String no) -> void
         def jump_if(node, yes, no)
+          node = Inline.single(node)
           case node
           when Hir::And, Hir::Or
             rest = @f.label
@@ -59,18 +59,26 @@ module Zr
 
         #: (Hir::If node) -> String
         def branch(node)
-          then_b = @f.label
-          else_b = @f.label
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
-          jump_if(node.cond, then_b, else_b)
-          switch(then_b)
-          v = node.yes ? expr(node.yes) : @qnil
-          @f.jump(merge, [v]) unless @f.terminated?
-          switch(else_b, open: !@f.terminated?)
-          v = node.no ? expr(node.no) : @qnil
-          @f.jump(merge, [v]) unless @f.terminated?
+          each_way(node) do |way|
+            v = way ? expr(way) : @qnil
+            @f.jump(merge, [v]) unless @f.terminated?
+          end
           switch(merge)
           result
+        end
+
+        # The test of `node`, then its two ways in turn. The block lowers a
+        # way, which is nil when the code has none.
+        #: (Hir::If node) { (Hir::node?) -> void } -> void
+        def each_way(node)
+          yes = @f.label
+          no = @f.label
+          jump_if(node.cond, yes, no)
+          switch(yes)
+          yield node.yes
+          switch(no, open: !@f.terminated?)
+          yield node.no
         end
 
         # `while`: nil when the condition ends it, else the `break` value.
@@ -82,14 +90,14 @@ module Zr
           body = @f.label
           out = @f.label
           done, (result,) = @f.block(["i64"]) #: [String, [String]]
-          @loops << Loop.new(head: head, body: body, done: done, depth: @regions.size)
+          @loops << Loop.new(head: head, body: body, done: done, depth: @regions.size, slots: @sp)
           @f.jump(node.body_first ? body : head)
           switch(head)
           jump_if(node.cond, body, out)
           switch(out)
           @f.jump(done, [@qnil])
           switch(body)
-          expr(node.body) if node.body
+          unused(node.body) if node.body
           @loops.pop
           unless @f.terminated?
             # A thread that only computes yields to the scheduler at the
@@ -188,7 +196,7 @@ module Zr
           v = node.else_body ? expr(node.else_body) : @qnil
           @f.jump(merge, [v]) unless @f.terminated?
           switch(merge)
-          @sp = base
+          release(base)
           result
         end
 
@@ -203,7 +211,7 @@ module Zr
             match = Hir::Send.of(value, :===, [subject], value.line, using: node.using)
             activate(match)
             mode = eqq_mode(value) | (match.using ? Sends::SEND_USING : 0)
-            truthy(checked(cached_send(match, @f.fetch("i64", slots), imm(1), @f.iadd(slots, imm(8)), @qnil, mode: mode)).tap { deactivate(match) })
+            truthy(cached_send(match, @f.fetch("i64", slots), imm(1), @f.iadd(slots, imm(8)), @qnil, mode: mode).tap { deactivate(match) })
           end
         end
 
@@ -253,7 +261,7 @@ module Zr
           subject = expr(node.subject)
           @f.store(subject, @rec, subject_at)
           fast = @f.label
-          chain = @f.label
+          chain = @f.aside(@f.label)
           bodies = node.clauses.map { @f.label }
           other = @f.label
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
@@ -288,7 +296,7 @@ module Zr
           v = node.else_body ? expr(node.else_body) : @qnil
           @f.jump(merge, [v]) unless @f.terminated?
           switch(merge)
-          @sp = base
+          release(base)
           result
         end
 
@@ -346,14 +354,14 @@ module Zr
           other = @f.label
           probe = @f.label
           found = @f.label
-          chain = @f.label
+          chain = @f.aside(@f.label)
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           valid = @f.band(@f.band(@f.icmp("eq", @f.fetch("i64", cc, off(cell, "mstamp")), ms),
                                   @f.icmp("eq", @f.fetch("i64", cc, off(cell, "cstamp")), cs)),
                           @f.icmp("eq", @f.fetch("i64", cc, off(cell, "cref")), @cref))
           @f.brif(valid, probe, chain)
           switch(probe)
-          row = case_row(@f.fetch("i64", cc, off(cell, "table")), klass)
+          row = case_row(cc, klass)
           @f.brif(@f.icmp("eq", @f.fetch("i64", row, off(@l.layout("CaseRow"), "klass")), klass), found, chain)
           switch(found)
           arm_jump(@f.fetch("i64", row, off(@l.layout("CaseRow"), "arm")), bodies + [other], 0)
@@ -371,7 +379,7 @@ module Zr
               cond = staged([value, Hir::Slot.new(base, value.line)], evaluate: read) do |slots|
                 at_node(value)
                 match = Hir::Send.of(value, :===, [tested_node], value.line)
-                truthy(checked(cached_send(match, @f.fetch("i64", slots), imm(1), @f.iadd(slots, imm(8)), @qnil, mode: eqq_mode(value))))
+                truthy(cached_send(match, @f.fetch("i64", slots), imm(1), @f.iadd(slots, imm(8)), @qnil, mode: eqq_mode(value)))
               end
               @f.brif(cond, chosen, miss)
               switch(chosen)
@@ -391,7 +399,7 @@ module Zr
           v = node.else_body ? expr(node.else_body) : @qnil
           @f.jump(merge, [v]) unless @f.terminated?
           switch(merge)
-          @sp = base
+          release(base)
           result
         end
 
@@ -412,13 +420,13 @@ module Zr
           v
         end
 
-        # The row of `table` for class `klass`, by the hash of
-        # `zr_case_fill`: the address over CELL_MIN (32), mixed with the
-        # address over CELL_MIN * CASE_ROWS, modulo CASE_ROWS (32).
-        #: (String table, String klass) -> String
-        def case_row(table, klass)
-          h = @f.band(@f.bxor(@f.ushr(klass, imm(5)), @f.ushr(klass, imm(10))), imm(@l.const("CASE_ROWS") - 1))
-          @f.iadd(table, @f.ishl(h, imm(Math.log2(@l.layout("CaseRow").size).to_i)))
+        # The row for the class `klass` in the table of the cache entry
+        # `cc`, as `zr_case_at` finds it.
+        #: (String cc, String klass) -> String
+        def case_row(cc, klass)
+          cell = @l.layout("CaseCache")
+          h = @f.bxor(@f.ushr(klass, imm(@l.const("CASE_SHIFT"))), @f.ushr(klass, imm(@l.const("CASE_SHIFT_HIGH"))))
+          @f.iadd(@f.fetch("i64", cc, off(cell, "table")), @f.band(h, @f.fetch("i64", cc, off(cell, "mask"))))
         end
 
         # Jumps to `targets[arm - first]` by a balanced tree of branches on
@@ -452,7 +460,7 @@ module Zr
             argc = yield_keyword_argc(node, array_len(ary), array_ptr(ary))
             r = checked(block_call(argc, array_ptr(ary)))
             kernel("zr_spread_give", @f.fetch("i64", @rec, value_offset(slot + 1))) unless @f.terminated?
-            @sp = slot
+            release(slot)
             return r
           end
 
@@ -584,6 +592,7 @@ module Zr
         def redo_body(node)
           if (loop = @loops.last)
             through_ensures(@qnil, loop.depth)
+            clear(loop.slots)
             preempt
             @f.jump(loop.body)
           else
@@ -619,6 +628,7 @@ module Zr
           v = expr(node.value)
           if (loop = @loops.last)
             v = through_ensures(v, loop.depth, line: node.line)
+            clear(loop.slots)
             if kind == :break
               @f.jump(loop.done, [v])
             elsif loop.step

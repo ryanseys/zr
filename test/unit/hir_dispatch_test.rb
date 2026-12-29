@@ -19,7 +19,12 @@ class HirDispatchTest < Minitest::Test
   # reads them, so no dispatcher needs one.
   PARTS = %i[Block BlockPass HashSplat MultiTarget Params Program Rescue Splat Unit].freeze
 
-  SLOT = "only the lowering makes a Slot, for a value that it put in a record slot"
+  # The kinds that only the lowering makes, from the nodes of a def that it
+  # lowers.
+  LOWERING = {
+    Slot: "only the lowering makes a Slot, for a value that it put in a record slot",
+    IvarRun: "only the lowering makes an IvarRun, of the writes that follow each other in an `initialize`"
+  }.freeze
 
   # The kinds that `Lower::Scope#staging` leaves to its `else base`: none
   # of their fields holds a node that stages in this scope's records.
@@ -36,10 +41,10 @@ class HirDispatchTest < Minitest::Test
   # each with the reason.
   DISPATCHERS = [
     ["lib/zr/lower/function/expressions.rb", :expr, {}],
-    ["lib/zr/machine/host/walk/code.rb", :code, { Slot: SLOT }],
+    ["lib/zr/machine/host/walk/code.rb", :code, LOWERING],
     ["lib/zr/eval/interpreter/tree.rb", :walk,
-     { Slot: SLOT, Activations: "a string compiled at run time has no program prelude" }],
-    ["test/support/hir_dump.rb", :node, {}],
+     LOWERING.merge(Activations: "a string compiled at run time has no program prelude")],
+    ["test/support/hir_dump.rb", :node, LOWERING.slice(:IvarRun)],
     ["lib/zr/lower/scope.rb", :staging, STAGES_NOTHING]
   ].freeze
 

@@ -21,6 +21,20 @@ class ShardTest < Minitest::Test
     assert(NAMES.none? { |name| Shard.mine?("SomeTest", name, 2, 4, big: true) })
   end
 
+  def test_wasm_spreads_the_big_examples
+    klass = Class.new do
+      def self.filter_runnable_methods(_options = {}) = NAMES
+      def self.to_s = "ShardTest::Big"
+      def self.big?(_name) = true
+    end
+    klass.singleton_class.prepend(Shard::Filter)
+    sizes = { "x86_64-linux-gnu" => [500, 0], "wasm32-wasi" => [80..170, 80..170] }
+    sizes.each do |triple, (first, second)|
+      with_env("ZR_TARGET" => triple, "ZR_TEST_SHARD" => "1/4") { assert_operator first, :===, klass.filter_runnable_methods.size }
+      with_env("ZR_TARGET" => triple, "ZR_TEST_SHARD" => "2/4") { assert_operator second, :===, klass.filter_runnable_methods.size }
+    end
+  end
+
   def test_a_bad_shard_is_refused
     assert_nil Shard.parse(nil)
     assert_nil Shard.parse("")

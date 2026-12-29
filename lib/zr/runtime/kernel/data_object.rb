@@ -74,7 +74,7 @@ module Zr::Kern
   # Whether `v` is a C extension's T_DATA.
   #: (value) -> value
   def zr_data_p_m(v)
-    zr_bool(!zr_special_p(v) && zr_type(v) == T_DATA)
+    zr_bool(zr_cell_p(v, T_DATA))
   end
 
   # Whether `v` is C data whose type does not let a frozen object be
@@ -82,7 +82,7 @@ module Zr::Kern
   # refuses.
   #: (value) -> value
   def zr_data_unshareable_p_m(v)
-    zr_bool(!zr_special_p(v) && zr_type(v) == T_DATA && (DataType[zr_data_type(v)].flags & TYPED_FROZEN_SHAREABLE) == 0)
+    zr_bool(zr_cell_p(v, T_DATA) && (DataType[zr_data_type(v)].flags & TYPED_FROZEN_SHAREABLE) == 0)
   end
 
   # The struct of T_DATA `v` (RTYPEDDATA_GET_DATA, DATA_PTR).
@@ -205,7 +205,8 @@ module Zr::Kern
     # allocate or raise.
     h = zr_heap()
     Heap[h].collecting = 1
-    Heap[h].slow = 1
+    zr_runs_close()
+    zr_heap_slow()
     n = Heap[h].arenas
     a = 0
     while a < n

@@ -330,7 +330,7 @@ end
       return true
     end
     me = Frame[rec].self
-    !zr_special_p(me) && (zr_type(me) == T_OBJECT || zr_type(me) == T_RATIONAL || zr_type(me) == T_COMPLEX) && me != Frame[helper].self
+    !zr_special_p(me) && (zr_type(me) == T_OBJECT || zr_type(me) == T_STRUCT || zr_type(me) == T_RATIONAL || zr_type(me) == T_COMPLEX) && me != Frame[helper].self
   end
 
   # Whether `rec` runs a helper: a hidden def, a block written in one, or
@@ -397,6 +397,7 @@ end
       run_end = rec if run_end == inner
     end
     RException[exc].rows = rows
+    zr_own(exc)
     RException[exc].nrows = i
     zr_write_barrier_all(exc)
   end
@@ -575,6 +576,7 @@ end
     Task[t].pending = exc
     Machine.value(QUNDEF)
   end
+  slow :zr_raise_as_is
 
   #: (value) -> value
   def zr_raise(exc)
@@ -832,7 +834,7 @@ end
     end
     # The cause is checked once the exception is made, as rb_f_raise
     # reads the first argument first.
-    if cause != QUNDEF && cause != QNIL && (zr_special_p(cause) || zr_type(cause) != T_EXCEPTION)
+    if cause != QUNDEF && cause != QNIL && !zr_cell_p(cause, T_EXCEPTION)
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception object expected"), 25)
     end
     r = zr_trace_raise_jump(e)
@@ -898,7 +900,7 @@ end
     first = Machine.value(Machine.load64(argv, 0))
     # A String alone is the message of a new RuntimeError, which
     # rb_exc_new_str makes with `new`, so its `initialize` runs.
-    if !zr_special_p(first) && zr_type(first) == T_STRING && argc == 1
+    if zr_cell_p(first, T_STRING) && argc == 1
       e = zr_class_new_object(zr_global(G_RUNTIME_ERROR))
       return e if e == QUNDEF
       r = zr_send_for_caller(e, Machine.id(:initialize), 1, argv, Machine.value(QNIL))
@@ -913,7 +915,7 @@ end
       return converted if converted == QUNDEF
       if converted == QTRUE
         text = Machine.value(Machine.load64(out, 0))
-        if zr_special_p(text) || zr_type(text) != T_STRING
+        if !zr_cell_p(text, T_STRING)
           return zr_raise_gives(first, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, text)
         end
         return zr_make_exception(1, out)
@@ -926,7 +928,7 @@ end
     end
     e = zr_send_for_caller(first, Machine.id(:exception), argc > 1 ? 1 : 0, argv + 8, Machine.value(QNIL))
     return e if e == QUNDEF
-    if zr_special_p(e) || zr_type(e) != T_EXCEPTION
+    if !zr_cell_p(e, T_EXCEPTION)
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception object expected"), 25)
     end
     # The third argument goes to a set_backtrace of the program's own, as
@@ -960,7 +962,7 @@ end
     if given == QFALSE
       cause = Task[zr_task()].errinfo
     elsif cause != QNIL
-      if zr_special_p(cause) || zr_type(cause) != T_EXCEPTION
+      if !zr_cell_p(cause, T_EXCEPTION)
         return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception object expected"), 25)
       end
       r = zr_exc_check_cause(e, cause)
@@ -1354,7 +1356,7 @@ end
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(stop == QUNDEF ? Machine.value(QNIL) : stop))
     text = zr_core_send(exc, Machine.id(:uncaught_report), 1, arg)
-    if text != QUNDEF && !zr_special_p(text) && zr_type(text) == T_STRING
+    if text != QUNDEF && zr_cell_p(text, T_STRING)
       zr_write_stderr(text)
       return
     end
@@ -1388,7 +1390,7 @@ end
     Machine.store64(slot, 0, Machine.word(opts))
     zr_kw_pass()
     detail = zr_send(exc, Machine.id(:detailed_message), 1, slot)
-    if detail == QUNDEF || zr_special_p(detail) || zr_type(detail) != T_STRING
+    if detail == QUNDEF || !zr_cell_p(detail, T_STRING)
       detail = zr_class_name_of(exc)
       Task[zr_task()].pending = Machine.value(QNIL)
     end
@@ -1512,18 +1514,18 @@ end
       RException[exc].bt = RException[exc].rows != 0 ? Machine.value(QFALSE) : bt
       return bt
     end
-    if !zr_special_p(bt) && zr_type(bt) == T_STRING
+    if zr_cell_p(bt, T_STRING)
       a = zr_ary_new(1)
       zr_ary_push(a, bt)
       bt = a
     end
-    if zr_special_p(bt) || zr_type(bt) != T_ARRAY
+    if !zr_cell_p(bt, T_ARRAY)
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("backtrace must be an Array of String or an Array of Thread::Backtrace::Location"), 79)
     end
     i = 0
     while i < RArray[bt].len
       v = zr_ary_at(bt, i)
-      if zr_special_p(v) || zr_type(v) != T_STRING
+      if !zr_cell_p(v, T_STRING)
         return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("backtrace must be an Array of String or an Array of Thread::Backtrace::Location"), 79)
       end
       i += 1

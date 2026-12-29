@@ -51,7 +51,7 @@ module Zr::Kern
   def rb_reg_search(re, str, pos, reverse)
     Machine.gates_enter
     zr_c_entered()
-    args = Machine.slot(16)
+    args = Machine.roots(2)
     Machine.store64(args, 0, Machine.word(re))
     Machine.store64(args, 8, Machine.word(zr_int_from_word(pos)))
     at = zr_c_result(zr_core_send(str, Machine.sword(reverse) != 0 ? Machine.id(:rindex) : Machine.id(:index), 2, args))

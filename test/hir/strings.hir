@@ -59,46 +59,55 @@
       (seq
         (interp
           (str "<")
-          (seq
-            (local x))
+          (embedded
+            (seq
+              (local x)))
           (str ">"))))
     (send self puts
       (interp
         (str "hello, ")
-        (seq
-          (local name))
+        (embedded
+          (seq
+            (local name)))
         (str "! ")
-        (seq
-          (local count))
+        (embedded
+          (seq
+            (local count)))
         (str " ")
-        (seq
-          (send *
-            (local count)
-            (int 2)))
+        (embedded
+          (seq
+            (send *
+              (local count)
+              (int 2))))
         (str " ")
-        (seq
-          (send +
-            (int 1)
-            (int 2)))))
+        (embedded
+          (seq
+            (send +
+              (int 1)
+              (int 2))))))
     (send self puts
       (interp
         (str "")
-        (seq
-          (send self wrap
-            (int 1)))
+        (embedded
+          (seq
+            (send self wrap
+              (int 1))))
         (str " ")
-        (seq
-          (send self wrap
-            (frozen shared "two")))
+        (embedded
+          (seq
+            (send self wrap
+              (frozen shared "two"))))
         (str " ")
-        (seq
-          (send self wrap
-            (const nil)))
+        (embedded
+          (seq
+            (send self wrap
+              (const nil))))
         (str " ")
-        (seq
-          (array
-            (int 1)
-            (sym :a)))))
+        (embedded
+          (seq
+            (array
+              (int 1)
+              (sym :a))))))
     (assign t
       (frozen shared "x"))
     (assign t

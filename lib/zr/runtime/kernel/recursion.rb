@@ -51,11 +51,11 @@ module Zr::Kern
   # identity Hash counts, so the lookup runs no Ruby code.
   #: (value, value, value) -> bool
   def zr_guard_listed(hash, name, obj)
-    if zr_special_p(hash) || zr_type(hash) != T_HASH || (RBasic[hash].flags & FL_IDENTITY) == 0
+    if !zr_cell_p(hash, T_HASH) || (RBasic[hash].flags & FL_IDENTITY) == 0
       return false
     end
     list = zr_hash_lookup(hash, name)
-    if zr_special_p(list) || zr_type(list) != T_HASH || (RBasic[list].flags & FL_IDENTITY) == 0
+    if !zr_cell_p(list, T_HASH) || (RBasic[list].flags & FL_IDENTITY) == 0
       return false
     end
     zr_hash_lookup(list, obj) != QUNDEF

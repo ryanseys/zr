@@ -184,7 +184,7 @@ module Zr::Kern
     if zr_float_p(v)
       return zr_float_value(v) < Machine.f64(0)
     end
-    zr_big_p(v) && zr_hidden_get(v, zr_sym(Machine.id(:__neg__))) == QTRUE
+    zr_big_p(v) && zr_big_neg_p(v)
   end
 
   # check_uint's RangeError.
@@ -244,19 +244,14 @@ module Zr::Kern
     if zr_big_to_long(v, out)
       return Machine.load64(out, 0)
     end
-    limbs = zr_hidden_get(v, zr_sym(Machine.id(:__limbs__)))
-    neg = zr_hidden_get(v, zr_sym(Machine.id(:__neg__))) == QTRUE
-    n = RArray[limbs].len
-    top = n == 3 ? zr_fix2long(zr_ary_at(limbs, 2)) : 0
-    if n > 3 || top >= 16
+    if zr_big_size(v) > 1
       if ll
         zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum too big to convert into 'unsigned long long'"), 51)
       end
       zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum too big to convert into 'unsigned long'"), 46)
     end
-    magnitude = Machine.shl_wrap(top, 60) | Machine.shl_wrap(zr_fix2long(zr_ary_at(limbs, 1)), 30) | zr_fix2long(zr_ary_at(limbs, 0))
-    if !neg
-      return magnitude
+    if !zr_big_neg_p(v)
+      return Machine.load64(zr_big_words(v), 0)
     end
     # Past 2^63, a negative magnitude has no unsigned long.
     if ll
@@ -310,7 +305,7 @@ module Zr::Kern
     if zr_float_p(v)
       return zr_float_value(v)
     end
-    if (zr_special_p(v) && !zr_fixnum_p(v)) || (!zr_special_p(v) && zr_type(v) == T_STRING)
+    if (zr_special_p(v) && !zr_fixnum_p(v)) || (zr_cell_p(v, T_STRING))
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
@@ -407,7 +402,7 @@ module Zr::Kern
   # their C type instead (`kind` 1 and 2).
   #: (value, word) -> void
   def zr_capi_float_range(v, kind)
-    argv = Machine.slot(16)
+    argv = Machine.roots(2)
     Machine.store64(argv, 0, Machine.word(zr_str_new(Machine.bytes("%-.10g"), 6)))
     Machine.store64(argv, 8, Machine.word(v))
     text = zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:format), 2, argv))
@@ -611,7 +606,7 @@ module Zr::Kern
     if pair == QNIL && !err
       return pair
     end
-    if zr_special_p(pair) || zr_type(pair) != T_ARRAY || RArray[pair].len != 2
+    if !zr_cell_p(pair, T_ARRAY) || RArray[pair].len != 2
       zr_c_result(zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("coerce must return [x, y]"), 25))
     end
     pair

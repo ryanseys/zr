@@ -294,15 +294,15 @@ module Marshal
     end
 
     # A Struct and a Data value write the same record: each member's name
-    # and value. A Data value has no `[]`, so its values come as it keeps
-    # them.
+    # and value, as the object has them. No method that a program defines
+    # is called.
     def struct(obj, limit)
-      members = Primitive.zr_real_class(obj).members
-      values = Data === obj ? obj.send(:values_store) : members.map { |name| obj[name] }
-      @out << "S" << symbol_bytes(class_path(Primitive.zr_real_class(obj)).to_sym) << long(members.size)
+      klass = Primitive.zr_real_class(obj)
+      members = Primitive.zr_struct_members(klass)
+      @out << "S" << symbol_bytes(class_path(klass).to_sym) << long(members.size)
       members.each_index do |i|
         @out << symbol_bytes(members[i])
-        write(values[i], limit)
+        write(Primitive.zr_struct_get_m(obj, i), limit)
       end
     end
 
@@ -920,7 +920,7 @@ module Marshal
       raise TypeError, "struct #{Primitive.zr_class_path(klass)} not compatible (struct size differs)" unless value.size == klass.members.size
 
       built = Primitive.zr_class_allocate(klass)
-      value.to_a.each_with_index { |member, i| built[i] = member }
+      Primitive.zr_struct_take(built, value)
       @objects[@objects.index { |object| object.equal?(value) } || (@objects.size - 1)] = built
       built
     end
@@ -1003,7 +1003,6 @@ module Marshal
 
       @objects[here] = built
       values = Array.new(size)
-      Primitive.zr_hidden_set(built, :__values__, values) unless klass <= Range
       @readable += (size - 1) * 2
       # r_object's loop is C, which sends no `each` that a program defined.
       i = 0
@@ -1022,10 +1021,11 @@ module Marshal
         # a Range that is still to be initialized, whose excl is a flag
         # that the record does not hold.
         built.send(:seat_bounds, values[0], values[1])
-      elsif klass <= Data
-        # A Data value is frozen, as `new` leaves it.
-        values.freeze
-        built.freeze
+      else
+        # rb_struct_initialize: the members are nil until all are read, and
+        # a Data value is then frozen, as `new` leaves it.
+        values.each_index { |k| Primitive.zr_struct_put_m(built, k, values[k]) }
+        built.freeze if klass <= Data
       end
       built
     end

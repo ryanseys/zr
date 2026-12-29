@@ -7,14 +7,17 @@ require_relative "function/expressions"
 require_relative "function/definitions"
 require_relative "function/call_site"
 require_relative "function/loop"
+require_relative "function/numbers"
 require_relative "function/sends"
 require_relative "function/sends/refinements"
 require_relative "function/sends/in_place"
+require_relative "function/sends/elements"
 require_relative "function/sends/arith"
 require_relative "function/control"
 require_relative "function/regions"
 require_relative "function/params"
 require_relative "function/targets"
+require_relative "function/ivars"
 require_relative "function/defined"
 require_relative "function/tracing"
 require_relative "function/inline"
@@ -77,6 +80,8 @@ module Zr
       # @rbs @base: Integer
       # @rbs @nvalues: Integer
       # @rbs @sp: Integer
+      # @rbs @doubles: Hash[Integer, Integer]
+      # @rbs @own_doubles: Integer
       # @rbs @record: String
       # @rbs @rec: String
       # @rbs @task_addr: String
@@ -90,6 +95,8 @@ module Zr
       # @rbs @cref: String
       # @rbs @blk: String
       # @rbs @env: String
+      # @rbs @entry: String
+      # @rbs @found: String
       # @rbs @body_label: String?
       # @rbs @attributes: Array[Symbol]?
       # @rbs @bindings: Hash[Symbol, Integer]?
@@ -107,11 +114,13 @@ module Zr
 
       include Expressions
       include Definitions
+      include Numbers
       include Sends
       include Control
       include Regions
       include Params
       include Targets
+      include Ivars
       include Defined
       include Tracing
       include Inline
@@ -125,7 +134,7 @@ module Zr
       ABI = { main: [], #: Array[String]
               top: [], #: Array[String]
               def: %w[i64 i64 i64 i64 i64 i64], class: %w[i64 i64], module: %w[i64 i64], sclass: %w[i64 i64], block: %w[i64 i64 i64 i64], eval: %w[i64 i64 i64 i64],
-              **(0..DIRECT_ARGS).to_h { |n| [:"direct#{n}", Array.new(4 + n, "i64")] } }.freeze #: Hash[Symbol, Array[String]]
+              **(0..DIRECT_ARGS).to_h { |n| [:"direct#{n}", Array.new(3 + n, "i64")] } }.freeze #: Hash[Symbol, Array[String]]
       #: (Integer n) -> Symbol
       def self.direct_abi(n) = :"direct#{n}"
 
@@ -181,11 +190,13 @@ module Zr
         @twin = twin
         @twin_of = twin_of
         @locals = locals
-        @body = body
         @def = node
         @kind = kind
         @direct = kind == :def && node.is_a?(Hir::Def) && Function.direct_def?(node, lower)
         @outer = outer
+        @inline = nil
+        runs = kind == :def && node.is_a?(Hir::Def) && node.name == :initialize && self_kind == :object && !lower.traced?
+        @body = runs ? ivar_runs(body) : body
         @frame = lower.layout("Frame")
         @task = lower.layout("Task")
         @cref_layout = lower.layout("RCref")
@@ -221,12 +232,18 @@ module Zr
               else kind
               end
         @f = IR::Function.new(name, ABI.fetch(abi), "i64")
+        @f.tagged = true
+        @f.once = kind != :def && kind != :block
         # The prologue (`enter`) sets the record's sizes and the IR names
         # of its values. They start here, so every instance has the same
-        # ivar order (lib/zr/runtime/kernel/cache.rb, guessed_ivar_row).
+        # ivar order, and so one shape (lib/zr/runtime/kernel/shape.rb).
         @base = 0
         @nvalues = 0
         @sp = 0
+        # The double of each slot that has one, by its number, and how many
+        # of them are for locals of the scope itself (`Numbers`).
+        @doubles = {}
+        @own_doubles = 0
         @record = ""
         @rec = ""
         @task_addr = ""
@@ -240,6 +257,8 @@ module Zr
         @cref = ""
         @blk = ""
         @env = ""
+        @entry = ""
+        @found = ""
         # `lower`, only for a block: the label its body jumps to, so a
         # `redo` (Control) can jump back to it.
         @body_label = nil
@@ -256,9 +275,6 @@ module Zr
         # block body that runs inline, while it runs.
         @inline_scope = nil
         @line_rec = nil
-        # `Inline#inline_body`: the `Inline::Site` of the copy that runs
-        # at a call site, while it runs.
-        @inline = nil
       end
 
       #: () -> IR::Function
@@ -333,13 +349,17 @@ module Zr
         scope_at(node.depth).slot_index(node)
       end
 
-      # A def's entry, block and found node, at their ABI positions.
+      # The method entry that a method was called through, the block that
+      # it was given, and the node where it was found. A direct entry gets
+      # the call's cache entry, and reads the first and the last from it at
+      # its start (`link_record`): a later call through the same site can
+      # put another method there.
       #: () -> String
-      def arg_entry = @f.args[@direct ? 1 : 3]
+      def arg_entry = @direct ? @entry : @f.args[3]
       #: () -> String
       def arg_blk = @f.args[@direct ? 2 : 4]
       #: () -> String
-      def arg_found = @f.args[@direct ? 3 : 5]
+      def arg_found = @direct ? @found : @f.args[5]
 
       # The function `depth` block scopes out from this one.
       #: (Integer depth) -> (Function | Iterators::InlineScope | Outer)
@@ -446,9 +466,6 @@ module Zr
         attributes.include?(:frameless) || walker_frame? ? 1 : 0
       end
 
-      # Whether this core def keeps its matches in its own `$~`
-      # (`Hir::CoreDef.owns_backref?`).
-      #: () -> bool
       # Whether this is a program's block in a scope that reads `$~`, `$_`
       # or a part of `$~` (FrameMeta `reads_backref`). The scope is the
       # def, class body or file around the block: its blocks share one
@@ -470,6 +487,9 @@ module Zr
       end
       protected :scope_reads_backref?
 
+      # Whether this core def keeps its matches in its own `$~`
+      # (`Hir::CoreDef.owns_backref?`).
+      #: () -> bool
       def owns_backref?
         return false unless @l.internal? && @kind == :def
 
@@ -511,7 +531,7 @@ module Zr
       end
 
       # The record: its locals (or its Env), the slots that its sends
-      # stage, and the slots of the prologue.
+      # stage, the slots of the prologue, and the doubles.
       #: () -> void
       def reserve_record
         @base = if stack_env? then 1 + @locals.size
@@ -520,9 +540,28 @@ module Zr
                 end
         @nvalues = @base + [Scope.staging(@body), *default_expressions.map { |e| Scope.staging(e) }].max + prologue_slots
         @sp = @base
-        @record = @f.slot(@frame.size + (8 * @nvalues))
+        @own_doubles = keep_doubles(@def, @slot_of).size unless @has_env
+        slots = value_offset(0)...value_offset(@base)
+        doubles = value_offset(@nvalues)...value_offset(@nvalues + @own_doubles)
+        @record = @f.slot(doubles.end)
         @rec = @f.stack_addr(@record)
-        @task_addr = @f.fetch("i64", static("current_task"), 0)
+        # A block, a binding or an eval reads and writes the slots of the
+        # Env, and `zr_env_escape` its first slot. The rest of the record
+        # is this function's own, but for two words of the header: the
+        # serial, which the kernel gives a frame, and `$~` with `$_`.
+        env = [] #: Array[Range[Integer]]
+        env << (value_offset(0)...value_offset(stack_env? ? 1 + @locals.size : 1)) if @has_env
+        # A trap's String command reads the locals of a program's def that
+        # has no Env (`zr_trap_binding`). All other code reads the slots only
+        # to keep the cells in them alive.
+        named = @kind == :def && !@has_env && !@l.internal? ? [slots, doubles] : [] #: Array[Range[Integer]]
+        @f.record = IR::Record.new(slot: @record, values: @frame.size, live: off(@frame, "live"), sees: IR::Effects::FRAMES, shared: env,
+                                   written: %w[serial svars].map { |name| off(@frame, name) },
+                                   held: %w[self cref blk defined].map { |name| off(@frame, name) },
+                                   named: named, relinks: ["zr_iter_enter"], doubles: doubles)
+        # The frame belongs to one task, so the task is this one whenever
+        # the function runs.
+        @task_addr = @f.fetch("i64", static("current_task"), 0, region: :fixed)
       end
 
       # The stack check, then the record's link to the task's chain. A
@@ -533,6 +572,10 @@ module Zr
       #: () -> void
       def link_record
         if @kind == :def
+          if @direct
+            @entry = cell_word(@f.args[1], "entry")
+            @found = cell_word(@f.args[1], "found")
+          end
           @f.store(arg_entry, @rec, off(@frame, "entry"))
           @f.store(arg_found, @rec, off(@frame, "defined"))
           @cref = entry_field("cref")
@@ -565,8 +608,8 @@ module Zr
                                          ruby: attributes.include?(:ruby), cover: method_cover, owns_backref: owns_backref?,
                                          reads_backref: reads_backref?, frameless: frameless_word, blocks: @blocks,
                                          using: own&.using, span: own&.span)
-                  @l.meta(@name, kind, words, name: name, parent: @outer&.meta, params: params, locals: @locals, twin: @twin,
-                                         lexical: @lexical&.meta)
+                  @l.meta(@name, kind, words, name: name, parent: @outer&.meta, params: params, locals: @locals, doubles: double_offsets,
+                                         twin: @twin, lexical: @lexical&.meta)
                 end
         @f.store(@f.symbol_value(@f.symbol(@meta)), @rec, off(@frame, "meta"))
         @line = (line & LINE_MASK) | (node_id << 32)
@@ -619,7 +662,9 @@ module Zr
         # The serial is set when something first needs it
         # (`zr_frame_serial`). `$~` and `$_` are made at their first write.
         @f.store(imm(0), @rec, off(@frame, "serial"))
-        @f.store(imm(@nvalues), @rec, off(@frame, "nvalues"))
+        # The low bit is 0 for a count of the slots and 1 for a mask of them
+        # (`IR::Passes::Records`).
+        @f.store(imm(@nvalues << 1), @rec, off(@frame, "live"))
         @f.store(@qnil, @rec, off(@frame, "svars"))
         # An active refinement belongs to the call site, not to the callee.
         # So a new ruby frame starts with none.
@@ -639,13 +684,20 @@ module Zr
       # the task's chain.
       #: () -> void
       def clear_slots
-        # A required parameter's slot gets the argument directly from argv
-        # after the arity check (`bind_method`). Nothing between can start
-        # a collection, so the slot needs no nil first.
-        skip = direct_params.map { |name| slot_of(name) }
-        (0...@nvalues).each { |i| @f.store(@qnil, @rec, value_offset(i)) unless skip.include?(i) }
-        @f.store(@rec, @task_addr, off(@task, "top"))
+        clear(0)
+        clear_doubles(@doubles.keys)
+        @f.store(@rec, @task_addr, off(@task, "top"), region: :task, mark: IR::Inst::LINK)
         unused_block if @blocks == @l.const("BLOCKS_UNUSED")
+      end
+
+      # The slots from `base` up to `to` are free: they have nil, and the
+      # collector keeps nothing alive through them. A landing block starts
+      # with this for the slots above its region's, because an unwind leaves
+      # the ones of the calls that it came through. So does a jump out of an
+      # expression to an outer loop.
+      #: (Integer base, ?Integer to) -> void
+      def clear(base, to = @nvalues)
+        (base...to).each { |i| @f.store(@qnil, @rec, value_offset(i), mark: IR::Inst::CLEAR) }
       end
 
       # The Env of a scope whose locals a block or a binding reads, in the
@@ -747,6 +799,7 @@ module Zr
         # `lower` calls this only when the landing block exists:
         # @type ivar @landing: String
         switch(@landing, open: true)
+        clear(@base)
         # A block's frame catches one when the block is a lambda, a file's
         # one that ends the file, and an eval's one when it runs the code of
         # an InstructionSequence, which is as a file (KIND_COMPILED).
@@ -799,7 +852,7 @@ module Zr
       #: (String value, ?unwinding: bool, ?opened: bool, ?line: Integer?) -> void
       def leave(value, unwinding: false, opened: true, line: nil)
         value = trace_close(value, unwinding, line) if opened
-        @f.store(@prev, @task_addr, off(@task, "top"), region: :task)
+        @f.store(@prev, @task_addr, off(@task, "top"), region: :task, mark: IR::Inst::UNLINK)
         @f.ret(value)
       end
 
@@ -875,98 +928,35 @@ module Zr
         @f.symbol_value(@f.symbol(@l.site_cell(node, prefix, @l.layout(layout).size * count)))
       end
 
-      # `@name` and `@name = v` at their sites. The site's cell `ic`
-      # guesses the entry in self's ivar table. If the guess contains `id`,
-      # this returns the entry in a new block. Else it branches to `slow`,
-      # the kernel's read or write, which sets the guess
-      # (lib/zr/runtime/kernel/cache.rb). The inline path accepts a plain object,
-      # class or module while no ractor has started (GATE_RACTOR; the
-      # kernel applies the ractor isolation rule), and neither frozen nor
-      # shareable (FL_SHAREABLE) when `writing`.
-      #: (String ic, Symbol ivar, String slow, writing: bool) ?{ (String, String) -> void } -> String
-      def guessed_ivar_row(ic, ivar, slow, writing:)
-        table = @l.layout("IvTab")
-        entry = @l.layout("IvEntry")
-        plain = @f.label
-        indexed = @f.label
-        hit = @f.label
-        pointer = @f.band(@f.icmp("eq", @f.band(@self, imm(7)), imm(0)), @f.icmp("ugt", @self, @qnil))
-        @f.brif(@f.band(pointer, gate_test(["GATE_RACTOR"])), plain, slow)
-        switch(plain)
-        t = own_ivar_table(slow, writing)
-        i = @f.fetch("i64", ic, off(@l.layout("IvarCache"), "index"))
-        len = @f.fetch("i64", t, off(table, "len"))
-        if block_given?
-          # A write whose guess is the entry after the last one of a plain
-          # object's table, with a free entry: the first assignment in an
-          # `initialize`. The block appends it if the table's names show
-          # that no entry contains the name (a site that two classes share
-          # can guess past the end of a table that contains it).
-          past = @f.label
-          room = @f.label
-          append = @f.label
-          @f.brif(@f.icmp("ult", i, len), indexed, past)
-          switch(past)
-          in_cell = @f.icmp("eq", t, @f.iadd(@self, imm(off(@l.layout("RObject"), "iv"))))
-          @f.brif(@f.band(@f.icmp("eq", i, len), in_cell), room, slow)
-          switch(room)
-          spare = @f.icmp("ult", len, @f.fetch("i64", t, off(table, "cap")))
-          unnamed = @f.icmp("eq", @f.band(@f.fetch("i64", t, off(table, "names")), sym_bit(ivar)), imm(0))
-          @f.brif(@f.band(spare, unnamed), append, slow)
-          switch(append)
-          yield t, len
-        else
-          @f.brif(@f.icmp("ult", i, len), indexed, slow)
-        end
-        switch(indexed)
-        row = @f.iadd(@f.fetch("i64", t, off(table, "rows")), @f.ishl(i, imm(Math.log2(entry.size).to_i)))
-        @f.brif(@f.icmp("eq", @f.fetch("i64", row, off(entry, "id")), sym_word(ivar)), hit, slow)
-        switch(hit)
-        row
-      end
-
       # The collector's write barrier, for a site that stored `v` into
-      # `owner` without the kernel: an entry of self's ivar table, or an
-      # element of an Array.
+      # `owner` without the kernel: a field of self, or an element of an
+      # Array.
       #
       # A minor collection starts from the roots and the remembered set,
       # and stops at each object that is already marked. So an old object
       # that gets a reference to a young one must be remembered, or the
       # young one is swept while still in use.
       #
-      # This emits the fast half of `zr_write_barrier`: self is old, and
-      # `v` is a cell, not an immediate. The kernel's function does the
-      # rest, only when both are true. A store of a Fixnum, nil, true,
-      # false or a Symbol never gets there.
-      #
-      # `owner` is a cell in an arena, so its address gives the location
-      # of its age bit. For an ivar, `owner` is self: a plain object, a
-      # class or a module (`own_ivar_table` sends all other kinds, and a
-      # Proc or Env on the machine stack, to the kernel). For an element,
-      # it is the receiver, which the site already found to be an Array.
-      #: (String owner, String v) -> void
-      def cell_barrier(owner, v)
+      # This emits the fast half of `zr_write_barrier`: `owner` is old, a
+      # bit of its header (FL_OLD), and `v` is a cell, not an immediate. The
+      # kernel's function does the rest, only when both are true. `flags` is
+      # the header, if the site already read it.
+      #: (String owner, String v, ?String? flags) -> void
+      def cell_barrier(owner, v, flags = nil)
         return if immediate?(v)
 
-        head = @l.layout("ArenaHead")
-        marks = @l.const("MARK_BYTES")
-        arena = @f.band(owner, imm(~(@l.const("ARENA_BYTES") - 1)))
-        first = @f.iadd(arena, imm(@l.const("ARENA_HEAD") + (marks * @l.const("ARENA_MAPS"))))
-        index = @f.ushr(@f.isub(owner, first), @f.fetch("i64", arena, off(head, "shift")))
-        at = @f.iadd(@f.iadd(arena, imm(@l.const("ARENA_HEAD") + marks)), @f.ishl(@f.ushr(index, imm(6)), imm(3)))
-        aged = @f.icmp("ne", @f.band(@f.fetch("i64", at, 0), @f.ishl(imm(1), @f.band(index, imm(63)))), imm(0))
-        cell = @f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil))
-        remember = @f.label
+        flags ||= @f.fetch("i64", owner, off(@l.layout("RBasic"), "flags"), region: :heap)
+        old = @f.cold(@f.label)
+        remember = @f.cold(@f.label)
         done = @f.label
-        @f.brif(@f.band(aged, cell), remember, done)
+        @f.brif(@f.icmp("ne", @f.band(flags, imm(@l.const("FL_OLD"))), imm(0)), old, done)
+        switch(old)
+        @f.brif(@f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil)), remember, done)
         switch(remember)
         kernel("zr_write_barrier", owner, v)
         @f.jump(done)
         switch(done)
       end
-
-      #: (String v) -> void
-      def ivar_barrier(v) = cell_barrier(@self, v)
 
       # Whether the compiler knows that `v` is an immediate, so the
       # barrier's test fails. Most values that a program stores into a
@@ -977,29 +967,6 @@ module Zr
       def immediate?(v)
         word = @f.iconst_of(v)
         !word.nil? && @l.immediate?(word)
-      end
-
-      # Self's own ivar table: in its cell for a plain object, in its
-      # extension for a class or module. Branches to `slow` for all other
-      # kinds, or for a frozen or shareable object when `writing`.
-      #: (String slow, bool writing) -> String
-      def own_ivar_table(slow, writing)
-        object = @f.label
-        other = @f.label
-        classy = @f.label
-        found, (t,) = @f.block(["i64"]) #: [String, [String]]
-        mask = @l.const("T_MASK") | (writing ? @l.const("FL_FREEZE") | @l.const("FL_SHAREABLE") : 0)
-        kind = @f.band(@f.fetch("i64", @self, off(@l.layout("RBasic"), "flags")), imm(mask))
-        @f.brif(@f.icmp("eq", kind, imm(@l.const("T_OBJECT"))), object, other)
-        switch(object)
-        @f.jump(found, [@f.iadd(@self, imm(off(@l.layout("RObject"), "iv")))])
-        switch(other)
-        @f.brif(@f.bor(@f.icmp("eq", kind, imm(@l.const("T_CLASS"))), @f.icmp("eq", kind, imm(@l.const("T_MODULE")))), classy, slow)
-        switch(classy)
-        ext = @f.fetch("i64", @self, off(@l.layout("RClass"), "ext"))
-        @f.jump(found, [@f.iadd(ext, imm(off(@l.layout("ClassExt"), "iv")))])
-        switch(found)
-        t
       end
 
       # The Env `depth` scopes up: this scope's own, or one from the
@@ -1017,16 +984,20 @@ module Zr
       #: (Integer i, Integer depth, ?Symbol? name) -> String
       def read_local(i, depth, name = nil)
         if @inline_scope
-          return @f.fetch("i64", @rec, value_offset(i)) if depth.zero?
+          return record_local(i) if depth.zero?
 
           depth -= 1
         end
         capture(name, depth, write: false)
-        return @f.fetch("i64", @rec, value_offset(i)) if depth.zero? && !@has_env
+        return record_local(i) if depth.zero? && !@has_env
         return kernel("zr_flip_flop_get", env_at(depth), imm(i)) if depth.positive? && Hir.flip_flop?(name)
 
         @f.fetch("i64", @f.fetch("i64", env_at(depth), off(@env_layout, "slots")), 8 * i)
       end
+
+      # The local in slot `i` of the record.
+      #: (Integer i) -> String
+      def record_local(i) = @doubles.key?(i) ? slot_value(i) : @f.fetch("i64", @rec, value_offset(i))
 
       #: (Integer i, Integer depth, String v, ?Symbol? name) -> String
       def write_local(i, depth, v, name = nil)
@@ -1054,22 +1025,29 @@ module Zr
       # local. An Env that escaped to the heap lives longer than its frame,
       # so a store into its slots is a store into a cell. An Env still on
       # the machine stack has its slots in the frame, which each collection
-      # reads as a root. The kernel's barrier skips it by its FL_STACK.
+      # reads as a root, and it is never old.
       #
       # Use `zr_env_barrier`, not `zr_write_barrier`: `env` here is the
       # frame's image if the scope has one, and after the scope escapes,
       # the image's slots are the cell's. The barrier must get the cell.
       #
-      # This emits the test that `v` is a cell, not an immediate. A store
-      # of a Fixnum, nil, true, false or a Symbol fails it. The kernel's
-      # function does the rest.
+      # This emits the tests that `v` is a cell, not an immediate, and that
+      # the Env's cell is old. A store of a Fixnum, nil, true, false or a
+      # Symbol fails the first, and a scope whose frame still runs nearly
+      # always the second. The kernel's function does the rest.
       #: (String env, String v) -> void
       def env_barrier(env, v)
         return if immediate?(v)
 
-        remember = @f.label
+        stored = @f.label
+        remember = @f.cold(@f.label)
         done = @f.label
-        @f.brif(@f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil)), remember, done)
+        @f.brif(@f.band(@f.icmp("eq", @f.band(v, imm(7)), imm(0)), @f.icmp("ugt", v, @qnil)), stored, done)
+        switch(stored)
+        cell = @f.fetch("i64", env, off(@env_layout, "cell"))
+        owner = @f.csel(@f.icmp("eq", cell, @qnil), env, cell)
+        flags = @f.fetch("i64", owner, off(@l.layout("RBasic"), "flags"))
+        @f.brif(@f.icmp("ne", @f.band(flags, imm(@l.const("FL_OLD"))), imm(0)), remember, done)
         switch(remember)
         kernel("zr_env_barrier", env, v)
         @f.jump(done)
@@ -1147,11 +1125,10 @@ module Zr
         result
       end
 
-      # Frees the slots from `base` up, and clears them so the collector
-      # keeps nothing alive through them.
+      # Frees the slots from `base` up.
       #: (Integer base) -> void
       def release(base)
-        (base...@sp).each { |i| @f.store(@qnil, @rec, value_offset(i)) } unless @f.terminated?
+        clear(base, @sp) unless @f.terminated?
         @sp = base
       end
 
@@ -1192,11 +1169,6 @@ module Zr
       # `name` as a Symbol Value.
       #: (Symbol name) -> String
       def sym_value(name) = pooled(:symval, name) { |id| imm(Lower.symbol_value(id, @l.const("SYMBOL_TAG"))) }
-
-      # The bit in an ivar table's `names` for `name`
-      # (lib/zr/runtime/kernel/object.rb, zr_ivtab_name_bit).
-      #: (Symbol name) -> String
-      def sym_bit(name) = pooled(:symbit, name) { |id| imm(Lower.ivar_name_bit(id)) }
 
       # This literal site's slot in the run-time table of literal objects.
       # It is a word that the link numbers, as for a symbol id, so a unit
@@ -1292,9 +1264,12 @@ module Zr
         layout.fields.fetch(field).first
       end
 
+      # The kernel's word for a core object. The boot sets each one before a
+      # program function runs, but for the row of the activations of
+      # refinements (`zr_activation_rows`).
       #: (String name) -> String
       def global(name)
-        @f.fetch("i64", static("globals"), 8 * @l.const(name))
+        @f.fetch("i64", static("globals"), 8 * @l.const(name), region: name == "G_ACTIVATIONS" ? nil : :fixed)
       end
 
       # The innermost class of the cref: where a def or a constant goes.

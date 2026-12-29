@@ -2,7 +2,9 @@
 
 require_relative "analysis"
 require_relative "function"
+require_relative "record_words"
 require_relative "types"
+require_relative "verify/record_check"
 
 module Zr
   module IR
@@ -11,11 +13,10 @@ module Zr
     # correct number of arguments, and each used value has one definition.
     # With `strict`, also: each definition dominates its uses, each jump
     # argument has the type of its parameter, and each operand has the type
-    # that its opcode takes (`Strict::OPERANDS`). A failure message gives
-    # the function and the instruction.
+    # that its opcode takes (`Strict::OPERANDS`), and each word of the
+    # function's record that other code reads has a value (`RecordCheck`).
+    # A failure message gives the function and the instruction.
     module Verify
-      class Error < StandardError; end
-
       module_function
 
       #: (Function f, ?strict: bool) -> Function
@@ -82,6 +83,7 @@ module Zr
           @typer = Types.new(@f)
           @typer.all
           @analysis = fresh
+          record if @f.record
           order = @analysis.rpo
           defined_in = {} #: Hash[String, String]
           at = {} #: Hash[String, Integer]
@@ -110,6 +112,18 @@ module Zr
         end
 
         private
+
+        # `RecordWords` takes each store to the record as a store of the
+        # type that the word has.
+        #: () -> void
+        def record
+          words = RecordWords.new(@f)
+          at = words.at
+          @f.blocks.each do |b|
+            b.insts.each { |i| typed(i, b, i.args[0], words.type(at.fetch(i.args[1]) + i.offset)) if i.op == :store && at.key?(i.args[1]) }
+          end
+          RecordCheck.new(@f).check
+        end
 
         # Makes a new analysis, and checks the kept analysis against it.
         #: () -> Analysis
@@ -159,6 +173,7 @@ module Zr
             typed(i, b, i.args[2], type_of(i.args[1]))
           when :load, :gates_set, :gates_enter then typed(i, b, i.args[0], "i64")
           when :store then typed(i, b, i.args[1], "i64")
+          when :umul_add then i.args.each { |a| typed(i, b, a, "i64") }
           when :call then arguments(i, b, i.args, @typer.sig_of(i.callee).params)
           when :call_indirect
             typed(i, b, i.args[0], "i64")

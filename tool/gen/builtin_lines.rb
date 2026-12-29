@@ -272,12 +272,15 @@ module Zr
             io.puts "# one, the line its :call reports, the line its :return reports, the"
             io.puts "# line of its def, and the lines its :line events report, with a block"
             io.puts "# and without one, when they come before any call it makes (or nil),"
-            io.puts "# and the columns where its def starts and ends."
+            io.puts "# and the columns where its def starts and ends. The first caller makes"
+            io.puts "# the table: few programs read it, and every start would pay for it."
             io.puts "class TracePoint"
-            io.puts "  BUILTIN_LINES = {"
-            rows.sort.each { |key, row| io.puts "    #{key.inspect} => #{row.inspect}," }
-            io.puts "  }.freeze"
-            io.puts "  private_constant :BUILTIN_LINES"
+            io.puts "  def self.builtin_lines"
+            io.puts "    Primitive.attr! :hidden"
+            io.puts "    @builtin_lines ||= {"
+            rows.sort.each { |key, row| io.puts "      #{key.inspect} => #{row.inspect}," }
+            io.puts "    }.freeze"
+            io.puts "  end"
             io.puts "end"
           end
         end

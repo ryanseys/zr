@@ -2,8 +2,8 @@
 # `Class.new { }`, and the methods that `define_method` makes from a
 # block.
 #
-# The kernel copies the block's Proc with the new self and pushes a cref
-# for the eval. A `def` in the block defines its method on that cref.
+# The kernel runs an image of the block's Proc with the new self, and pushes
+# a cref for the eval. A `def` in the block defines its method on that cref.
 # Constant and class variable lookups also go through it (see RCref).
 
 module Zr::Kern
@@ -14,21 +14,35 @@ module Zr::Kern
   # entry makes one time and keeps (`zr_bmethod_cref`).
   KIND_BMETHOD = 8
 
-  # Writes into the slot `d` of the caller the image of a Proc that runs
-  # the block `blk` with `self_` as self and under `cref`. The block can
-  # be an image too, with its locals still in the frame that wrote it, so
-  # the copy may be in no cell: code that keeps it gets a cell of it
-  # (zr_block_proc).
-  #: (ptr, value, value, value) -> value
-  def zr_proc_under(d, blk, self_, cref)
-    p = Machine.value(d)
-    zr_memcpy(d, Machine.ptr(blk), RProc.size)
+  # Makes `p`, which has room for an RProc in the frame of a kernel
+  # function, the image of a Proc with the code and the scope of `from`
+  # (FL_STACK). A keeper copies the image to a cell (zr_block_proc). The
+  # copy is field by field: a libc call costs more.
+  #: (value, value) -> void
+  def zr_proc_image(p, from)
     RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
-    RBasic[p].klass = zr_global(G_PROC)
-    RProc[p].self = self_
-    RProc[p].cref = cref
-    p
+    RBasic[p].klass = RBasic[from].klass
+    RProc[p].fn = RProc[from].fn
+    RProc[p].meta = RProc[from].meta
+    RProc[p].env = RProc[from].env
+    RProc[p].self = RProc[from].self
+    RProc[p].cref = RProc[from].cref
+    RProc[p].blk = RProc[from].blk
+    RProc[p].home = RProc[from].home
+    RProc[p].serial = RProc[from].serial
+    RProc[p].site = RProc[from].site
+    RProc[p].ret_home = RProc[from].ret_home
+    RProc[p].ret_serial = RProc[from].ret_serial
+    RProc[p].spread = RProc[from].spread
+    RProc[p].lambda = RProc[from].lambda
+    RProc[p].passed = RProc[from].passed
+    # A body that a refined Proc made runs with the refinements it inherits.
+    if RProc[from].fn == Machine.addr(:zr_refined_block)
+      RProc[p].refined = RProc[from].refined
+    end
   end
+
+  inline :zr_proc_image
 
   # Runs the block with `self_` as self and `klass` as the definee.
   #: (value, value, value, word, ptr) -> value
@@ -51,7 +65,11 @@ module Zr::Kern
     if zr_singleton_refused_p(self_)
       RCref[c].eval = EVAL_NO_DEF
     end
-    p = zr_proc_under(Machine.slot(RProc.size), blk, self_, c)
+    d = Machine.slot(RProc.size)
+    p = Machine.value(d)
+    zr_proc_image(p, blk)
+    RProc[p].self = self_
+    RProc[p].cref = c
     Block.call(RProc[p].fn, p, argc, argv, Machine.value(QNIL))
   end
 
@@ -245,12 +263,12 @@ module Zr::Kern
     home = scoped ? zr_cref_in_context(caller, recv) : Machine.value(QNIL)
     if argc > 1
       body = Machine.value(Machine.load64(argv, 8))
-      if !zr_special_p(body) && zr_type(body) == T_METHOD
+      if zr_cell_p(body, T_METHOD)
         e = Machine.ptr(RMethod[body].entry)
         owner = FrameMeta[MEntry[e].meta].owner
         # A method of a refinement of a class takes the instances of that
         # class, as for `bind`.
-        if owner != recv && !zr_special_p(owner) && zr_type(owner) == T_MODULE && ClassExt[RClass[owner].ext].refined != QNIL
+        if owner != recv && zr_cell_p(owner, T_MODULE) && ClassExt[RClass[owner].ext].refined != QNIL
           owner = ClassExt[RClass[owner].ext].refined
         end
         if MEntry[e].meta != 0 && owner != recv && zr_type(owner) != T_MODULE && !zr_class_inherits(recv, owner)
@@ -271,7 +289,7 @@ module Zr::Kern
           return r if r == QUNDEF
         end
         owned = zr_meta_owned_by(MEntry[e].meta, recv)
-        told = Machine.slot(TOLD_SIZE)
+        told = Machine.roots(TOLD)
         r = zr_method_copy_put(recv, mid, e, owned, zr_definition_vis(mid, home), false, told)
         return r if r == QUNDEF
         # A frame shows the module that defined the method (#22197), but a
@@ -290,7 +308,7 @@ module Zr::Kern
         end
         return zr_sym(mid)
       end
-      if zr_special_p(body) || zr_type(body) != T_PROC
+      if !zr_cell_p(body, T_PROC)
         b = Machine.slot(Buf.size)
         zr_buf_init(b)
         zr_buf_push(b, Machine.bytes("wrong argument type "), 20)
@@ -406,25 +424,9 @@ module Zr::Kern
       # The Proc of a Symbol or a Method uses only its arguments.
       return Block.call(RProc[body].fn, body, argc, argv, blk)
     end
-    # The copy is field by field: a libc call costs more.
     d = Machine.slot(RProc.size)
     p = Machine.value(d)
-    RBasic[p].flags = T_PROC | FL_ALLOCATED | FL_STACK
-    RBasic[p].klass = RBasic[body].klass
-    RProc[p].fn = RProc[body].fn
-    RProc[p].meta = RProc[body].meta
-    RProc[p].env = RProc[body].env
-    RProc[p].blk = RProc[body].blk
-    RProc[p].serial = RProc[body].serial
-    RProc[p].site = RProc[body].site
-    RProc[p].ret_home = RProc[body].ret_home
-    RProc[p].ret_serial = RProc[body].ret_serial
-    RProc[p].spread = RProc[body].spread
-    RProc[p].passed = RProc[body].passed
-    # A body that a refined Proc made runs with the refinements it inherits.
-    if RProc[body].fn == Machine.addr(:zr_refined_block)
-      RProc[p].refined = RProc[body].refined
-    end
+    zr_proc_image(p, body)
     RProc[p].self = recv
     if found != QNIL && !zr_special_p(found)
       RBasic[p].flags = RBasic[p].flags | FL_BMETHOD_RUN
@@ -464,14 +466,12 @@ module Zr::Kern
     definee = outer == QNIL ? FrameMeta[MEntry[e].meta].owner : zr_cref_klass(outer)
     c = zr_cref_push_eval(definee, outer)
     RCref[c].entry = e
-    MEntry[e].ivar.index = Machine.word(c)
-    # The cref goes into the entry's `ivar` word. The kernel subset
-    # types it as a Word, so the compiler adds no write barrier as it does
-    # for a Value field. The entry is in the owner's method table
-    # (`zr_method_add_row` writes entries into `RClass.ext(klass)`), and
-    # `zr_mark_entry` marks the cref from there. Thus the owner now refers
-    # to this cref, and the barrier is on the owner.
-    zr_write_barrier(FrameMeta[MEntry[e].meta].owner, c)
+    # `zr_mark_entry` marks the cref from the entry. But what has the entry
+    # can be any class with a copy of the method, or a Method, and the entry
+    # does not say which. So there is no owner for a write barrier, and the
+    # cref is an old cell from the start.
+    zr_entry_word_set(e, Machine.word(c))
+    zr_make_old(c)
     c
   end
 
@@ -479,7 +479,7 @@ module Zr::Kern
   # first call.
   #: (ptr) -> value
   def zr_bmethod_cref_kept(e)
-    kept = MEntry[e].ivar.index
+    kept = zr_entry_word(e)
     kept == 0 ? Machine.value(QNIL) : Machine.value(kept)
   end
 

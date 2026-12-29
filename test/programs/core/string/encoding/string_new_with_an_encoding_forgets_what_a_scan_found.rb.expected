@@ -1,0 +1,79 @@
+"abc" nil TypeError: no implicit conversion of nil into String
+"abc" "UTF-8" UTF-8 unknown
+"abc" "BINARY" ASCII-8BIT unknown
+"abc" "US-ASCII" US-ASCII unknown
+"abc" #<Encoding:UTF-8> UTF-8 unknown
+"abc" "Shift_JIS" Shift_JIS unknown
+"abc" "UTF-16LE" UTF-16LE unknown
+UTF-8 7bit
+UTF-8 7bit
+UTF-8 7bit
+"é" nil TypeError: no implicit conversion of nil into String
+"é" "UTF-8" UTF-8 unknown
+"é" "BINARY" ASCII-8BIT unknown
+"é" "US-ASCII" US-ASCII unknown
+"é" #<Encoding:UTF-8> UTF-8 unknown
+"é" "Shift_JIS" Shift_JIS unknown
+"é" "UTF-16LE" UTF-16LE unknown
+UTF-8 valid
+UTF-8 valid
+UTF-8 valid
+"" nil TypeError: no implicit conversion of nil into String
+"" "UTF-8" UTF-8 unknown
+"" "BINARY" ASCII-8BIT unknown
+"" "US-ASCII" US-ASCII unknown
+"" #<Encoding:UTF-8> UTF-8 unknown
+"" "Shift_JIS" Shift_JIS unknown
+"" "UTF-16LE" UTF-16LE unknown
+UTF-8 7bit
+UTF-8 7bit
+UTF-8 7bit
+"\xFF" nil TypeError: no implicit conversion of nil into String
+"\xFF" "UTF-8" UTF-8 unknown
+"\xFF" "BINARY" ASCII-8BIT unknown
+"\xFF" "US-ASCII" US-ASCII unknown
+"\xFF" #<Encoding:UTF-8> UTF-8 unknown
+"\xFF" "Shift_JIS" Shift_JIS unknown
+"\xFF" "UTF-16LE" UTF-16LE unknown
+UTF-8 broken
+UTF-8 broken
+UTF-8 broken
+"UTF-8" UTF-8 unknown
+"UTF-8" UTF-8 unknown
+"BINARY" ASCII-8BIT unknown
+"BINARY" ASCII-8BIT unknown
+"US-ASCII" US-ASCII unknown
+"US-ASCII" US-ASCII unknown
+"unknown"
+"unknown"
+"abc" "UTF-8" UTF-8 unknown
+"abc" "BINARY" ASCII-8BIT unknown
+"é" "UTF-8" UTF-8 unknown
+"é" "BINARY" ASCII-8BIT unknown
+"" "UTF-8" UTF-8 unknown
+"" "BINARY" ASCII-8BIT unknown
+"déf"
+"unknown"
+"déf"
+"unknown"
+"d\xC3\xA9f"
+"unknown"
+#<Encoding:BINARY (ASCII-8BIT)>
+"abc" UTF-8 5 7bit
+"abc" UTF-8 500 7bit
+"abc" BINARY 5 unknown
+"abc" BINARY 500 unknown
+"abc" US-ASCII 5 unknown
+"abc" US-ASCII 500 unknown
+"é" UTF-8 5 valid
+"é" UTF-8 500 valid
+"é" BINARY 5 unknown
+"é" BINARY 500 unknown
+"é" US-ASCII 5 unknown
+"é" US-ASCII 500 unknown
+"\xFF" UTF-8 5 broken
+"\xFF" UTF-8 500 broken
+"\xFF" BINARY 5 unknown
+"\xFF" BINARY 500 unknown
+"\xFF" US-ASCII 5 unknown
+"\xFF" US-ASCII 500 unknown

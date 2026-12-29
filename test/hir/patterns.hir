@@ -30,10 +30,11 @@
                   (seq
                     (assign %why2
                       (interp
-                        (send format
-                          (core Kernel)
-                          (str "%p")
-                          (local %subject1))
+                        (embedded
+                          (send format
+                            (core Kernel)
+                            (str "%p")
+                            (local %subject1)))
                         (str " does not respond to #deconstruct")))
                     (assign %key3
                       (const nil))
@@ -62,13 +63,18 @@
                 (seq
                   (assign %why2
                     (interp
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %elements6))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %elements6)))
                       (str " length mismatch (given ")
-                      (send size
-                        (local %elements6))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (send size
+                            (local %elements6))))
                       (str ", expected 1+)")))
                   (assign %key3
                     (const nil))
@@ -86,15 +92,17 @@
                 (seq
                   (assign %why2
                     (interp
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %pattern8))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %pattern8)))
                       (str " === ")
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %part7))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %part7)))
                       (str " does not return true")))
                   (assign %key3
                     (const nil))
@@ -162,10 +170,11 @@
                     (seq
                       (assign %why10
                         (interp
-                          (send format
-                            (core Kernel)
-                            (str "%p")
-                            (local %subject9))
+                          (embedded
+                            (send format
+                              (core Kernel)
+                              (str "%p")
+                              (local %subject9)))
                           (str " does not respond to #deconstruct_keys")))
                       (assign %key11
                         (const nil))
@@ -194,10 +203,11 @@
                     (assign %why10
                       (interp
                         (str "key not found: ")
-                        (send format
-                          (core Kernel)
-                          (str "%p")
-                          (sym :name))))
+                        (embedded
+                          (send format
+                            (core Kernel)
+                            (str "%p")
+                            (sym :name)))))
                     (assign %key11
                       (sym :name))
                     (assign %matchee12
@@ -217,15 +227,17 @@
                     (seq
                       (assign %why10
                         (interp
-                          (send format
-                            (core Kernel)
-                            (str "%p")
-                            (local %pattern15))
+                          (embedded
+                            (send format
+                              (core Kernel)
+                              (str "%p")
+                              (local %pattern15)))
                           (str " === ")
-                          (send format
-                            (core Kernel)
-                            (str "%p")
-                            (local %part14))
+                          (embedded
+                            (send format
+                              (core Kernel)
+                              (str "%p")
+                              (local %part14)))
                           (str " does not return true")))
                       (assign %key11
                         (const nil))
@@ -242,10 +254,11 @@
                 (assign %why10
                   (interp
                     (str "key not found: ")
-                    (send format
-                      (core Kernel)
-                      (str "%p")
-                      (sym :age))))
+                    (embedded
+                      (send format
+                        (core Kernel)
+                        (str "%p")
+                        (sym :age)))))
                 (assign %key11
                   (sym :age))
                 (assign %matchee12
@@ -306,15 +319,17 @@
                 (seq
                   (assign %why17
                     (interp
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %pattern20))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %pattern20)))
                       (str " === ")
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %subject16))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %subject16)))
                       (str " does not return true")))
                   (assign %key18
                     (const nil))
@@ -327,15 +342,17 @@
                 (seq
                   (assign %why17
                     (interp
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %pattern21))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %pattern21)))
                       (str " === ")
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %subject16))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %subject16)))
                       (str " does not return true")))
                   (assign %key18
                     (const nil))
@@ -406,10 +423,11 @@
                   (seq
                     (assign %why23
                       (interp
-                        (send format
-                          (core Kernel)
-                          (str "%p")
-                          (local %subject22))
+                        (embedded
+                          (send format
+                            (core Kernel)
+                            (str "%p")
+                            (local %subject22)))
                         (str " does not respond to #deconstruct_keys")))
                     (assign %key24
                       (const nil))
@@ -436,10 +454,11 @@
                   (assign %why23
                     (interp
                       (str "key not found: ")
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (sym :a))))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (sym :a)))))
                   (assign %key24
                     (sym :a))
                   (assign %matchee25
@@ -521,10 +540,11 @@
                   (seq
                     (assign %why29
                       (interp
-                        (send format
-                          (core Kernel)
-                          (str "%p")
-                          (local %subject28))
+                        (embedded
+                          (send format
+                            (core Kernel)
+                            (str "%p")
+                            (local %subject28)))
                         (str " does not respond to #deconstruct")))
                     (assign %key30
                       (const nil))
@@ -553,13 +573,18 @@
                 (seq
                   (assign %why29
                     (interp
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %elements33))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %elements33)))
                       (str " length mismatch (given ")
-                      (send size
-                        (local %elements33))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (send size
+                            (local %elements33))))
                       (str ", expected 2)")))
                   (assign %key30
                     (const nil))
@@ -578,15 +603,17 @@
                   (seq
                     (assign %why29
                       (interp
-                        (send format
-                          (core Kernel)
-                          (str "%p")
-                          (local %pattern35))
+                        (embedded
+                          (send format
+                            (core Kernel)
+                            (str "%p")
+                            (local %pattern35)))
                         (str " === ")
-                        (send format
-                          (core Kernel)
-                          (str "%p")
-                          (local %part34))
+                        (embedded
+                          (send format
+                            (core Kernel)
+                            (str "%p")
+                            (local %part34)))
                         (str " does not return true")))
                     (assign %key30
                       (const nil))
@@ -612,10 +639,11 @@
                         (seq
                           (assign %why29
                             (interp
-                              (send format
-                                (core Kernel)
-                                (str "%p")
-                                (local %part36))
+                              (embedded
+                                (send format
+                                  (core Kernel)
+                                  (str "%p")
+                                  (local %part36)))
                               (str " does not respond to #deconstruct")))
                           (assign %key30
                             (const nil))
@@ -644,13 +672,18 @@
                       (seq
                         (assign %why29
                           (interp
-                            (send format
-                              (core Kernel)
-                              (str "%p")
-                              (local %elements38))
+                            (embedded
+                              (send format
+                                (core Kernel)
+                                (str "%p")
+                                (local %elements38)))
                             (str " length mismatch (given ")
-                            (send size
-                              (local %elements38))
+                            (embedded
+                              (send format
+                                (core Kernel)
+                                (str "%p")
+                                (send size
+                                  (local %elements38))))
                             (str ", expected 2)")))
                         (assign %key30
                           (const nil))
@@ -738,10 +771,11 @@
                 (seq
                   (assign %why43
                     (interp
-                      (send format
-                        (core Kernel)
-                        (str "%p")
-                        (local %subject42))
+                      (embedded
+                        (send format
+                          (core Kernel)
+                          (str "%p")
+                          (local %subject42)))
                       (str " does not respond to #deconstruct_keys")))
                   (assign %key44
                     (const nil))
@@ -769,10 +803,11 @@
                 (assign %why43
                   (interp
                     (str "key not found: ")
-                    (send format
-                      (core Kernel)
-                      (str "%p")
-                      (sym :k))))
+                    (embedded
+                      (send format
+                        (core Kernel)
+                        (str "%p")
+                        (sym :k)))))
                 (assign %key44
                   (sym :k))
                 (assign %matchee45

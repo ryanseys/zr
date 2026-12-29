@@ -1,0 +1,82 @@
+"l": 3 "heo, Word! aabbcc --- 0123 \\ ^x" "helo, World! aabbcc --- 0123 \\ ^x" "he**o, Wor*d! aabbcc --- 0123 \\ ^x" "hexo, Worxd! aabbcc --- 0123 \\ ^x"
+"a-e": 8 "hllo, Worl!  --- 0123 \\ ^x" "hello, World! abc --- 0123 \\ ^x" "h*llo, Worl*! ****** --- 0123 \\ ^x" "hyllo, Worly! xy --- 0123 \\ ^x"
+"^a-z": 18 "helloorldaabbccx" "hello, World! aabbcc - 0123 \\ ^x" "hello***orld**aabbcc*************x" "helloyorldyaabbccyx"
+"^": 1 "hello, World! aabbcc --- 0123 \\ x" "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 \\ *x" "hello, World! aabbcc --- 0123 \\ xx"
+"-": 3 "hello, World! aabbcc  0123 \\ ^x" "hello, World! aabbcc - 0123 \\ ^x" "hello, World! aabbcc *** 0123 \\ ^x" "hello, World! aabbcc x 0123 \\ ^x"
+"a-": 5 "hello, World! bbcc  0123 \\ ^x" "hello, World! abbcc - 0123 \\ ^x" "hello, World! **bbcc *** 0123 \\ ^x" "hello, World! xbbcc y 0123 \\ ^x"
+"-a": 5 "hello, World! bbcc  0123 \\ ^x" "hello, World! abbcc - 0123 \\ ^x" "hello, World! **bbcc *** 0123 \\ ^x" "hello, World! ybbcc x 0123 \\ ^x"
+"a\\-c": 7 "hello, World! bb  0123 \\ ^x" "hello, World! abbc - 0123 \\ ^x" "hello, World! **bb** *** 0123 \\ ^x" "hello, World! xbby y 0123 \\ ^x"
+"\\^x": 2 "hello, World! aabbcc --- 0123 \\ " "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 \\ **" "hello, World! aabbcc --- 0123 \\ xy"
+"\\\\": 1 "hello, World! aabbcc --- 0123  ^x" "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 * ^x" "hello, World! aabbcc --- 0123 x ^x"
+"a-cx-z0-3": 11 "hello, World!  ---  \\ ^" "hello, World! abc --- 0123 \\ ^x" "hello, World! ****** --- **** \\ ^*" "hello, World! xy --- y \\ ^y"
+"": 0 "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 \\ ^x"
+"lo": 5 "he, Wrd! aabbcc --- 0123 \\ ^x" "helo, World! aabbcc --- 0123 \\ ^x" "he***, W*r*d! aabbcc --- 0123 \\ ^x" "hexy, Wyrxd! aabbcc --- 0123 \\ ^x"
+"^lo": 29 "llool" "hello, World! abc - 0123 \\ ^x" "**llo***o*l***********************" "ylloyoyly"
+"a-a": 2 "hello, World! bbcc --- 0123 \\ ^x" "hello, World! abbcc --- 0123 \\ ^x" "hello, World! **bbcc --- 0123 \\ ^x" "hello, World! xbbcc --- 0123 \\ ^x"
+"é": 0 "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 \\ ^x" "hello, World! aabbcc --- 0123 \\ ^x"
+"a-é": 16 ", W!  --- 0123 \\ ^" "helo, World! abc --- 0123 \\ ^x" "*****, W****! ****** --- 0123 \\ ^*" "y, Wy! xy --- 0123 \\ ^y"
+"\\a": 2 "hello, World! bbcc --- 0123 \\ ^x" "hello, World! abbcc --- 0123 \\ ^x" "hello, World! **bbcc --- 0123 \\ ^x" "hello, World! xbbcc --- 0123 \\ ^x"
+"ArgumentError: invalid range \"z-a\" in string transliteration"
+"ArgumentError: invalid range \"z-a\" in string transliteration"
+"hello, World! aabbcc --- 0123  ^x"
+"ArgumentError: wrong number of arguments (given 0, expected 1+)"
+"ArgumentError: wrong number of arguments (given 0, expected 1+)"
+"helo, World! abc - 0123 \\ ^x"
+"helo, World! abbc --- 0123 \\ ^x"
+13
+"llo, Wol!  --- 0123 \\ ^"
+"ifmmp, Wpsme! bbccdd --- 0123 \\ ^y"
+"h2llo, Worl2! 112222 --- 0123 \\ ^x"
+"hello222orld22aabbcc2222222222222x"
+", W!  --- 0123 \\ ^"
+"hello, World! a --- 0123 \\ ^a"
+"x"
+""
+"heééß, Wßréd! aabbcc --- 0123 \\ ^x"
+"hello"
+"héLLo"
+2
+"é"
+"éa"
+"a-b"
+"ArgumentError: invalid byte sequence in UTF-8"
+1
+"\xFF\xFEb"
+"Encoding::CompatibilityError: incompatible character encodings: UTF-8 and UTF-16LE"
+true
+#<Encoding:UTF-8>
+#<Encoding:US-ASCII>
+#<Encoding:BINARY (ASCII-8BIT)>
+true
+1
+[:tr!, "bbcb", nil, nil, "FrozenError: can't modify frozen String: \"abc\"", Name]
+[:tr_s!, "bbcb", nil, nil, "FrozenError: can't modify frozen String: \"abc\"", Name]
+[:delete!, "bbc", nil, "FrozenError: can't modify frozen String: \"abc\"", Name]
+[:squeeze!, "abbca", nil, "FrozenError: can't modify frozen String: \"abc\"", Name]
+[:upcase!, "ABC", nil, nil, "FrozenError: can't modify frozen String: \"1\"", Name]
+[:downcase!, "abc", nil, nil, "FrozenError: can't modify frozen String: \"1\"", Name]
+[:capitalize!, "Abc", nil, nil, "FrozenError: can't modify frozen String: \"1\"", Name]
+[:swapcase!, "ABc", nil, nil, "FrozenError: can't modify frozen String: \"1\"", Name]
+String
+String
+String
+|@@@@|@A@a@a@a|@AZ@az@az@az|@AZ[@az[@az[@az[|@AZ[`@az[`@az[`@az[`|@AZ[`A@az[`a@az[`A@az[`a|@AZ[`AZ@az[`az@az[`AZ@az[`az|@AZ[`AZ{@az[`az{@az[`AZ{@az[`az{|@AZ[`AZ{@az[`az{@az[`AZ{@az[`az{|@AZ[`AZ{ @az[`az{ @az[`AZ{ @az[`az{ |@AZ[`AZ{ 0@az[`az{ 0@az[`AZ{ 0@az[`az{ 0|@AZ[`AZ{ 09@az[`az{ 09@az[`AZ{ 09@az[`az{ 09|@AZ[`AZ{ 09@@az[`az{ 09@@az[`AZ{ 09@@az[`az{ 09@|@AZ[`AZ{ 09@A@az[`az{ 09@a@az[`AZ{ 09@a@az[`az{ 09@a|@AZ[`AZ{ 09@AZ@az[`az{ 09@az@az[`AZ{ 09@az@az[`az{ 09@az|@AZ[`AZ{ 09@AZ[@az[`az{ 09@az[@az[`AZ{ 09@az[@az[`az{ 09@az[|@AZ[`AZ{ 09@AZ[`@az[`az{ 09@az[`@az[`AZ{ 09@az[`@az[`az{ 09@az[`|@AZ[`AZ{ 09@AZ[`A@az[`az{ 09@az[`a@az[`AZ{ 09@az[`A@az[`az{ 09@az[`a|@AZ[`AZ{ 09@AZ[`AZ@az[`az{ 09@az[`az@az[`AZ{ 09@az[`AZ@az[`az{ 09@az[`az|@AZ[`AZ{ 09@AZ[`AZ{@az[`az{ 09@az[`az{@az[`AZ{ 09@az[`AZ{@az[`az{ 09@az[`az{|
+"STRASSE ÉÀ Ǆ ʼN"
+"àé i̇ σ ασ"
+"ǅabc éà"
+"AéSS"
+"éA"
+"ı"
+"ss"
+"A\xC3\x89\xFF"
+[65, 201]
+#<Encoding:US-ASCII>
+[65, 0, 66, 0]
+"ArgumentError: input string invalid"
+"ArgumentError: input string invalid"
+"ArgumentError: invalid option"
+:ÉA
+:aB
+:Ab
+-1
+true

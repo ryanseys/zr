@@ -4,7 +4,7 @@
 # by def, alias, define_method or a singleton -- closes the gate for
 # every site, and a BasicObject has no is_a? to answer. `Mod ===
 # obj` answers from the classes where the arm's cell holds
-# Module's === (SHAPE_MOD_EQQ), and calls whatever else it holds --
+# Module's === (FORM_MOD_EQQ), and calls whatever else it holds --
 # a `===` on a singleton, on Module, on Object.
 class Num; end
 class Sub < Num; end

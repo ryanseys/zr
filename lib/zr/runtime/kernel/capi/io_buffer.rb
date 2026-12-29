@@ -41,7 +41,7 @@ module Zr::Kern
   #: (ptr, word, i32) -> value
   def zr_capi_buffer_new(base, size, flags)
     storage = zr_capi_call1(zr_capi_buffer_class(), Machine.id(:const_get), zr_sym(Machine.id(:Storage)))
-    args = Machine.slot(24)
+    args = Machine.roots(3)
     Machine.store64(args, 0, Machine.word(zr_capi_unsigned(Machine.word(base))))
     Machine.store64(args, 8, Machine.word(zr_capi_unsigned(size)))
     Machine.store64(args, 16, Machine.word(zr_fix(Machine.sword(flags))))
@@ -54,7 +54,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     storage = zr_capi_call1(zr_capi_buffer_class(), Machine.id(:const_get), zr_sym(Machine.id(:Storage)))
-    args = Machine.slot(32)
+    args = Machine.roots(4)
     Machine.store64(args, 0, Machine.word(io))
     Machine.store64(args, 8, Machine.word(zr_capi_unsigned(size)))
     Machine.store64(args, 16, Machine.word(zr_c_result(zr_int_from_word(offset))))

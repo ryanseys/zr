@@ -710,8 +710,9 @@ module Zr::Kern
     i = 0
     while i < RArray[names].len
       id = zr_sym2id(zr_ary_at(names, i))
+      v = zr_ivar_get(obj, id)
       Machine.store64(argv, 0, zr_capi_id(id))
-      Machine.store64(argv, 8, Machine.word(zr_ivar_get(obj, id)))
+      Machine.store64(argv, 8, Machine.word(v))
       Machine.store64(argv, 16, arg)
       r = zr_call_c(fn, argv, 3)
       if r == QUNDEF
@@ -983,11 +984,11 @@ module Zr::Kern
 
   #: (value) -> value
   def zr_capi_to_int(val)
-    if zr_fixnum_p(val) || zr_big_p(val)
+    if zr_integer_p(val)
       return val
     end
     v = zr_capi_convert(val, Machine.bytes("Integer"), 7, Machine.id(:to_int), true)
-    if zr_fixnum_p(v) || zr_big_p(v)
+    if zr_integer_p(v)
       return v
     end
     zr_capi_converted(val, v, T_FIXNUM, Machine.bytes("Integer"), 7, Machine.id(:to_int))
@@ -997,12 +998,12 @@ module Zr::Kern
   def rb_check_to_integer(val, method)
     Machine.gates_enter
     zr_c_entered()
-    if zr_fixnum_p(val) || zr_big_p(val)
+    if zr_integer_p(val)
       return val
     end
     mid = zr_intern(method, zr_cstr_len(method))
     v = zr_capi_convert(val, Machine.bytes("Integer"), 7, mid, false)
-    zr_fixnum_p(v) || zr_big_p(v) ? v : Machine.value(QNIL)
+    zr_integer_p(v) ? v : Machine.value(QNIL)
   end
 
   # rb_obj_instance_variables: Object#instance_variables.
@@ -1075,6 +1076,18 @@ module Zr::Kern
     end
     type = zr_type(obj)
     if type == T_OBJECT || type == T_CLASS || type == T_MODULE || type == T_ICLASS
+      return
+    end
+    if type == T_STRUCT
+      # The members come first, and they are the object's own.
+      names = zr_ary_new(4)
+      zr_ivar_names(obj, names, true)
+      i = zr_struct_size(obj)
+      while i < RArray[names].len
+        id = zr_sym2id(zr_ary_at(names, i))
+        zr_c_result(zr_ivar_set(dest, id, zr_ivar_get(obj, id)))
+        i += 1
+      end
       return
     end
     t = zr_ivtab(obj)

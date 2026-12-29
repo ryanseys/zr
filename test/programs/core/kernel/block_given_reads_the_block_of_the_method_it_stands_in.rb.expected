@@ -1,0 +1,34 @@
+plain: false true
+in_a_block: false true
+in_a_lambda: false true
+in_an_eval: false true
+through_self: false true
+by_kernel: false true
+by_method: false true
+assigned: [false, nil] [true, nil]
+negated: "none" "some"
+nested: true true
+forwarded: false true
+0
+4
+false
+true
+false
+[false]
+"wrong number of arguments (given 1, expected 0)"
+false
+[false, true]
+[false, false]
+:none
+5
+false
+true
+true
+"own"
+"own"
+:block_given?
+3
+"kernel's"
+"kernel's"
+"kernel's"
+"own"

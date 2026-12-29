@@ -23,9 +23,7 @@ module Zr
           # @rbs @funcalls: Hash[Hir::Send, bool]
           # @rbs @integer: Integer
           # @rbs @basic_klass: Integer
-          # @rbs @site_stamp: Integer
           # @rbs @cc_klass: Integer
-          # @rbs @cc_stamp: Integer
           # @rbs @cc_entry: Integer
           # @rbs @cc_found: Integer
           # @rbs @cc_fn: Integer
@@ -124,9 +122,8 @@ module Zr
             ruby2_out = %i[call yield].include?(node.name) ? :zr_kw_ruby2_out_yield : :zr_kw_ruby2_out
             safe = node.safe
             covers = node.covers
-            interp = node.interp
             write = node.write
-            unless splat || kwargs || node.block || safe || interp || write
+            unless splat || kwargs || node.block || safe || write
               # Most sends: positional arguments only.
               return lambda do |f|
                 r = recv.call(f)
@@ -161,7 +158,6 @@ module Zr
                 @kern.zr_coverage_branch((r == @qnil ? covers.last : covers.first).id) if covers
                 next @qnil if r == @qnil
               end
-              next r if interp && @kern.zr_interp_plain_p(r)
 
               if splat
                 list = splat.call(f)
@@ -250,11 +246,11 @@ module Zr
             size = k::CallCache.size
             name = id(node.name)
             if node.name == :new && frameless_new?(node, s)
-              at = cell(node, :new, size * 8)
+              at = cell(node, :new, size * 2)
               return ->(r, argc, av, blk) { @kern.zr_new_cached(at, r, argc, av, blk, mode) }
             end
 
-            at = cell(node, :cc, size * 4)
+            at = cell(node, :cc, size)
             return ->(r, argc, av, blk) { @kern.zr_send_cached(at, r, name, argc, av, blk, mode) } if node.using == :owner
 
             send = cached_send(at, name, mode)
@@ -276,18 +272,16 @@ module Zr
 
           # A send through the site's cell `at`, tested here first as a
           # binary's site tests it (`Sends#cached_send`): if the receiver's
-          # class and the site stamp are the cell's, call the cell's
-          # function (a function of the walker runs with no call through the
-          # host); else the kernel's send, which fills a cell.
+          # class is the cell's, call the cell's function (a function of the
+          # walker runs with no call through the host); else the kernel's
+          # send, which fills a cell.
           def cached_send(at, mid, mode)
             lambda do |recv, argc, av, blk|
               klass = if recv & 1 == 1 then @integer
                       elsif recv.nobits?(7) && recv > @qnil then Memory.word(recv + @basic_klass)
                       else @kern.zr_class_of(recv)
                       end
-              unless Memory.word(at + @cc_klass) == klass && Memory.word(at + @cc_stamp) == Memory.word(@site_stamp)
-                next @kern.zr_send_cached(at, recv, mid, argc, av, blk, mode)
-              end
+              next @kern.zr_send_cached(at, recv, mid, argc, av, blk, mode) unless Memory.word(at + @cc_klass) == klass
 
               fn = Memory.word(at + @cc_fn)
               entry = Memory.word(at + @cc_entry)
@@ -703,7 +697,7 @@ module Zr
             mode |= SEND_CORE if core && core_send?(name, s)
             mode |= SEND_INTERNAL if core && c_stand_in?(s)
             mode |= SEND_USING if using
-            at = cell(node, kind, k::CallCache.size * 4)
+            at = cell(node, kind, k::CallCache.size)
             mid = id(name)
             # The site's cell first, as `cached_send` tests it: a hit makes
             # no call into the kernel. Refinements go through the kernel.

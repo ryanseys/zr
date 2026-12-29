@@ -13,8 +13,9 @@
           (send to_sym
             (interp
               (str "say_")
-              (seq
-                (int 1))))
+              (embedded
+                (seq
+                  (int 1)))))
           (sym :greet))
         (def farewell () locals ()
           (seq
@@ -26,9 +27,7 @@
           (sym :farewell)
           (send to_sym
             (interp
-              (seq
-                (frozen shared "pa"))
-              (str "rt"))))))
+              (str "part"))))))
     (send self p
       (send say_1
         (send new

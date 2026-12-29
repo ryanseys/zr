@@ -262,7 +262,7 @@ module Zr::Kern
     Frame[rec].self = recv
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = blk
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     Frame[rec].entry = e
     Frame[rec].svars = Machine.value(QNIL)
     Frame[rec].defined = Machine.value(QNIL)
@@ -658,7 +658,7 @@ module Zr::Kern
       return FrameMeta[method].owner
     end
     found = Frame[home].defined
-    if !zr_special_p(found) && zr_type(found) == T_ICLASS
+    if zr_cell_p(found, T_ICLASS)
       found = RClass[found].attached
     end
     if !zr_special_p(found) && (zr_type(found) == T_CLASS || zr_type(found) == T_MODULE)

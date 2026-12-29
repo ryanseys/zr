@@ -1,0 +1,31 @@
+[false, true, true, false, false, false, false, false, false, false, false, false]
+[1, 11, 21, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+[true, true, true, true, true, true, true, true, true, true, true, true]
+[2, 12, 22, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+[true, true, true, true, true, true, true, true, true, true, true, true]
+[3, 13, 23, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+[[8, 4], [28, 14], [48, 24], [8, 4], [8, 4], [8, 4], [8, 4], [8, 4], [8, 4], [8, 4], [8, 4], [8, 4]]
+[8, 28, 48, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+[[:@count, :@other], [:@count, :@other], [:@a, :@b, :@count, :@other], [:@count, :@other], [:@count, :@other], [:@count, :@other], [:@reason, :@count, :@other], [:@count, :@other], [:@count, :@other], [:@count, :@other], [:@count, :@other], [:@count, :@other]]
+[nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil]
+[false, false, false, false, false, false, false, false, false, false, false, false]
+[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+[[:@other, :@count], [:@other, :@count], [:@a, :@b, :@other, :@count], [:@other, :@count], [:@other, :@count], [:@other, :@count], [:@reason, :@other, :@count], [:@other, :@count], [:@other, :@count], [:@other, :@count], [:@other, :@count], [:@other, :@count]]
+[1, 2]
+"n"
+{}
+#<Failure: m>
+#<struct Pair left=1, right=2>
+FrozenError can't modify frozen Plain
+FrozenError can't modify frozen First
+FrozenError can't modify frozen Last
+FrozenError can't modify frozen Words
+FrozenError can't modify frozen Name
+FrozenError can't modify frozen Table
+FrozenError can't modify frozen Failure
+FrozenError can't modify frozen Module
+FrozenError can't modify frozen Class
+FrozenError can't modify frozen Pair
+FrozenError can't modify frozen Object
+FrozenError can't modify frozen Proc
+[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]

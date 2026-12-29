@@ -1,6 +1,7 @@
 module Zr::Kern
-  # The C API's Structs, through Struct's own methods: a Struct here is
-  # not CRuby's RStruct, so C reaches its members only through calls.
+  # The C API's Structs, through Struct's own methods: a Struct here does
+  # not have the layout of CRuby's RStruct, so C reaches its members only
+  # through calls.
 
   # rb_struct_define: a new Struct class with the members whose C names
   # follow, up to a NULL; named Struct::<name>, or anonymous for NULL.

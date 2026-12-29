@@ -1,0 +1,36 @@
+UTF-8 broken
+UTF-8 broken
+UTF-8 broken
+UTF-8 broken
+UTF-8 7bit
+UTF-8 valid
+UTF-8 valid
+UTF-8 valid
+UTF-8 unknown
+UTF-8 7bit
+UTF-8 7bit
+UTF-8 unknown
+UTF-8 unknown
+UTF-8 broken
+UTF-8 broken
+UTF-8 broken
+UTF-8 broken
+UTF-8 broken
+UTF-8 broken
+UTF-8 unknown
+UTF-8 unknown
+UTF-8 unknown
+UTF-8 unknown
+UTF-8 unknown
+UTF-8 unknown
+UTF-8 unknown
+UTF-8 unknown
+UTF-8 unknown
+false
+false
+:café
+/café/
+/a/
+/abccafé/
+"café\n"
+[:café, :ab, :c]

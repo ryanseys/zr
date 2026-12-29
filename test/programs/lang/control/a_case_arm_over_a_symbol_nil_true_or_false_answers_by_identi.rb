@@ -1,6 +1,6 @@
 # A `case` arm over a symbol, nil, true or false asks Object#=== of the
 # literal, which is identity where the class's `==` is BasicObject's
-# (SHAPE_EQQ at the site, and zr_obj_eqq answers with no send); a
+# (FORM_EQQ at the site, and zr_obj_eqq answers with no send); a
 # receiver with a `==` of its own, an Integer, a String and a Float
 # keep their own answers.
 def k(x)

@@ -40,7 +40,7 @@ module Zr::Kern
 
   #: (ptr) -> value
   def zr_capi_eval(text)
-    arg = Machine.slot(8)
+    arg = Machine.roots(1)
     Machine.store64(arg, 0, Machine.word(zr_str_new(text, zr_cstr_len(text))))
     zr_core_send(zr_global(G_MAIN), Machine.id(:eval), 1, arg)
   end
@@ -96,7 +96,7 @@ module Zr::Kern
       return Machine.ptr(0)
     end
     meta = Frame[rec].meta
-    RString[zr_str_fstring(FrameMeta[meta].file, FrameMeta[meta].file_len, ENC_UTF8)].ptr
+    RString[zr_str_pinned(FrameMeta[meta].file, FrameMeta[meta].file_len, ENC_UTF8)].ptr
   end
 
   #: () -> i32

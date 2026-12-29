@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 # Struct: `Struct.new` makes a class whose instances hold one value
-# per member. The members sit in a hidden instance variable of the
-# class and the values in one of the instance, as CRuby keeps them, so
-# neither shows in `instance_variables`.
+# per member. The names of the members are in a hidden instance variable
+# of the class, and the values are in the instance, where the kernel
+# keeps them (lib/zr/runtime/kernel/struct.rb). Neither shows in
+# `instance_variables`.
 class Struct
   include Enumerable
   Primitive.zr_undef_alloc(self)
@@ -23,10 +24,9 @@ class Struct
       raise ArgumentError, "duplicate member: #{dup}" if dup
 
       klass = Primitive.zr_class_new_m(self)
-      Primitive.zr_define_alloc(klass)
       # The members come first, where the kernel looks first
       # (zr_struct_row).
-      Primitive.zr_hidden_set(klass, :__members__, members.freeze)
+      Primitive.zr_struct_define(klass, members.freeze)
       Primitive.zr_hidden_set(klass, :__keyword_init__, keyword_init)
       # setup_struct: each member's setter is its name with `=`, which an
       # operator other than [] cannot take (rb_id_attrset).
@@ -94,27 +94,22 @@ class Struct
     end
   end
 
-  # The values come from the kernel (zr_struct_values), which makes them
-  # for an allocated struct at the first read, so a member returns nil
-  # before any initialize runs.
-  #
-  # `initialize` is an entry of the kernel's (lib/zr/runtime/kernel/struct.rb,
-  # zr_struct_initialize). It makes the values of a call by position
-  # itself, and sends all other calls here.
+  # These are entries of the kernel's (lib/zr/runtime/kernel/struct.rb):
+  # `initialize`, `initialize_copy`, `==`, `eql?`, `hash`, `size`, `[]`,
+  # `[]=` and `to_a`. Each does the usual calls itself, and sends the others
+  # to a method here.
   Primitive.zr_struct_builtins(self)
 
+  # `initialize` for all but values by position and keywords that name
+  # members (zr_struct_initialize).
+  #
   # Sizes come from the kernel: a program that patches Array#size or
   # Hash#empty? cannot reach inside the constructor, as it cannot in
-  # CRuby's C. `members`, and not the class's, which returns a copy:
-  # nothing here changes the entry, and rb_struct_initialize also reads
-  # the class's own. The values bind by index rather than by each_with_index, which
-  # would cost an Array and a Proc per call.
+  # CRuby's C.
   def initialize_members(*args, **keywords)
     Primitive.attr! :hidden
-    members = member_names
-    count = Primitive.zr_ary_len_m(members)
-    values = Array.new(count)
-    Primitive.zr_hidden_set(self, :__values__, values)
+    Primitive.zr_frozen_error(self) if Primitive.zr_frozen_p_m(self)
+    count = Primitive.zr_struct_size_m(self)
     keyword_init = Primitive.zr_struct_keyword_init(Primitive.zr_real_class(self))
     given = Primitive.zr_ary_len_m(args)
     # Keywords are a value by position when keyword_init says so, and
@@ -133,21 +128,23 @@ class Struct
     if keyword_init || (given == 0 && Primitive.zr_hash_len_m(keywords) > 0)
       raise ArgumentError, wrong_arity(given + (keywords.empty? ? 0 : 1), 0) unless given == 0
 
+      Primitive.zr_struct_clear(self)
       # Each key names its member as rb_struct_pos reads it, in the
       # order of the Hash.
       unknown = []
       keywords.each do |k, v|
         i = struct_pos(k)
         # An index key is named as the Integer it converts to.
-        i ? values[i] = v : unknown << (k.is_a?(Symbol) || k.is_a?(String) ? k : Primitive.zr_index_operand_m(k))
+        i ? Primitive.zr_struct_put_m(self, i, v) : unknown << (k.is_a?(Symbol) || k.is_a?(String) ? k : Primitive.zr_index_operand_m(k))
       end
       raise ArgumentError, "unknown keywords: #{unknown.join(', ')}" unless unknown.empty?
     else
       raise ArgumentError, +"struct size differs" if given > count
 
+      Primitive.zr_struct_clear(self)
       i = 0
       while i < given
-        values[i] = Primitive.zr_ary_at_m(args, i)
+        Primitive.zr_struct_put_m(self, i, Primitive.zr_ary_at_m(args, i))
         i += 1
       end
     end
@@ -169,29 +166,12 @@ class Struct
   end
   private :struct_pos
 
-  # rb_hash_set_pair: each pair that a to_h block makes.
-  def to_h_pairs(pairs)
-    Primitive.attr! :hidden
-    out = {}
-    pairs.each do |k, v|
-      pair = yield(k, v)
-      a = Array.try_convert(pair) or raise TypeError, "wrong element type #{conversion_name(pair)} (expected array)"
-      raise ArgumentError, "element has wrong array length (expected 2, was #{a.size})" unless a.size == 2
-
-      out[a[0]] = a[1]
-    end
-    out
-  end
-  private :to_h_pairs
-
-  # `initialize_copy` is an entry of the kernel's too
-  # (zr_struct_initialize_copy), which sends all but a copy from a struct
-  # of the same class here.
+  # `initialize_copy` for a frozen struct, or from an object of another
+  # class (zr_struct_initialize_copy).
   def initialize_copy_members(other)
     Primitive.attr! :hidden
     Kernel.instance_method(:initialize_copy).bind_call(self, other)
-    Primitive.zr_hidden_set(self, :__values__, Primitive.zr_struct_values(other).dup)
-    self
+    Primitive.zr_struct_take(self, other)
   end
   private :initialize_copy_members
 
@@ -206,55 +186,81 @@ class Struct
   end
   private :member_names
 
-  # `to_a`, `deconstruct` and `values` are entries of the kernel's
-  # (zr_struct_to_a).
-
-  def size = Primitive.zr_ary_len_m(member_names)
-  alias length size
-
-  def [](key)
-    Primitive.zr_struct_values(self)[member_index(key)]
+  # `[]` for a key that is not a Symbol or an Integer, or that names no
+  # member (zr_struct_aref).
+  def member_at(key)
+    Primitive.attr! :hidden
+    Primitive.zr_struct_get_m(self, member_index(key))
   end
+  private :member_at
 
-  def []=(key, value)
-    Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_struct_values(self)[member_index(key)] = value
+  # The same for `[]=` (zr_struct_aset).
+  def member_at_set(key, value)
+    Primitive.attr! :hidden
+    i = member_index(key)
+    Primitive.zr_frozen_error(self) if Primitive.zr_frozen_p_m(self)
+    Primitive.zr_struct_put_m(self, i, value)
   end
+  private :member_at_set
 
-  def each(&block)
-    return to_enum(:each) { size } unless block
+  # Each walk over the members reads the next one from the struct, as the C
+  # does, so it sees what its block changed.
+  def each
+    return to_enum(:each) { size } unless block_given?
 
-    Primitive.zr_struct_values(self).each(&block)
+    i = 0
+    while i < Primitive.zr_struct_size_m(self)
+      yield Primitive.zr_struct_get_m(self, i)
+      i += 1
+    end
     self
   end
 
   def each_pair
     return to_enum(:each_pair) { size } unless block_given?
 
-    values = Primitive.zr_struct_values(self)
     names = member_names
-    names.each_index { |i| yield [names[i], values[i]] }
+    i = 0
+    while i < Primitive.zr_struct_size_m(self)
+      yield [Primitive.zr_ary_at_m(names, i), Primitive.zr_struct_get_m(self, i)]
+      i += 1
+    end
     self
   end
 
-  def to_h(&block)
-    pairs = member_names.zip(Primitive.zr_struct_values(self))
-    block ? to_h_pairs(pairs, &block) : pairs.to_h
+  def to_h
+    names = member_names
+    out = {}
+    i = 0
+    while i < Primitive.zr_struct_size_m(self)
+      name = Primitive.zr_ary_at_m(names, i)
+      value = Primitive.zr_struct_get_m(self, i)
+      if block_given?
+        # rb_hash_set_pair names a bad pair without its index.
+        pair = yield(name, value)
+        a = Array.try_convert(pair) or raise TypeError, "wrong element type #{conversion_name(pair)} (expected array)"
+        raise ArgumentError, "element has wrong array length (expected 2, was #{a.size})" unless a.size == 2
+
+        out[a[0]] = a[1]
+      else
+        out[name] = value
+      end
+      i += 1
+    end
+    out
   end
 
   def deconstruct_keys(keys)
     return member_names.zip(Primitive.zr_struct_values(self)).to_h if keys.nil?
     raise TypeError, "wrong argument type #{keys.class} (expected Array or nil)" unless keys.is_a?(Array)
-    names = member_names
-    return {} if keys.size > names.size
+    return {} if keys.size > Primitive.zr_struct_size_m(self)
 
-    values = Primitive.zr_struct_values(self)
     out = {}
     keys.each do |k|
       i = struct_pos(k)
       break unless i
 
-      out[k] = values[i]
+      out[k] = Primitive.zr_struct_get_m(self, i)
     end
     out
   end
@@ -262,19 +268,18 @@ class Struct
   # rb_get_values_at with struct_entry: a Range reads as Array's does, and
   # an index outside the members raises.
   def values_at(*indexes)
-    values = Primitive.zr_struct_values(self)
-    size = Primitive.zr_ary_len_m(values)
+    size = Primitive.zr_struct_size_m(self)
     out = []
     indexes.each do |i|
       if i.is_a?(Range)
-        out.concat(values.values_at(i))
+        out.concat(Primitive.zr_struct_values(self).values_at(i))
         next
       end
       n = Primitive.zr_index_operand_m(i)
       raise IndexError, "offset #{n} too small for struct(size:#{size})" if n < -size
       raise IndexError, "offset #{n} too large for struct(size:#{size})" if n >= size
 
-      out << values[n]
+      out << Primitive.zr_struct_get_m(self, n < 0 ? n + size : n)
     end
     out
   end
@@ -282,80 +287,58 @@ class Struct
   def dig(key, *rest)
     # A member this struct does not hold is a miss, not an error, which
     # is what makes `dig` safe to chain.
-    v = if (i = struct_pos(key)) then Primitive.zr_struct_values(self)[i]
+    v = if (i = struct_pos(key)) then Primitive.zr_struct_get_m(self, i)
         end
     return v if rest.empty? || v.nil?
 
     Primitive.zr_dig_into(v, rest)
   end
 
-  def select(*args, &block)
+  def select(*args)
     raise ArgumentError, wrong_arity(args.size, 0) unless args.empty?
-    return to_enum(:select) { size } unless block
+    return to_enum(:select) { size } unless block_given?
 
-    Primitive.zr_struct_values(self).select(&block)
+    out = []
+    i = 0
+    while i < Primitive.zr_struct_size_m(self)
+      out << Primitive.zr_struct_get_m(self, i) if yield(Primitive.zr_struct_get_m(self, i))
+      i += 1
+    end
+    out
   end
   alias filter select
 
-  def ==(other)
-    return true if equal?(other)
-    return false unless Primitive.zr_real_class(other).equal?(Primitive.zr_real_class(self))
-
-    # rb_exec_recursive_paired: the same pair met again is equal.
-    return true if Primitive.zr_recursive_enter_paired(self, other, :==)
-
-    begin
-      Primitive.zr_struct_values(self) == Primitive.zr_struct_values(other)
-    ensure
-      Primitive.zr_recursive_leave(self, :==)
-    end
-  end
-
-  def eql?(other)
-    return true if equal?(other)
-    return false unless Primitive.zr_real_class(other).equal?(Primitive.zr_real_class(self))
-
-    # rb_exec_recursive_paired: the same pair met again is equal.
-    return true if Primitive.zr_recursive_enter_paired(self, other, :eql?)
-
-    # recursive_eql: rb_eql of each pair of values; one class has one
-    # count of members.
-    begin
-      mine = Primitive.zr_struct_values(self)
-      theirs = Primitive.zr_struct_values(other)
-      i = 0
-      while i < Primitive.zr_ary_len_m(mine)
-        return false unless Primitive.zr_rb_eql(Primitive.zr_ary_aref1_m(mine, i), Primitive.zr_ary_aref1_m(theirs, i))
-
-        i += 1
-      end
-      true
-    ensure
-      Primitive.zr_recursive_leave(self, :eql?)
-    end
-  end
-
-  # The class's hash, then each value's, as Array#hash joins them, with
-  # no Array of the two (rb_struct_hash). Values that hash with no call
-  # need no recursion guard (`zr_ary_leaf_hash`).
-  def hash
-    mask = 72057594037927935
-    values = Primitive.zr_struct_values(self)
-    seed = Primitive.zr_rb_hash(Primitive.zr_real_class(self)) & mask
-    leaf = Primitive.zr_ary_leaf_hash(values, seed)
-    return leaf if leaf
-
+  # `hash` for a struct or a Data value with a member that hashes with a
+  # call (zr_struct_hash): the class's hash, then each value's. `seed` is
+  # the class's.
+  def self.hash_members(struct, seed)
+    Primitive.attr! :hidden
     # A struct met inside itself hashes as its class alone.
-    Kernel.send(:outer_hash, self, seed) do
+    Kernel.send(:outer_hash, struct, seed) do
+      mask = 72057594037927935
       h = seed
       i = 0
-      while i < Primitive.zr_ary_len_m(values)
-        h = (h * 31 + (Kernel.send(:element_hash, Primitive.zr_ary_aref1_m(values, i)) & mask)) & mask
+      while i < Primitive.zr_struct_size_m(struct)
+        h = (h * 31 + (Kernel.send(:element_hash, Primitive.zr_struct_get_m(struct, i)) & mask)) & mask
         i += 1
       end
       h
     end
   end
+  private_class_method :hash_members
+
+  # The members of a struct or a Data value as inspect_struct writes them:
+  # ` a=1, b=2`, or nothing for none.
+  def self.inspect_members(struct, names)
+    Primitive.attr! :hidden
+    pairs = []
+    names.each do |name|
+      value = Primitive.zr_struct_get_m(struct, pairs.size)
+      pairs << "#{plain_member?(name) ? name.own_text : name.inspect}=#{value.inspect}"
+    end
+    pairs.empty? ? "" : " #{pairs.join(', ')}"
+  end
+  private_class_method :inspect_members
 
   # The class shows by its path, as rb_struct_inspect writes it: always
   # in the marker of a struct reached again inside its own inspect, and
@@ -368,8 +351,7 @@ class Struct
     head = name ? "#<struct #{name}" : +"#<struct"
 
     begin
-      pairs = member_names.zip(Primitive.zr_struct_values(self)).map { |m, v| "#{Struct.send(:plain_member?, m) ? m.own_text : m.inspect}=#{v.inspect}" }
-      Primitive.zr_obj_form(pairs.empty? ? "#{head}>" : "#{head} #{pairs.join(', ')}>")
+      Primitive.zr_obj_form("#{head}#{Struct.send(:inspect_members, self, member_names)}>")
     ensure
       Primitive.zr_recursive_leave(self, :inspect)
     end
@@ -380,16 +362,6 @@ class Struct
 
   # The index a member name or position names, or the error CRuby
   # raises for one that is out of range.
-  # The value at `index`, counted from the end when negative, or nil
-  # where the struct is shorter.
-  def at_or_nil(index)
-    Primitive.attr! :hidden
-    count = Primitive.zr_ary_len_m(member_names)
-    index += count if index.negative?
-    index.between?(0, count - 1) ? Primitive.zr_struct_values(self)[index] : nil
-  end
-  private :at_or_nil
-
   def member_index(key)
     Primitive.attr! :hidden
     members = member_names

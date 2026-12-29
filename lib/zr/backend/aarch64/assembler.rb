@@ -211,6 +211,11 @@ module Zr
         #: (Registers::Register d, Registers::Register n, Registers::Register m) -> self
         def smulh(d, n, m) = emit(0x9B40_7C00 | m.to_i << 16 | n.to_i << 5 | d.to_i)
         #: (Registers::Register d, Registers::Register n, Registers::Register m) -> self
+        def umulh(d, n, m) = emit(0x9BC0_7C00 | m.to_i << 16 | n.to_i << 5 | d.to_i)
+        # `d = n + m` and the carry.
+        #: (Registers::Register d, Registers::Register n, Registers::Register m) -> self
+        def adc(d, n, m) = emit(0x1A00_0000 | d.sf << 31 | m.to_i << 16 | n.to_i << 5 | d.to_i)
+        #: (Registers::Register d, Registers::Register n, Registers::Register m) -> self
         def udiv(d, n, m) = divide(0, d, n, m)
         #: (Registers::Register d, Registers::Register n, Registers::Register m) -> self
         def sdiv(d, n, m) = divide(1, d, n, m)

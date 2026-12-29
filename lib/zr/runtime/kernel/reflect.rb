@@ -15,7 +15,7 @@ module Zr::Kern
     end
     # A name is its bytes and their encoding, as String#to_sym interns it;
     # bytes that are invalid in it raise EncodingError (sym_check_asciionly).
-    if !zr_special_p(name) && zr_type(name) == T_STRING
+    if zr_cell_p(name, T_STRING)
       name = zr_str_to_sym(name, 0, 0, Machine.value(QNIL), Machine.value(QNIL))
       return name if name == QUNDEF
     end
@@ -103,10 +103,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_obj_instance_variables(recv, argc, argv, cref, blk)
     out = zr_ary_new(4)
-    t = zr_ivtab(recv)
-    if t != 0
-      zr_ivtab_names(t, out, 64)
-    end
+    zr_ivar_names(recv, out, false)
     out
   end
 
@@ -246,28 +243,7 @@ module Zr::Kern
       zr_memmove(e, e + IvEntry.size, last - e)
     end
     IvTab[t].len = IvTab[t].len - 1
-    zr_obj_ivtab_reembed(recv, t)
     v
-  end
-
-  # An object whose entries moved to the heap gets them back in its cell
-  # once they fit there again, as CRuby's shape goes back to an embedded
-  # one when a removal leaves few enough fields.
-  #: (value, ptr) -> void
-  def zr_obj_ivtab_reembed(o, t)
-    if !zr_object_shaped_p(zr_type(o)) || zr_type(o) == T_BIGNUM || zr_ivtab_embedded_p(t)
-      return
-    end
-    cap = (zr_cell_bytes(o) - RObject.size) / IvEntry.size
-    if IvTab[t].len > cap || zr_ivtab_visible_len(t) > zr_obj_slot_fields(o)
-      return
-    end
-    rows = IvTab[t].rows
-    zr_memcpy(t + IvTab.size, rows, IvTab[t].len * IvEntry.size)
-    zr_sized_xfree(rows, IvTab[t].cap * IvEntry.size)
-    IvTab[t].rows = t + IvTab.size
-    IvTab[t].cap = cap
-    zr_write_barrier_all(o)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -803,12 +779,8 @@ module Zr::Kern
     end
     r = zr_class_ivar_write_check(recv, id)
     return r if r == QUNDEF
-    t = zr_ivtab(recv)
-    e = 0
-    if t != 0
-      e = zr_ivtab_row(t, id)
-    end
-    if e == 0
+    at = zr_ivar_at(recv, id)
+    if at == 0
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("instance variable "), 18)
@@ -819,13 +791,8 @@ module Zr::Kern
       zr_exc_detail(exc, Machine.id(:receiver), recv)
       return zr_exc_raise(exc)
     end
-    v = IvEntry[e].value
-    last = IvTab[t].rows + ((IvTab[t].len - 1) * IvEntry.size)
-    if e != last
-      zr_memmove(e, e + IvEntry.size, last - e)
-    end
-    IvTab[t].len = IvTab[t].len - 1
-    zr_obj_ivtab_reembed(recv, t)
+    v = Machine.value(Machine.load64(at, 0))
+    zr_ivar_remove(recv, id, at)
     v
   end
 
@@ -835,6 +802,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_class_subclasses(recv, argc, argv, cref, blk)
     out = zr_ary_new(4)
+    zr_runs_close()
     a = 0
     while a < Heap[zr_heap()].arenas
       base = zr_arena_at(a)
@@ -950,7 +918,7 @@ module Zr::Kern
   # ruby; RubyVM::InstructionSequence.of finds the method's.
   #: (value) -> value
   def zr_iseq_p(body)
-    if !zr_special_p(body) && zr_type(body) == T_PROC && RProc[body].fn == Machine.addr(:zr_method_block)
+    if zr_cell_p(body, T_PROC) && RProc[body].fn == Machine.addr(:zr_method_block)
       return Machine.value(QFALSE)
     end
     zr_bool(zr_iseq_meta(body) != 0)
@@ -1160,7 +1128,7 @@ module Zr::Kern
     # A def in a class with a prepended module has the class's origin as
     # its owner (zr_define_method_as), which shows as the class.
     owner = FrameMeta[meta].owner
-    if !zr_special_p(owner) && zr_type(owner) == T_ICLASS
+    if zr_cell_p(owner, T_ICLASS)
       owner = RClass[owner].attached
     end
     out = zr_ary_new(3)
