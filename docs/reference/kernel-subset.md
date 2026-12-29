@@ -97,6 +97,7 @@ keeps it.
 | `module Name` | a signature: one `#: (ptr, types) -> type` then `def self.call(fn, a, b) = Machine.indirect` |
 | `collects :name` | a def that can run the collector; each caller then can run it too |
 | `inline :name` | a def that lowering copies into its callers |
+| `slow :name` | a def that is called on slow paths only, such as one that raises |
 | `#: (types) -> type` then `def name(a, b) = Machine.raw` | a function that the backend gives as machine code; the only one is `zr_switch`, `(ptr, ptr) -> void` |
 
 Each layer of the kernel has its imports in one file: `kernel/imports.rb`
@@ -110,6 +111,13 @@ its libc does not have.
 Lowering also copies a small def into its callers when the def cannot
 run the collector and has no `while` or `break`. `inline :name` is
 necessary only for a larger def.
+
+An arm of an `if` is a slow path when each way through it calls a slow
+def, there or in the statements after the `if`, or when it passes an
+error on (`return v if v == QUNDEF`). A def that does nothing but come to
+a slow call is slow too, so `slow :name` is necessary only where such a
+chain ends. Machine code for a slow path is after the code of the common
+path, and takes no register from it.
 
 ## Calls
 

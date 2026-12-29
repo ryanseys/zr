@@ -25,8 +25,10 @@ module Zr
         attr_accessor type: String
         attr_accessor block: String?
         attr_accessor value: String?
+        attr_accessor yes: String?
+        attr_accessor no: String?
 
-        def self.new: (type: String, ?block: String?, ?value: String?) -> instance
+        def self.new: (type: String, ?block: String?, ?value: String?, ?yes: String?, ?no: String?) -> instance
       end
     end
   end

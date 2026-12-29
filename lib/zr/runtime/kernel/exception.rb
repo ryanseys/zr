@@ -537,6 +537,7 @@ end
     Task[t].pending = exc
     Machine.value(QUNDEF)
   end
+  slow :zr_raise_as_is
 
   #: (value) -> value
   def zr_raise(exc)

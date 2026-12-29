@@ -24,6 +24,9 @@ module Zr
       # @rbs @f: IR::Function
       # @rbs @locals: Hash[String, { type: String, addr: String }]
       # @rbs @loops: Array[String]
+      # Whether what runs after the statement that lowers now always comes
+      # to a slow path (`SlowPaths#rest?`).
+      # @rbs @fails: bool
       # @rbs @roots: Roots?
       # @rbs @head: String
       # @rbs @inlining: Array[String]
@@ -40,9 +43,10 @@ module Zr
 
       # The exit of an inlined body: the `type` of its def, the `block`
       # after the body (nil until the first `return`), and the `value`, the
-      # parameter of that block.
+      # parameter of that block. A body that is a test (`inline_test`) has
+      # the blocks `yes` and `no` in place of these.
       # @rbs skip -- typed in sig/zr/machine/function.rbs
-      Exit = Struct.new(:type, :block, :value)
+      Exit = Struct.new(:type, :block, :value, :yes, :no)
 
       #: (Lower unit, Def d) -> void
       def initialize(unit, d)
@@ -51,6 +55,7 @@ module Zr
         @f = IR::Function.new(d.name, d.params.map { |_, t| ir_type(t) }, ir_type(d.ret))
         @locals = {}
         @loops = []
+        @fails = false
         @roots = nil
         @inlining = [d.name]
         # The target of a `return` in an inlined body: the block after
@@ -205,10 +210,13 @@ module Zr
       #: (Prism::StatementsNode node, ?String? want) -> typed
       def statements(node, want = nil)
         last = [nil, "Void"] #: typed
+        after = @fails
         node.body.each_with_index do |s, i|
+          @fails = @unit.slow_paths.rest?(node.body, i + 1, after: after)
           last = expr(s, i == node.body.size - 1 ? want : nil)
           break if @f.terminated?
         end
+        @fails = after
         last
       end
 
@@ -263,6 +271,11 @@ module Zr
           [nil, "Void"]
         when Prism::ReturnNode
           arguments = node.arguments
+          if (test = @exit)&.yes && arguments
+            jump_if(arguments.arguments.first, test.yes, test.no)
+            return [nil, "Void"]
+          end
+
           value, type = arguments ? expr(arguments.arguments.first, @d.ret) : [nil, "Void"]
           refuse(node, "a return of #{type} from a def whose type says #{@d.ret}") unless fits?(@d.ret, type)
           ret(type == "Void" ? nil : value)
@@ -784,14 +797,8 @@ module Zr
         callee or refuse(node, imports ? "#{name} is not an import or a machine def here" : "#{name} is not a def here; an import is `Libc.#{name}`")
         refuse(node, "#{name} takes #{callee.params.size} arguments, not #{args.size}") if args.size != callee.params.size
         types = callee.is_a?(Def) ? callee.params.map(&:last) : callee.params
-        values = args.zip(types).map do |arg, want|
-          # The sizes match, so each argument has a type.
-          type = want #: String
-          value, got = expr(arg, type)
-          refuse(arg, "#{name} wants a #{type} here, not a #{got}") unless fits?(type, got)
-          rooted(arg, value, got)
-        end
-        return inline(callee, values) if callee.is_a?(Def) && @unit.inline?(callee) && !@inlining.include?(callee.name)
+        values = arguments(name, args, types)
+        return inline(callee, values) if callee.is_a?(Def) && inlines?(callee)
 
         from = callee.from if callee.is_a?(Import)
         fn = @f.callee(name, types.map { |t| ir_type(t) }, ir_type(callee.ret), colocated: !callee.is_a?(Import), from: from)
@@ -803,9 +810,25 @@ module Zr
         end
       end
 
+      # The values of the arguments `args` of a call to `name`, which takes
+      # the `types`: as many as there are arguments.
+      #: (String name, Array[Prism::node] args, Array[String] types) -> Array[untyped]
+      def arguments(name, args, types)
+        args.zip(types).map do |arg, want|
+          # The sizes match, so each argument has a type.
+          type = want #: String
+          value, got = expr(arg, type)
+          refuse(arg, "#{name} wants a #{type} here, not a #{got}") unless fits?(type, got)
+          rooted(arg, value, got)
+        end
+      end
+
+      # Whether a call to `d` here is lowered as its body.
+      #: (Def d) -> boolish
+      def inlines?(d) = @unit.inline?(d) && !@inlining.include?(d.name)
+
       # Lowers the body of `d` in place of the call, with the argument
-      # `values`. Its parameters and locals are in a scope of their own,
-      # as in a call. A refusal in the body gives the file of the callee.
+      # `values`. A refusal in the body gives the file of the callee.
       #
       # The body cannot collect, so nothing in it goes in the root frame.
       # A Value is in a slot of its own, and `IR::Mem2Reg` can make it a
@@ -817,18 +840,8 @@ module Zr
       # block is the result of the call.
       #: (Def d, Array[untyped] values) -> typed
       def inline(d, values)
-        # @type ivar @exit: Exit
-        outer = [@locals, @d, @roots, @exit] #: [Hash[String, { type: String, addr: String }], Def, Roots?, Exit]
-        begin
-          @locals = {}
-          @d = d
-          @roots = nil
-          @exit = Exit.new(type: d.ret)
-          @inlining << d.name
-          d.params.each_with_index do |(name, type), i|
-            @f.store(values[i], declare_local(d.node, name, type)[:addr])
-          end
-          body = def_body(d)
+        within(d, values, Exit.new(type: d.ret)) do |body|
+          # @type ivar @exit: Exit
           value, type = body ? statements(body, d.ret) : [nil, "Void"]
           # Only a `return` in the body makes the exit block.
           exit_block = @exit.block
@@ -841,9 +854,38 @@ module Zr
             value = @exit.value
           end
           d.ret == "Void" ? [nil, "Void"] : [value, d.ret] #: typed
+        end
+      end
+
+      # Lowers the body of `d` in place of a call that only a branch tests:
+      # each result of the body is a jump to `yes` or `no` (`jump_if`). So
+      # the parts of a predicate branch on their own, and make no bit.
+      #: (Def d, Array[untyped] values, String yes, String no) -> void
+      def inline_test(d, values, yes, no)
+        within(d, values, Exit.new(type: d.ret, yes: yes, no: no)) { |body| test_statements(body, yes, no) }
+      end
+
+      # Yields the body of `d`, to be lowered in place of a call with the
+      # argument `values`. Its parameters and locals are in a scope of
+      # their own, as in a call, and `leave` is where its results go.
+      #: [T] (Def d, Array[untyped] values, Exit leave) { (Prism::StatementsNode?) -> T } -> T
+      def within(d, values, leave)
+        # @type ivar @exit: Exit
+        outer = [@locals, @d, @roots, @exit, @fails] #: [Hash[String, { type: String, addr: String }], Def, Roots?, Exit, bool]
+        begin
+          @locals = {}
+          @d = d
+          @roots = nil
+          @exit = leave
+          @fails = false
+          @inlining << d.name
+          d.params.each_with_index do |(name, type), i|
+            @f.store(values[i], declare_local(d.node, name, type)[:addr])
+          end
+          yield def_body(d)
         ensure
           @inlining.pop
-          @locals, @d, @roots, @exit = outer
+          @locals, @d, @roots, @exit, @fails = outer
         end
       end
 
@@ -884,9 +926,10 @@ module Zr
       # Lowers the test `node` as a branch: to `yes` when it is true, to
       # `no` when it is false. An `&&` or `||` branches on its left side
       # and tests its right side only when the left side does not decide.
-      # A `!` swaps the targets. Other nodes are tested as values. Thus a
-      # test makes no bit to test (no set, no widening, no join of a byte),
-      # and each compare feeds its branch directly.
+      # A `!` swaps the targets, and an inlined predicate and an `if`
+      # branch in their bodies. Other nodes are tested as values. Thus a test
+      # makes no bit to test (no set, no widening, no join of a byte), and
+      # each compare feeds its branch directly.
       #: (Prism::node? node, String yes, String no) -> void
       def jump_if(node, yes, no)
         case node
@@ -900,13 +943,35 @@ module Zr
           return jump_if(body.body[0], yes, no) if body.is_a?(Prism::StatementsNode) && body.body.one?
 
           @f.brif(condition_value(node).first, yes, no)
+        when Prism::IfNode
+          then_b = @f.label
+          else_b = @f.label
+          jump_if(node.predicate, then_b, else_b)
+          @f.switch(then_b)
+          test_statements(node.statements, yes, no)
+          @f.switch(else_b)
+          rest = node.subsequent
+          rest.is_a?(Prism::ElseNode) ? test_statements(rest.statements, yes, no) : jump_if(rest, yes, no)
         when Prism::CallNode
           return jump_if(node.receiver, no, yes) if node.name == :! && node.arguments.nil? && node.receiver
+
+          args = node.arguments&.arguments || []
+          if node.receiver.nil? && (d = @unit.def_for(node.name.to_s)) && d.ret == "Bool" && args.size == d.params.size && inlines?(d)
+            return inline_test(d, arguments(d.name, args, d.params.map(&:last)), yes, no)
+          end
 
           @f.brif(condition_value(node).first, yes, no)
         else
           @f.brif(condition_value(node).first, yes, no)
         end
+      end
+
+      # Lowers statements of which the last one is a test (`jump_if`).
+      #: (Prism::StatementsNode? node, String yes, String no) -> void
+      def test_statements(node, yes, no)
+        *first, last = node&.body || []
+        first.each { |s| expr(s) unless @f.terminated? }
+        jump_if(last, yes, no) unless @f.terminated?
       end
 
       # `[value, type]` of an expression that a branch can test: a Bool.
@@ -924,13 +989,19 @@ module Zr
       # `if` as a value when both arms have the same type, else Void. The
       # arms lower before the shape of the merge block is known, so their
       # jumps are written last. `then_stmts` is the then arm. `else_part`
-      # is the statements of the else arm, an elsif, or nil.
+      # is the statements of the else arm, an elsif, or nil. An arm that is
+      # a slow path (`SlowPaths`) is marked cold, and so is what follows
+      # when only such arms come to it.
       #: (Prism::IfNode | Prism::UnlessNode node, String? want, Prism::StatementsNode? then_stmts, Prism::node? else_part) -> typed
       def branch(node, want, then_stmts, else_part)
         # @type var tv: untyped
         # @type var ev: untyped
         then_b = @f.label
         else_b = @f.label
+        then_slow = @unit.slow_paths.arm?(node.predicate, then_stmts, after: @fails)
+        else_slow = @unit.slow_paths.arm?(nil, else_part, after: @fails)
+        @f.cold(then_b) if then_slow
+        @f.cold(else_b) if else_slow
         jump_if(node.predicate, then_b, else_b)
         @f.switch(then_b)
         tv, tt = then_stmts ? statements(then_stmts, want) : [nil, "Void"]
@@ -944,6 +1015,7 @@ module Zr
 
         joined = then_open && else_open && tt == et && tt != "Void" ? tt : "Void"
         merge, params = joined == "Void" ? @f.block : @f.block([ir_type(joined)])
+        @f.cold(merge) if (then_slow || !then_open) && (else_slow || !else_open)
         carry = joined == "Void" ? [] : nil #: Array[String]?
         @f.finish(then_end, IR::Inst.new(:jump, targets: [[merge, carry || [tv]]])) if then_open
         @f.finish(else_end, IR::Inst.new(:jump, targets: [[merge, carry || [ev]]])) if else_open
@@ -962,7 +1034,9 @@ module Zr
         @f.switch(body)
         @loops.push(done)
         body = node.statements
+        after, @fails = @fails, false
         statements(body) if body
+        @fails = after
         @loops.pop
         @f.jump(head) unless @f.terminated?
         @f.switch(done)

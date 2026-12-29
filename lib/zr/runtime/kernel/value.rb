@@ -182,11 +182,12 @@ module Zr::Kern
     (Machine.word(v) & 1) == 1
   end
 
-  # Whether `v` is not a pointer to a cell.
+  # Whether `v` is not a pointer to a cell. Only false has the low bits of
+  # a pointer.
   #: (value) -> bool
   def zr_special_p(v)
     w = Machine.word(v)
-    (w & 7) != 0 || w == QFALSE || w == QNIL
+    (w & 7) != 0 || w == QFALSE
   end
 
   # CRuby's INT2FIX: a word outside the Fixnum range loses its top bit.

@@ -7,6 +7,7 @@ require_relative "../refused"
 require_relative "../bytes"
 require_relative "../config"
 require_relative "description"
+require_relative "slow_paths"
 require_relative "function"
 
 module Zr
@@ -74,6 +75,7 @@ module Zr
       # @rbs @globals: Hash[String, Integer]
       # @rbs @collectors: Array[String]
       # @rbs @collects: Set[String | Symbol]?
+      # @rbs @slow: Array[String]
       # @rbs @inline: Hash[String, bool?]
       # @rbs @inlined: Array[String]
       # @rbs @any_thread: Array[String]
@@ -87,6 +89,7 @@ module Zr
       attr_reader :raw #: Array[String]
       attr_reader :symbols #: Symbols
       attr_reader :defs #: Hash[String, Def]
+      attr_reader :slow_paths #: SlowPaths
 
       #: (Array[[String, String]] sources, ?Symbols symbols, ?checked: bool) -> void
       def initialize(sources, symbols = Symbols.new, checked: Config.current.kernel_checked?)
@@ -110,6 +113,7 @@ module Zr
         @globals = {}
         @collectors = []
         @collects = nil
+        @slow = []
         @inline = {}
         @inlined = []
         @any_thread = []
@@ -120,7 +124,9 @@ module Zr
       def run
         # @type ivar @collects: Set[String | Symbol]
         declare_all
-        @collects = collecting_defs
+        calls = @defs.transform_values { |d| calls_in(d.node.body) }
+        @collects = collecting_defs(calls)
+        @slow_paths = SlowPaths.new(@defs, calls, @slow)
         static(nil, ROOTS, 8) unless @collects.empty?
         @defs.each_value { |d| @functions << Function.new(self, d).lower }
         assign_effects
@@ -419,11 +425,10 @@ module Zr
           !struct_for(receiver.name.to_s).nil?
       end
 
-      # The defs that can run the collector. A fixpoint over the calls of
-      # each body finds them.
-      #: () -> Set[String | Symbol]
-      def collecting_defs
-        calls = @defs.transform_values { |d| calls_in(d.node.body) }
+      # The defs that can run the collector. A fixpoint over the `calls`
+      # of each body finds them.
+      #: (Hash[String, Array[String | Symbol]] calls) -> Set[String | Symbol]
+      def collecting_defs(calls)
         set = @collectors.to_set #: Set[String | Symbol]
         set << :indirect
         loop do
@@ -475,6 +480,7 @@ module Zr
       #   module Name                          a signature, `def self.call(fn, ...) = Machine.indirect`
       #   NAME = 1 << 4                        a constant
       #   inline :name, collects :name         as `Machine.inline` and `Machine.collects`
+      #   slow :name                           a def on a slow path (`SlowPaths`)
       #   any_thread :name                     a def that C may call on any thread (`any_thread?`)
       #   #: (types) -> type, then a def       a def (`def_type`); `= Machine.raw` is one the backend delivers
       #: (Array[Prism::node] statements, Hash[Integer, String] annotations) -> void
@@ -493,9 +499,9 @@ module Zr
           when Prism::CallNode
             # The guards below check the class of each argument.
             args = node.arguments&.arguments || [] #: Array[untyped]
-            if node.receiver.nil? && %i[inline collects any_thread].include?(node.name)
+            if node.receiver.nil? && %i[inline collects slow any_thread].include?(node.name)
               refuse(node, "`#{node.name}` takes the symbol of a def") unless args.one? && args.first.is_a?(Prism::SymbolNode)
-              { inline: @inlined, collects: @collectors, any_thread: @any_thread }.fetch(node.name) << args.first.unescaped
+              { inline: @inlined, collects: @collectors, slow: @slow, any_thread: @any_thread }.fetch(node.name) << args.first.unescaped
             else
               refuse(node, "a statement that is not a declaration or a def")
             end
