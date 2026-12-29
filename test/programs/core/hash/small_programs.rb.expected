@@ -1,0 +1,135 @@
+# a literal reads by key takes new keys and reports its
+1
+2
+
+3
+10
+3
+3
+{a: 10, b: 2, c: 3}
+# an operator assignment through reads applies and writes
+hello!
+hello!
+11
+11
+# crashers 536
+nil
+[1, 2, 3]
+2
+1
+# empty hash key context
+"d"
+"s"
+:missing
+99
+0
+{a: 1}
+# fetch raises keyerror with no default and answers the
+default
+1
+caught KeyError
+str-hash caught
+# find ifnone tally hash and min max by count
+-1
+20
+nil
+{1 => 2, 2 => 1, 3 => 3}
+{1 => 2, 2 => 1, 3 => 3}
+{5 => 12, 6 => 1}
+["bbbb", "ccc"]
+["a", "dd"]
+[]
+"negative size (-1)"
+# for over hash and bigint when
+3
+30
+["a", 1]
+big
+# hash builds from a flat list an array of pairs or another
+{}
+{1 => 2, 3 => 4}
+{a: 1, b: 2}
+{x: 1}
+# hash new takes a default value that is not stored or a
+{"a" => 3, "b" => 2, "c" => 1}
+0
+3
+16
+81
+{4 => 16, 9 => 81}
+nil
+"fallback"
+# int hash missing nil check
+true
+false
+true
+99
+1
+true
+false
+7
+true
+false
+true
+5
+101
+20
+# int int hash literal
+10
+20
+30
+40
+4
+222
+4
+# invert swaps every key with its value
+{1 => "a", 2 => "b"}
+{1 => :a, 2 => :b}
+{"b" => "a", "d" => "c"}
+{"a" => 1, "b" => 2}
+# itself answers the receiver
+{a: 1}
+false
+true
+# map and find hand a pair to a lambda of two parameters as
+[[1, :a], [2, :b]]
+[:b, 2]
+[:each, "wrong number of arguments (given 1, expected 2)"]
+{b: 2}
+[:count, "wrong number of arguments (given 1, expected 2)"]
+# merge and except take their arguments splatted from an
+{a: 1, b: 2}
+{b: 2}
+{a: 1, b: 2}
+{b: 2}
+# merge and update take several hashes splatted from an
+{a: 1, b: 2}
+{a: 1, b: 2, c: 3}
+{"a" => 1, "b" => 2}
+{a: 1, b: 2}
+{b: 2}
+# transform keys and transform values write back into the
+{"a" => 1, "b" => 2}
+{"a" => 1, "b" => 2}
+{a: "1", b: "2"}
+{a: 1, b: 2}
+{a: 10, b: 20}
+# values at answers nil for a missing key where fetch values
+[1, 3]
+[1, 3, nil]
+[1, 2, 3]
+[10, nil]
+["one", "two", nil]
+[1, "two", nil, nil]
+KeyError raised
+# values at assoc compact shift select and the subset
+[1, 3]
+[:b, 2]
+[:b, 2]
+{a: 1, c: 3}
+[:a, 1]
+{b: 2, c: 3}
+{b: 2}
+{a: 10, b: 20}
+true
+true

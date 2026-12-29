@@ -1,0 +1,184 @@
+# matchdata unknown named group raises index error
+"06"
+IndexError: undefined group name reference: nope
+# matchdata values at and string to r
+["2024", "15"]
+["2024-01-15", "01"]
+(123/1)
+(3/4)
+(3/2)
+(0/1)
+(-12/1)
+(1000/1)
+# matchdata whole match captures pre and post match
+hello world
+hello
+world
+
+
+# matches a string which is what a case arm uses
+true
+false
+matched
+other
+# named captures dup names backref plus and nonstring match
+{"a" => [1], "b" => [2]}
+{"a" => [1, 2]}
+["a"]
+"b"
+"a."
+"<a> <2>. <c>"
+"TE: no implicit conversion of Integer into String"
+2
+nil
+# named captures symbolize
+{"y" => "2024", "mo" => "01"}
+{y: "2024", mo: "01"}
+{"y" => "2024", "mo" => "01"}
+# names meta
+"2026-07"
+["a", "b"]
+{"a" => [1], "b" => [2]}
+{"a" => [1, 2]}
+[]
+{}
+["w"]
+# nil match op variable
+nil
+true
+true
+# not match op
+true
+false
+false
+true
+# not match operator negates from both receivers
+true
+false
+true
+# regex atomic group
+nil
+false
+nil
+"aaab"
+"aaab"
+0
+"abcd"
+#<MatchData "aa">
+"bar"
+3
+"08"
+# regex gpos subexp
+#<MatchData "foo">
+#<MatchData "abcabc" x:"abc">
+nil
+"abc"
+3
+"abcabcabc"
+# regex match nonstring
+TE: no implicit conversion of Integer into String
+2
+nil
+# regex negated shorthand toplevel
+nil
+0
+nil
+0
+0
+nil
+0
+nil
+0
+nil
+nil
+0
+0
+# regexp new takes another regexp and copies its source and
+1
+true
+true
+"a.c"
+# rindex regexp polypoly merge
+3
+2
+3
+nil
+3
+{1 => "a", b: 2, "c" => 3.5}
+{1 => "a", b: 2, "c" => 3.5, d: 4, 5 => "e"}
+# scan with a block yields matches and returns the receiver
+["HELLO", "WORLD"]
+"hello world"
+[["a", "1"], ["b", "2"]]
+# scan with a string pattern matches literally
+["e", "e"]
+["aa", "aa"]
+[]
+["", "", "", "", ""]
+["AN", "AN"]
+true
+# scan without and with capture groups
+one
+two
+three
+---
+a
+1
+b
+2
+c
+3
+# source is the pattern as written and options is the flag
+hello
+1
+0
+4
+2
+# str match position
+false
+true
+true
+true
+false
+nil
+e
+o
+# string index regex
+2
+nil
+4
+0
+2
+2
+# string match operator returns char index or nil
+6
+
+2
+# string match position argument
+3
+true
+nil
+# string scan literal
+["e", "e"]
+["aa", "aa"]
+[]
+["an", "an"]
+["", "", "", ""]
+["", "", "", "", ""]
+["ba", "ba"]
+["AN", "AN"]
+true
+# succ kind flip carry and match block
+"2.0"
+"a-10"
+"aaa0"
+"Ba0"
+"OO"
+nil
+84
+# two alternatives may share a capture name and named
+["a"]
+["a"]
+{"a" => [1, 2]}
+"y"
+["a", "b"]

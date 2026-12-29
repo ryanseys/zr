@@ -1,0 +1,46 @@
+# a default block ending in a write stores and answers the
+1
+0
+missing
+missing
+1
+0
+# a value default is not stored where a block default may
+2
+0
+1
+"q"
+{q: "q"}
+# default proc answers the proc the way any assignment
+Proc
+"missing"
+0
+Proc
+# default proc takes a lambda and a miss then calls it
+"x"
+99
+1
+"miss:q"
+1
+# fetch yields the key it looked for
+20
+9900
+8
+done
+# merge resolves a conflicting key through its block
+1
+101
+3
+# none and one take a block over an integer keyed hash
+true
+false
+true
+false
+true
+true
+true
+true
+# sum with no block needs a seed the pairs can add to
+0
+5
+TypeError

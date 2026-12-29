@@ -1,0 +1,34 @@
+# delete answers the value it removed and the element kind s
+1
+2
+one
+1
+
+1
+"two"
+2
+# delete if select and reject change the receiver in place
+{a: 1, c: 3}
+{b: 2}
+{a: 1}
+{"x" => 10}
+# replace empties the receiver copies the other s entries in
+{c: 3, d: 4}
+3
+
+{b: "y"}
+{"b" => 2}
+{"b" => "y"}
+# the delete family and shift answer on an integer keyed
+"a"
+20
+{1 => 10}
+{2 => 20}
+{2 => "b"}
+[:a, 1]
+{b: 2}
+[1, 10]
+nil
+{1 => 10}
+true
+false

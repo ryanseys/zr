@@ -1,0 +1,241 @@
+# a z in a delete tr or count charset expands to the
+" "
+"XXX123"
+8
+6
+"-def"
+# array slice bang bounds
+nil
+[1, 2, 3]
+[1, 2]
+[3]
+nil
+[1, 2]
+[3]
+[2, 3]
+[1]
+["x"]
+["y", "z"]
+nil
+[1, 2, 3]
+# array slice bang out of range
+nil
+[1, 2, 3]
+[]
+[1, 2, 3]
+[2, 3]
+[1]
+[3]
+[1, 2]
+[]
+[1, 2, 3]
+nil
+["a", "b"]
+nil
+[1, :x]
+# array slice before after
+[[1, 2], [3, 4, 5]]
+[[1, 2, 3], [4, 5]]
+[[1, 2, 3]]
+# array slice start oob nil
+[]
+nil
+nil
+[]
+nil
+[]
+nil
+[]
+nil
+[]
+[]
+nil
+[]
+# array slice when chunk
+[[1, 2, 3], [4], [5]]
+[[1, [1]], [2, [2, 2]], [3, [3, 3, 3]], [4, [4]]]
+[]
+# begin end first last min and max read a string endpoint
+"a"
+"e"
+"a"
+"e"
+"a"
+"e"
+["a", "b"]
+["d", "e"]
+"b"
+"d"
+# clamp string and range
+b
+c
+b
+5
+1
+10
+m
+a
+# each slice and frozen hash filter error messages
+invalid slice size
+invalid size
+FrozenError
+# each slice cons to a
+[[1, 2], [3, 4], [5]]
+[[1, 2], [2, 3], [3, 4]]
+[["a", "b"], ["c", "d"], ["e"]]
+[[1, 2, 3], [4, 5, 6]]
+[3, 7, 5]
+[3, 5, 7]
+[2, 12]
+# each slice map
+[2, 4]
+[8, 128]
+[2, 4]
+# hash slice
+{a: 1, b: 2}
+{}
+{"y" => 2}
+{b: 2}
+# integer bit slice negative start and width
+5
+15
+1
+2
+255
+0
+255
+# lazy drop while each slice
+[3, 4, 5, 6, 7, 8, 9, 10]
+[[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]]
+[[1, 2, 3], [4, 5, 6], [7, 8, 9], [10]]
+[10, 12, 14, 16, 18, 20]
+[[2, 4], [6, 8], [10]]
+[[1, 2, 3, 4], [5, 6, 7, 8]]
+# range arguments across string and array slicing
+"ell"
+"llo"
+nil
+[2, 3]
+[1, 4]
+[0, 101, 102, 0, 0]
+# range each slice answers receiver
+1..5
+1..5
+Range
+1..5
+1..5
+[1, 2, 3]
+[1, 2, 3]
+1..5
+1..5
+1..5
+{a: 1, b: 2}
+1..6
+[[1, 2], [3, 4], [5]]
+# range each slice cons
+[[1, 2], [3, 4], [5, 6]]
+[1, 2]
+[3, 4]
+[5, 6]
+[3, 7, 11]
+[[1, 2, 3], [2, 3, 4], [3, 4, 5], [4, 5, 6]]
+1-2
+2-3
+3-4
+4-5
+[2, 6, 12, 20, 30]
+[[2, 3, 4, 5], [6, 7, 8, 9]]
+# range each slice returns receiver
+1..5
+1..5
+[1, 2, 3]
+[1, 2, 3]
+{a: 1, b: 2}
+{a: 1, b: 2}
+[1, 2, 3, 4, 5]
+# range string cover
+true
+true
+false
+true
+true
+false
+# slice answers the part it removed or nil when it removed
+"hello "
+"world"
+"ll"
+"heo"
+"nil"
+"abc"
+"llo"
+"he"
+# slice before after block
+[[1], [2], [4, 9], [10, 11], [12], [0]]
+[[1, 2], [4], [9, 10], [11, 12], [0]]
+[["a", "bb"], ["c", "dd"]]
+[[3, 1], [4, 1], [5]]
+[[1, 2], [3], [4]]
+# slice takes an inclusive exclusive endless beginless or
+"ell"
+"el"
+"ello"
+"hel"
+"ell"
+"llo"
+"hello"
+"el"
+"e"
+"ine"
+# slice when first class
+[[1, 2], [4, 5], [7]]
+[[1, 2, 3]]
+[[1], [2], [3]]
+[[42]]
+[[1, 3, 5], [2, 4]]
+[3, 9]
+3
+[[1, 2], [4], [9, 10, 11, 12], [0]]
+# step and walk a string range every n elements
+["a", "c", "e"]
+["a", "c", "e"]
+Enumerator
+["a", "c", "e"]
+["a", "b", "c", "d", "e"]
+["a", "c", "e"]
+# symbol range enum
+[:a, :b, :c, :d, :e]
+["a", "b", "c"]
+[:a, :b, :c]
+[:x, :y, :z]
+true
+[:aa, :ab, :ac]
+# to a expands a single character string range inclusive or
+["a", "b", "c"]
+["A", "B", "C", "D", "E"]
+["0", "1", "2", "3", "4", "5"]
+["a", "b"]
+# upto walks from one string to another and numeric strings
+["a", "b", "c"]
+"a"
+["9", "10", "11"]
+["a", "b", "c", "d", "e"]
+["9", "10", "11"]
+["a", "b", "c", "d", "e"]
+[]
+["a", "b", "c"]
+["aa", "ab", "ac"]
+[1, 2, 3]
+[1, 2, 3]
+["a", "b", "c", "d"]
+["a", "b", "c", "d", "e"]
+["a", "b", "c"]
+# when string range
+:in
+:out
+:in2
+true
+:in3
+:out3
+:n_in
+:n_out
+:x_out

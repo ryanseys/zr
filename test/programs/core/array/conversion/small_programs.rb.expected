@@ -1,0 +1,35 @@
+# chain with no argument answers the receiver s own
+[1, 2, 3]
+[1, 2, 3, 4]
+[1, 2, 3, 4, 5]
+[]
+["x", "y"]
+# hash flatten depth
+[:a, [1, 2], :b, 3]
+[[:a, [1, 2]], [:b, 3]]
+[:a, [1, 2], :b, 3]
+[:a, 1, 2, :b, 3]
+[:a, 1, 2, :b, 3]
+[:x, 1, [2, 3], :y, 4]
+[:x, 1, 2, 3, :y, 4]
+# permutation answers the k element permutations blockless
+[[1, 2], [1, 3], [2, 1], [2, 3], [3, 1], [3, 2]]
+[[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]]
+[[]]
+[]
+[3, 4, 3, 5, 4, 5]
+[3, 4, 3, 5, 4, 5]
+# sum minmax and the float comparisons answer what cruby
+[1.1, 2.2]
+[]
+0.0
+6.5
+true
+true
+true
+false
+true
+0.0
+0.0
+[5, 4, 3, 2]
+[1, 2, 3]

@@ -1,0 +1,86 @@
+# a write past the end fills the gap with nil on a poly
+[1]
+[nil, nil, nil, "x"]
+[1, 9, 3]
+[1, 9, 8]
+[1, nil, 3]
+[1, nil, nil, nil, nil, :z]
+6
+# an out of range negative write raises indexerror and a
+caught out-of-range index assignment
+6
+y
+# compact rotate and a pattern match answer beside the
+[1, 2]
+nil
+[3, 4, 1, 2]
+[1, 2]
+true
+true
+true
+hinil
+# dig multi step typeerror
+TypeError
+2
+nil
+nil
+1
+1
+2
+TypeError
+# enumerable grep zip and minmax by
+[3, 4, 5]
+[1, 2]
+[10, 20]
+["a", "b"]
+["a!", "b!"]
+[[1, 4], [2, 5], [3, 6]]
+[[1, 4, 6], [2, 5, nil], [3, nil, nil]]
+nil
+[4, 1]
+[nil, nil]
+# grep and grep v collect by pattern taking a range a class
+[1, 2, 3]
+[4, 5]
+[2, 3]
+[]
+["two", "four"]
+[1, 3]
+["apple", "avocado"]
+["banana"]
+# grep and grep v on an empty literal match nothing
+[]
+[]
+[1, 2]
+[]
+# hash dig into array
+20
+1
+1
+3
+9
+1
+nil
+nil
+20
+# member answers on an empty array held in a variable not
+false
+true
+false
+true
+# the indexerror for a too small negative index names the
+int: index -999 too small for array; minimum: -3
+[1, 2, 3]
+str: index -50 too small for array; minimum: -3
+["a", "b", "c"]
+[1, 2, 33]
+# values at truncates a float index toward zero
+[2]
+[1]
+[3]
+[2, 3]
+[1, 2]
+[2]
+[2]
+["c"]
+[2.5]

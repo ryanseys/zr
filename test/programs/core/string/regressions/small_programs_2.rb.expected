@@ -1,0 +1,106 @@
+# on a frozen string is the receiver and answers the value
+true
+true
+false
+"Y"
+"Yi"
+"Y"
+"Yi"
+"AB"
+"AB"
+"XY"
+"aXY"
+"Z"
+"aZd"
+""
+# orders two strings byte by byte
+-1
+1
+0
+-1
+# scan answers the captures when the pattern has groups the
+[["hello"], ["world"]]
+[["a", "1"], ["b", "22"]]
+["hello", "world"]
+["ab", "ac"]
+# splatting a string range into an array literal spreads it
+["a", "b", "c", "d", "e"]
+["a", "b", "c"]
+["x", "y", "z", "!"]
+[" ", "!", "\"", "#", "$", "%", "&"]
+# squeeze collapses runs of the characters every argument
+"aaabbbccc"
+"abbbccc"
+"abc"
+"abc"
+# str array each
+0
+1
+2
+3
+# str each line chomp
+"a"
+"b"
+"c"
+---
+"a\n"
+"b\n"
+"c"
+---
+"x"
+"y"
+# str format arr
+hello, world!
+a and b
+100% of coverage
+[x][y][z]
+a
+no formatting here
+# str index range eq
+match
+bc
+true
+true
+true
+# str lines chomp
+["a", "b", "c"]
+["a\n", "b\n", "c"]
+["a", "b", "c"]
+# str setbyte dup mutates
+CD
+Zy
+# str tr empty replacement
+"bc"
+"def"
+"ccc"
+# strindex
+h
+w
+d
+o
+done
+# strip lstrip and rstrip remove a nul along with the
+"abc"
+"abc"
+"abc"
+"x"
+""
+"no change"
+# to i reads leading digits and underscores and stops at the
+123
+-50
+0
+42
+0
+0
+# tr s translates and then squeezes the run it made
+hero
+xbbbccc
+herro
+xy
+# valid encoding is false for bytes that are not the
+true
+true
+true
+false
+false

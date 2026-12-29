@@ -1,0 +1,13 @@
+# encode64 wraps at sixty characters strict encode64 does
+aGVsbG8gd29ybGQ=
+YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh
+YWFhYWE=
+YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+round trip
+YWI=
+ab
+hello
+# feature with no ruby half falls through to the static ext
+"aGk=\n"
+# in tree base64 over two args raises argument error at
+argerr

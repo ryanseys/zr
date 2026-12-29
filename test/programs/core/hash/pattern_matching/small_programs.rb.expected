@@ -1,0 +1,14 @@
+# all any none and one take a pattern argument
+true
+false
+true
+true
+true
+true
+false
+# case in hash pattern binds value and rest
+1
+2
+# case in hash pattern no more keys rejects extra keys
+exact match
+extra keys rejected

@@ -1,0 +1,184 @@
+# a bignum negates and rounds at a negative precision float
+-1267650600228229401496703205376
+1267650600228229401496703205376
+1267650600228229401496703205376
+1267650600228229401496703205400
+1267650600228229401496703205300
+1267650600228229401496703205400
+-1267650600228229401496703205400
+nil
+-1
+0
+nil
+3.141592653589793
+0
+0
+# a complex raised to a rational power
+(-5+12i)
+(1.6741492280355401+0.895977476129838i)
+(-46+9i)
+# a float compares against a bignum by value
+-1
+1
+1
+1
+0
+# a nested write lands on the inner array when both
+[["a", "X"], ["c", "d"]]
+[[1.0, 9.0]]
+# a sum block written with do end runs its leading
+12
+5.0
+# allbits is true only when every bit in the mask is set
+true
+true
+true
+true
+false
+false
+true
+false
+true
+true
+false
+# anybits is true when at least one bit in the mask is set
+true
+true
+false
+false
+false
+false
+false
+true
+true
+true
+true
+true
+# between and clamp take a rational bound against an integer
+true
+(9/2)
+5
+2.5
+true
+# between compares a bignum receiver against bignum bounds
+false
+true
+true
+# between compares a small integer against bignum bounds
+true
+false
+true
+true
+# catch
+42
+100
+77
+done
+# conjugate and conj negate the imaginary part of a complex
+3
+-2
+3
+# do while post test loop
+1
+1
+0
+# fetch nil default distinguishes zero
+found-0
+missing
+found-42
+found-str-0
+missing-str-key
+# float array sort
+5
+0.75
+1.25
+2.0
+3.5
+4.125
+3.5
+1.25
+# float infinite nil
+nil
+nil
+1
+-1
+inf
+finite
+# float next prev
+1.0000000000000002
+0.9999999999999999
+5.0e-324
+-5.0e-324
+# float rationalize answers the simplest fraction inside the
+(1/3)
+(1/2)
+(1/3)
+(333333/1000000)
+# float step with a nan bound yields nothing and an infinite
+a
+b
+0
+1.0
+1.5
+2.0
+2.5
+3.0
+# float zero p
+true
+true
+false
+true
+z
+# int step expr block
+1
+Integer
+# integer bit index
+0
+0
+1
+0
+1
+1
+0
+1
+0
+0
+1
+0
+# integer ceildiv
+4
+2
+3
+2
+0
+1
+-3
+-3
+4
+1001
+# integer divmod
+[14, 2]
+[2, 1.5]
+# integer literal large
+4294967296
+16777621
+3601407474
+# integer pred
+4
+0
+-1
+-2
+-101
+999999
+# integer sqrt
+0
+1
+4
+9
+10
+10
+1000
+94906265
+94906265
+1073741824
+2147483647

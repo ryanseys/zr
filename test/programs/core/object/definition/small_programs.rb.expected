@@ -1,0 +1,28 @@
+# dup dispatches dynamically through send
+2
+# public send
+HELLO
+WORLD
+42
+X
+# respond to nil slot
+true
+true
+true
+false
+true
+true
+true
+false
+# respond to primitive
+true
+true
+true
+true
+true
+# respond to walks the mro
+true
+true
+false
+true
+false

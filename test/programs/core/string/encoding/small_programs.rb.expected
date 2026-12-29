@@ -1,0 +1,16 @@
+# inspect writes a control byte as a byte in an encoding
+"\"\\x00\\a\\e\\x7F\\n\\\\u0000a\""
+"\"\\x00\\a\\e\\x7F\\n\\\\u0000a\""
+"\"\\x00\\a\\e\\x7F\\n\\\\u0000a\""
+"\"\\u0000\\a\\e\\u007F\\n\\\\u0000a\""
+# the unicode case mapping and normalization tables reach
+STRASSE
+i̇stanbul
+Ǆ
+ǅ
+abc
+true
+# unicode normalize reached through a symbol block
+["é", "Å"]
+[true]
+[2]

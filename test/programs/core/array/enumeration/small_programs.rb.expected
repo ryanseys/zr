@@ -1,0 +1,62 @@
+# combination returns enumerator
+Enumerator
+Enumerator
+Enumerator
+Enumerator
+Enumerator
+[[1, 2], [1, 3], [2, 3]]
+6
+[[1, 2], [1, 3], [2, 3]]
+# cycle stops once the block empties the array
+1
+[1, 2, 2, 3, 2, 3, 2, 3, 2, 3]
+nil
+# enumerator product block
+[1, 3]
+[2, 3]
+nil
+[[1, 3], [2, 3]]
+# reduce array accumulator
+[1, 2, 3, 4]
+[1, 2, 3, 4]
+[1, 2, 3]
+[1, 2, 3]
+["a", "b"]
+[9, 1, 2]
+6
+"123"
+6
+# reverse each rindex fill and combination while the block
+[3]
+nil
+[4, 3, 2, 1]
+[0]
+[[1, 2], [1, 3], [2, 3]]
+6
+# sort by array key
+[[0, 5], [1, 1], [1, 2]]
+["a", "bb", "ccc"]
+[["a", 1], ["a", 2], ["b", 2]]
+[3, 2, 1]
+["a", "z"]
+# sort by orders in place and answers the receiver
+[3, 2, 1]
+[3, 2, 1]
+["a", "bb", "ccc"]
+[0.5, 1.5, 2.5]
+[1, 3, "a", "b"]
+[]
+[1, 5, 9]
+# sort keeps equal elements in order and min n takes rubys
+[24, 14, 34, 29, 4, 9, 39]
+[39, 9, 4, 29, 34, 14, 24]
+[10, 25, 35, 30, 20, 15, 40]
+[true, true, true, true, true, true, true, true, true, true, true, true]
+# zip with no argument wraps each element in a one element
+[[1], [2]]
+[]
+[["a"], ["b"]]
+[[[1]], [[2]]]
+[[1.5]]
+[[1, 3], [2, 4]]
+[[1, 3, 5], [2, 4, 6]]

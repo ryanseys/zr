@@ -1,0 +1,51 @@
+# a chained call on repeated permutation computes the real
+[[1, 1], [1, 2], [2, 1], [2, 2]]
+after
+# a far negative index answers nil rather than reading below
+3
+3
+nil
+nil
+3.0
+2.0
+# at answers nil past the end for an integer array and for a
+true
+nil
+2
+3
+true
+false
+nil
+25
+2.5
+true
+nil
+done
+# empty int array min max
+nil
+nil
+1
+9
+# int array tally
+1
+2
+3
+3
+{1 => 1, 2 => 2, 3 => 3}
+true
+false
+false
+# product answers the cartesian product of two arrays
+[[1, 3], [1, 4], [2, 3], [2, 4]]
+[[1, 10], [1, 20], [2, 10], [2, 20], [3, 10], [3, 20]]
+[]
+# repeated permutation defers argument check
+"#<Enumerator: [3, 1, 2]:repeated_permutation(\"l\")>"
+"#<Enumerator: [3, 1, 2]:repeated_permutation(nil)>"
+# to s print and interpolation all use the inspect form and
+"[1, 2]"
+[1, 2]
+i [1, 2]
+1
+2
+"{a: 1}"

@@ -1,0 +1,30 @@
+# each cons each slice raises typeerror for a bad argument
+TypeError
+TypeError
+# filter map
+[4, 8]
+[2, 4, 6]
+["A", "B"]
+[3, 4, 5]
+[4, 8, 12]
+24
+[2]
+# inject symbol op
+6
+24
+5
+6
+16
+123
+24
+# inject symbol variable
+6
+6
+24
+14.0
+# str array sort by
+["a", "bb", "ccc"]
+["a", "bb", "ccc"]
+["1", "10", "100"]
+["a", "bb", "zzz"]
+["a", "bb", "cc"]

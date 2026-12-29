@@ -1,0 +1,13 @@
+# issue anonymous module inspect
+#<Module:0xADDR>
+#<Module:0xADDR>
+#<Class:0xADDR>
+# nil receiver tap then
+nil
+nil
+42
+# to s renders the canonical opts body form and inspect the
+(?x-mi:abc)
+(?mi-x:a.c)
+/abc/x
+/abc/mi

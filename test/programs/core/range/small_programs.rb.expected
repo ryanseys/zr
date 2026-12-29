@@ -1,0 +1,48 @@
+# a sum block whose value comes out of a find still folds
+5400
+# begin and end answer for a range read out of a container
+6
+10
+20
+# case in range pattern 2
+in range
+out of range
+# count over a string range counts the values it enumerates
+5
+4
+4
+# count takes a block an argument or nothing
+2
+5
+1
+2
+# immediates and ranges are always frozen
+true
+true
+true
+true
+true
+true
+# lazy endless take while
+[1, 2, 3, 4]
+[1, 2, 3, 4, 5]
+[3, 6, 9, 12, 15, 18]
+# slice removes characters not bytes
+"あうえお"
+"あえお"
+"あえお"
+"ABC"
+"いう"
+"あえお"
+"caf"
+# string new array literal
+1
+1
+2
+# string split with limit
+true
+true
+true
+true
+true
+true

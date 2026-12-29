@@ -1,0 +1,15 @@
+# float step block
+[1.0, 1.5, 2.0, 2.5, 3.0]
+[1, 3, 5, 7]
+[1.0, 1.5, 2.0, 2.5, 3.0]
+# integer step no limit
+4
+26
+# proc curry collects arguments and each step is reusable
+6
+6
+13
+17
+-1
+true
+12

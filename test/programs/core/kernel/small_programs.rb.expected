@@ -1,0 +1,75 @@
+# a symbol block of pp is a private call
+[NoMethodError, "private method 'pp' called for an instance of Array"]
+false
+# break bubbles through nested begins to the outer loop
+inner 0
+inner 1
+out
+# catch anonymous tag
+Object
+:done
+# for loops over hashes and parenthesized collections
+a:1
+b:2
+c:3
+6
+[:x, 10]
+[:y, 20]
+6
+9
+8
+9
+# inspect of core methods shows their parameters and builtin
+#<Method: Integer#+(_)>
+#<Method: Array#push(*)>
+#<Method: Array(Enumerable)#each_slice(_)>
+#<Method: Object(Kernel)#puts(*)>
+#<Method: Kernel.Integer(arg, base=..., exception: ...) <internal:kernel>:279>
+#<Method: Integer#times() <internal:numeric>:255>
+#<Method: String#gsub(*)>
+#<Method: Hash#fetch(*)>
+#<UnboundMethod: Array#first(n=...) <internal:array>:129>
+#<UnboundMethod: Comparable#clamp(*)>
+#<UnboundMethod: Kernel#then() <internal:kernel>:111>
+# loop swallows stop iteration and returns its result
+nil
+42
+arg: boom
+# nested catch
+1
+5
+9
+3
+# proc compose requires a callable
+callable object is expected
+callable object is expected
+# proc to proc self
+3
+3
+1
+true
+8
+[1, 2]
+# procs of different symbols hash apart
+true
+true
+true
+true
+true
+true
+# source location of a core method gives the def of the ones
+nil
+["<internal:kernel>", 279]
+["<internal:numeric>", 255]
+["<internal:kernel>", 79]
+nil
+["<internal:array>", 129]
+nil
+nil
+# until loop and modifier forms
+0
+3
+5
+# while loop with break and next values
+23
+8

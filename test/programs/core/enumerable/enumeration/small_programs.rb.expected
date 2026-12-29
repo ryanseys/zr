@@ -1,0 +1,133 @@
+# blockless forms return real enumerators
+Enumerator
+#<Enumerator: [1, 2]:map>
+[3, 6]
+2
+# container read blockless enumerator
+532
+["h", "e", "l", "l", "o"]
+5
+"HELLO"
+["hello"]
+532
+"HELLO"
+5
+["a", "b"]
+195
+[1, 1, 1]
+6
+[[1, 2], [3, 4]]
+12
+# each cons map types
+[3, 5, 7]
+[3, 99, 7]
+[[1, 2], [2, 3]]
+[6, 9, 12]
+[3, 5, 7]
+[2, 6, 12]
+# each with index filter map
+[1, 2, 3]
+[10, 32]
+["0:10", "1:20", "2:30"]
+[3, 0, 5]
+[0.0, 0.0, 10.0]
+["3", "0", "5"]
+[[7, 0], [0, 1], [9, 2]]
+[]
+3
+true
+true
+# each with index inject
+3
+2081
+a0b1c2
+31
+115
+21
+3
+# each with index terminals
+[[10, 0], [20, 1], [30, 2]]
+[0, 1, 2]
+true
+[[20, 1], [30, 2]]
+2
+[[10, 0]]
+true
+true
+[["a", 0], ["b", 1], ["c", 2]]
+[["b", 1]]
+[0, 6, 14]
+[[10, 100], [20, 101]]
+2
+[10, 21, 32]
+# each with object empty seed
+[]
+{}
+[]
+[]
+[1]
+0
+"s"
+[[:a, 1]]
+[1]
+[]
+{a: 1, b: 2}
+[:a]
+[]
+[]
+# enum map chain
+[0, 1, 2]
+[0, 10, 20]
+[1, 3, 5]
+[1, 0, 2, 1, 3, 2]
+[1, 2]
+# enum with index map
+[10, 21, 32]
+[1, 0]
+[2, 1]
+[3, 2]
+[1, 2, 3]
+["a1", "b2"]
+# enumerator block returns self
+#<Enumerator: [1, 2, 3]:each>
+#<Enumerator: [1, 2, 3]:each>
+#<Enumerator: [1, 2, 3]:each>
+[1, 2, 3]
+# enumerator blockless regroup
+[[1, 2], [3]]
+[[1, 2], [2, 3]]
+[1, 2, 3, 1, 2]
+[3, 2, 1]
+[[1, 2], [3]]
+[[1, 0], [2, 1], [3, 2]]
+[1, "x", 1, "x", 1]
+# enumerator chain new
+[1, 2, 3, 4]
+[1, 2, 3, 4]
+# enumerator each entry receiver
+#<Enumerator: 1..3:each>
+#<Enumerator: 1..5:each>
+#<Enumerator: [1, 2, 3]:each>
+[1, 2, 3]
+1..3
+# enumerator lazy
+[2, 4, 6, 8, 10]
+[2, 4, 6]
+[3, 6, 9, 12]
+[16, 25]
+[20, 40, 60]
+[1, 3, 5, 7, 9]
+[2, 3, 4, 5]
+[30, 40, 50]
+[1, 2, 3, 4]
+101
+# enumerator produce pair
+[[0, 1], [1, 0]]
+[[0, 1], [1, 1], [1, 2], [2, 3], [3, 5]]
+[1, 2, 3]
+# enumerator records alias name
+"#<Enumerator: [1, 2]:collect>"
+"#<Enumerator: [1, 2]:filter>"
+"#<Enumerator: [1, 2]:find_all>"
+"#<Enumerator: {a: 1}:each_pair>"
+"#<Enumerator: {a: 1}:keep_if>"

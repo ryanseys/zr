@@ -1,0 +1,17 @@
+# append mode seeks to the end before each write and a read
+"abc"
+not opened for writing
+# stringio open yields the io answers the block s value and
+"hi"
+["a\n", "b"]
+StringIO
+true
+# ungetbyte pushes a byte back for the next read to take
+"he"
+nil
+"Allo"
+# ungetc pushes a character back for the next read to take
+"he"
+"l"
+nil
+"Zlo"

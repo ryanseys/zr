@@ -1,0 +1,48 @@
+# a matchdata is truthy and its captures read by index
+yes 12
+no
+no
+# an inline flag group compiles and matches rather than spin
+0
+true
+0
+0
+0
+# and index answer a character offset not a byte offset
+2
+2
+3
+2
+nil
+3
+5
+# b inside a character class means backspace and outside one
+Ruby
+aXc
+no backspace here
+backXspace
+hello earth
+hello worldwide
+a_b_c_d
+# matchdata deconstruct keys answers only the named captures
+{x: "b"}
+{y: "c", x: "b"}
+{x: "b"}
+{}
+{x: "b", y: "c"}
+{}
+2024/01
+# regexp new takes the option bits and reports them back
+2
+4
+1
+3
+0
+0
+i-matches
+x-matches
+m-matches
+# two matchdata hash alike when they matched the same text
+false
+true
+true

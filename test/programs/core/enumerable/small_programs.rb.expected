@@ -1,0 +1,108 @@
+# a class a range a regexp and a pair each serve as a
+true
+false
+true
+true
+false
+true
+true
+# any all none and one match their pattern argument with
+true
+true
+true
+true
+false
+true
+false
+false
+0
+true
+true
+# array new fills from a block once per index and from one
+[]
+[nil, nil, nil]
+[0, 1, 4]
+["x", "x"]
+["x!", "x!"]
+["x!", "x"]
+# bsearch answers the leftmost element the block admits or
+3
+nil
+2
+# chunk while and slice when walk adjacent pairs and cut on
+[[1, 2], [4], [9, 10, 11, 12], [15]]
+[[1, 2], [4], [9, 10, 11, 12], [15]]
+[[1, 1], [2], [3, 3]]
+[]
+[[7]]
+# combination and permutation answer their tuples the empty
+[[1, 2], [1, 3], [2, 3]]
+[[]]
+[]
+[[1, 2], [1, 3], [2, 1], [2, 3], [3, 1], [3, 2]]
+[[1, 2], [2, 1]]
+[3, 4, 5]
+# cycle repeats the source the number of times it is given
+[1, 2, 3, 1, 2, 3]
+[]
+[1, 2, 1, 2]
+5
+# flatten uniq and reverse answer nil when nothing moved and
+[1, 2, 3, 4]
+nil
+[1, 2, [3, [4]]]
+[3, 2, 1]
+# grep keeps what its pattern matches with and grep v keeps
+[3, 4, 5]
+[1, 2]
+["banana"]
+["a", "b"]
+[10, 20]
+["A", "B"]
+# minmax by answers the least and the greatest by the block
+[4, 1]
+["a", "bbb"]
+[nil, nil]
+# non number ends the compensated sum
+(0.6000000000000001+1i)
+(0.6000000000000001+1i)
+(0.0+1i)
+(0.0+1i)
+(1.6+1i)
+# scalar isa dead branch
+57=-4
+true-class
+comparable
+numeric
+not-string
+exact
+object
+# slice before cuts ahead of a match and slice after behind
+[[1], [2, 3], [4, 5]]
+[[1, 2], [3, 4], [5]]
+[[1, 2, 3]]
+[[1, 2], [3, 4, 5]]
+[[1, 2, 3], [4, 5]]
+[["a"], ["b1", "c"]]
+# take while boxed predicate
+[1]
+[nil, 2]
+[]
+[1, 2]
+# tally accumulator
+{1 => 2, 2 => 1, 3 => 3}
+{1 => 2, 2 => 1, 3 => 3}
+{5 => 12, 6 => 1}
+{"a" => 2, "b" => 1}
+{1 => 2, 2 => 1}
+# values at reads a list of indices and pads past the end
+[1, 3, nil]
+[3, 1]
+[1, 2]
+[4, 5, nil, nil, nil, nil, nil]
+[0, 1, 2]
+# zip pads a short source with nil and stops at the receiver
+[[1, 4], [2, 5], [3, 6]]
+[[1, 4, 6], [2, 5, nil], [3, nil, nil]]
+[[1, 3, 5], [2, 4, 6]]
+nil

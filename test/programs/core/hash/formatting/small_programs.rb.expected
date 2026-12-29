@@ -1,0 +1,57 @@
+# a block that changes the key type changes the hash s own
+{"a" => 1, "b" => 2}
+1
+2
+{a: 1, b: 2}
+1
+# a hash new called on directly answers every method with no
+KeyError
+0
+0
+true
+"abc"
+1
+0
+[0, 0]
+[1, nil]
+# a mixed value hash inspects with the key spelling ruby
+{a: "x", b: 1, c: :sym}
+{a: "x", b: 1, c: :sym}
+{"a" => "x", "b" => 1, "c" => :sym}
+{"a" => "x", "b" => 1, "c" => :sym}
+{a: nil, b: 1}
+{"k" => nil, "n" => 1}
+# an empty hash new default answers size and inspect before
+0
+{}
+0
+{a: 1}
+{}
+d
+0
+0
+# int int hash missing key nil
+nil
+true
+"nil"
+42
+true
+7
+10
+11
+# sym int hash missing key nil
+nil
+true
+"nil"
+42
+true
+7
+1
+2
+0
+nil
+0
+# transform keys takes a mapping hash and a block covers the
+{x: 1, b: 2}
+{x: 1, "b" => 2}
+{a: 1, y: 2}

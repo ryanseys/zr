@@ -1,0 +1,28 @@
+# an empty container as an element makes the outer literal a
+[[], 1, 2, 3]
+2
+true
+# poly array assoc
+[2, "two"]
+[3, "three"]
+nil
+# poly array compact
+[1, 2, 3]
+[1, "two", :three]
+[1, 2, 3]
+# poly array compact bang
+[1, 2, 3]
+["a", :sym, 42]
+[1, "two", :three]
+# poly array flatten
+[1, 2, 3]
+[1, "two", 3, :four, 5.0]
+[1, 2, 3, 4, 5]
+[]
+# poly array range aref
+["two", :three]
+[1, "two", :three, 4.5]
+["two", :three]
+[:three, 4.5, [5]]
+[]
+[:three, 4.5]

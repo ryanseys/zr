@@ -1,0 +1,23 @@
+# poly array push handlers
+5
+1
+two
+three
+42
+four
+# poly fdiv
+-126.2529694
+2.3333333333333335
+-63.1264847
+0.3333333333333333
+3.25
+3.5
+# poly hash
+Alice
+30
+true
+3
+name
+age
+active
+done

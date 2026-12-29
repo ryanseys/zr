@@ -1,0 +1,46 @@
+# index and include find no match inside a double byte
+["GBK", true, 1, nil, false, nil]
+["CP949", true, 1, nil, false, nil]
+["GB18030", true, 1, nil, false, nil]
+["Shift_JIS", true, 1, nil, false, nil]
+["Big5", false, 2, 1, true, 1]
+# issue posix alpha class ascii only
+true
+true
+true
+# issue word char class ascii scope
+["caf", "bar"]
+# regexp invalid byte match
+ArgumentError
+# regexp unicode escape
+true
+false
+true
+true
+true
+"abb"
+"aaa"
+true
+true
+true
+true
+"a-b"
+\u: RegexpError
+\u6: RegexpError
+\u{}: RegexpError
+\u{ }: RegexpError
+\u{d800}: RegexpError
+\u{110000}: RegexpError
+\u{0000061}: RegexpError
+\u{61,62}: RegexpError
+# string byteindex
+1
+4
+2
+3
+nil
+0
+4
+1
+nil
+1

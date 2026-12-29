@@ -1,0 +1,21 @@
+# strscan bytes and bounds
+[195]
+[169]
+index out of range
+# strscan lookahead
+3
+0
+"test str"
+0
+"t"
+"e"
+2
+"st "
+5
+2
+"st "
+# strscan scans anchored and until
+foo
+123
+bar
+a=1;
