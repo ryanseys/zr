@@ -70,9 +70,11 @@ module Zr
           return @f unless @f.analysis.preds.fetch(@f.entry_block.name).empty?
 
           @terms = Terms.new(@f)
-          @guarded = Guards.new(@f, @terms, Frequency.new(@f)).run
+          frequency = Frequency.new(@f)
+          @guarded = Guards.new(@f, @terms, frequency).run
+          frequency = Frequency.new(@f) unless @guarded.empty?
           @headers = @f.analysis.loops.to_h { |l| [l.header, l] }
-          @ways = Ways.new(@f, Frequency.new(@f))
+          @ways = Ways.new(@f, frequency)
           @arrived = { @f.entry_block.name => [[:fast, Facts.new(@terms)]] }
           @walk = Walk.new(@f, @terms, slow = {}) #: Walk
           regions.each do |blocks|
@@ -80,10 +82,17 @@ module Zr
             slow.update(@ways.slow(blocks, back))
             back ? steady(blocks, back) : region(blocks)
           end
+          return @f if idle?
+
           Copies.new(@f, @terms, @walk.version(@f.entry_block.name, :fast), loops).run
         end
 
         private
+
+        # Whether the fast ways decide no test, in a function without a loop.
+        # Such a function stays as it is.
+        #: () -> bool
+        def idle? = @headers.empty? && @walk.gains.each_value.all?(&:zero?)
 
         # The loops with two versions, as the blocks of each.
         #: () -> Array[Array[String]]
@@ -138,8 +147,8 @@ module Zr
           start
         end
 
-        # Follows the ways through the group `blocks`. The first walk tells
-        # where two versions are worth their size.
+        # Follows the ways through the group `blocks`. The first walk, along
+        # the fast ways only, tells where two versions are worth their size.
         #: (Array[Block] blocks) -> void
         def region(blocks)
           name = blocks.fetch(0).name
@@ -152,7 +161,9 @@ module Zr
           end
           single = {} #: Hash[String, bool]
           if blocks.size > 1
-            @walk.run(blocks, [[name, :fast, start.copy]], single) { |_, _, _| nil }
+            @walk.run(blocks, [[name, :fast, start.copy]], single, general: false) { |_, _, _| nil }
+            return if idle?
+
             single = meeting(blocks)
           end
           @walk.run(blocks, [[name, :fast, start]], single) { |from, k, facts| leave(from, k, facts) }

@@ -24,6 +24,8 @@ module Zr
       # @rbs @f: Function
       # @rbs @runs: Hash[String, Float]
       # @rbs @cold: Hash[String, bool]
+      # The blocks that a common path leads to.
+      # @rbs @warm: Hash[String, bool]
       # @rbs @inner: Hash[String, Analysis::Loop]
 
       LOOP = 8.0
@@ -63,18 +65,23 @@ module Zr
         return [1.0] if targets.size == 1
 
         inside = @inner[b.name]
-        weights = targets.map do |to, _|
-          block = @f.block_named(to)
-          if block.cold then COLD
-          elsif inside && !inside.include?(to) then 1.0 / LOOP
-          else block.aside ? ASIDE : 1.0
-          end
-        end #: Array[Float]
+        weights = targets.map { |to, _| weight(to, inside) }
         total = weights.sum #: Float
         weights.map { |w| w / total }
       end
 
       private
+
+      # How often a branch in the loop `inside` goes to the block `to`, beside
+      # its other targets.
+      #: (String to, Analysis::Loop? inside) -> Float
+      def weight(to, inside)
+        block = @f.block_named(to)
+        if block.cold then COLD
+        elsif inside && !inside.include?(to) then 1.0 / LOOP
+        else block.aside ? ASIDE : 1.0
+        end
+      end
 
       # One pass in reverse postorder: a block has the runs of each edge into
       # it, but for the back edges of a loop, before the pass comes to it.
@@ -88,27 +95,35 @@ module Zr
           l.body.each { |name| @inner[name] = l }
         end
         entry = @f.entry_block.name
+        idom = analysis.idom
+        positions = analysis.positions if analysis.cyclic?
         @runs[entry] = 1.0
-        warm = { entry => true }
-        done = {} #: Hash[String, bool]
-        analysis.rpo.each do |b|
+        @warm = { entry => true }
+        analysis.rpo.each_with_index do |b, n|
           name = b.name
-          done[name] = true
-          cold = @cold[name] = !warm.key?(name) || (b.cold == true && name != entry)
-          up = analysis.idom[name]
-          runs = up ? [@runs[name], @runs[up]].min : @runs[name] #: Float
+          cold = @cold[name] = !@warm.key?(name) || (b.cold == true && name != entry)
+          up = idom[name]
+          runs = @runs[name]
+          runs = @runs[up] if up && @runs[up] < runs
           runs = [runs * LOOP, MOST].min if heads.key?(name)
           @runs[name] = runs
           targets = b.insts.last&.targets or next
-          shares(b).each_with_index do |share, k|
-            to = targets[k][0]
-            next if done.key?(to)
+          parts = shares(b) if targets.size > 1
+          targets.each_with_index do |(to, _), k|
+            next if positions && positions[to] <= n
 
-            back = cold && @f.block_named(to).rejoined
-            @runs[to] += runs * share * (back ? REJOINED : 1.0)
-            warm[to] = true if back || !cold
+            pass(to, parts ? runs * parts[k] : runs, cold)
           end
         end
+      end
+
+      # One edge to the block `to` gives it `runs`. `cold`: the block before is
+      # a slow path.
+      #: (String to, Float runs, bool cold) -> void
+      def pass(to, runs, cold)
+        back = cold && @f.block_named(to).rejoined
+        @runs[to] += back ? runs * REJOINED : runs
+        @warm[to] = true if back || !cold
       end
     end
   end

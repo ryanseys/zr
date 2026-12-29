@@ -30,6 +30,7 @@ module Zr
       # @rbs @idom: Hash[String, String?]?
       # @rbs @at: Hash[String, Integer]
       # @rbs @doms: Array[Integer]
+      # @rbs @cyclic: bool
       # @rbs @first: Hash[String, Integer]
       # @rbs @last: Hash[String, Integer]
       # @rbs @uses: Hash[String, Integer]?
@@ -105,6 +106,31 @@ module Zr
         @idom ||= dominators
       end
 
+      # `{ block name => its index in rpo }`.
+      #: () -> Hash[String, Integer]
+      def positions
+        idom
+        @at
+      end
+
+      # The index in `rpo` of the immediate dominator of the block at each
+      # index. The entry has 0, its own.
+      #: () -> Array[Integer]
+      def dominator_positions
+        idom
+        @doms
+      end
+
+      # Whether some way leads from a block back to it. If none does, each
+      # block comes after all its predecessors in `rpo`. Then facts that go
+      # forward need one pass over `rpo`, and facts that go back one pass
+      # over its reverse.
+      #: () -> bool
+      def cyclic?
+        idom
+        @cyclic
+      end
+
       # Whether `a` dominates `b` (a block dominates itself): two compares of
       # numbers of the dominator tree. An unreachable block dominates
       # nothing, and nothing dominates it.
@@ -143,7 +169,7 @@ module Zr
       # back edges to one header make one loop.
       #: () -> Array[Loop]
       def loops
-        @loops ||= natural_loops
+        @loops ||= cyclic? ? natural_loops : []
       end
 
       # What `changed!(:insts)` keeps: the graph facts stay, and the use
@@ -179,42 +205,36 @@ module Zr
 
       private
 
-      # `path` is the way from the entry to a block, and `next_edge` has the
-      # number of the next edge to follow out of each block of it.
+      # `work` has the blocks to visit, the next one last. A nil in it stands
+      # after a block whose ways out are all in `work` too: when it comes up,
+      # they are done.
       #: () -> Array[Block]
       def postorder
-        entry = @f.entry_block
-        seen = { entry.name => true }
+        seen = {} #: Hash[String, bool]
         out = [] #: Array[Block]
-        path = [entry]
-        next_edge = [0]
-        while (b = path.last)
-          k = next_edge.last #: Integer
-          edge = b.insts.last&.targets&.[](k)
-          if edge
-            next_edge[-1] = k + 1
-            name = edge[0]
-            next if seen.key?(name)
-
-            seen[name] = true
-            path << @f.block_named(name)
-            next_edge << 0
-          else
-            path.pop
-            next_edge.pop
-            out << b
+        work = [@f.entry_block] #: Array[Block?]
+        until work.empty?
+          b = work.pop
+          if b.nil?
+            out << (work.pop || raise("no block before a nil"))
+            next
           end
+          next if seen.key?(b.name)
+
+          seen[b.name] = true
+          work << b << nil
+          b.insts.last&.targets&.reverse_each { |name, _| work << @f.block_named(name) unless seen.key?(name) }
         end
         out
       end
 
       # On the positions in the reverse postorder, not the names: a step of
       # `intersect` is then two array reads (0.17 s to 0.05 s for a function
-      # of 23,000 blocks). A predecessor that the entry does not reach has
-      # no position. The first round sets each block, in the reverse
-      # postorder, and the table keeps that order. When each back edge goes
-      # to a block that dominates its source, another round changes nothing,
-      # so only an irreducible graph needs one.
+      # of 23,000 blocks). The first round goes over the blocks in the reverse
+      # postorder, and each one is a predecessor of its targets. So a block
+      # has its dominator when the round comes to it, but for the back edges.
+      # When each back edge goes to a block that dominates its source, another
+      # round changes nothing, so only an irreducible graph needs one.
       #: () -> Hash[String, String?]
       def dominators
         order = rpo
@@ -223,24 +243,22 @@ module Zr
         doms = Array.new(order.size) #: Array[Integer]
         doms[0] = 0
         back = [] #: Array[untyped]
-        n = 1
-        while n < order.size
-          new = nil #: Integer?
-          preds.fetch(order[n].name).each do |name|
-            p = at[name] or next
-            if p >= n
-              back.push(p, n)
+        order.each_with_index do |b, n|
+          b.insts.last&.targets&.each do |name, _|
+            to = at.fetch(name)
+            if to <= n
+              back.push(n, to)
             else
-              new = new ? intersect(new, p, doms) : p
+              was = doms[to]
+              doms[to] = was ? intersect(was, n, doms) : n
             end
           end
-          doms[n] = new || raise(KeyError, "no block before #{order[n].name} comes before it")
-          n += 1
         end
         settle_dominators(doms) unless back.each_slice(2).all? { |p, to| to == intersect(p, to, doms) }
         @doms = doms
-        idom = { order[0].name => nil } #: Hash[String, String?]
-        (1...order.size).each { |k| idom[order[k].name] = order[doms[k]].name }
+        @cyclic = !back.empty?
+        idom = {} #: Hash[String, String?]
+        order.each_with_index { |b, n| idom[b.name] = n.zero? ? nil : order[doms[n]].name }
         idom
       end
 

@@ -12,9 +12,10 @@ module Zr
     # ends in a terminator, each branch targets a block and passes the
     # correct number of arguments, and each used value has one definition.
     # With `strict`, also: each definition dominates its uses, each jump
-    # argument has the type of its parameter, and each operand has the type
-    # that its opcode takes (`Strict::OPERANDS`), and each word of the
-    # function's record that other code reads has a value (`RecordCheck`).
+    # argument has the type of its parameter, each operand has the type
+    # that its opcode takes (`Strict::OPERANDS`), each instruction stands in
+    # one place (a pass can keep a fact for the object), and each word of
+    # the function's record that other code reads has a value (`RecordCheck`).
     # A failure message gives the function and the instruction.
     module Verify
       module_function
@@ -87,9 +88,14 @@ module Zr
           order = @analysis.rpo
           defined_in = {} #: Hash[String, String]
           at = {} #: Hash[String, Integer]
+          seen = {} #: Hash[Inst, bool]
+                 .compare_by_identity
           @f.blocks.each do |b|
             b.params.each { |v, _| defined_in[v] = b.name }
             b.insts.each_with_index do |i, n|
+              raise Error, "#{@f.name}: #{b.name} has an instruction that stands in another place too" if seen.key?(i)
+
+              seen[i] = true
               i.results.each do |v|
                 defined_in[v] = b.name
                 at[v] = n
