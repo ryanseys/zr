@@ -37,7 +37,7 @@ module Zr
     module Passes
       module_function
 
-      # Inlines the small leaf functions of the unit into their callers,
+      # Inlines the small functions of the unit into their callers,
       # before the pipeline runs on each function.
       #: (Array[Function] functions) -> Array[Function]
       def inline(functions) = Inline.run(functions)

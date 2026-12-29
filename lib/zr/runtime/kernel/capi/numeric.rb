@@ -305,7 +305,7 @@ module Zr::Kern
     if zr_float_p(v)
       return zr_float_value(v)
     end
-    if (zr_special_p(v) && !zr_fixnum_p(v)) || (!zr_special_p(v) && zr_type(v) == T_STRING)
+    if (zr_special_p(v) && !zr_fixnum_p(v)) || (zr_cell_p(v, T_STRING))
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
@@ -599,7 +599,7 @@ module Zr::Kern
       zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
     end
     pair = zr_capi_call1(y, Machine.id(:coerce), x)
-    if zr_special_p(pair) || zr_type(pair) != T_ARRAY || RArray[pair].len != 2
+    if !zr_cell_p(pair, T_ARRAY) || RArray[pair].len != 2
       zr_c_result(zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("coerce must return [x, y]"), 25))
     end
     zr_capi_call1(zr_ary_at(pair, 0), zr_capi_mid(id), zr_ary_at(pair, 1))

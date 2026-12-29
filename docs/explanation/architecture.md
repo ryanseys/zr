@@ -53,7 +53,7 @@ arguments on the stack. No call is variadic.
 Before a backend gets a function, `IR::Passes` runs the same passes for
 every emitter, in this order:
 
-1. It puts copies of small leaf functions into their callers.
+1. It puts copies of small functions into their callers.
 2. It folds constants.
 3. It makes values of the words of a method's frame record: its local
    variables and the arguments of its calls. The record stays, because

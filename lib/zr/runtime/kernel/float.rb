@@ -41,7 +41,7 @@ module Zr::Kern
 
   #: (value) -> bool
   def zr_float_p(v)
-    zr_flonum_p(v) || (!zr_special_p(v) && zr_type(v) == T_FLOAT)
+    zr_flonum_p(v) || (zr_cell_p(v, T_FLOAT))
   end
 
   #: (value) -> value

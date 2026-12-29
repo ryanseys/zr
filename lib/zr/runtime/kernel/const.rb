@@ -330,7 +330,7 @@ module Zr::Kern
   #: () -> value
   def zr_refinement_self_warn
     s = Frame[Task[zr_task()].top].self
-    if !zr_special_p(s) && zr_type(s) == T_MODULE && ClassExt[RClass[s].ext].refined != QNIL
+    if zr_cell_p(s, T_MODULE) && ClassExt[RClass[s].ext].refined != QNIL
       return zr_warn_here(Machine.bytes("not defined at the refinement, but at the outer class/module"), 60)
     end
     Machine.value(QNIL)
@@ -1215,7 +1215,7 @@ module Zr::Kern
       end
     end
     if e != 0
-      if zr_special_p(k) || zr_type(k) != T_CLASS
+      if !zr_cell_p(k, T_CLASS)
         b = Machine.slot(Buf.size)
         zr_buf_init(b)
         zr_buf_sym(b, id)
@@ -1273,7 +1273,7 @@ module Zr::Kern
       end
     end
     if e != 0
-      if zr_special_p(m) || zr_type(m) != T_MODULE
+      if !zr_cell_p(m, T_MODULE)
         b = Machine.slot(Buf.size)
         zr_buf_init(b)
         zr_buf_sym(b, id)

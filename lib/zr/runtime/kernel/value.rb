@@ -244,13 +244,25 @@ module Zr::Kern
     t == T_CLASS || t == T_MODULE
   end
 
+  # Whether `v` is a cell of the type `t`, which no special value has.
+  #: (value, word) -> bool
+  def zr_cell_p(v, t)
+    !zr_special_p(v) && (RBasic[v].flags & T_MASK) == t
+  end
+
+  # The type of any value. A cell has it in its header, which each call site
+  # reads itself (`Passes::Inline`).
   #: (value) -> word
   def zr_type(v)
-    # Check for a heap object first. Its type is in its header
-    # (zr_class_of).
     if (Machine.word(v) & 7) == 0 && Machine.word(v) > QUNDEF
       return RBasic[v].flags & T_MASK
     end
+    zr_special_type(v)
+  end
+
+  # The type of a value that is no pointer to a cell.
+  #: (value) -> word
+  def zr_special_type(v)
     if zr_fixnum_p(v)
       T_FIXNUM
     elsif v == QNIL
@@ -261,10 +273,8 @@ module Zr::Kern
       T_FALSE
     elsif zr_symbol_p(v)
       T_SYMBOL
-    elsif zr_flonum_p(v)
-      T_FLOAT
     else
-      RBasic[v].flags & T_MASK
+      T_FLOAT
     end
   end
 

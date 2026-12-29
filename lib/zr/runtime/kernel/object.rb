@@ -1279,7 +1279,7 @@ module Zr::Kern
       zr_buf_free(b)
       return filter
     end
-    if filter != QNIL && (zr_special_p(filter) || zr_type(filter) != T_ARRAY)
+    if filter != QNIL && !zr_cell_p(filter, T_ARRAY)
       zr_buf_free(b)
       m = Machine.slot(Buf.size)
       zr_buf_init(m)
@@ -1840,13 +1840,13 @@ module Zr::Kern
       return converted if converted == QUNDEF
       if converted == QTRUE
         s = Machine.value(Machine.load64(out, 0))
-        if zr_special_p(s) || zr_type(s) != T_STRING
+        if !zr_cell_p(s, T_STRING)
           return zr_raise_gives(m, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, s)
         end
         return s
       end
     end
-    if zr_special_p(m) || zr_type(m) != T_STRING
+    if !zr_cell_p(m, T_STRING)
       return zr_send(m, Machine.id(:to_s), 0, 0)
     end
     m
@@ -1905,7 +1905,7 @@ module Zr::Kern
   def zr_exc_inspect(recv, argc, argv, cref, blk)
     m = zr_send(recv, Machine.id(:to_s), 0, 0)
     return m if m == QUNDEF
-    if zr_special_p(m) || zr_type(m) != T_STRING
+    if !zr_cell_p(m, T_STRING)
       m = zr_send(m, Machine.id(:to_s), 0, 0)
       return m if m == QUNDEF
     end
@@ -2229,7 +2229,7 @@ module Zr::Kern
       return Machine.value(QFALSE)
     end
     # A TracePoint hears the call for a String of a subclass.
-    if (fn == Machine.addr(:zr_str_equal) || fn == Machine.addr(:zr_str_eq)) && !zr_special_p(b) && zr_type(b) == T_STRING &&
+    if (fn == Machine.addr(:zr_str_equal) || fn == Machine.addr(:zr_str_eq)) && zr_cell_p(b, T_STRING) &&
        (RBasic[a].klass == zr_global(G_STRING) || !zr_trace_sends_p())
       return zr_str_same(a, b)
     end
@@ -2260,6 +2260,14 @@ module Zr::Kern
   # `[nan].include?(nan)` is true while `nan == nan` is false.
   #: (value, value) -> value
   def zr_rb_equal(a, b)
+    if a == b
+      return Machine.value(QTRUE)
+    end
+    zr_rb_equal_to(a, b)
+  end
+
+  #: (value, value) -> value
+  def zr_rb_equal_to(a, b)
     r = zr_equal_leaf(a, b, Machine.id(:==))
     r == QUNDEF ? zr_equal_send(a, b, Machine.id(:==)) : r
   end

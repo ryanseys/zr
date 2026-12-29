@@ -15,7 +15,7 @@ module Zr::Kern
     end
     # A name is its bytes and their encoding, as String#to_sym interns it;
     # bytes that are invalid in it raise EncodingError (sym_check_asciionly).
-    if !zr_special_p(name) && zr_type(name) == T_STRING
+    if zr_cell_p(name, T_STRING)
       name = zr_str_to_sym(name, 0, 0, Machine.value(QNIL), Machine.value(QNIL))
       return name if name == QUNDEF
     end
@@ -915,7 +915,7 @@ module Zr::Kern
   # ruby; RubyVM::InstructionSequence.of finds the method's.
   #: (value) -> value
   def zr_iseq_p(body)
-    if !zr_special_p(body) && zr_type(body) == T_PROC && RProc[body].fn == Machine.addr(:zr_method_block)
+    if zr_cell_p(body, T_PROC) && RProc[body].fn == Machine.addr(:zr_method_block)
       return Machine.value(QFALSE)
     end
     zr_bool(zr_iseq_meta(body) != 0)
@@ -1125,7 +1125,7 @@ module Zr::Kern
     # A def in a class with a prepended module has the class's origin as
     # its owner (zr_define_method_as), which shows as the class.
     owner = FrameMeta[meta].owner
-    if !zr_special_p(owner) && zr_type(owner) == T_ICLASS
+    if zr_cell_p(owner, T_ICLASS)
       owner = RClass[owner].attached
     end
     out = zr_ary_new(3)

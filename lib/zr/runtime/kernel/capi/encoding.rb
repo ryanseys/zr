@@ -125,7 +125,7 @@ module Zr::Kern
     if zr_special_p(obj) && !zr_symbol_p(obj)
       return 0 - 1
     end
-    if !zr_special_p(obj) && zr_type(obj) == T_STRING
+    if zr_cell_p(obj, T_STRING)
       return zr_str_encoding_index(obj)
     end
     # An Encoding is its own encoding, as rb_enc_get_index reads one.
@@ -309,7 +309,7 @@ module Zr::Kern
 
   #: (value, word) -> void
   def zr_capi_associate(obj, index)
-    if zr_special_p(obj) || zr_type(obj) != T_STRING
+    if !zr_cell_p(obj, T_STRING)
       return
     end
     if zr_frozen_p(obj)

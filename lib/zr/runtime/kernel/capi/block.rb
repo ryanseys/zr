@@ -223,7 +223,7 @@ module Zr::Kern
 
   #: (value) -> bool
   def zr_capi_cblock_p(v)
-    !zr_special_p(v) && zr_type(v) == T_PROC && RProc[v].fn == Machine.addr(:zr_capi_cblock)
+    zr_cell_p(v, T_PROC) && RProc[v].fn == Machine.addr(:zr_capi_cblock)
   end
 
   # The `fn` of a C block: calls the C function with the first value

@@ -532,7 +532,7 @@ module Zr::Kern
     if a == b
       return Machine.value(QTRUE)
     end
-    if zr_special_p(b) || zr_type(b) != T_STRUCT || zr_real_class(a) != zr_real_class(b)
+    if !zr_cell_p(b, T_STRUCT) || zr_real_class(a) != zr_real_class(b)
       return Machine.value(QFALSE)
     end
     guarded = false

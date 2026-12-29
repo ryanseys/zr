@@ -141,7 +141,7 @@ module Zr::Kern
         if tag == T_OBJECT || tag == T_DATA
           # A cell of the runtime itself may have no class.
           k = RBasic[Machine.value(cell)].klass
-          if Machine.word(k) != 0 && !zr_special_p(k) && zr_type(k) == T_CLASS
+          if Machine.word(k) != 0 && zr_cell_p(k, T_CLASS)
             census = zr_class_census(k)
             if census != T_NONE
               tag = census

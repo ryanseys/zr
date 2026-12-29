@@ -215,7 +215,7 @@ module Zr::Kern
     signo = zr_signal_of(raised)
     if zr_is_a(raised, zr_core_class(Machine.id(:LocalJumpError)))
       text = zr_send(raised, Machine.id(:exit_report), 0, 0)
-      if text != QUNDEF && !zr_special_p(text) && zr_type(text) == T_STRING
+      if text != QUNDEF && zr_cell_p(text, T_STRING)
         zr_write_stderr(text)
         return 1
       end
@@ -1134,7 +1134,7 @@ module Zr::Kern
   # raised. A value that is no String is its own name.
   #: (value) -> value
   def zr_port_feature(path)
-    if zr_special_p(path) || zr_type(path) != T_STRING
+    if !zr_cell_p(path, T_STRING)
       return path
     end
     len = RString[path].len
@@ -1339,7 +1339,7 @@ module Zr::Kern
 
   #: (value, ptr, word) -> bool
   def zr_string_of_bytes(e, bytes, len)
-    if zr_special_p(e) || zr_type(e) != T_STRING
+    if !zr_cell_p(e, T_STRING)
       return false
     end
     zr_bytes_eq(RString[e].ptr, RString[e].len, bytes, len)

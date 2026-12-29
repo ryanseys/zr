@@ -314,7 +314,7 @@ module Zr::Kern
     if src == QNIL
       return recv
     end
-    if zr_special_p(src) || zr_type(src) != T_STRING
+    if !zr_cell_p(src, T_STRING)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
@@ -400,7 +400,7 @@ module Zr::Kern
   # --debug=frozen-string-literal literal made it.
   #: (value) -> value
   def zr_str_created_at(s)
-    if zr_special_p(s) || zr_type(s) != T_STRING
+    if !zr_cell_p(s, T_STRING)
       return Machine.value(QNIL)
     end
     info = zr_ivar_get(s, Machine.id(:__created__))
@@ -461,31 +461,37 @@ module Zr::Kern
   # of `to_str`, else raises CRuby's TypeError.
   #: (value) -> value
   def zr_str_operand(v)
-    if zr_special_p(v) || zr_type(v) != T_STRING
-      out = Machine.slot(8)
-      converted = zr_special_p(v) ? Machine.value(QFALSE) : zr_convert_call(v, Machine.id(:to_str), out)
-      return converted if converted == QUNDEF
-      if converted == QTRUE
-        s = Machine.value(Machine.load64(out, 0))
-        if !zr_special_p(s) && zr_type(s) == T_STRING
-          return s
-        end
-        return zr_raise_gives(v, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, s)
-      end
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-      if v == QNIL || v == QTRUE || v == QFALSE
-        s = zr_inspect(v)
-        return s if s == QUNDEF
-        zr_buf_str(b, s)
-      else
-        zr_buf_class_of(b, v)
-      end
-      zr_buf_push(b, Machine.bytes(" into String"), 12)
-      return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+    if zr_cell_p(v, T_STRING)
+      return v
     end
-    v
+    zr_str_converted(v)
+  end
+
+  # The String that `to_str` gives for a `v` that is none.
+  #: (value) -> value
+  def zr_str_converted(v)
+    out = Machine.slot(8)
+    converted = zr_special_p(v) ? Machine.value(QFALSE) : zr_convert_call(v, Machine.id(:to_str), out)
+    return converted if converted == QUNDEF
+    if converted == QTRUE
+      s = Machine.value(Machine.load64(out, 0))
+      if zr_cell_p(s, T_STRING)
+        return s
+      end
+      return zr_raise_gives(v, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, s)
+    end
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
+    if v == QNIL || v == QTRUE || v == QFALSE
+      s = zr_inspect(v)
+      return s if s == QUNDEF
+      zr_buf_str(b, s)
+    else
+      zr_buf_class_of(b, v)
+    end
+    zr_buf_push(b, Machine.bytes(" into String"), 12)
+    zr_raise_buf(zr_global(G_TYPE_ERROR), b)
   end
 
   # Returns the encoding of `s`: ruby's own index into `Encoding.list`.
@@ -893,6 +899,11 @@ module Zr::Kern
     if cr != 0
       return cr == FL_CR_7BIT
     end
+    zr_str_find_ascii_p(s)
+  end
+
+  #: (value) -> bool
+  def zr_str_find_ascii_p(s)
     if !zr_enc_ascii_compat_p(zr_str_encoding_index(s))
       return false
     end
@@ -1397,7 +1408,7 @@ module Zr::Kern
     if !zr_special_p(other) && zr_find_method(zr_class_of(other), Machine.id(:to_str)) != 0
       s = zr_send(other, Machine.id(:to_str), 0, 0)
       return s if s == QUNDEF
-      if !zr_special_p(s) && zr_type(s) == T_STRING
+      if zr_cell_p(s, T_STRING)
         Machine.store64(slot, 0, Machine.word(s))
         return zr_str_cmp(recv, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
       end
@@ -1442,7 +1453,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_eq(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_STRING
+    if !zr_cell_p(other, T_STRING)
       return Machine.value(QFALSE)
     end
     zr_str_same(recv, other)
@@ -1469,7 +1480,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_equal(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if !zr_special_p(other) && zr_type(other) == T_STRING
+    if zr_cell_p(other, T_STRING)
       return zr_str_eq(recv, argc, argv, cref, blk)
     end
     zr_eq_by_conversion(recv, other, Machine.id(:to_str))
@@ -2045,7 +2056,7 @@ module Zr::Kern
   # Whether `sep` is the one String that splits on blanks: " ".
   #: (value) -> value
   def zr_str_blank_sep_p(sep)
-    if zr_special_p(sep) || zr_type(sep) != T_STRING
+    if !zr_cell_p(sep, T_STRING)
       return Machine.value(QFALSE)
     end
     zr_bool(RString[sep].len == 1 && Machine.u8(Machine.load8(RString[sep].ptr, 0)) == 32)
@@ -2055,7 +2066,7 @@ module Zr::Kern
   # splits into characters), and not " " (which splits on blanks).
   #: (value) -> value
   def zr_str_plain_sep_p(sep)
-    if zr_special_p(sep) || zr_type(sep) != T_STRING
+    if !zr_cell_p(sep, T_STRING)
       return Machine.value(QFALSE)
     end
     n = RString[sep].len
@@ -2298,7 +2309,7 @@ module Zr::Kern
 
   #: (value) -> bool
   def zr_str_chilled_p(s)
-    !zr_special_p(s) && zr_type(s) == T_STRING && (RBasic[s].flags & FL_CHILLED) != 0
+    zr_cell_p(s, T_STRING) && (RBasic[s].flags & FL_CHILLED) != 0
   end
 
   # The same question for the core and its extensions (StringIO's
@@ -2512,18 +2523,25 @@ module Zr::Kern
   # Returns the byte at `i`, or nil past the end.
   #: (value, value) -> value
   def zr_str_byte_at(s, i)
-    # An index that is not a fixnum is past the end of every String.
-    if !zr_fixnum_p(i)
-      return Machine.value(QNIL)
-    end
     n = zr_fix2long(i)
-    if n < 0
+    if zr_fixnum_p(i) && Machine.ptr(n) < Machine.ptr(RString[s].len)
+      return zr_fix(Machine.u8(Machine.load8(RString[s].ptr + n, 0)))
+    end
+    zr_str_byte_from_end(s, i)
+  end
+
+  # The byte at an index that is not from 0 to the length. An index that is
+  # not a fixnum is past the end of every String.
+  #: (value, value) -> value
+  def zr_str_byte_from_end(s, i)
+    n = zr_fix2long(i)
+    if zr_fixnum_p(i) && n < 0
       n += RString[s].len
+      if n >= 0
+        return zr_fix(Machine.u8(Machine.load8(RString[s].ptr + n, 0)))
+      end
     end
-    if n < 0 || n >= RString[s].len
-      return Machine.value(QNIL)
-    end
-    zr_fix(Machine.u8(Machine.load8(RString[s].ptr + n, 0)))
+    Machine.value(QNIL)
   end
 
   # Whether the bytes of `other` are the bytes of the receiver from byte

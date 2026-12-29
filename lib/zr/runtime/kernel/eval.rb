@@ -263,12 +263,12 @@ module Zr::Kern
     home = scoped ? zr_cref_in_context(caller, recv) : Machine.value(QNIL)
     if argc > 1
       body = Machine.value(Machine.load64(argv, 8))
-      if !zr_special_p(body) && zr_type(body) == T_METHOD
+      if zr_cell_p(body, T_METHOD)
         e = Machine.ptr(RMethod[body].entry)
         owner = FrameMeta[MEntry[e].meta].owner
         # A method of a refinement of a class takes the instances of that
         # class, as for `bind`.
-        if owner != recv && !zr_special_p(owner) && zr_type(owner) == T_MODULE && ClassExt[RClass[owner].ext].refined != QNIL
+        if owner != recv && zr_cell_p(owner, T_MODULE) && ClassExt[RClass[owner].ext].refined != QNIL
           owner = ClassExt[RClass[owner].ext].refined
         end
         if MEntry[e].meta != 0 && owner != recv && zr_type(owner) != T_MODULE && !zr_class_inherits(recv, owner)
@@ -308,7 +308,7 @@ module Zr::Kern
         end
         return zr_sym(mid)
       end
-      if zr_special_p(body) || zr_type(body) != T_PROC
+      if !zr_cell_p(body, T_PROC)
         b = Machine.slot(Buf.size)
         zr_buf_init(b)
         zr_buf_push(b, Machine.bytes("wrong argument type "), 20)

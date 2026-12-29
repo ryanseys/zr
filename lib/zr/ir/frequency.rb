@@ -18,7 +18,8 @@ module Zr
     # Where a slow path comes back to a copy of the common path
     # (`Block#rejoined`), the copy counts more than the slow path: a program
     # that takes a slow path once often takes it each time, and then the copy
-    # is what runs.
+    # is what runs. But no block runs more often than the ones that all its
+    # runs come through.
     class Frequency
       # @rbs @f: Function
       # @rbs @runs: Hash[String, Float]
@@ -94,8 +95,10 @@ module Zr
           name = b.name
           done[name] = true
           cold = @cold[name] = !warm.key?(name) || (b.cold == true && name != entry)
-          runs = @runs[name]
-          runs = @runs[name] = [runs * LOOP, MOST].min if heads.key?(name)
+          up = analysis.idom[name]
+          runs = up ? [@runs[name], @runs[up]].min : @runs[name] #: Float
+          runs = [runs * LOOP, MOST].min if heads.key?(name)
+          @runs[name] = runs
           targets = b.insts.last&.targets or next
           shares(b).each_with_index do |share, k|
             to = targets[k][0]

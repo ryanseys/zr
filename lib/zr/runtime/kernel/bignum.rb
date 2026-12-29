@@ -46,7 +46,7 @@ module Zr::Kern
 
   #: (value) -> bool
   def zr_big_p(v)
-    !zr_special_p(v) && zr_type(v) == T_BIGNUM
+    zr_cell_p(v, T_BIGNUM)
   end
 
   #: (value) -> bool

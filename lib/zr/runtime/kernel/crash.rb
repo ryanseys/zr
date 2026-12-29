@@ -296,7 +296,7 @@ module Zr::Kern
       end
       v = CEntry[e].value
     end
-    if !zr_special_p(v) && zr_type(v) == T_STRING
+    if zr_cell_p(v, T_STRING)
       zr_buf_str(b, v)
     end
   end
@@ -840,7 +840,7 @@ module Zr::Kern
     # runs, so a report from an allocation sends nothing.
     row = zr_gvar_row(Machine.id(:$LOADED_FEATURES))
     features = row == 0 ? Machine.value(QNIL) : IvEntry[row].value
-    if !zr_special_p(features) && zr_type(features) == T_ARRAY
+    if zr_cell_p(features, T_ARRAY)
       zr_buf_push(b, Machine.bytes("* Loaded features:\n\n"), 20)
       i = 0
       while i < RArray[features].len
@@ -848,7 +848,7 @@ module Zr::Kern
         zr_buf_byte(b, 32)
         zr_crash_pad_long(b, i, 4, 32)
         zr_buf_byte(b, 32)
-        if !zr_special_p(v) && zr_type(v) == T_STRING
+        if zr_cell_p(v, T_STRING)
           zr_crash_limited(b, v)
         else
           zr_buf_push(b, Machine.bytes("#<"), 2)

@@ -210,6 +210,7 @@ module Zr
         end
         @defs.each_value { |d| d.effects = effects.fetch(d.name, IR::Effects::ALL) }
         @functions.each do |f|
+          f.peeks = sees?(f.name, IR::Effects::FRAMES | IR::Effects::ROOTS)
           f.callees.each { |c| c.effects = effects.fetch(c.symbol, IR::Effects::ALL) }
         end
       end

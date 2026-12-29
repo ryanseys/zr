@@ -1007,11 +1007,48 @@ end
     assert_equal 41, Zr::IR::Interp.new(functions).answer("caller", [20])
   end
 
+  # A small function that calls another one as its last act, or on a slow
+  # path, is a fast path with a way out: a caller gets a copy of it. One
+  # that goes on after its call stays a call.
+  def test_inline_expands_a_fast_path_and_keeps_its_slow_call
+    other = function("other", %w[i64], "i64") { |f, x| 40.times { x = f.imul(x, x) } && f.ret(x) }
+    last = function("last_call", %w[i64], "i64") { |f, x| odd_or(f, x) { |v| f.ret(f.call_val(f.callee("other", %w[i64], "i64"), [v])) } }
+    slow = function("slow_call", %w[i64], "i64") do |f, x|
+      odd_or(f, x, f.cold(f.label)) { |v| f.ret(f.iadd(f.call_val(f.callee("other", %w[i64], "i64"), [v]), v)) }
+    end
+    goes_on = function("goes_on", %w[i64], "i64") { |f, x| odd_or(f, x) { |v| f.ret(f.iadd(f.call_val(f.callee("other", %w[i64], "i64"), [v]), v)) } }
+    caller = function("caller", %w[i64], "i64") do |f, x|
+      f.ret([last, slow, goes_on].map { |g| f.call_val(f.callee(g.name, %w[i64], "i64"), [x]) }.reduce { |a, b| f.iadd(a, b) })
+    end
+    functions = [other, last, slow, goes_on, caller]
+    was = [21, 2].map { |x| Zr::IR::Interp.new(functions).answer("caller", [x]) }
+    Zr::IR::Passes.inline(functions).each { |f| Zr::IR::Passes.prepare(f, strict: true) }
+
+    assert_equal %w[goes_on other other], callees(caller).sort
+    assert_equal was, [21, 2].map { |x| Zr::IR::Interp.new(functions).answer("caller", [x]) }
+  end
+
+  # An odd argument plus one, or what the block returns for an even one.
+  def odd_or(f, x, even = f.label)
+    odd = f.label
+    f.brif(f.band(x, f.iconst("i64", 1)), odd, even)
+    f.switch(odd)
+    f.ret(f.iadd(x, f.iconst("i64", 1)))
+    f.switch(even)
+    yield x
+  end
+
+  # The function that each call in `f` names.
+  def callees(f)
+    f.blocks.flat_map(&:insts).filter_map { |i| f.callees.fetch(i.callee.delete_prefix("fn").to_i).symbol if i.op == :call }
+  end
+
   # A leaf that sees the frames below its own stays a call: in its caller,
   # its loads and stores would be plain ones, and the passes would not know
   # that a store into a frame has a reader.
   def test_inline_keeps_a_leaf_that_sees_the_frames
     top = function("top_line", %w[i64], "i64") { |f, task| f.ret(f.fetch("i64", f.fetch("i64", task), 16)) }
+    top.peeks = true
     caller = function("caller", %w[i64], "i64") do |f, task|
       effects = Zr::IR::Effects::FRAMES
       f.ret(f.call_val(f.callee("top_line", %w[i64], "i64", effects: effects), [task]))

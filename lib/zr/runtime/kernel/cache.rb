@@ -648,7 +648,7 @@ module Zr::Kern
   #: (value, ptr) -> ptr
   def zr_maker(meta, e)
     klass = RClass[meta].attached
-    if (RBasic[meta].flags & FL_SINGLETON) == 0 || zr_special_p(klass) || zr_type(klass) != T_CLASS
+    if (RBasic[meta].flags & FL_SINGLETON) == 0 || !zr_cell_p(klass, T_CLASS)
       return 0
     end
     if (RBasic[klass].flags & FL_SINGLETON) != 0 || ClassExt[RClass[klass].ext].boxed != QNIL || zr_box_origin(klass) != QNIL

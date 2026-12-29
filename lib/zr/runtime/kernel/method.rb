@@ -312,7 +312,7 @@ module Zr::Kern
     meta = zr_method_meta(e)
     if meta != 0
       defined = FrameMeta[meta].owner
-      if !zr_special_p(defined) && zr_type(defined) == T_MODULE && ClassExt[RClass[defined].ext].refined != QNIL
+      if zr_cell_p(defined, T_MODULE) && ClassExt[RClass[defined].ext].refined != QNIL
         # A module's refinement goes on from the module's node in the
         # Method's class.
         node = zr_refined_node(RMethod[m].klass, defined)
@@ -823,7 +823,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_method_eq(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_METHOD || zr_class_of(other) != zr_class_of(recv)
+    if !zr_cell_p(other, T_METHOD) || zr_class_of(other) != zr_class_of(recv)
       return Machine.value(QFALSE)
     end
     a = Machine.ptr(RMethod[recv].entry)

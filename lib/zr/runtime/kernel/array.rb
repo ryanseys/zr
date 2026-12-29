@@ -115,15 +115,27 @@ module Zr::Kern
     end
   end
 
+  # The element at `i`, which each call site reads itself when `i` is in
+  # range (`Passes::Inline`).
   #: (value, word) -> value
   def zr_ary_at(a, i)
+    if Machine.ptr(i) < Machine.ptr(RArray[a].len)
+      return Machine.value(Machine.load64(RArray[a].ptr + (i * 8), 0))
+    end
+    zr_ary_from_end(a, i)
+  end
+
+  # The element at an index that is not from 0 to the length: one from the
+  # end, or nil.
+  #: (value, word) -> value
+  def zr_ary_from_end(a, i)
     if i < 0
       i += RArray[a].len
+      if i >= 0
+        return Machine.value(Machine.load64(RArray[a].ptr + (i * 8), 0))
+      end
     end
-    if i < 0 || i >= RArray[a].len
-      return Machine.value(QNIL)
-    end
-    Machine.value(Machine.load64(RArray[a].ptr + (i * 8), 0))
+    Machine.value(QNIL)
   end
 
   #: (value, word) -> void
@@ -281,7 +293,7 @@ module Zr::Kern
     if v == QNIL
       return zr_ary_new(0)
     end
-    if !zr_special_p(v) && zr_type(v) == T_ARRAY
+    if zr_cell_p(v, T_ARRAY)
       return v
     end
     r = zr_check_call(v, zr_sym(Machine.id(:to_a)))
@@ -291,7 +303,7 @@ module Zr::Kern
       zr_ary_push(a, v)
       return a
     end
-    if zr_special_p(r) || zr_type(r) != T_ARRAY
+    if !zr_cell_p(r, T_ARRAY)
       return zr_raise_gives(v, Machine.bytes("Array"), 5, Machine.bytes("#to_a gives "), 12, r)
     end
     r
@@ -397,7 +409,7 @@ module Zr::Kern
       return recv
     end
     first = Machine.value(Machine.load64(argv, 0))
-    if argc == 1 && !zr_special_p(first) && zr_type(first) == T_ARRAY
+    if argc == 1 && zr_cell_p(first, T_ARRAY)
       i = 0
       while i < RArray[first].len
         zr_ary_push(recv, zr_ary_at(first, i))
@@ -415,7 +427,7 @@ module Zr::Kern
         given = zr_send(first, Machine.id(:to_ary), 0, 0)
         return given if given == QUNDEF
         if given != QNIL
-          if zr_special_p(given) || zr_type(given) != T_ARRAY
+          if !zr_cell_p(given, T_ARRAY)
             return zr_raise_gives(first, Machine.bytes("Array"), 5, Machine.bytes("#to_ary gives "), 14, given)
           end
           i = 0
@@ -656,6 +668,15 @@ module Zr::Kern
   # and rb_ary_subseq do.
   #: (value, value) -> value
   def zr_ary_aref1_m(a, x)
+    if zr_fixnum_p(x)
+      return zr_ary_at(a, zr_fix2long(x))
+    end
+    zr_ary_aref_by(a, x)
+  end
+
+  # `a[x]` for an `x` that is no Fixnum: a Range, or what `to_int` takes.
+  #: (value, value) -> value
+  def zr_ary_aref_by(a, x)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(x))
     zr_ary_aref(a, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
@@ -1026,7 +1047,7 @@ module Zr::Kern
   # when it has none.
   #: (value) -> value
   def zr_check_ary(v)
-    if !zr_special_p(v) && zr_type(v) == T_ARRAY
+    if zr_cell_p(v, T_ARRAY)
       return v
     end
     responds = zr_special_p(v) ? Machine.value(QFALSE) : zr_check_funcall(v, Machine.id(:to_ary))
@@ -1035,7 +1056,7 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     a = zr_send(v, Machine.id(:to_ary), 0, 0)
-    if a == QUNDEF || a == QNIL || (!zr_special_p(a) && zr_type(a) == T_ARRAY)
+    if a == QUNDEF || a == QNIL || (zr_cell_p(a, T_ARRAY))
       return a
     end
     zr_raise_gives(v, Machine.bytes("Array"), 5, Machine.bytes("#to_ary gives "), 14, a)
@@ -1180,6 +1201,11 @@ module Zr::Kern
     if zr_fixnum_p(v)
       return v
     end
+    zr_index_converted(v)
+  end
+
+  #: (value) -> value
+  def zr_index_converted(v)
     out = Machine.slot(8)
     r = zr_index_operand(v, out)
     return r if r == QUNDEF

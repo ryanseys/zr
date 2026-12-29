@@ -609,13 +609,13 @@ module Zr
       #: (Runtime runtime, Backend::Wasm::Codegen::pending pending, EvalSupport? support, String path) -> Backend::Wasm::Codegen::Prelude
       def wasm_prelude_built(runtime, pending, support, path)
         preludes = Session.current.memo(:wasm_preludes) { {} } #: Hash[String, Backend::Wasm::Codegen::Prelude | false]
-        functions, leaves = wasm_inlined(runtime)
+        functions, small = wasm_inlined(runtime)
         data = runtime.data.dup
         if support
           # The wasm backend takes only IR.
           own = support.functions #: Array[IR::Function]
           functions += Timing.phase("inlining eval support (#{own.size} functions)", "eval support inlined") do
-            IR::Passes::Inline.new(own, sources: leaves).run
+            IR::Passes::Inline.new(own, sources: small).run
           end
           data += support.data
         end
@@ -683,7 +683,7 @@ module Zr
       end
 
       # The runtime's functions for a wasm prelude, inlined once for each
-      # process, and the leaves among them that eval support can inline.
+      # process, and the small ones among them that eval support can inline.
       # The passes never run on these: a prelude prepares a copy of each
       # (`prepared_bodies`), so the next prelude finds them as inlining left
       # them.
@@ -694,7 +694,7 @@ module Zr
           functions = runtime.functions #: Array[IR::Function]
           inliner = IR::Passes::Inline.new(functions)
           Timing.phase("inlining the runtime (#{functions.size} functions)", "runtime inlined") { inliner.run }
-          [functions, functions.select { |f| inliner.settled_leaf?(f.name) }]
+          [functions, functions.select { |f| inliner.inlined?(f.name) }]
         end
       end
 

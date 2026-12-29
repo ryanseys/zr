@@ -118,6 +118,9 @@ module Zr
       # Whether the program runs the function one time: a file's toplevel, or
       # a class body. Only a loop in it is worth work on its speed.
       attr_accessor :once #: bool
+      # Whether the code itself, and not only a call in it, reads call records
+      # or root frames that it did not make (`Effects::FRAMES`, `ROOTS`).
+      attr_accessor :peeks #: bool
 
       # `params`/`ret`: IR types. The entry block takes the parameters
       # as v0..vN-1. A `ret` of nil returns nothing.

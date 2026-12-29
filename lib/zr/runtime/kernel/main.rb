@@ -272,7 +272,7 @@ module Zr::Kern
     i = G_BASIC_OBJECT
     while i < G_COUNT
       k = zr_global(i)
-      if k != QNIL && !zr_special_p(k) && zr_type(k) == T_CLASS
+      if k != QNIL && zr_cell_p(k, T_CLASS)
         zr_singleton_class(k)
       end
       i += 1

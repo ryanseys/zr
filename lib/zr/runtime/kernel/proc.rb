@@ -238,7 +238,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_task_root(blk)
     env = Machine.value(QNIL)
-    if !zr_special_p(blk) && zr_type(blk) == T_PROC && !zr_special_p(RProc[blk].env) && zr_type(RProc[blk].env) == T_ENV
+    if zr_cell_p(blk, T_PROC) && !zr_special_p(RProc[blk].env) && zr_type(RProc[blk].env) == T_ENV
       env = zr_env_escape(RProc[blk].env)
       while env != QNIL && REnv[env].parent != QNIL
         env = REnv[env].parent
@@ -490,7 +490,7 @@ module Zr::Kern
     t = zr_task()
     kw = zr_kw_own(Task[t].kw)
     copy = Machine.value(QTRUE)
-    if !zr_special_p(p) && zr_type(p) == T_PROC && zr_hidden_get(p, zr_sym(Machine.id(:__refined__))) == QTRUE
+    if zr_cell_p(p, T_PROC) && zr_hidden_get(p, zr_sym(Machine.id(:__refined__))) == QTRUE
       copy = zr_hidden_get(p, zr_sym(Machine.id(:__copy__)))
     end
     if copy == QNIL
@@ -1184,7 +1184,7 @@ module Zr::Kern
   # block.
   #: (value) -> value
   def zr_proc_passed_p_m(p)
-    zr_bool(!zr_special_p(p) && zr_type(p) == T_PROC && RProc[p].passed != 0)
+    zr_bool(zr_cell_p(p, T_PROC) && RProc[p].passed != 0)
   end
 
   # `&value` at a call: nil passes no block. A Proc passes itself, marked as
@@ -1198,7 +1198,7 @@ module Zr::Kern
       end
       return v
     end
-    if !zr_special_p(v) && zr_type(v) == T_PROC
+    if zr_cell_p(v, T_PROC)
       RProc[v].passed = 1
       return v
     end
@@ -1216,7 +1216,7 @@ module Zr::Kern
       return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
     end
     pr = Machine.value(Machine.load64(slot, 0))
-    if !zr_special_p(pr) && zr_type(pr) == T_PROC
+    if zr_cell_p(pr, T_PROC)
       return pr
     end
     zr_raise_gives(v, Machine.bytes("Proc"), 4, Machine.bytes("#to_proc gives "), 15, pr)
@@ -1432,7 +1432,7 @@ module Zr::Kern
         # the site returned (`capture { break }` then `yielding(&b)`), and
         # ruby raises there as for any orphan break.
         given = Frame[rec].blk
-        if !zr_special_p(given) && zr_type(given) == T_PROC && (RBasic[given].flags & FL_STACK) == 0
+        if zr_cell_p(given, T_PROC) && (RBasic[given].flags & FL_STACK) == 0
           return false
         end
         return zr_same_block(given, p)
@@ -1451,7 +1451,7 @@ module Zr::Kern
     if given == p
       return true
     end
-    if zr_special_p(given) || zr_type(given) != T_PROC
+    if !zr_cell_p(given, T_PROC)
       return false
     end
     if RProc[given].fn == Machine.addr(:zr_enum_each_block)
@@ -1949,7 +1949,7 @@ module Zr::Kern
   # method can walk it by index and give the same result as `each`.
   #: (value) -> value
   def zr_ary_plain_each_p(v)
-    if zr_special_p(v) || zr_type(v) != T_ARRAY
+    if !zr_cell_p(v, T_ARRAY)
       return Machine.value(QFALSE)
     end
     zr_key_builtin_p(v, Machine.id(:each), Machine.addr(:zr_ary_each)) ? Machine.value(QTRUE) : Machine.value(QFALSE)
@@ -2130,7 +2130,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_proc_eq(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(other) || zr_type(other) != T_PROC
+    if !zr_cell_p(other, T_PROC)
       return Machine.value(QFALSE)
     end
     # Two copies from Proc#refined are one when they have one set of

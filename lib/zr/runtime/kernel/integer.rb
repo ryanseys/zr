@@ -181,7 +181,7 @@ module Zr::Kern
         Machine.store64(slot, 0, Machine.word(recv))
         pair = zr_send(other, Machine.id(:coerce), 1, slot)
         return pair if pair == QUNDEF
-        bad = zr_special_p(pair) || zr_type(pair) != T_ARRAY || RArray[pair].len != 2
+        bad = !zr_cell_p(pair, T_ARRAY) || RArray[pair].len != 2
         # do_coerce with err false: a comparison treats a nil from coerce
         # as no coerce at all; any other result that is no pair raises.
         if bad && !(pair == QNIL && (kind == 1 || kind == 2))
@@ -227,7 +227,7 @@ module Zr::Kern
       # rb_obj_class written with PRIsVALUE: the class's own to_s.
       s = zr_send(zr_real_class(other), Machine.id(:to_s), 0, 0)
       return s if s == QUNDEF
-      if !zr_special_p(s) && zr_type(s) == T_STRING
+      if zr_cell_p(s, T_STRING)
         zr_buf_str(b, s)
       else
         zr_buf_class_of(b, other)

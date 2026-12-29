@@ -229,7 +229,7 @@ module Zr::Kern
         at += 2
       end
     end
-    if zr_special_p(scope) || zr_type(scope) != T_CLASS
+    if !zr_cell_p(scope, T_CLASS)
       return Machine.value(QUNDEF)
     end
     scope
@@ -424,7 +424,7 @@ module Zr::Kern
       if k == QUNDEF
         return k
       end
-      if !zr_symbol_p(k) && !zr_fixnum_p(k) && (zr_special_p(k) || zr_type(k) != T_STRING)
+      if !zr_symbol_p(k) && !zr_fixnum_p(k) && !zr_cell_p(k, T_STRING)
         return zr_mr_bail(r)
       end
       v = zr_mr_value(r, objects, symbols)
@@ -473,7 +473,7 @@ module Zr::Kern
         return item
       end
       if id == Machine.id(:E)
-        if zr_special_p(v) || zr_type(v) != T_STRING
+        if !zr_cell_p(v, T_STRING)
           return zr_mr_bail(r)
         end
         zr_str_set_index(v, item == QTRUE ? ENC_UTF8 : ENC_USASCII)

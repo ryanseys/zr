@@ -643,7 +643,7 @@ module Zr::Kern
     # String (a singleton class too) is stored as a frozen copy -- the
     # fstring of its bytes when it is bare (no singleton class, no
     # ivars). A key of a subclass is stored as it is.
-    if !zr_special_p(key) && zr_type(key) == T_STRING && !zr_frozen_p(key) && zr_real_class(key) == zr_global(G_STRING) && (RBasic[h].flags & (FL_IDENTITY | FL_WEAKKEY)) == 0
+    if zr_cell_p(key, T_STRING) && !zr_frozen_p(key) && zr_real_class(key) == zr_global(G_STRING) && (RBasic[h].flags & (FL_IDENTITY | FL_WEAKKEY)) == 0
       if RBasic[key].klass == zr_global(G_STRING) && (RBasic[key].flags & FL_EXIVAR) == 0
         key = zr_fstring_copy(key, code)
       else
@@ -1500,13 +1500,13 @@ module Zr::Kern
   # `to_hash` gives, which must be a Hash.
   #: (value) -> value
   def zr_hash_convert(other)
-    if !zr_special_p(other) && zr_type(other) == T_HASH
+    if zr_cell_p(other, T_HASH)
       return other
     end
     if !zr_special_p(other) && zr_find_method(zr_class_of(other), Machine.id(:to_hash)) != 0
       converted = zr_send(other, Machine.id(:to_hash), 0, 0)
       return converted if converted == QUNDEF
-      if !zr_special_p(converted) && zr_type(converted) == T_HASH
+      if zr_cell_p(converted, T_HASH)
         return converted
       end
       return zr_raise_gives(other, Machine.bytes("Hash"), 4, Machine.bytes("#to_hash gives "), 15, converted)

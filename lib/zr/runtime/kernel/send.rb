@@ -383,7 +383,7 @@ module Zr::Kern
       return false
     end
     h = Machine.value(Machine.load64(argv + ((argc - 1) * 8), 0))
-    !zr_special_p(h) && zr_type(h) == T_HASH && (RBasic[h].flags & FL_RUBY2) != 0
+    zr_cell_p(h, T_HASH) && (RBasic[h].flags & FL_RUBY2) != 0
   end
 
   # The same for a yield, where an empty flagged Hash still counts as
@@ -657,7 +657,7 @@ module Zr::Kern
       Task[zr_task()].pending = Machine.value(QNIL)
       return Machine.value(QNIL)
     end
-    if zr_special_p(s) || zr_type(s) != T_STRING
+    if !zr_cell_p(s, T_STRING)
       return Machine.value(QNIL)
     end
     s
@@ -678,7 +678,7 @@ module Zr::Kern
     if MEntry[e].vis == VIS_PROTECTED && mode != 3
       owner = FrameMeta[MEntry[e].meta].owner
       # A refinement's protected method checks the class it refines.
-      if !zr_special_p(owner) && zr_type(owner) == T_MODULE && ClassExt[RClass[owner].ext].refined != QNIL
+      if zr_cell_p(owner, T_MODULE) && ClassExt[RClass[owner].ext].refined != QNIL
         owner = ClassExt[RClass[owner].ext].refined
       end
       caller = Task[zr_task()].top
@@ -889,7 +889,7 @@ module Zr::Kern
     # :c_return, with the class that has the method.
     if traced && zr_trace_c_entry_p(e)
       above = Task[t].found
-      if !zr_special_p(above) && zr_type(above) == T_ICLASS
+      if zr_cell_p(above, T_ICLASS)
         above = RClass[above].attached
       end
       r = zr_trace_owned_invoke(e, above, recv, argc, argv, blk, kw, TRACE_C_CALL)
@@ -1210,7 +1210,7 @@ module Zr::Kern
     # A module's method bound to an object whose class does not include
     # the module (`bind_call`) goes on from the object's class, as through
     # the proxy that umethod_bind puts on it (rb_include_class_new).
-    if k == QNIL && !zr_special_p(owner) && zr_type(owner) == T_MODULE
+    if k == QNIL && zr_cell_p(owner, T_MODULE)
       k = zr_alloc_owner(T_ICLASS, owner, RClass.size)
       RClass[k].name = Machine.value(QNIL)
       RClass[k].superclass = zr_class_of(recv)
@@ -1447,7 +1447,7 @@ module Zr::Kern
 
   #: (value) -> value
   def zr_ruby2_hash_p(h)
-    zr_bool(!zr_special_p(h) && zr_type(h) == T_HASH && (RBasic[h].flags & FL_RUBY2) != 0)
+    zr_bool(zr_cell_p(h, T_HASH) && (RBasic[h].flags & FL_RUBY2) != 0)
   end
 
   # Preemption. A green thread that only computes makes no blocking call,

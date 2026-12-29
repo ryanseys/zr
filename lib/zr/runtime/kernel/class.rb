@@ -254,7 +254,7 @@ module Zr::Kern
   # order. Returns QUNDEF if it raised.
   #: (value) -> value
   def zr_check_inheritable(sup)
-    if zr_special_p(sup) || zr_type(sup) != T_CLASS
+    if !zr_cell_p(sup, T_CLASS)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("superclass must be an instance of Class (given an instance of "), 62)
@@ -554,7 +554,7 @@ module Zr::Kern
 
   #: (value) -> value
   def zr_check_module(m)
-    if zr_special_p(m) || zr_type(m) != T_MODULE
+    if !zr_cell_p(m, T_MODULE)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("wrong argument type "), 20)
@@ -729,7 +729,7 @@ module Zr::Kern
     # above it, so its alias of such a copy finds nothing.
     holder = Task[zr_task()].found
     # An include node of a module stands for the module.
-    owner = !zr_special_p(holder) && zr_type(holder) == T_ICLASS ? RClass[holder].attached : holder
+    owner = zr_cell_p(holder, T_ICLASS) ? RClass[holder].attached : holder
     if MEntry[e].from != QNIL && !zr_special_p(holder) && zr_vis_copy_p(owner, old_id)
       above = RClass[holder].superclass
       e = zr_special_p(above) ? Machine.ptr(0) : zr_find_method(above, old_id)
@@ -796,7 +796,7 @@ module Zr::Kern
     # from the class that holds the alias (aliased_callable_method_entry),
     # as the module can be in the ancestor list more than once.
     from = MEntry[copy].from
-    if !zr_special_p(from) && zr_type(from) == T_ICLASS && zr_type(RClass[from].attached) == T_MODULE
+    if zr_cell_p(from, T_ICLASS) && zr_type(RClass[from].attached) == T_MODULE
       MEntry[copy].from = RClass[from].attached
     end
     r = zr_method_told(klass, new_id, told)
@@ -1121,7 +1121,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_mod_include_p(recv, argc, argv, cref, blk)
     m = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(m) || zr_type(m) != T_MODULE
+    if !zr_cell_p(m, T_MODULE)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("wrong argument type "), 20)
@@ -1262,7 +1262,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_singleton_class_shown(v)
     s = zr_singleton_class(v)
-    if s != QUNDEF && !zr_special_p(v) && zr_type(v) == T_CLASS
+    if s != QUNDEF && zr_cell_p(v, T_CLASS)
       zr_singleton_class(s)
     end
     s
@@ -2911,7 +2911,7 @@ end
       from = Task[zr_task()].found
       # A module's own ancestor list is not the receiver's: a node in it
       # stands for its module, which `super` finds again in the receiver's.
-      if zr_type(klass) == T_MODULE && !zr_special_p(from) && zr_type(from) == T_ICLASS
+      if zr_type(klass) == T_MODULE && zr_cell_p(from, T_ICLASS)
         from = RClass[from].attached
       end
     end
@@ -3571,6 +3571,12 @@ end
     if (Machine.word(v) & 7) == 0 && Machine.word(v) > QUNDEF
       return RBasic[v].klass
     end
+    zr_special_class(v)
+  end
+
+  # The class of a value that is no pointer to a cell.
+  #: (value) -> value
+  def zr_special_class(v)
     if zr_fixnum_p(v)
       zr_global(G_INTEGER)
     elsif v == QNIL
@@ -3581,10 +3587,8 @@ end
       zr_global(G_FALSE)
     elsif zr_symbol_p(v)
       zr_global(G_SYMBOL)
-    elsif zr_flonum_p(v)
-      zr_global(G_FLOAT)
     else
-      RBasic[v].klass
+      zr_global(G_FLOAT)
     end
   end
 
@@ -4167,7 +4171,7 @@ end
     i = 0
     while i < n
       row = zr_ary_at(rows, i)
-      if !zr_special_p(row) && zr_type(row) == T_ARRAY && zr_same_elements_p(row, list)
+      if zr_cell_p(row, T_ARRAY) && zr_same_elements_p(row, list)
         return i
       end
       i += 1
@@ -4247,7 +4251,7 @@ end
   def zr_holder_activation(holder)
     list = ClassExt[RClass[holder].ext].active
     outer = zr_ivar_get(holder, Machine.id(:__outer__))
-    if list != QNIL && !zr_special_p(outer) && zr_type(outer) == T_ARRAY
+    if list != QNIL && zr_cell_p(outer, T_ARRAY)
       both = zr_ary_new(RArray[outer].len + RArray[list].len)
       zr_ary_splat(both, outer)
       zr_ary_splat(both, list)
@@ -4381,7 +4385,7 @@ end
   # in Ruby also works.
   #: (value, value) -> value
   def zr_using_holders(list, mod)
-    if zr_special_p(mod) || zr_type(mod) != T_MODULE
+    if !zr_cell_p(mod, T_MODULE)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("wrong argument type "), 20)
@@ -4407,7 +4411,7 @@ end
   # from it.
   #: (value) -> value
   def zr_refined_target(h)
-    if zr_special_p(h) || zr_type(h) != T_MODULE
+    if !zr_cell_p(h, T_MODULE)
       return Machine.value(QNIL)
     end
     ClassExt[RClass[h].ext].refined
@@ -4440,7 +4444,7 @@ end
   def zr_mod_used_refinements(recv, argc, argv, cref, blk)
     out = zr_ary_new(4)
     list = Task[zr_task()].refine
-    if zr_special_p(list) || zr_type(list) != T_ARRAY
+    if !zr_cell_p(list, T_ARRAY)
       return out
     end
     n = RArray[list].len
@@ -4521,13 +4525,13 @@ end
   #: (value, word) -> ptr
   def zr_refined_entry_at(target, mid)
     list = Task[zr_task()].refine
-    if zr_special_p(list) || zr_type(list) != T_ARRAY
+    if !zr_cell_p(list, T_ARRAY)
       return 0
     end
     i = RArray[list].len - 1
     while i >= 0
       h = zr_ary_at(list, i)
-      if !zr_special_p(h) && zr_type(h) == T_MODULE && ClassExt[RClass[h].ext].refined == target
+      if zr_cell_p(h, T_MODULE) && ClassExt[RClass[h].ext].refined == target
         k = h
         while k != QNIL
           e = zr_find_method_at(k, mid)
@@ -4549,13 +4553,13 @@ end
   #: (value, word, ptr) -> ptr
   def zr_refined_entry_skip(target, mid, skip)
     list = Task[zr_task()].refine
-    if zr_special_p(list) || zr_type(list) != T_ARRAY
+    if !zr_cell_p(list, T_ARRAY)
       return 0
     end
     i = RArray[list].len - 1
     while i >= 0
       h = zr_ary_at(list, i)
-      if !zr_special_p(h) && zr_type(h) == T_MODULE && ClassExt[RClass[h].ext].refined == target
+      if zr_cell_p(h, T_MODULE) && ClassExt[RClass[h].ext].refined == target
         k = h
         while k != QNIL
           e = zr_find_method_at(k, mid)
