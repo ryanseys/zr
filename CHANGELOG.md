@@ -119,6 +119,12 @@ can change the command line or the environment variables.
 
 - `MatchData#string` of a MatchData that `allocate` made crashed. It raises
   TypeError, as in ruby.
+- A keyword's default value that called its own method again, with other
+  keywords, made the first call read wrong memory for the keywords after it.
+  Parameters bind in ruby's order now: the keywords and the block are
+  checked, what the call gave is bound, the defaults run, and a parameter
+  such as `(a, b)` is taken apart at last. So a default or a `to_ary` cannot
+  change what the call gave.
 - `split` with a Regexp and `s[/re/] = v` set `$~`. The MatchData that a
   block of `scan` or `gsub` got stays as it is after the call.
 - `sub` and `gsub` with a String as the pattern give the block that String,

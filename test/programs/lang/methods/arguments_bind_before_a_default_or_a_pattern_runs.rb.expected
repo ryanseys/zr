@@ -1,0 +1,24 @@
+a default calls the method: [[3, 2, 5], false, [3, 5, 4]]
+defaults in a recursion: [[3, [2, [1, [0, 0, 7, 1], 7, 2], 7, 3], 5, [2, [1, [0, 0, 7, 1], 7, 2], 7, 3]], [3, [2, [1, [0, 0, 7, 1], 7, 2], 7, 3], 1, 5]]
+an optional parameter's default does: [[3, 6, 5, 40], false, [3, 60, 5, 4]]
+a default changes the call's Hash: [[5, "123", {z: 2}], {z: 9, w: 7}]
+a to_ary changes the Array: [1, 2, "texttexttexttexttexttexttexttexttexttext", 3, 4]
+a default changes the Array: ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 2, "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]
+a keyword's default empties it: ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy", 3]
+a b k l b k order: [[1, 2, [], 9, 3, 4], [9, 2, [], 8, 3, 7]]
+o k to_ary1 to_ary2 patterns: [1, 1, [nil, nil], [], 2, 2, nil]
+o k to_ary1 to_ary2 patterns of a block: [1, 1, nil, [], 2, 2, nil]
+nested patterns: [[1, 2, 3, 4, 0], [5, 6, 7, nil, 1]]
+later parameters: [5, [], 5, {z: 1}, {z: 1}]
+a literal but a String: [[5, /x/, nil], 5, /x/, "text"]
+the block: [42, 42]
+missing: "ArgumentError: missing keyword: :b"
+missing before unknown: "ArgumentError: missing keyword: :b"
+unknown: "ArgumentError: unknown keyword: :c"
+count before keywords: "ArgumentError: wrong number of arguments (given 2, expected 0..1; required keyword: b)"
+no block: "ArgumentError: no block accepted"
+missing before no block: "ArgumentError: missing keyword: :k"
+no keywords before the count: "ArgumentError: no keywords accepted"
+no keywords: "ArgumentError: no keywords accepted"
+a lambda: "ArgumentError: missing keyword: :b"
+repeated names: [[1, 2], [2, 3], 5, 1, 5, [1, 2], 1, 1, [1, 2], [2, 3]]

@@ -218,6 +218,9 @@ module Zr
       attr_accessor kwrest: Symbol?
       attr_accessor block: Symbol?
 
+      def self.ready?: (node? default) -> bool
+      def self.local: (param param) -> Symbol
+      def patterns: () -> Array[MultiTarget]
       def positional: () -> Integer
       def rest?: () -> bool
       def min_args: () -> Integer
