@@ -14,3 +14,4 @@ f.resume
 
 # Parent's value is unchanged by the child's write.
 puts Fiber[:user]
+# zr-test: needs fibers

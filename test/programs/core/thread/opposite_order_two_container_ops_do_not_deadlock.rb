@@ -17,3 +17,4 @@ end
 t1.join
 t2.join
 puts "no deadlock"
+# zr-test: needs fibers

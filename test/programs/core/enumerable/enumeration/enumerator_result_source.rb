@@ -26,3 +26,4 @@ p result_of([9, 8, 7].each.with_index)
 # a generator's #result is its own body value, not a receiver
 g = Enumerator.new { |y| y << 1; :done }
 p result_of(g)
+# zr-test: needs fibers

@@ -356,3 +356,4 @@ def blow_up
   raise Louder, "went wrong"
 end
 blow_up
+# zr-test: exit 1

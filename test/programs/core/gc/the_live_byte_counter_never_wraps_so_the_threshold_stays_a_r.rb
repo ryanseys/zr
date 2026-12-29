@@ -26,3 +26,4 @@ puts "retained: " + live.length.to_s
 puts "threshold positive: " + (g["threshold"] > 0 ? "yes" : "no")
 puts "collector still running: " + (g["cycle"] > 8 ? "yes" : "no")
 puts "heap bounded: " + (g["bytes"] < 400_000_000 ? "yes" : "no")
+# zr-test: exit 1

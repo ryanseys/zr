@@ -46,3 +46,4 @@ t(:exit_in_ensure) { begin; exit 0; ensure; puts "ensure ran"; end if false; :sk
 t(:loop_stopiteration) { e = [1].each; loop { e.next }; :done }
 t(:loop_result) { e = [1].each; loop { e.next } }
 t(:obj_to_s) { Object.new.to_s =~ /\A#<Object:0x\h{16}>\z/ ? :ok : :bad }
+# zr-test: needs fibers

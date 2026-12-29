@@ -3,7 +3,8 @@
 module Zr
   module Harness
     # The host requirement for each `needs:` name. A program gives a
-    # name in a program test's `foo.rb.needs` (test/support/program_case.rb).
+    # name in a program test's `# zr-test: needs`
+    # (test/support/program_settings.rb).
     module Requirements
       # True when libssl 3 is where `require "openssl"` looks for it
       # (lib/zr/runtime/ext/openssl/ossl/library.rb). On macOS that is only

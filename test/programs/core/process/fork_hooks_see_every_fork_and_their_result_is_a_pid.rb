@@ -76,3 +76,4 @@ begin
 rescue RuntimeError
   puts "rescued"
 end
+# zr-test: needs pipes processes

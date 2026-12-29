@@ -35,3 +35,4 @@ class Child < M::Sub
 end
 
 puts Child.new.run
+# zr-test: exit 1

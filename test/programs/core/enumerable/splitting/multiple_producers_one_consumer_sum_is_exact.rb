@@ -14,3 +14,4 @@ p1.join
 p2.join
 q.close
 puts consumer.value
+# zr-test: needs fibers

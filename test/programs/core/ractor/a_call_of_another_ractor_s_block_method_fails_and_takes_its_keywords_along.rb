@@ -58,3 +58,4 @@ rescue SystemStackError => e
   e.class.name
 end
 p r.value
+# zr-test: needs fibers

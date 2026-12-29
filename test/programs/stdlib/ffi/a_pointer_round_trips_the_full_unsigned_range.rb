@@ -41,3 +41,4 @@ p mp.read_ulong
 mp.put_array_of_uint64(0, [2**64 - 1, 1, 2**63])
 p mp.read_array_of_ulong(3)
 
+# zr-test: needs dlopen

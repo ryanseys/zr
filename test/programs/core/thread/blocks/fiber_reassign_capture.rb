@@ -50,3 +50,4 @@ setter, reader = make
 reader.call
 setter.call
 reader.call
+# zr-test: needs fibers

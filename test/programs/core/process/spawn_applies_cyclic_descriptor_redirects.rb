@@ -19,3 +19,4 @@ pid = spawn("ruby", "-e", "STDOUT.puts :to_err_via_child", out: w, err: [:child,
 w.close
 p r.read
 Process.wait pid
+# zr-test: needs processes

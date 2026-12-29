@@ -47,3 +47,4 @@ end
 p ObjectSpace.define_finalizer(Object.new, proc {}).first
 p ObjectSpace.garbage_collect
 puts "end"
+# zr-test: needs macos linux

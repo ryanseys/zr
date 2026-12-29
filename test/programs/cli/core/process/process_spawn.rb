@@ -8,3 +8,4 @@ out = IO.popen(["/bin/echo", "captured"], &:read)
 print out
 failed = spawn("/bin/sh", "-c", "exit 7")
 puts Process.wait2(failed).last.exitstatus
+# zr-test: needs processes

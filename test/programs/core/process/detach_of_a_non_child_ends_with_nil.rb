@@ -6,3 +6,4 @@ o = Object.new
 def o.to_int = 2**30 + 1
 p Process.detach(o).join.value
 p((Process.detach(Object.new) rescue $!))
+# zr-test: needs fibers

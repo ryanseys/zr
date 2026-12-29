@@ -7,3 +7,4 @@ m = Module.new do
   extern "int abs(int)"
 end
 p m.abs(-3)
+# zr-test: needs dlopen

@@ -70,3 +70,4 @@ rescue OpenSSL::OCSP::OCSPError => e
 end
 p OpenSSL::OCSP::Response.create(OpenSSL::OCSP::RESPONSE_STATUS_TRYLATER, nil).then { |r| [r.status_string, r.basic] }
 
+# zr-test: needs libssl

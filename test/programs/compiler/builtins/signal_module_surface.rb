@@ -47,3 +47,4 @@ sleep 0.05
 p hits
 log = []
 at_exit { log << "bye"; puts log.length }
+# zr-test: needs processes

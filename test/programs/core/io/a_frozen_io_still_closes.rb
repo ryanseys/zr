@@ -10,3 +10,4 @@ r, w = IO.pipe
 w.freeze
 p w.close, w.closed?
 r.close
+# zr-test: needs pipes

@@ -39,3 +39,4 @@ t { show [FFI::MemoryPointer.new(:int, 2)[1]].inspect }
 t { show [FFI::MemoryPointer.from_string("abc").size].inspect }
 t { show [FFI::StructLayout.new([], 0, 1)].inspect }
 
+# zr-test: needs dlopen

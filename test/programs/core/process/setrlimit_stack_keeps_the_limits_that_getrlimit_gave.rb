@@ -18,3 +18,4 @@ begin
 rescue SystemStackError => e
   p e.message, $depth > 9_000
 end
+# zr-test: needs rlimits

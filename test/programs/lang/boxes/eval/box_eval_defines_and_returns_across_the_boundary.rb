@@ -15,3 +15,4 @@ box2.eval("class Gadget; def spin; 'other'; end; end")
 p box2::Gadget.new.spin
 p(box::Gadget == box2::Gadget)
 p box.eval("1 + 2")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

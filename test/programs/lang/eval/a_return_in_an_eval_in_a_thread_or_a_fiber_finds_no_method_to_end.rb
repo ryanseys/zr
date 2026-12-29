@@ -27,3 +27,4 @@ end
 rescue LocalJumpError => e
   p name => [e.message, e.reason, e.exit_value]
 end
+# zr-test: needs fibers

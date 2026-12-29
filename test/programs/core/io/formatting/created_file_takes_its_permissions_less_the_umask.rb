@@ -31,3 +31,4 @@ Dir.mktmpdir do |d|
   p mode["g"]
 end
 
+# zr-test: needs modes

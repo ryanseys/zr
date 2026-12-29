@@ -81,3 +81,4 @@ line = Object.new
 def line.to_ary = ["from to_ary"]
 $stdout.puts(line)
 IO.popen(["sh", "-c", "echo out; echo err >&2", { err: [:child, :out] }], "r") { |io| p io.read }
+# zr-test: needs pipes

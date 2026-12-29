@@ -30,3 +30,4 @@ def with_queue
   q.size
 end
 puts with_queue { |q| q.push(1); q.push(2) }
+# zr-test: needs fibers

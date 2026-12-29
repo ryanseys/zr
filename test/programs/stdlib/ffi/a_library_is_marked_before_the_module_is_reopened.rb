@@ -26,3 +26,4 @@ s = Curl::Stamp.new
 s[:sec] = -12
 p Curl.measure(s)
 p Curl::Frame.size
+# zr-test: needs dlopen

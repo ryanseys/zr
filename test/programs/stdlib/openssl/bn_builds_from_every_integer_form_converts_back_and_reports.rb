@@ -82,3 +82,4 @@ p OpenSSL::BN.rand(64).num_bits <= 64
 p OpenSSL::BN.rand_range(OpenSSL::BN.new(100)) < 100
 p OpenSSL::BN.generate_prime(32).prime?
 
+# zr-test: needs libssl

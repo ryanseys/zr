@@ -12,3 +12,4 @@ module A
 end
 p A::B.m, Module.nesting
 p Fiber.new(&Class.new.method(:undef_method)).resume(:to_s).class
+# zr-test: needs fibers

@@ -24,9 +24,7 @@ class ProgramTestsTest < Minitest::Test
 
   def test_a_test_reads_the_files_beside_its_program
     files = { "area/foo.rb" => "p 1\n", "area/foo.rb.expected" => "1\n", "area/foo.rb.err.expected" => "e\n",
-              "area/foo.rb.args" => "a b\n", "area/foo.rb.stdin" => "in", "area/foo.rb.status" => "signal 15\n",
-              "area/foo.rb.env" => "X=1\n# a comment\nY=a=b\n", "area/foo.rb.needs" => "libssl\nmacos\n",
-              "area/foo.rb.ruby" => "-W:no-experimental\n", "area/foo.rb.limits" => "build_mb=4096\n",
+              "area/foo.rb.args" => "a b\n", "area/foo.rb.stdin" => "in",
               "area/foo.rb.linux-gnu.expected" => "2\n", "area/foo.rb.linux-musl.err.expected" => "m\n",
               "area/foo.rb.files/data.txt" => "d" }
     with_test(files) do |_, test|
@@ -40,13 +38,53 @@ class ProgramTestsTest < Minitest::Test
       assert_equal "2\n", test.stdout(%w[wasi linux-gnu])
       assert_equal %w[a b], test.args
       assert_equal "in", test.stdin
+      assert test.files.end_with?("area/foo.rb.files")
+    end
+  end
+
+  def test_a_test_reads_the_settings_at_the_end_of_its_program
+    source = <<~'RUBY'
+      p 1
+      # zr-test: signal 15
+      # zr-test: env X=1 'Y=a=b c'
+      # zr-test: env Z=
+      # zr-test: needs libssl macos
+      # zr-test: ruby -W:no-experimental
+      # zr-test: limits build_mb=4096
+    RUBY
+    with_test("area/foo.rb" => source) do |_, test|
       assert_equal [nil, 15], test.status
-      assert_equal({ "X" => "1", "Y" => "a=b" }, test.env)
+      assert_equal({ "X" => "1", "Y" => "a=b c", "Z" => "" }, test.env)
       assert_equal %w[libssl macos], test.needs
       assert_equal %w[-W:no-experimental], test.ruby_options
       assert_equal({ build_mb: 4096 }, test.limits)
-      assert test.files.end_with?("area/foo.rb.files")
     end
+  end
+
+  def test_a_setting_with_another_name_is_an_error
+    with_test("area/foo.rb" => "# zr-test: need macos\n") do |_, test|
+      error = assert_raises(ArgumentError) { test.needs }
+      assert_includes error.message, "area/foo.rb: no setting `# zr-test: need`"
+    end
+  end
+
+  # `zr-dev expect` writes the status of a program, and leaves the rest.
+  def test_a_status_is_written_before_the_data_of_a_program
+    with_test("area/foo.rb" => "p DATA.read\n# zr-test: exit 2\n__END__\nx\n") do |_, test|
+      Zr::Test::ProgramSettings.write_status(test.path, "exit 1")
+      assert_equal "p DATA.read\n# zr-test: exit 1\n__END__\nx\n", test.source
+      assert_equal [1, nil], test.status
+
+      Zr::Test::ProgramSettings.write_status(test.path, nil)
+      assert_equal "p DATA.read\n__END__\nx\n", test.source
+      assert_equal [0, nil], test.status
+    end
+  end
+
+  # A file that an older branch adds would say nothing.
+  def test_no_setting_is_in_a_file_of_its_own
+    old = Dir[File.join(Selection::ROOT, "**/*.rb.{status,env,needs,ruby,limits}")]
+    assert_empty old, "write it at the end of the program, such as `# zr-test: needs fibers` (docs/reference/program-tests.md)"
   end
 
   def test_a_test_with_only_its_output_has_the_defaults
@@ -134,7 +172,7 @@ class ProgramTestsTest < Minitest::Test
   end
 
   def test_a_test_that_needs_another_platform_skips
-    with_test("area/foo.rb" => "", "area/foo.rb.expected" => "", "area/foo.rb.needs" => "wasi\n") do |_, test|
+    with_test("area/foo.rb" => "# zr-test: needs wasi\n", "area/foo.rb.expected" => "") do |_, test|
       programs = Programs.new(allowed: {})
 
       assert_equal "runs only on wasi", programs.unmet(test)
@@ -142,7 +180,7 @@ class ProgramTestsTest < Minitest::Test
   end
 
   def test_a_test_that_needs_another_libc_skips
-    with_test("area/foo.rb" => "", "area/foo.rb.expected" => "", "area/foo.rb.needs" => "linux-musl\n") do |_, test|
+    with_test("area/foo.rb" => "# zr-test: needs linux-musl\n", "area/foo.rb.expected" => "") do |_, test|
       # Each runner can run here, whatever this host is.
       gnu, musl = %w[x86_64-linux-gnu x86_64-linux-musl].map do |triple|
         Programs.new(target: Zr::Target.fetch(triple), allowed: {}).tap { |p| p.runner.define_singleton_method(:refusal) { nil } }

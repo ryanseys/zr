@@ -55,3 +55,4 @@ end
 class Pathname
   p SEPARATOR_LIST
 end
+# zr-test: exit 1

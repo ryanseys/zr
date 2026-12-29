@@ -10,3 +10,4 @@ end
 closer = Thread.new { q.close }
 puts consumer.value
 closer.join
+# zr-test: needs fibers

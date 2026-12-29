@@ -13,3 +13,4 @@ ch = Chain.new
 f = Fiber.new { ch.a }
 puts f.resume
 puts f.resume
+# zr-test: needs fibers

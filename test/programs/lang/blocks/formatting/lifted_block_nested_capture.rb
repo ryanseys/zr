@@ -65,3 +65,4 @@ end
 seen = []
 P.each_index(3) { |i| seen << i }
 puts seen.sort.inspect         # [0, 1, 2]
+# zr-test: needs fibers

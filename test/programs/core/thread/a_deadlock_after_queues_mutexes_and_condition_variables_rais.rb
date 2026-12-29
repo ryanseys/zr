@@ -70,3 +70,4 @@ t(:roe_default) { Thread.report_on_exception }
 t(:roe_output) { th = Thread.new { raise ArgumentError, "rep" }; sleep 0.01 while th.alive?; th.join rescue $!.message }
 t(:deadlock_in_thread) { m = Queue.new; Thread.new { m.pop }.join }
 puts "after deadlock"
+# zr-test: needs fibers

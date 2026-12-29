@@ -32,3 +32,4 @@ Dir.mktmpdir do |dir|
   end
   Process.wait(pid)
 end
+# zr-test: needs nonroot processes

@@ -62,3 +62,4 @@ p "a" + Sep.new, "a-b".split(Sep.new), "a".include?(Sep.new), "a-".end_with?(Sep
 class BadSep; def to_str = 1; end
 p ("a" + BadSep.new rescue $!.message)
 k = "k".b; h = { k => 1 }; p h.keys[0].encoding, h.keys[0].frozen?, h.keys[0].equal?(k)
+# zr-test: needs macos linux

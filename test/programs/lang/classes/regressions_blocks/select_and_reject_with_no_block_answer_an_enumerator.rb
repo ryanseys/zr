@@ -6,3 +6,4 @@ p [1, 2, 3].reject.class
 p((1..3).select { |i| i.odd? })
 p((1..3).reject { |i| i.odd? })
 p [1, 2, 3].select.with_index { |v, i| i > 0 }
+# zr-test: needs fibers

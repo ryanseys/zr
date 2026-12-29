@@ -115,3 +115,4 @@ show("to_str now") { "x" + c }
 # ancestors and instance_methods stay in ruby's order
 show("ancestors") { Pre.ancestors.first(3).map(&:to_s) }
 show("methods") { Al.instance_methods(false).sort }
+# zr-test: needs macos linux

@@ -58,3 +58,4 @@ begin
 rescue TypeError => err
   puts err.message
 end
+# zr-test: needs fibers

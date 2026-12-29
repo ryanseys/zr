@@ -14,3 +14,5 @@ p eval("b = class WalkedBody; k = 1; binding; end; [b.local_variables, b.receive
 p eval("y = 1; b = o.instance_eval { binding }; [b.local_variables.sort, b.receiver.equal?(o), b.local_variable_get(:x)]")
 p eval("y = 3; binding").local_variable_get(:y)
 p x
+# zr-test: env ZR_EVAL=walk
+# zr-test: limits build_mb=6144 run_mb=3072

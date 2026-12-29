@@ -34,3 +34,4 @@ puts "negative: #{Net.sp_net_poll_ready(-1)}"
 # reset re-uses the same storage: the next add starts at slot 0 again.
 Net.sp_net_poll_reset
 puts "after reset: #{Net.sp_net_poll_add(0, 1)}"
+# zr-test: exit 1

@@ -148,3 +148,4 @@ p RubyVM::AbstractSyntaxTree.node_id_for_backtrace_location(r).is_a?(Integer)
 p r.syntax_tree.class
 File.delete(PATH)
 Dir.rmdir(DIR)
+# zr-test: limits run_mb=2048

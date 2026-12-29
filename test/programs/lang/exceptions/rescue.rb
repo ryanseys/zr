@@ -113,3 +113,4 @@ begin
 ensure
   p $!
 end
+# zr-test: exit 1

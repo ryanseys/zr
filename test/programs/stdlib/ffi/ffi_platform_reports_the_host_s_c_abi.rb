@@ -79,3 +79,4 @@ p FFI.make_shareable([1, 2]).frozen?
 # what the running program says the width is.
 size_t = FFI::Platform::ADDRESS_SIZE == 32 ? :ulong : :ulong_long
 p [size_t, FFI::Platform::ADDRESS_SIZE == 64, FFI::Platform::ARCH == "aarch64"]
+# zr-test: needs macos

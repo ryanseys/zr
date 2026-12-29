@@ -4,3 +4,4 @@ Signal.trap(:EXIT) { raise "EXIT" }
 END { raise "END1" }
 END { raise "END2" }
 END { puts "END3" }
+# zr-test: exit 1

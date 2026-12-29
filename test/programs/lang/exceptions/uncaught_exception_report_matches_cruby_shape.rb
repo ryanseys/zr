@@ -4,3 +4,4 @@
 def inner; raise "boom"; end
 def outer; inner; end
 outer
+# zr-test: exit 1

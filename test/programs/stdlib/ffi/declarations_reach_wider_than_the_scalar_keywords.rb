@@ -61,3 +61,4 @@ end
 h = Flags::Holder.new
 h[:m] = :eager
 p [h[:m], Flags::Holder.size, Flags::Holder.offset_of(:n)]
+# zr-test: needs dlopen

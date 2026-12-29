@@ -91,3 +91,4 @@ def bindings
   [*r, $~[0]]
 end
 p bindings
+# zr-test: needs fibers

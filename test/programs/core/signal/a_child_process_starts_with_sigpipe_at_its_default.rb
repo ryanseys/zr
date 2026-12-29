@@ -12,3 +12,4 @@ p $?.termsig == Signal.list["PIPE"]
 p `sh -c 'kill -PIPE $$; echo survived'`, $?.termsig == Signal.list["PIPE"]
 p system("sh", "-c", "kill -USR1 $$; echo usr1 ignored")
 p system("sh", "-c", "kill -USR1 $$; echo usr1 ignored", umask: 0o22)
+# zr-test: needs processes

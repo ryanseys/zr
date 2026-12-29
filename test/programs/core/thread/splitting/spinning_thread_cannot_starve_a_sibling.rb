@@ -10,3 +10,4 @@ p worker.value
 spinner.kill
 spinner.join
 p spinner.alive?
+# zr-test: needs fibers

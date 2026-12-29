@@ -17,3 +17,4 @@ cli.setsockopt(Socket::SOL_SOCKET, Socket::SO_KEEPALIVE, 1)
 p cli.getsockopt(Socket::SOL_SOCKET, Socket::SO_KEEPALIVE).int != 0
 cli.close
 srv.close
+# zr-test: needs sockets

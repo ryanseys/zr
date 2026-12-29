@@ -12,3 +12,4 @@ base = depth(nil)
 p depth(0) < base
 p depth(10 * 1024 * 1024) > base
 p depth("junk") == depth(0)
+# zr-test: needs processes

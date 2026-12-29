@@ -20,3 +20,4 @@ IO.popen("-", "r+") do |io|
     $stdin.gets
   end
 end
+# zr-test: needs processes

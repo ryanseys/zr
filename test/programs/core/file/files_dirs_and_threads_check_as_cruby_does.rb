@@ -67,3 +67,4 @@ show(44) { ENV.delete(k); ENV["ZR_PROBE"] }
 f.close
 require "fileutils"
 FileUtils.rm_rf(dir)
+# zr-test: needs fibers

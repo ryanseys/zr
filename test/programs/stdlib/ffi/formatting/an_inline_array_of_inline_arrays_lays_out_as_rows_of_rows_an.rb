@@ -48,3 +48,4 @@ end
 # getting the width right.
 m[:tail] = 42
 p m[:tail]
+# zr-test: needs ffi

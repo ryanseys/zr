@@ -35,3 +35,4 @@ p(Ractor.new do
 rescue Ractor::IsolationError => e
   [e.class, e.message]
 end.value)
+# zr-test: needs fibers

@@ -34,3 +34,4 @@ h = { "k" => 10 }
 f = proc { |k| h[k] += 5 }
 p f.call("k")
 p h
+# zr-test: needs fibers

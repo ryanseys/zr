@@ -31,3 +31,4 @@ payload = [100, 200]
 echo.send(payload)
 payload[0] = 999
 puts echo.value
+# zr-test: needs fibers

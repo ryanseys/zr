@@ -5,3 +5,4 @@ case 5
 in String
   puts "no"
 end
+# zr-test: exit 1

@@ -10,3 +10,4 @@ Dir.mktmpdir("zr-aot") do |dir|
   puts File.basename(path), File.extname(path)
   puts Dir.children(dir).inspect
 end
+# zr-test: limits build_mb=4096 run_mb=3072

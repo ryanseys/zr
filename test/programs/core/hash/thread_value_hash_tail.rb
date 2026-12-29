@@ -24,3 +24,4 @@ p t8.value
 # a trailing expression after the each, which was the reported workaround
 t9 = Thread.new { { "a" => 1 }.each { |w, n| }; 7 }
 p t9.value
+# zr-test: needs fibers

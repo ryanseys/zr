@@ -95,3 +95,4 @@ class MonitorMixin::ConditionVariable
 end
 tries = 0
 m.synchronize { m.new_cond.wait_until { (tries += 1) > 2 } }
+# zr-test: needs fibers

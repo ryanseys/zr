@@ -31,3 +31,4 @@ show { Hash.new(1) {} }
 show { Module.send(:define_method, 1, 2, 3) }
 show { "".sub!(//) }
 show { "".sub! {} }
+# zr-test: needs fibers

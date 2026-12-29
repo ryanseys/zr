@@ -21,3 +21,4 @@ puts g.resume
 puts g.resume
 puts g.resume
 puts "after"
+# zr-test: needs fibers

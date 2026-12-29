@@ -15,3 +15,4 @@ end
 el = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
 # Time slices would take 50 s; a busy host takes a few.
 puts el < 20 ? "fast" : "slow #{el}"
+# zr-test: needs fibers

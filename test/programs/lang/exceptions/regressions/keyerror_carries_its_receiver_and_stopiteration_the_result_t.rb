@@ -8,3 +8,4 @@ p ex.message
 p ex.result
 nm = begin; {1 => 2}.fetch(3); rescue KeyError => k2; k2; end
 p nm.message
+# zr-test: needs fibers

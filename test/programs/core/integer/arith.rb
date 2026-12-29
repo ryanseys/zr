@@ -31,3 +31,4 @@ puts early(1), early(5)
 puts(if false then 1 end)
 puts def m; end
 puts 1 / 0
+# zr-test: exit 1

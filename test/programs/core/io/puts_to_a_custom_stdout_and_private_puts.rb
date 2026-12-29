@@ -80,3 +80,4 @@ STDOUT.puts "x", "y"
 STDOUT.puts ["z"]
 STDOUT.puts
 $stdout.puts 1, nil
+# zr-test: needs macos linux

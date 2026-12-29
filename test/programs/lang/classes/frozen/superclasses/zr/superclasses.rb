@@ -80,3 +80,4 @@ p Bare.ancestors.map(&:to_s)
 p Bare.new.two
 p Bare.instance_methods(false)
 Bare.new.respond_to?(:to_s)
+# zr-test: exit 1

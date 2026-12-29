@@ -22,3 +22,4 @@ l = Line.new(0x0004)
 puts l.two_sided?
 puts Line.new(0x0001).two_sided?
 puts l.flag(:SECRET)
+# zr-test: exit 1

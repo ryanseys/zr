@@ -102,3 +102,4 @@ class Two; def each; yield 1, 2; end; end
 for u, v in Two.new; end
 p [u, v]
 p ENV.each_value.class, ENV.each_key.first.class
+# zr-test: needs macos linux

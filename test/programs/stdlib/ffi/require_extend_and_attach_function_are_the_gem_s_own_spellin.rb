@@ -19,3 +19,4 @@ p LibC.abs(-5)
 p LibC.my_len("hello")
 p LibC.atof("3.75")
 p LibC.abs(42)
+# zr-test: needs dlopen

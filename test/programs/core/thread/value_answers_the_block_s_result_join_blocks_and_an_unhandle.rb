@@ -34,3 +34,4 @@ end
 
 # the main thread is itself a live Thread
 puts Thread.current.alive?                     # true
+# zr-test: needs fibers

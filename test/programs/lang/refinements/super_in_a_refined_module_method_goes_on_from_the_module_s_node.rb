@@ -136,3 +136,4 @@ module Use5b
   using O5
   p A5.new.b
 end
+# zr-test: needs fibers

@@ -35,3 +35,4 @@ begin
 rescue Exception => e
   puts "#{e.class}: #{e.message.lines.first.strip}"
 end
+# zr-test: needs dlopen

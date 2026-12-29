@@ -40,3 +40,4 @@ p Socket::Constants::AF_INET == Socket::AF_INET
 p Socket::Constants::SOCK_STREAM == Socket::SOCK_STREAM
 Aliased = ::Socket::Constants
 p Aliased::AF_INET6 == Socket::AF_INET6
+# zr-test: needs sockets

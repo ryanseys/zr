@@ -36,3 +36,4 @@ puts %i[getpgid setpgid setpgrp setsid setpriority getrlimit setrlimit
         maxgroups warmup setproctitle initgroups daemon].all? { |m|
   Process.respond_to?(m)
 }
+# zr-test: needs rlimits

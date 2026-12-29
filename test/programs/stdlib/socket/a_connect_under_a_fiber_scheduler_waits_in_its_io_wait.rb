@@ -30,3 +30,4 @@ Thread.new do
     [client, peer, raw, server].each(&:close)
   end
 end.join
+# zr-test: needs fibers

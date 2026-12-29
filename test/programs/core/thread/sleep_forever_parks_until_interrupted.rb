@@ -13,3 +13,4 @@ end
 sleep 0.05
 t.raise("done sleeping")
 p t.value
+# zr-test: needs fibers

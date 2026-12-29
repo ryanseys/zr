@@ -25,3 +25,4 @@ root = Fiber.current
 f = Fiber.new { begin; root.transfer; rescue => e; p [:rescued, e.message]; end; :ended }
 f.transfer
 p f.raise("boom")
+# zr-test: needs fibers

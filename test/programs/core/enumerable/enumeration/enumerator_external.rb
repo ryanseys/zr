@@ -47,3 +47,4 @@ r = loop do
   break v if v == 8
 end
 p r
+# zr-test: needs fibers

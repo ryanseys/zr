@@ -48,3 +48,4 @@ begin
 rescue ArgumentError => e
   puts e.message
 end
+# zr-test: needs fibers

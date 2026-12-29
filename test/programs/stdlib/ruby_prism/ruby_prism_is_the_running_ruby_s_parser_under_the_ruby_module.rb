@@ -53,3 +53,4 @@ end.new
 Ruby::Prism.parse("a.b(c)").value.accept(visitor)
 p visitor.calls
 p Ruby::Prism.parse("1").value.statements.body.first.deconstruct_keys([:value])
+# zr-test: limits run_mb=3072

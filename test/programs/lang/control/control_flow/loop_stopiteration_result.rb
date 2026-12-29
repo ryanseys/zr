@@ -6,3 +6,4 @@ r002 = loop { e002.next }
 p r002
 r003 = loop { break 5 }
 p r003
+# zr-test: needs fibers

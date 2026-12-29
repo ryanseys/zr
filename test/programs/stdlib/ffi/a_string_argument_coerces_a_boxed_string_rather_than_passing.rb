@@ -19,3 +19,4 @@ end
 
 s = Sink.new(true)
 puts Lib.atoi(s.body)
+# zr-test: needs dlopen

@@ -92,3 +92,4 @@ p(%w[ab cd].grep(/(a)|(c)/) { [$1, $2, %w[x y].grep(/(y)/) { $1 }, $1] }, $1)
 p(%w[foo bar].grep("bar") { $~ }, $~)
 "m" =~ /m/
 p(%w[foo].grep(/zz/) { 1 }, $~)
+# zr-test: needs fibers

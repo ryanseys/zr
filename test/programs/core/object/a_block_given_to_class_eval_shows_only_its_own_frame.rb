@@ -41,3 +41,5 @@ rescue => e
   puts "thread: #{e.backtrace[0, 2].join(" | ")}"
 end
 Box.class_eval { raise "uncaught" }
+# zr-test: exit 1
+# zr-test: needs fibers

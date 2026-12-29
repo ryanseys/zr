@@ -64,3 +64,4 @@ rescue => e
   p [e.class, e.message.sub(/0x\h+/, "XX")]
 end
 p (r.timeout = nil)
+# zr-test: needs pipes

@@ -7,3 +7,4 @@ puts out.length
 puts $?.exitstatus
 puts $?.success?
 puts $?.class
+# zr-test: needs processes

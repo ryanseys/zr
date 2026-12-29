@@ -9,3 +9,4 @@ p slow.join(-Float::INFINITY)
 p slow.join(0)
 p slow.join(-1)
 p slow.join(Float::INFINITY).equal?(slow)
+# zr-test: needs fibers

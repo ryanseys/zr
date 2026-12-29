@@ -78,3 +78,4 @@ Fiber.new do
   end
   p Process.wait2(child)[1].success?
 end.resume
+# zr-test: needs dlopen processes

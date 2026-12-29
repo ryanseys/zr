@@ -52,3 +52,4 @@ p again
 t2.value.close rescue nil
 srv2.close
 s3.close
+# zr-test: needs sockets

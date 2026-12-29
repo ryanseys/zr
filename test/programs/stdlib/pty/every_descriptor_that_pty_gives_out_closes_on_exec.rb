@@ -23,3 +23,4 @@ PTY.spawn("/bin/sh", "-c", "exit 0") do |reader, writer, _|
   reader.close
   writer.close
 end
+# zr-test: needs pty

@@ -66,3 +66,4 @@ t("ip_address_list") { Socket.ip_address_list.map(&:afamily).uniq.sort }
 t("tcp timeout") { srv = TCPServer.new("127.0.0.1", 0); s = Socket.tcp("127.0.0.1", srv.addr[1], connect_timeout: 1); r = s.remote_address.ip_port == srv.addr[1]; [s, srv].each(&:close); r }
 t("tcpserver port only") { s = TCPServer.new(0); r = s.addr[0]; s.close; r }
 
+# zr-test: needs sockets fibers

@@ -39,3 +39,4 @@ rescue => e
   p e.class.ancestors.include?(OpenSSL::OpenSSLError)
 end
 
+# zr-test: needs libssl

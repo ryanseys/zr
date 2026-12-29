@@ -38,3 +38,4 @@ p f.instance_of?(IO)
 f.close
 File.delete(path)
 Dir.rmdir(dir)
+# zr-test: needs sockets

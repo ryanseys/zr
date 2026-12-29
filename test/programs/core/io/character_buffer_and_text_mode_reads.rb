@@ -58,3 +58,4 @@ w.close
 t(:gets) { r.gets("") }
 t(:getc) { r.getc }
 t(:readpartial) { r.readpartial(10) }
+# zr-test: needs pipes

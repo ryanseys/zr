@@ -97,3 +97,4 @@ end
 w = Worker.new { Ractor.receive }
 w << 7
 p w.value
+# zr-test: needs fibers

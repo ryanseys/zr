@@ -30,3 +30,4 @@ def labeler(prefix)
 end
 
 p labeler("x").to_a
+# zr-test: needs fibers

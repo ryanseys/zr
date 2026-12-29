@@ -92,3 +92,4 @@ def boom
   [1].each { |x| raise "inside" }
 end
 boom
+# zr-test: exit 1

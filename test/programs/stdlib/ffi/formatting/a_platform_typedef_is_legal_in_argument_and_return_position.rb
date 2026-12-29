@@ -55,3 +55,4 @@ a[:family] = 2
 puts a[:family]
 puts Addr.offset_of(:data)
 puts Addr.offset_of(:family) >= 8
+# zr-test: needs dlopen

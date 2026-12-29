@@ -14,3 +14,4 @@ rescue NoMethodError => e
 end
 boom
 
+# zr-test: limits run_mb=3072

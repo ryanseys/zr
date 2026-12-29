@@ -39,3 +39,4 @@ Dir.mktmpdir do |dir|
     p e
   end
 end
+# zr-test: needs modes

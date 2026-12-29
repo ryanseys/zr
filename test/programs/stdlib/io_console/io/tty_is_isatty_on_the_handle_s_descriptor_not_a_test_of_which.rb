@@ -30,3 +30,4 @@ r.close
 w.close
 m.close
 s.close
+# zr-test: needs pty

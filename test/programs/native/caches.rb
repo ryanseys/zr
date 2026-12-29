@@ -135,3 +135,4 @@ show("const_set") { [Missing.m, Missing.new.m] }
 many = 3.times.map { |k| Class.new { const_set(:K, k); def k = self.class::K } }
 show("one site, many classes") { many.map(&:new).map(&:k) }
 show("evaluated classes") { 3.times.map { |k| Class.new(Base2) { define_method(:v2) { V } }.new.v2 } }
+# zr-test: needs macos linux

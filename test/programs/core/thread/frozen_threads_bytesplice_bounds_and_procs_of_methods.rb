@@ -13,3 +13,4 @@ obj = Object.new
 p obj.instance_eval(&method(:meth)).equal?(obj)
 File.open(__FILE__) { |f| p((f.pread(-4, 0) rescue $!)) }
 IO.pipe("BOM|UTF-8:ISO-8859-1") { |rd, _| p rd.external_encoding, rd.internal_encoding }
+# zr-test: exit 1

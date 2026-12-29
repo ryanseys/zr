@@ -24,13 +24,12 @@ class OpenSSLTest < Minitest::Test
     skip "needs an aarch64-apple-darwin host" unless Zr::Target::AARCH64_DARWIN.native?
   end
 
-  def test_a_missing_library_raises_load_error_at_require
+  # One test, so that one build serves both runs: two tests at once built
+  # the same program twice, each for a minute on a busy machine.
+  def test_the_host_library_opens_as_the_program_runs
     ran = run_program("OPENSSL_DIR" => "/nonexistent")
     assert_equal "LoadError: OpenSSL 3 was not found; set OPENSSL_DIR to its prefix. " \
                  "Looked for: /nonexistent/lib/libssl.3.dylib (no such file)\n", ran
-  end
-
-  def test_digest_uses_host_library_when_present
     skip "libssl 3 is not installed" unless Zr::Harness::Requirements.macos_libssl?
 
     assert_equal "#{`printf zr | shasum -a 256`.split.first}\n", run_program({})
@@ -39,8 +38,8 @@ class OpenSSLTest < Minitest::Test
   private
 
   # Runs the program with `zr run` and returns its stdout. The program is
-  # at a fixed path, so the run cache keeps its binary for every worker
-  # and every later run; each test built it again with `zr build`, 18 s.
+  # at a fixed path, so the run cache keeps its binary for the second run
+  # and for every later one.
   def run_program(env)
     answer = Checks.run([RbConfig.ruby, "--disable-gems", File.join(ROOT, "exe/zr"), "run", program], env: env)
     assert_nil Checks.killed(answer), "the program was killed"

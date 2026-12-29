@@ -20,3 +20,4 @@ w.puts "through"
 w.close
 Process.wait(pid)
 p out_r.read
+# zr-test: needs processes

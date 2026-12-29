@@ -23,3 +23,4 @@ p s.size                   # 2
 p s.pop                    # "a"
 p s.size                   # 1
 p s.max                    # 3
+# zr-test: needs fibers

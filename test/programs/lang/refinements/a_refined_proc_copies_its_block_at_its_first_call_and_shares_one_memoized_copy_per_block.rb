@@ -48,3 +48,4 @@ p((Fiber.new(&q).resume("hi") rescue $!.message))
 Warning[:performance] = false
 def Warning.warn(msg, category: nil) = $warned << msg
 p pr.refined(M2).call("hi"), pr.refined(M1).call("hi"), warned
+# zr-test: needs fibers

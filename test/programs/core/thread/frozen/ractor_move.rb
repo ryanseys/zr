@@ -126,3 +126,5 @@ p Ractor::MovedError.ancestors[0..3]
 p Ractor::MovedObject.superclass
 p Ractor::MovedObject.instance_methods(false).sort
 p Ractor.shareable?(s) # a husk reports shareable
+# zr-test: exit 1
+# zr-test: needs fibers

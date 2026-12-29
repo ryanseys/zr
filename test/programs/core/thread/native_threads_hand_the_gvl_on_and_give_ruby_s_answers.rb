@@ -79,3 +79,4 @@ rescue Ractor::IsolationError => e
   p e.class
 end
 p Thread.list.size
+# zr-test: needs fibers

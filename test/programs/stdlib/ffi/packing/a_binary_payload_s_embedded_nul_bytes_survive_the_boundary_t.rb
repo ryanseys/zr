@@ -32,3 +32,4 @@ while i < plen
 end
 puts "unmasked length       = #{out.length}"
 puts "unmasked == subscribe = #{out.pack("C*") == PAYLOAD}"
+# zr-test: needs ffi

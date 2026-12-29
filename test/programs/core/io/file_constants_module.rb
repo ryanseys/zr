@@ -31,3 +31,4 @@ p(/a/.options & Regexp::FIXEDENCODING)
 # And the flags still do their job.
 File.open(File::NULL, File::RDONLY) { |f| p f.class }
 p File::NULL == IO::NULL
+# zr-test: needs macos linux

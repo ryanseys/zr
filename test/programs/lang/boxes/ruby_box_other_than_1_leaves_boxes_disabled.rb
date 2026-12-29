@@ -9,3 +9,4 @@ begin
 rescue RuntimeError => e
   p e.message
 end
+# zr-test: env RUBY_BOX=0

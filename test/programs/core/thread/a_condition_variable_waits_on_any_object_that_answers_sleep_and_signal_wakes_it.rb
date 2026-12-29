@@ -48,3 +48,4 @@ end
 p waiters.map(&:value)
 
 p(duck.synchronize { cv.wait(duck, 0.01) })
+# zr-test: needs fibers

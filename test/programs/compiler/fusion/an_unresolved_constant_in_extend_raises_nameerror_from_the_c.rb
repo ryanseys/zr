@@ -18,3 +18,4 @@ class Boot
 end
 
 puts "ok"
+# zr-test: exit 1

@@ -24,3 +24,4 @@ mutex.synchronize do
 end
 worker.join
 puts "joined"
+# zr-test: needs fibers

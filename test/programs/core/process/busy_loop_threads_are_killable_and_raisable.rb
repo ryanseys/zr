@@ -59,3 +59,4 @@ end
   v.raise("again")
   p v.value
 end
+# zr-test: needs fibers

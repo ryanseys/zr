@@ -10,3 +10,4 @@ more = 3.times.map do |i|
   Thread.new { [eval("#{i} + 1"), eval("'x' * #{i}")] }
 end
 p more.map(&:value)
+# zr-test: needs fibers

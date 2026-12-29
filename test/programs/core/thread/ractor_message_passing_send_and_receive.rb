@@ -4,3 +4,4 @@ worker = Ractor.new do
 end
 worker.send(7)
 puts worker.value
+# zr-test: needs fibers

@@ -22,3 +22,4 @@ p RactorRequired::LIST
 RactorRequired.define_method(:x) { 1 }
 p RactorRequired.new.x
 p $LOADED_FEATURES.count { |f| f.end_with?("ractor_required.rb") }
+# zr-test: needs fibers

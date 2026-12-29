@@ -31,3 +31,4 @@ end.enable do
   end
 end
 events.each { p _1 }
+# zr-test: needs fibers

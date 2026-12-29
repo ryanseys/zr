@@ -17,3 +17,4 @@ rescue LoadError => e
   puts "require_relative: #{e.class}"
 end
 require(("\xff"))
+# zr-test: exit 1

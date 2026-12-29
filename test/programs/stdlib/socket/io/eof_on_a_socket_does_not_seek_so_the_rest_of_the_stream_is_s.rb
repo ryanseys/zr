@@ -19,3 +19,4 @@ p client.read
 client.close
 t.join
 server.close
+# zr-test: needs sockets

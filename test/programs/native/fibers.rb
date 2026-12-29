@@ -106,3 +106,4 @@ p t.transfer(1, 2)
 t2 = Fiber.new { p Fiber.current == t2; root.transfer(:x1); :t2_end }
 p t2.transfer
 p t2.transfer(:v)
+# zr-test: needs macos linux

@@ -96,3 +96,4 @@ one = bound("foo")
 two = bound("fooooo")
 one.eval('"xo" =~ /o/')
 p text(one.eval("$~")), text(two.eval("$~")), $~
+# zr-test: needs fibers

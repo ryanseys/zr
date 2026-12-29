@@ -5,3 +5,4 @@
 # values are independent of the interleaving, so the output is deterministic.
 ts = 8.times.map { |i| Thread.new { s = 0; 300000.times { s += 1 }; s + i } }
 puts ts.map(&:value).inspect
+# zr-test: needs fibers

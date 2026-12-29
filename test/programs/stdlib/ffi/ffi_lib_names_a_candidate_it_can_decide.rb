@@ -43,3 +43,4 @@ module LibcOtherPath
   attach_function :abs, [:int], :int
 end
 puts LibcOtherPath.abs(-11)
+# zr-test: needs dlopen

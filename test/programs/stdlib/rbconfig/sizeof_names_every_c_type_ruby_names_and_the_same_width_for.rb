@@ -16,3 +16,5 @@ p RbConfig::LIMITS.size
 p RbConfig::LIMITS.values_at("FIXNUM_MAX", "FIXNUM_MIN", "INT_MAX", "ULONG_MAX", "SIZE_MAX", "INT_FAST16_MIN")
 p RbConfig::LIMITS.values_at("FLT_MAX", "DBL_EPSILON", "DBL_TRUE_MIN", "DECIMAL_DIG")
 p RbConfig::SIZEOF.frozen?, RbConfig::LIMITS.frozen?, RbConfig::SIZEOF.keys.first.frozen?
+# The widths of a 64-bit host: wasm32's long and pointers are 4 bytes.
+# zr-test: needs macos linux

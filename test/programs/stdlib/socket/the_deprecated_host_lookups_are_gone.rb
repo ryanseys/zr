@@ -20,3 +20,4 @@ p Addrinfo.getaddrinfo("127.0.0.1", nil, :INET, :STREAM).map(&:ip_address).uniq
 p Addrinfo.tcp("127.0.0.1", 80).ip_address
 p Socket.getservbyname("http")
 p Socket.getservbyport(80)
+# zr-test: needs sockets

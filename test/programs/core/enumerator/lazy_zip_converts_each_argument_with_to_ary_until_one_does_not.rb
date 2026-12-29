@@ -44,3 +44,4 @@ p (1..3).lazy.zip.to_a
 r = []
 p (1..2).lazy.zip([3, 4]) { |pair| r << pair }
 p r
+# zr-test: needs fibers

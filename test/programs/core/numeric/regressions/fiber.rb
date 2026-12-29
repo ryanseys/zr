@@ -52,3 +52,4 @@ begin
 rescue FiberError
   puts "caught FiberError"
 end
+# zr-test: needs fibers

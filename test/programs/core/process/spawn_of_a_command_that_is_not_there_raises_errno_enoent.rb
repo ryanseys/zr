@@ -33,3 +33,4 @@ rescue Errno::ENOENT
 end
 puts ok
 
+# zr-test: needs pipes processes

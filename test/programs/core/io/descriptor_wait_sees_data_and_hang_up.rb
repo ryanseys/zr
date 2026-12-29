@@ -17,3 +17,4 @@ p IO.select([r], nil, nil, 1) == [[r], [], []]
 p r.read
 r.close
 
+# zr-test: needs pipes

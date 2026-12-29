@@ -87,3 +87,4 @@ end
 
 p Repeated.abs(-4)
 p Repeated.labs(-5)
+# zr-test: needs dlopen

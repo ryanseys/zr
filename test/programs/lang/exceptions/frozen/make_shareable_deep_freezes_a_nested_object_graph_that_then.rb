@@ -21,3 +21,4 @@ sink = Ractor.new do
 end
 sink.send(root)
 puts sink.value
+# zr-test: needs fibers

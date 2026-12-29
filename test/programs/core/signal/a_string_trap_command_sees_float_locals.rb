@@ -17,3 +17,4 @@ end
 trap("USR1", "$seen = [x, big, unset, i, a, [x.class, big.class]]")
 p run(1.25), $seen
 p run(3), $seen
+# zr-test: needs processes

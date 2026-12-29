@@ -40,3 +40,5 @@ t { Fiber.current.resume }
 # A SystemExit that ends a thread is no report.
 Thread.report_on_exception = true
 t { Thread.new { exit 3 }.join }
+# zr-test: exit 3
+# zr-test: needs fibers

@@ -69,3 +69,4 @@ try("waiting message beats timeout") { q = Ractor::Port.new; q << :here; q.recei
 inner = Ractor.new { [Ractor.current.default_port.inspect, Ractor::Port.new.inspect] }
 try("inner ports") { inner.value.map { |s| s.sub(/to:#\d+/, "to:#N") } }
 p Ractor::Port.new
+# zr-test: needs fibers

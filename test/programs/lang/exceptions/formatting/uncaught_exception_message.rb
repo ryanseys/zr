@@ -12,3 +12,4 @@ end
 
 p "before"
 boom(nil)
+# zr-test: exit 1

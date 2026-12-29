@@ -26,3 +26,4 @@ refusal("system()") { system }
 # syntax error each shell words its own way.
 refusal("system(';')") { [system(";", err: File::NULL), $?&.exitstatus] }
 
+# zr-test: needs processes

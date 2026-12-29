@@ -9,3 +9,5 @@ def a = b
 def b = c
 def c = raise("deep")
 a
+# zr-test: exit 1
+# zr-test: env 'RUBYOPT=-w -W:no-experimental W:performance -Eascii-8bit:utf-8 --backtrace-limit=1'

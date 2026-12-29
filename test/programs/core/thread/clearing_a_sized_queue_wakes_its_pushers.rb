@@ -9,3 +9,4 @@ q.clear
 p pusher.value, q.size, q.pop
 p Thread::SizedQueue.instance_method(:clear).owner
 
+# zr-test: needs fibers

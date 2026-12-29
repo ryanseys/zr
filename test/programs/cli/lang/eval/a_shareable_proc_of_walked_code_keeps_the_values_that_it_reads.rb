@@ -44,3 +44,6 @@ t("binding locals") { b = go("aa = 1; bb = 2; proc { aa }").binding; [b.local_va
 t("binding of each local") { b = go("aa = 1; proc { aa }").binding; b.local_variables.map { |n| b.local_variable_get(n).inspect } }
 t("symbol") { go("Ractor.shareable_proc(&:to_s)").call(5) }
 t("method") { go("Ractor.shareable_proc(&5.method(:+))").call(5) }
+# zr-test: env ZR_EVAL=walk
+# zr-test: needs macos linux
+# zr-test: limits build_mb=6144 run_mb=3072

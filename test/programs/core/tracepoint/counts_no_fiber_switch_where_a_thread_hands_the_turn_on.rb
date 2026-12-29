@@ -9,3 +9,4 @@ tp.enable(target_thread: nil)
 3.times.map { Thread.new { 10.times { Thread.pass } } }.each(&:join)
 tp.disable
 p count
+# zr-test: needs fibers

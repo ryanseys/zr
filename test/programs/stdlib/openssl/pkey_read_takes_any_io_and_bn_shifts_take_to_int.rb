@@ -13,3 +13,4 @@ t("file") { require "tempfile"; Tempfile.create("pkey") { |f| f.write(key.to_pem
 o = Object.new
 def o.to_int = 1
 t("shift") { [(OpenSSL::BN.new(3) << o).to_i, (OpenSSL::BN.new(3) >> o).to_i, (OpenSSL::BN.new(3).lshift!(o)).to_i] }
+# zr-test: needs libssl

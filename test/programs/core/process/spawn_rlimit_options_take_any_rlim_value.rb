@@ -19,3 +19,4 @@ p limits(rlimit_core: Process::RLIM_INFINITY)[0] == "unlimited" || max != Proces
 rescue ArgumentError, TypeError, RangeError => e
   p [e.class, e.message]
 end
+# zr-test: needs processes rlimits

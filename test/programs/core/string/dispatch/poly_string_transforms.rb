@@ -9,3 +9,4 @@ p (v.squeeze("1") rescue $!.class)
 p v.delete_prefix("t=")
 p v.upcase
 p v.split("=")
+# zr-test: needs fibers

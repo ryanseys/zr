@@ -22,3 +22,4 @@ limit = Struct.new(:to_f, :count).new(0.05)
 p u.join(limit).equal?(u)
 c = Class.new(Thread) { def initialize() self.name = "foo"; super; end }
 p c.new { Thread.current.name }.value
+# zr-test: needs fibers

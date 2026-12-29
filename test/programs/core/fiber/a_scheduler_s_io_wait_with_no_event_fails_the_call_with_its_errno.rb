@@ -39,3 +39,4 @@ seen = []
   end.join
 end
 seen.each { |row| p row.map { |part| part.is_a?(String) ? part.sub(/fd:\d+/, "fd:N") : part } }
+# zr-test: needs fibers

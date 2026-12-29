@@ -54,3 +54,4 @@ r2, w2 = IO.pipe
 p r2.wait_priority(0).nil?
 r2.close
 w2.close
+# zr-test: needs sockets

@@ -20,3 +20,4 @@ rescue SocketError => e
   p e.message
   p e.error_code.is_a?(Integer)
 end
+# zr-test: needs macos

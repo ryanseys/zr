@@ -34,3 +34,4 @@ def Foo.each; end
 class << o
   raise "in sclass"
 end
+# zr-test: exit 1

@@ -19,3 +19,4 @@ child = spawn("true")
 p Process.wait(child) == child
 stop = true
 p busy.map(&:value).all?(&:positive?)
+# zr-test: needs pipes fibers

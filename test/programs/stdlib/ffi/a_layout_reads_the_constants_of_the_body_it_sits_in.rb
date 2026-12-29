@@ -23,3 +23,4 @@ c[:chars][4] = 90
 puts c[:attr]
 puts c[:chars][0]
 puts c[:chars][4]
+# zr-test: needs ffi

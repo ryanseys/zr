@@ -141,3 +141,4 @@ try("receiver owns the singleton") do
   r.send(owned, move: true)
   r.value
 end
+# zr-test: needs fibers

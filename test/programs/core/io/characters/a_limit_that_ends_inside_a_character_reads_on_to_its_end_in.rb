@@ -13,3 +13,4 @@ r = pipe("\x82\xa0\x82\xa2", "shift_jis")
 p [r.gets(1), r.gets(3)]
 r = pipe("あい")
 p [r.gets(1), r.gets(2), r.gets(4)]
+# zr-test: needs pipes

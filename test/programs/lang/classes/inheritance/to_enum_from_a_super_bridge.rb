@@ -34,3 +34,4 @@ e = Sub.new.each
 p e.class
 p e.next
 p e.next
+# zr-test: needs fibers

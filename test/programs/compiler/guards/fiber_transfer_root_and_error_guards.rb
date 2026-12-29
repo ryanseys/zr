@@ -31,3 +31,4 @@ end
 h.resume
 p h.kill.is_a?(Fiber)
 p h.alive?
+# zr-test: needs fibers

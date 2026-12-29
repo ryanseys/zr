@@ -41,3 +41,4 @@ Fiber.new do
   p $?.success?
 end.resume
 p other.resume(5)
+# zr-test: needs fibers

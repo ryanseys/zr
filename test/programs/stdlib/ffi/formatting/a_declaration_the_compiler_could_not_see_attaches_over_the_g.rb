@@ -106,3 +106,4 @@ show do
     end
   SRC
 end
+# zr-test: needs dlopen

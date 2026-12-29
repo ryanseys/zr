@@ -83,3 +83,4 @@ Dir.mktmpdir do |dir|
   File.delete(path)
   show(:deleted) { method(:t_method).syntax_tree }
 end
+# zr-test: limits run_mb=3072

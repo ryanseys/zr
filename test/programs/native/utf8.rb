@@ -33,3 +33,4 @@ def ünïcode(ñ) = ñ * 2
 p ünïcode(3), method(:ünïcode).name, "añb".respond_to?(:size), "añb".ljust(1), "añb".delete_prefix("a"), "añb".delete_suffix("ñb"), "añb".start_with?("añ"), "añbañb".index("ñ", 2), "añbañb".rindex("ñ", 3), "añb".insert(3, "!"), "añb".index(""), "añb".index("", 3), "añb".index("", 4)
 GC.start
 p ["ñ" * 100].map { |x| x.size }, ("ñ" * 100).reverse[0, 3], ("añ" * 50).chars.uniq, "añb".sum(8)
+# zr-test: needs macos linux

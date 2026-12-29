@@ -24,3 +24,4 @@ p t { Process.spawn(a) }, t { Process.spawn(["true"]) }, t { Process.spawn(["tru
   p [c, Process.clock_getres(c, :nanosecond), Process.clock_gettime(c).class, Process.clock_gettime(c, :nanosecond) % Process.clock_getres(c, :nanosecond)]
 end
 p Process.clock_gettime(Process::CLOCK_REALTIME, nil).class
+# zr-test: needs argv0 processes

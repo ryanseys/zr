@@ -47,3 +47,4 @@ h = FFI::Function.new(:int, [:int8]) { |x| x }
 p h.call(300)
 p FFI::Function.new(:int, [:int]) { nil }.call(1)
 
+# zr-test: needs dlopen

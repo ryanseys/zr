@@ -11,3 +11,4 @@ def gen = Fiber.yield(:first) + 1
 f = Fiber.new(&method(:gen))
 p f.resume, f.resume(41)
 p Thread.new(&Module.method(:nesting)).value
+# zr-test: needs fibers

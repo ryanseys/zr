@@ -48,3 +48,4 @@ module N
   end
 end
 %i[a b c d e f g h i j].each { |name| p [name, N::C.send(name)] }
+# zr-test: needs macos linux

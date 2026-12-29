@@ -69,3 +69,4 @@ begin
 rescue SocketError => e
   p e.class
 end
+# zr-test: needs macos linux

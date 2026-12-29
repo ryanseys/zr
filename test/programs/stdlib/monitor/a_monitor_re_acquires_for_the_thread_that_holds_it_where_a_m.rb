@@ -29,3 +29,4 @@ ts = 4.times.map do
 end
 ts.each(&:join)
 puts counter
+# zr-test: needs fibers

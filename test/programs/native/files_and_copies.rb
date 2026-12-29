@@ -68,3 +68,4 @@ p fwd(5, **h)
 p h
 p "é".succ, "aé".succ, "éz".succ, "z→".succ, "ÿ".succ, "→".succ, "a→z".succ, "9é".succ, "é9".succ, "z9é".succ, "漢".succ, "1漢".succ, "漢z".succ, "az".succ, "zz".succ, "a9".succ, "Zz".succ, "1.9".succ, "-".succ, "".succ, "a-z".succ, "9-z".succ, "az".next
 s = +"é"; s.succ!; p s
+# zr-test: needs macos linux

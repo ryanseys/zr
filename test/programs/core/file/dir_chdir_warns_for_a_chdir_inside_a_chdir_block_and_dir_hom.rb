@@ -9,3 +9,4 @@ Dir.chdir(Dir.tmpdir) do
 end
 Dir.chdir(Dir.tmpdir) { p((Thread.new { Thread.current.report_on_exception = false; Dir.chdir("/") }.join rescue $!)) }
 p Dir.home("") == Dir.home, (Dir.home("nosuchuserzz") rescue $!), (Dir.home(1) rescue $!)
+# zr-test: needs fibers

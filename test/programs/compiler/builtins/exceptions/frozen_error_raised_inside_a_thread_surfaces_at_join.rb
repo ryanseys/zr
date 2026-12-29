@@ -6,3 +6,4 @@ begin
 rescue FrozenError => e
   puts "at join: #{e.send(:message)}"
 end
+# zr-test: needs fibers

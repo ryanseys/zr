@@ -17,3 +17,4 @@ $stdout.flush
 p conn.read
 p t.value
 srv.close
+# zr-test: needs sockets

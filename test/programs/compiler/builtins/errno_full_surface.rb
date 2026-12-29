@@ -65,3 +65,4 @@ begin
 rescue SystemCallError => e
   p [e.class, e.errno]
 end
+# zr-test: needs macos

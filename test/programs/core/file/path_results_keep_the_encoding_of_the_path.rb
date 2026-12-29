@@ -40,3 +40,4 @@ where = File.dirname(File.expand_path(__FILE__)).encode("EUC-JP")
 p File.realdirpath(here).encoding, File.realpath(here).encoding
 p File.realdirpath(File.basename(here), where).encoding, File.realpath(File.basename(here), where).encoding
 p File.realdirpath("missing".encode("EUC-JP"), where).encoding
+# zr-test: needs byte_paths

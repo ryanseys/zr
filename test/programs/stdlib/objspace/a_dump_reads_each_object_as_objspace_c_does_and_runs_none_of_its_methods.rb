@@ -89,3 +89,4 @@ t(:not_a_module) { ObjectSpace.memsize_of_all(Equalish.new) }
 t(:not_a_hash) { ObjectSpace.count_objects_size(Equalish.new) }
 writer.close
 reader.close
+# zr-test: needs pipes

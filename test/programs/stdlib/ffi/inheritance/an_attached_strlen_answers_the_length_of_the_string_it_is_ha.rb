@@ -9,3 +9,4 @@ end
 
 puts Pathy.strlen("hello")
 puts Pathy.strlen("")
+# zr-test: needs dlopen

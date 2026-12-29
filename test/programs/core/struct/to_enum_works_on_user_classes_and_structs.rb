@@ -30,3 +30,4 @@ en = pt.each
 p en.class
 p en.next
 p en.to_a
+# zr-test: needs fibers

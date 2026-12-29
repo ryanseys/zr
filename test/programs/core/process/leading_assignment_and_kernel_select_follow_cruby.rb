@@ -30,3 +30,4 @@ Dir.mktmpdir do |dir|
   $LOAD_PATH.shift
 end
 
+# zr-test: needs processes

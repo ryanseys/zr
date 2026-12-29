@@ -20,3 +20,4 @@ p conn.recv(4)
 conn.close
 cli.close
 srv.close
+# zr-test: needs sockets

@@ -54,3 +54,4 @@ s[:c] = 2**64 - 1
 p [s[:a], s[:b], s[:c]]
 p S.layout.fields.map { |fld| fld.type }
 
+# zr-test: needs dlopen

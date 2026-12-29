@@ -23,3 +23,4 @@ puts Server.work(5)
 w = Worker.new
 puts w.run(10)
 puts w.work(5)
+# zr-test: needs fibers

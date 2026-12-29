@@ -173,3 +173,4 @@ p gz.is_a?(Zlib::GzipWriter)
 gz.write("hello gzip")
 gz.close
 p Zlib::GzipReader.new(StringIO.new(buf.string, "rb")).read
+# zr-test: needs fibers

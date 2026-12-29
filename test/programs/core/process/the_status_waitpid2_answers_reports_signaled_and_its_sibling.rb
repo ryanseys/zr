@@ -32,3 +32,4 @@ puts got_pid == pid
 puts got_st.exited?
 puts got_st.success?
 
+# zr-test: needs processes

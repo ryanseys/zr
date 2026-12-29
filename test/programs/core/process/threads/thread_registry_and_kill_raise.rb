@@ -53,3 +53,4 @@ p r.value
 v = Thread.new { q.pop }
 p v.kill.equal?(v)
 v.join
+# zr-test: needs fibers

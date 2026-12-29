@@ -15,3 +15,4 @@ puts Thread.current[:v].inspect
 Thread.current.thread_variable_set(:tv, 7)
 g = Fiber.new { Thread.current.thread_variable_get(:tv) }
 puts g.resume
+# zr-test: needs fibers

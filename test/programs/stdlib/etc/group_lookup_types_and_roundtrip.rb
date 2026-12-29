@@ -8,3 +8,4 @@ puts gr.mem.is_a?(Array)
 puts(Etc.getgrnam(gr.name).gid == gr.gid)
 puts gr.members.inspect
 puts gr.to_h.key?(:mem)
+# zr-test: needs users

@@ -18,3 +18,4 @@ end
 
 s = Sink.new(true)
 puts Lib.abs(s.n)
+# zr-test: needs dlopen

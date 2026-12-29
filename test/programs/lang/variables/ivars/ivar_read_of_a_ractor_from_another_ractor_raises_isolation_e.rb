@@ -14,3 +14,4 @@ end
 p r.value
 
 
+# zr-test: needs fibers

@@ -42,3 +42,4 @@ p [1, [2, "x"]][0].then.next
 p 7.then.with_index.to_a
 p [4].then.first
 puts "OK"
+# zr-test: needs fibers

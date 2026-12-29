@@ -45,3 +45,4 @@ $VERBOSE = nil
 x = "v"
 x << "w"
 
+# zr-test: exit 1

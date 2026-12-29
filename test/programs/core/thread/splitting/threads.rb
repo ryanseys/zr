@@ -68,3 +68,4 @@ begin
 rescue ClosedQueueError => e
   puts e.send(:message)
 end
+# zr-test: needs fibers

@@ -46,3 +46,4 @@ try(:new_converted) { Point.new(Key.new("x") => 1, y: 2) }
 try(:new_unknown) { Point.new(x: 1, y: 2, Key.new("z") => 3) }
 try(:new_not_string) { Point.new(Key.new(5) => 1) }
 try(:new_symbol_and_string) { Point.new(x: 1, "y" => 2) }
+# zr-test: needs processes

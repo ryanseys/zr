@@ -13,3 +13,4 @@ p 1.step(2.0, 0.5).to_a
 p 5.then.next
 p({ x: 1 }.each.next)
 p [1, 2, 3].each_slice(2).to_a
+# zr-test: needs fibers

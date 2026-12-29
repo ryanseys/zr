@@ -90,3 +90,4 @@ Thread.new do
 end.join
 waiting.join
 p error
+# zr-test: needs sockets

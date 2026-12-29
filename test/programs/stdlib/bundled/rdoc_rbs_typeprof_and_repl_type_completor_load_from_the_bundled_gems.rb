@@ -30,3 +30,4 @@ t(:repl_type_completor) do
    ReplTypeCompletor.analyze("'a'.up", binding: binding)&.completion_candidates]
 end
 t(:versions) { [RDoc::VERSION, RBS::VERSION, TypeProf::VERSION, ReplTypeCompletor::VERSION] }
+# zr-test: limits run_mb=5120

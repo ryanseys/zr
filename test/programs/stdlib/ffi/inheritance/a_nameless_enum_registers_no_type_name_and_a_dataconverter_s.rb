@@ -16,3 +16,4 @@ module L
   attach_function :my_memchr, :memchr, [Internal::Arena, :int, :size_t], :pointer
 end
 puts "compiled"
+# zr-test: needs dlopen

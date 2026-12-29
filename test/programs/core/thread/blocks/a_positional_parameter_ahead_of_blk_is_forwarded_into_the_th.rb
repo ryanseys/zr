@@ -12,3 +12,4 @@ module N
 end
 N.g("x") { |s| puts "pre #{s}" }       # pre x
 
+# zr-test: needs fibers

@@ -83,3 +83,4 @@ p [b[:pairs][1][:x], b[:pairs][1][:y]]
 p [b[:pairs][0][:x], b[:pairs][2][:y]]
 p b[:pairs].size
 p b[:pairs].to_a.map { |pr| pr.class }
+# zr-test: needs dlopen

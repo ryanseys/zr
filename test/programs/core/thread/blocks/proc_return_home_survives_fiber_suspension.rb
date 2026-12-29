@@ -39,3 +39,4 @@ late = 3.times.map { Fiber.new { late_return(nil) }.resume }
 p late.map { |given| Fiber.new { late_return(given) }.resume }
 late = 3.times.map { Thread.new { late_return(nil) }.value }
 p late.map { |given| Thread.new { late_return(given) }.value }
+# zr-test: needs fibers

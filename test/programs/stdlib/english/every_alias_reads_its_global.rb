@@ -13,3 +13,4 @@ p $PID == $$, $PROCESS_ID == $$, $PROGRAM_NAME == $0, $ARGV.equal?($*), $FIELD_S
 p $FS, $RS, $ORS, $OFS, $NR == $., $INPUT_LINE_NUMBER
 system("true"); p $CHILD_STATUS.class
 p $IGNORECASE rescue p $!
+# zr-test: needs processes

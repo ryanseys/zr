@@ -31,3 +31,4 @@ lock.synchronize do
   p Process.waitpid2(pid).last.exitstatus
 end
 p waiters.map { |t| t.join(1).equal?(t) }
+# zr-test: needs pipes

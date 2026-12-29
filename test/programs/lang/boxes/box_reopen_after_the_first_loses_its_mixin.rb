@@ -21,3 +21,4 @@ class Hash; def label = 'own'; end
 class Hash; prepend P1; end")
 p c.eval("({}).label")
 p c.eval("Hash.ancestors.first.to_s")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

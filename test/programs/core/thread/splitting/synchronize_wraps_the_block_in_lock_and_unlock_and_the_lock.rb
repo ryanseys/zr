@@ -26,3 +26,4 @@ m2.unlock
 # synchronize returns the block's value
 r = m2.synchronize { 7 * 6 }
 p r                       # 42
+# zr-test: needs fibers

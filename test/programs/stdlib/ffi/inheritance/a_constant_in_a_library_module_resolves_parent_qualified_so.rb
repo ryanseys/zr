@@ -20,3 +20,4 @@ puts(t == CMath::TEXT ? "int" : "collision")
 puts Verbs::TEXT
 puts CMath::TEXT + 1
 puts CMath.fabs(-2.5)
+# zr-test: needs dlopen

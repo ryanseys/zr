@@ -27,3 +27,4 @@ pid, r = report { |ready| ready.puts "ready"; Process.kill(:SEGV, $$) }
 text = r.read
 Process.wait(pid)
 p text.lines.first.include?("sent by")
+# zr-test: needs processes

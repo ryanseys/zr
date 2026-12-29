@@ -31,3 +31,4 @@ puts refusal { f.fcntl(Fcntl::F_GETFD) } rescue puts "IOError: #{$!.message}"
 r.close
 w.close
 
+# zr-test: needs pipes

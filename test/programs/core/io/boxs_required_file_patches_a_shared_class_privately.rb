@@ -6,3 +6,4 @@
 
 
 require_relative "box_required_file/main"
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

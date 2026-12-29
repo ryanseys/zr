@@ -69,3 +69,4 @@ show("name kept") { name.to_s }
 # A frozen object takes no initialize.
 show("frozen initialize") { OpenSSL::X509::Revoked.allocate.freeze.send(:initialize) }
 show("frozen copy") { OpenSSL::X509::Revoked.allocate.freeze.send(:initialize_copy, OpenSSL::X509::Revoked.new) }
+# zr-test: needs libssl

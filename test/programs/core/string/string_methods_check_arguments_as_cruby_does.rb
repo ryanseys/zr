@@ -58,3 +58,4 @@ p got
 p got
 s = "abc " * 20
 show { s.split { s.prepend("xxx") } }
+# zr-test: exit 1

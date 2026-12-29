@@ -63,3 +63,4 @@ handle
 warmup
 puts a
 puts b
+# zr-test: needs fibers

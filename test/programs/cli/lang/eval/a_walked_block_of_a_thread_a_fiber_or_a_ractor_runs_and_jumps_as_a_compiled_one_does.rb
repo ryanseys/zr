@@ -27,3 +27,6 @@ show("enumerator") { ev("e = Enumerator.new { |y| y << 1; y.yield(2, 3); :end };
 show("ractor") { ev("Ractor.new { [self.class, 5] }").value }
 show("ractor argument") { ev("k = 9; Ractor.new(3) { |a| a + k }").value }
 show("ractor unshareable") { ev("k = []; Ractor.new(3) { |a| k }") }
+# zr-test: env ZR_EVAL=walk
+# zr-test: needs fibers
+# zr-test: limits build_mb=6144 run_mb=3072

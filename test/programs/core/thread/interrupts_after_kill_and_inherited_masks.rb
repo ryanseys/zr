@@ -110,3 +110,4 @@ stopped(th)
 th.kill
 ready.pop
 puts "end"
+# zr-test: needs fibers

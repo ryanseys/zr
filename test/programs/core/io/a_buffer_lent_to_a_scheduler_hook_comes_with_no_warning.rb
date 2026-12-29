@@ -26,3 +26,4 @@ Thread.new do
 end.join
 $stderr.puts "after"
 p IO::Buffer.new(4).size
+# zr-test: needs pipes

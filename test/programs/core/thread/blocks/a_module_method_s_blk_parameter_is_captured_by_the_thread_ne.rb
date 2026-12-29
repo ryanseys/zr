@@ -12,3 +12,4 @@ module M
 end
 M.f { |i| puts "got #{i}" }            # got 0
 
+# zr-test: needs fibers

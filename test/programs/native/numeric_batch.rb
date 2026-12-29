@@ -54,3 +54,4 @@ a = [1, 2, 3, 4]; a[1.5..2] = 9; p a
 s = +"abc"; s[1.7] = "X"; p s
 p (10..2).step(-2).to_a, (10...1).step(-1).to_a, (1..10).step(-1).to_a, (10..2).step(-2).size, t { (1.0..10.0).step("x").to_a }, t { ("a".."e").step(:s).to_a }, t { (..5).step(2) { } }, (1..).step(3).first(2)
 p 1.upto(3.5).to_a, 3.downto(1.5).to_a, 1.upto(3.5).size, 1.upto(-1.5).to_a, t { 5.pow(-1, 7) }
+# zr-test: needs macos linux

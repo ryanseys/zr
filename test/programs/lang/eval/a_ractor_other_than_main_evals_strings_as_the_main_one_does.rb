@@ -29,3 +29,4 @@ rescue => e
   [e.class, e.message, e.backtrace_locations.first.label]
 end.value)
 p eval("40 + 2")
+# zr-test: needs fibers

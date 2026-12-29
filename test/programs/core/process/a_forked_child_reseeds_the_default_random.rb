@@ -26,3 +26,4 @@ p child_value { s.rand(100) }[0] == s.rand(100).to_s
 srand(7)
 x = child_value { rand(1000) }
 p x[0] == rand(1000).to_s
+# zr-test: needs processes

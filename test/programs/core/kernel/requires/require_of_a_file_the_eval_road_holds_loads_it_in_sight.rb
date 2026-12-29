@@ -8,3 +8,4 @@ p defined?(FFI), defined?(FFI::Pointer), FFI::Pointer.new(0).null?
 p $LOADED_FEATURES.count { |f| f.include?("/ffi/") } > 20
 p require("ffi")
 
+# zr-test: needs ffi

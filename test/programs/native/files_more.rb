@@ -74,3 +74,4 @@ end
 Dir.each_child(dir) { |name| File.delete("#{dir}/#{name}") }
 Dir.rmdir(dir)
 p Dir.exist?(dir)
+# zr-test: needs macos linux

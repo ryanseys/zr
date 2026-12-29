@@ -14,3 +14,4 @@ gz = Zlib.gzip("a" * 100_000)
 end
 GC.start
 p Zlib::GzipReader.new(StringIO.new(gz)).read.size
+# zr-test: needs fibers

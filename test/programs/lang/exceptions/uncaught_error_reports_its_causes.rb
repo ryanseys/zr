@@ -12,3 +12,4 @@ end
 
 b
 
+# zr-test: exit 1

@@ -43,3 +43,4 @@ show(21) { 1.step(10, 3).size }
 # next runs the program's own each, as next_i sends it by name.
 own = Class.new(Enumerator) { def each(&) = [9].each(&) }
 show(22) { own.new { |y| y << 1 }.next }
+# zr-test: needs fibers

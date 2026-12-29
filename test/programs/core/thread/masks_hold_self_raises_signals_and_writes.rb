@@ -121,3 +121,4 @@ p(begin
 rescue RuntimeError => x
   x.message
 end)
+# zr-test: needs fibers

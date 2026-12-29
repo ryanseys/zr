@@ -73,3 +73,4 @@ at_exit { puts "bye" }
 raise SystemExit.new(3, "leaving") if false
 exit! 0 if false
 raise "final"
+# zr-test: exit 1

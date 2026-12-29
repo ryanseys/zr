@@ -30,3 +30,4 @@ p L.rate_code(:k96)
 p L.colour_code(:red)
 p L.colour_code(:blue)
 puts "still running"
+# zr-test: needs dlopen

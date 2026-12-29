@@ -18,3 +18,4 @@ p x + 2
 p [1, 2].map { |i| i + 1 }
 p Ruby::Box.new.eval('1 + 2')
 p binding.eval('1 + 2')
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

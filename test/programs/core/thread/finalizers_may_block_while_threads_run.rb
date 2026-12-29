@@ -55,3 +55,4 @@ KEEP = [
   track(:worker) { $stdout.puts worker.alive? }
 ]
 puts "main ends"
+# zr-test: needs fibers

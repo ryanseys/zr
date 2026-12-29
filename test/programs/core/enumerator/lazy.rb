@@ -68,3 +68,4 @@ class Yields
   def to_ary = [:ary]
 end
 p [1, 2].zip(Yields.new), (1..2).zip(3..4), (1..2).each_entry.zip([9]) { |r| p r }
+# zr-test: needs fibers

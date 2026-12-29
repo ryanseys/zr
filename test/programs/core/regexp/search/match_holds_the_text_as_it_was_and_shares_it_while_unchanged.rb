@@ -76,3 +76,4 @@ line = r.gets
 p line.match(/line/).string, r.gets("nd"), r.read.match(/\w+/).string
 r.close
 
+# zr-test: needs pipes

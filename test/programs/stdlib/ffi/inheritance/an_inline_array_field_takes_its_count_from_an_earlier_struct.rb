@@ -43,3 +43,4 @@ f[:total] = 7
 f[:len] = 2
 p f[:total]
 p f[:len]
+# zr-test: needs dlopen

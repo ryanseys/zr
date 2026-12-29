@@ -18,3 +18,4 @@ th = Thread.new do
   puts "child of popen"
 end
 p th.value
+# zr-test: needs fibers

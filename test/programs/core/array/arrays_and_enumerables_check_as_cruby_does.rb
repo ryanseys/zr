@@ -53,3 +53,4 @@ show(36) { a = shifted; a[1, 2] = a; a }
 show(37) { a = [1, 2, 3]; a[0..1] = Class.new { define_method(:to_ary) { a.clear; [5, 6, 7] } }.new; a }
 once = Object.new; def once.to_int = @n = @n.to_i + 1; def once.<=>(_) = 0
 show(38) { a = [1, 2, 3, 4]; [a.slice!(once..), a] }
+# zr-test: needs fibers

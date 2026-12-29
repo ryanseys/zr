@@ -22,3 +22,4 @@ rescue IOError => e
   p e.message
 end
 r.close
+# zr-test: needs pipes

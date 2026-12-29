@@ -40,3 +40,4 @@ Dir.mktmpdir do |dir|
   # A failed require leaves no feature behind.
   p $LOADED_FEATURES.grep(/rq_raises|rq_syntax/)
 end
+# zr-test: needs fibers

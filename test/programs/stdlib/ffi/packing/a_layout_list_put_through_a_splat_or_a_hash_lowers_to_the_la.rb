@@ -58,3 +58,4 @@ begin
 rescue NameError => e
   puts "size: #{e.class}"
 end
+# zr-test: needs dlopen

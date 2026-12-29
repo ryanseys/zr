@@ -54,3 +54,4 @@ STUBS.each do |name, call|
 rescue NotImplementedError => e
   puts "#{name}: #{e.class}: #{e.message}"
 end
+# zr-test: needs macos wasi

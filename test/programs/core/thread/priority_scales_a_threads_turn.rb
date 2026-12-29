@@ -27,3 +27,4 @@ Thread.current.priority = 2
 p Thread.new { Thread.current.priority }.value
 Thread.current.priority = 0
 p Thread.new { Thread.current.priority = 10; Thread.current.priority }.value
+# zr-test: needs fibers

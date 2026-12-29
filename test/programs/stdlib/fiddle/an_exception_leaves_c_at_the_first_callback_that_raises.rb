@@ -13,3 +13,4 @@ rescue RuntimeError => e
   p e.message
 end
 p calls
+# zr-test: needs dlopen

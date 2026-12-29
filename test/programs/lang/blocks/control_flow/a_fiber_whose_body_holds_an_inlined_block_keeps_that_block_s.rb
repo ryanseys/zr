@@ -6,3 +6,4 @@ fib = Fiber.new do
   Fiber.yield total
 end
 p fib.resume
+# zr-test: needs fibers

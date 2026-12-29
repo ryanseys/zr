@@ -137,3 +137,4 @@ rescue ArgumentError => e
 end
 File.open(made, "wx+", 0600) { |f| f.write("zz"); f.rewind; p f.read }
 File.delete(made)
+# zr-test: needs modes

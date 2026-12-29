@@ -7,3 +7,4 @@ Fiber.new do
   Fiber[:db_conn] = nil
   puts Fiber[:db_conn].nil?
 end.resume
+# zr-test: needs fibers

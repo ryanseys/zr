@@ -12,3 +12,4 @@ c.resume
 puts count
 c.resume
 puts count
+# zr-test: needs fibers

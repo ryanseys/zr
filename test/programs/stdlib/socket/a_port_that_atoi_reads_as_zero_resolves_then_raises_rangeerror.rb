@@ -16,3 +16,4 @@ begin
 rescue RangeError, SocketError => e
   p e.message
 end
+# zr-test: needs sockets

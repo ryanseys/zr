@@ -7,3 +7,4 @@ t = Thread.new do
 end
 t.join
 puts "after join"
+# zr-test: needs fibers

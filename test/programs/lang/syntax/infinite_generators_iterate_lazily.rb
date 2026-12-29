@@ -15,3 +15,4 @@ p inf.peek
 p inf.next
 p inf.take(3)
 p inf.first(2)
+# zr-test: needs fibers

@@ -104,3 +104,4 @@ p acceptor.value.map { |v| v.is_a?(String) ? v.split(":").first : v }
 p server_names.uniq, new_sessions.positive?
 server.close
 
+# zr-test: needs libssl

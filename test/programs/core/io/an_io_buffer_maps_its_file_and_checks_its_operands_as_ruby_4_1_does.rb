@@ -58,3 +58,4 @@ try(:string_negative) { IO::Buffer.string(-1) {} }
 try(:string_no_block) { IO::Buffer.string(1) }
 try(:string_float) { IO::Buffer.string(1.9) { |io| io.size } }
 try(:string_value) { IO::Buffer.string(3) { |io| io.set_string("abc") } }
+# zr-test: needs processes

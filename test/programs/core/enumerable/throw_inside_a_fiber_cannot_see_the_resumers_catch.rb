@@ -17,3 +17,4 @@ end
 p r
 f2 = Fiber.new { catch(:in) { throw :in, :works } }
 p f2.resume
+# zr-test: needs fibers

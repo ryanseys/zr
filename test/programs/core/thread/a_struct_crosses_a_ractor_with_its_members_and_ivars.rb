@@ -53,3 +53,4 @@ begin
 rescue Ractor::MovedError => e
   p e.class
 end
+# zr-test: needs fibers

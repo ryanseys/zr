@@ -96,3 +96,4 @@ a_match
 held = binding
 eval("'qqq' =~ /q+/", held)
 p $~[0]
+# zr-test: needs macos linux

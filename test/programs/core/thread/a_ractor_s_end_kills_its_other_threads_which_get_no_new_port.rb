@@ -81,3 +81,4 @@ ports = Ractor.new { Ractor::Port.new }
 port = ports.value
 p port.closed?
 p Ractor::Port.new.closed?
+# zr-test: needs fibers

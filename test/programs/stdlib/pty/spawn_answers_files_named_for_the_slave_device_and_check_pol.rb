@@ -79,3 +79,4 @@ w3.close
 
 p PTY.respond_to?(:getpty)
 p PTY::ChildExited.superclass.to_s
+# zr-test: needs pty

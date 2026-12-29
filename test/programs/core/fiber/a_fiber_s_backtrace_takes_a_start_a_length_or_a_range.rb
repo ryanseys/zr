@@ -25,3 +25,4 @@ t("string") { f.backtrace("1") }
 f.resume
 t("dead") { [f.backtrace, f.backtrace_locations] }
 t("dead negative") { f.backtrace_locations(-1) }
+# zr-test: needs fibers

@@ -48,3 +48,4 @@ begin
 rescue ArgumentError => e
   p e.message
 end
+# zr-test: needs macos linux

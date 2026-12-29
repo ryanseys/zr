@@ -67,3 +67,4 @@ p(child do |w|
     exit 5
   end
 end)
+# zr-test: needs processes

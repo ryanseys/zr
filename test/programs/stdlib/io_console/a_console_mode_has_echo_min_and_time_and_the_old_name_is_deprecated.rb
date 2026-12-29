@@ -39,3 +39,4 @@ p r.input_pending?
 p w.hide_cursor.equal?(w), w.show_cursor.equal?(w)
 w.close
 p r.read
+# zr-test: needs pipes
