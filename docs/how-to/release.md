@@ -37,7 +37,7 @@ Each target's lane has a tier (`.github/scripts/lanes.rb`):
 | 2 | aarch64-linux-gnu, aarch64-linux-musl, x86_64-linux-musl | its bundle is left out |
 | 3 | wasm32-wasi | its bundle is left out |
 
-A failed `checks`, `units` or gem smoke test also stops it. A lane
+A failed `plan`, `checks`, `units` or gem smoke test also stops it. A lane
 passed when its test job uploaded the `passed-<triple>` marker. The
 job summary and the release notes name each target that was left out.
 `ci-ok` stays red for any failure, so `main` still shows it. Its tag is the
@@ -45,7 +45,7 @@ version in `lib/zr/version.rb`, then `.g` and the first 7 characters of
 the commit's SHA: `v0.1.0.geebf308`. It holds the files that the run
 tested, with no build of its own:
 
-- the gem of the `checks` job, `zr-<version>.gem`;
+- the gem of the `plan` job, `zr-<version>.gem`;
 - the platform gem of each target whose lane passed and that has one,
   `zr-<version>-<platform>.gem`, with the target's runtime in it;
 - the runtime bundle of each target whose lane passed,
@@ -133,7 +133,7 @@ deployment in the Release workflow. By hand, the steps are:
 3. Commit, and push to `main`. Wait until the run passes `ci-ok` and
    makes the commit's prerelease. To run every program on the commit
    first, run CI by hand (`gh workflow run ci.yml --ref main`). A push
-   run whose `checks` job sees that run going builds and tests nothing,
+   run whose `plan` job sees that run going builds and tests nothing,
    and the run by hand makes the prerelease.
 4. Tag the commit, and push the tag:
 

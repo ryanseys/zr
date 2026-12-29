@@ -62,7 +62,13 @@ host (`.github/scripts/lanes.rb`, `.github/workflows/lane.yml`).
 - A lane runs the files that name a kind of host that its target is.
 - A lane outside a container also runs each file that builds a program
   and names no kind, because that file tests the lane's runtime.
+- A file that says `once` after its need (`# zr-test: eval once`) gives the
+  same answers on each target, so only the x86_64 glibc lane runs it.
 - One job on Linux runs the other files, which build nothing.
+
+A pull request runs two lanes, arm64 macOS and x86_64 glibc. They hold
+both native back ends and both linkers. The other lanes run on `main`,
+on the nightly run and on a run by hand.
 
 A test checks that each file runs in at least one of these
 (`test/unit/ci_lanes_test.rb`).
