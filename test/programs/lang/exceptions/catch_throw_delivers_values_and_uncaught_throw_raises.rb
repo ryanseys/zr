@@ -13,3 +13,16 @@ begin
 rescue UncaughtThrowError => e
   puts "gone: #{e.message}"
 end
+
+# The error takes its message as it is, and to_s formats the tag into it.
+def shown
+  p yield
+rescue ArgumentError, TypeError => e
+  p [e.class, e.message]
+end
+shown { UncaughtThrowError.new("t", 2, "%s and %%").to_s }
+shown { UncaughtThrowError.new("t", 2).to_s }
+shown { UncaughtThrowError.new("t", 2, 3).message }
+shown { UncaughtThrowError.new("t", 2, "a %s %s").message }
+shown { UncaughtThrowError.new("t", 2, "a", "b") }
+shown { UncaughtThrowError.new("t") }

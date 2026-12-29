@@ -287,23 +287,18 @@ end
     FrameMeta[meta].file_len > 10 && zr_bytes_eq(FrameMeta[meta].file, 10, Machine.bytes("<internal:"), 10)
   end
 
-  # Whether `rec`, a C or an internal frame, gives way to an internal frame
-  # further out before the next Ruby frame: CRuby keeps one internal frame
-  # of a run, and drops the frames that it called (backtrace_each).
-  #: (ptr) -> bool
-  def zr_frame_dropped_p(rec)
-    at = Frame[rec].prev
-    while at != 0
-      kind = FrameMeta[Frame[at].meta].kind
-      if zr_frame_internal_p(at)
-        return true
+  # The nearest frame at or outside `rec` that ends a run of C frames: an
+  # internal frame, or one that runs Ruby code.
+  #: (ptr) -> ptr
+  def zr_frame_run_end(rec)
+    while rec != 0
+      kind = FrameMeta[Frame[rec].meta].kind
+      if (kind != KIND_BUILTIN && kind != KIND_HIDDEN && FrameMeta[Frame[rec].meta].frameless == 0) || zr_frame_internal_p(rec)
+        return rec
       end
-      if kind != KIND_BUILTIN && kind != KIND_HIDDEN && FrameMeta[Frame[at].meta].frameless == 0
-        return false
-      end
-      at = Frame[at].prev
+      rec = Frame[rec].prev
     end
-    false
+    rec
   end
 
   # Whether `rec` shows in a backtrace. A private helper of the core
@@ -313,12 +308,22 @@ end
   # as the frame that rb_funcall pushes for it does.
   #: (ptr) -> bool
   def zr_frame_shown_p(rec)
+    zr_frame_shown_in_run_p(rec, rec)
+  end
+
+  # `zr_frame_shown_p`, where the run of C frames outside `rec` ends at
+  # `run_end` (`rec` itself: not looked for yet). A C or an internal frame
+  # gives way to an internal frame there: CRuby keeps one internal frame of
+  # a run, and drops the frames that it called (backtrace_each).
+  #: (ptr, ptr) -> bool
+  def zr_frame_shown_in_run_p(rec, run_end)
     kind = FrameMeta[Frame[rec].meta].kind
     if kind == KIND_HIDDEN || FrameMeta[Frame[rec].meta].frameless != 0
       return false
     end
-    if (kind == KIND_BUILTIN || zr_frame_internal_p(rec)) && zr_frame_dropped_p(rec)
-      return false
+    if kind == KIND_BUILTIN || zr_frame_internal_p(rec)
+      run_end = zr_frame_run_end(Frame[rec].prev) if run_end == rec
+      return false if run_end != 0 && zr_frame_internal_p(run_end)
     end
     helper = Frame[rec].prev
     if kind != KIND_BUILTIN || helper == 0 || !zr_frame_helper_p(helper)
@@ -360,11 +365,20 @@ end
     rows = zr_xmalloc(n * BtRow.size)
     i = 0
     rec = top
+    # Both are the same for each frame up to the one that they name. So a
+    # core method that calls itself until the stack is full, with no Ruby
+    # frame between, is walked once.
+    run_end = top
+    source = Machine.ptr(0)
+    inner = Machine.ptr(0)
     while rec != 0
-      if zr_frame_shown_p(rec)
+      if run_end == rec && FrameMeta[Frame[rec].meta].kind == KIND_BUILTIN
+        run_end = zr_frame_run_end(Frame[rec].prev)
+      end
+      source = zr_frame_shown_source(rec) if source == inner
+      if zr_frame_shown_in_run_p(rec, run_end)
         row = rows + (i * BtRow.size)
         BtRow[row].meta = zr_frame_label_meta(rec)
-        source = zr_frame_shown_source(rec)
         if source == 0
           BtRow[row].file = 0
           BtRow[row].file_len = 0
@@ -378,7 +392,9 @@ end
         end
         i += 1
       end
+      inner = rec
       rec = Frame[rec].prev
+      run_end = rec if run_end == inner
     end
     RException[exc].rows = rows
     RException[exc].nrows = i

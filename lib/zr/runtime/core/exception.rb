@@ -442,15 +442,15 @@ end
 class UncaughtThrowError < ArgumentError
   attr_reader :tag, :value
 
-  # The stored message is ruby's own format string; `to_s` puts the tag
-  # in. So two throws have the same message.
-  def initialize(tag, value, message = +"uncaught throw %p")
+  # The stored message is ruby's own format string (Kernel#throw); `to_s`
+  # puts the tag in. So two throws have the same message.
+  def initialize(tag, value, *message)
+    super(*message)
     @tag = tag
     @value = value
-    super(message)
   end
 
-  def to_s = format(super, tag)
+  def to_s = format(Primitive.zr_exc_raw_message(self), tag)
 end
 class EncodingError < StandardError; end
 class FiberError < StandardError; end

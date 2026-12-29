@@ -1,0 +1,40 @@
+RuntimeError#to_s: SystemStackError: stack level too deep
+true
+RuntimeError#message: SystemStackError: stack level too deep
+true
+RuntimeError#inspect: SystemStackError: stack level too deep
+true
+RuntimeError#detailed_message: SystemStackError: stack level too deep
+true
+RuntimeError#full_message: SystemStackError: stack level too deep
+true
+KeyError#to_s: SystemStackError: stack level too deep
+true
+KeyError#message: SystemStackError: stack level too deep
+true
+KeyError#inspect: SystemStackError: stack level too deep
+true
+KeyError#detailed_message: SystemStackError: stack level too deep
+true
+KeyError#full_message: SystemStackError: stack level too deep
+true
+NameError#to_s: SystemStackError: stack level too deep
+true
+NameError#message: SystemStackError: stack level too deep
+true
+NameError#inspect: SystemStackError: stack level too deep
+true
+NameError#detailed_message: SystemStackError: stack level too deep
+true
+NameError#full_message: SystemStackError: stack level too deep
+true
+UncaughtThrowError#to_s: TypeError: no implicit conversion of UncaughtThrowError into String
+false
+UncaughtThrowError#message: TypeError: no implicit conversion of UncaughtThrowError into String
+false
+UncaughtThrowError#inspect: TypeError: no implicit conversion of UncaughtThrowError into String
+false
+UncaughtThrowError#detailed_message: TypeError: no implicit conversion of UncaughtThrowError into String
+false
+UncaughtThrowError#full_message: TypeError: no implicit conversion of UncaughtThrowError into String
+false
