@@ -299,6 +299,8 @@ can change the command line or the environment variables.
 - `inspect`, `==`, `hash` and `Marshal.dump` of data that is nested very
   deep end soon: with 20,000 levels in 0.1 s, where the time grew with the
   square of the depth.
+- `eval` of code that is nested too deep raises its SyntaxError soon. The
+  error for 12,000 open brackets took 10 s, and takes 0.3 s.
 - `$~` and `$_` belong to one call of a method. In a method that calls
   itself, a match in a block of the outer call set the `$~` of the inner
   one. A Binding shows the `$~` of its own call too, also after that
