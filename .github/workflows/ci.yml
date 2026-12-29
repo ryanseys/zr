@@ -260,12 +260,17 @@ jobs:
       - if: needs.plan.outputs.code == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{outputs-*,gem-macos-sha256}"
+          name: gem-macos-sha256
+          path: gem-macos-sha256
       - if: needs.plan.outputs.code == 'true'
         name: The gem does not depend on the host
         env:
           LINUX_GEM: ${{ needs.plan.outputs.gem }}
         run: test "$(cat gem-macos-sha256/gem-macos.sha256)" = "$LINUX_GEM"
+      - if: needs.plan.outputs.code == 'true' && github.event_name != 'pull_request'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: outputs-*
       - if: needs.plan.outputs.code == 'true' && github.event_name != 'pull_request'
         name: The output does not depend on the host
         run: |
