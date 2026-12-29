@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: true
 
 module Zr
   # How each piece of the kernel's shared state stays consistent when Ruby
