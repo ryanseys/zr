@@ -344,12 +344,13 @@ jobs:
         run: ruby .github/scripts/reference_gems.rb
       - name: Fetch the CRuby and prism sources that the generators read
         run: .github/scripts/in_lane.sh ruby .github/scripts/fetch_sources.rb
-      # The heavy programs are all in shard 1 (test/support/shard.rb). Its
+      # The heavy programs are all in shard 1 (test/support/shard.rb), but
+      # on wasm, whose time goes into wasmtime's compile. The shard's
       # compiled library files (rdoc, bundler, prism) stay for the next full
       # run. Their key has the compiler and not the core, so they serve until
       # the compiler changes.
       - name: Restore the compiled library files
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && fromJSON(inputs.lane).triple != 'wasm32-wasi'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -366,13 +367,13 @@ jobs:
           path: log/minitest
           retention-days: 7
       - name: Clean the cache of what no run of the last day used
-        if: always() && matrix.shard == 1
+        if: always() && matrix.shard == 1 && fromJSON(inputs.lane).triple != 'wasm32-wasi'
         run: .github/scripts/in_lane.sh bin/zr cache clean --days 1 && .github/scripts/in_lane.sh bin/zr cache size
       - name: Give the cache back to the runner
         if: always() && fromJSON(inputs.lane).container
         run: sudo chown -R "$USER" tmp bundles log || true
       - name: Keep the compiled library files
-        if: always() && matrix.shard == 1
+        if: always() && matrix.shard == 1 && fromJSON(inputs.lane).triple != 'wasm32-wasi'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
