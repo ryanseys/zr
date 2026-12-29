@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "counting"
 require_relative "types"
 
 module Zr
@@ -22,10 +23,10 @@ module Zr
       # @rbs @f: Function
       # @rbs @const: Hash[String, Integer]
       # @rbs @def: Hash[String, Inst]
-      # @rbs @named: Hash[String, Block]
-      # @rbs @uses: Hash[String, Integer]
       # @rbs @preds: Hash[String, Array[String]]
       # @rbs @types: Hash[String, String?]
+
+      include Counting
 
       MASK = { "i8" => 0xFF, "i32" => 0xFFFF_FFFF, "i64" => 0xFFFF_FFFF_FFFF_FFFF }.freeze
       SWAPPED = { "eq" => "eq", "ne" => "ne", "slt" => "sgt", "sle" => "sge", "sgt" => "slt", "sge" => "sle",
@@ -50,7 +51,6 @@ module Zr
             i.results.each { |r| @def[r] = i }
           end
         end
-        @named = @f.blocks.to_h { |b| [b.name, b] }
         @uses = @f.analysis.uses
         @preds = @f.analysis.preds
         @types = nil #: untyped
@@ -66,7 +66,7 @@ module Zr
         trees.each do |b, test, nodes|
           changed = true if !inner.include?(b.name) && tabled?(b, test, nodes)
         end
-        @f.changed!(:cfg) if changed
+        @f.changed!(:edges) if changed
         @f
       end
 
@@ -105,6 +105,8 @@ module Zr
         cases, default = cases_of(b.name, nodes, keys, value, type) #: [Hash[Integer, String], String]
         return false unless cases
 
+        read_less(b.insts.last.args[0])
+        read_more(value)
         b.insts[-1] = Inst.new(:switch, args: [value, *cases.keys.sort],
                                         targets: [[default, []], *cases.keys.sort.map { |k| [cases.fetch(k), []] }])
         true
@@ -121,7 +123,7 @@ module Zr
         yes, no = b.insts.last.targets.map { |(t, _)| through(t) } #: [String, String]
         nodes[b.name] = [cond, k, yes, no]
         [yes, no].each do |t|
-          c = @named.fetch(t)
+          c = @f.block_named(t)
           next if nodes.key?(t) || c.insts.size != 2 || @preds[t].size != 1 || !test_of(c, value)
 
           collect(c, value, nodes)
@@ -134,7 +136,7 @@ module Zr
       #: (String name) -> String
       def through(name)
         8.times do
-          b = @named.fetch(name)
+          b = @f.block_named(name)
           i = b.insts[0]
           break unless b.params.empty? && b.insts.size == 1 && i.op == :jump && i.targets[0][1].empty?
 

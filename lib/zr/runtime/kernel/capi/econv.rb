@@ -61,7 +61,7 @@ module Zr::Kern
 
   #: (ptr, ptr, word, value) -> ptr
   def zr_capi_econv_open(source, target, ecflags, ecopts)
-    args = Machine.slot(32)
+    args = Machine.roots(4)
     Machine.store64(args, 0, Machine.word(zr_str_new(source, zr_cstr_len(source))))
     Machine.store64(args, 8, Machine.word(zr_str_new(target, zr_cstr_len(target))))
     Machine.store64(args, 16, Machine.word(zr_fix(ecflags)))
@@ -145,7 +145,7 @@ module Zr::Kern
 
   #: (value, ptr, ptr, word, value) -> value
   def zr_capi_str_conv_opts(str, from, to, ecflags, ecopts)
-    args = Machine.slot(40)
+    args = Machine.roots(5)
     Machine.store64(args, 0, Machine.word(str))
     Machine.store64(args, 8, Machine.word(from == 0 ? Machine.value(QNIL) : zr_capi_encoding_object(zr_capi_enc_index(from))))
     Machine.store64(args, 16, Machine.word(to == 0 ? Machine.value(QNIL) : zr_capi_encoding_object(zr_capi_enc_index(to))))

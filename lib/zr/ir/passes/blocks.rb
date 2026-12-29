@@ -1,15 +1,22 @@
 # frozen_string_literal: true
 
+require_relative "../counting"
+require_relative "renaming"
+
 module Zr
   module IR
     module Passes
-      # Simplifies the blocks. The pass removes a block that the entry does
-      # not reach. It skips a block that only jumps and has no parameters. It
+      # Simplifies the blocks. The pass skips a block that only jumps and has
+      # no parameters. It removes a block that the entry does not reach. It
       # joins a block to its single predecessor when the block is the only
       # successor of that predecessor; the block parameters become the jump
-      # arguments. One round can make work for the next, so rounds continue
-      # until nothing changes. The entry block stays first and is never joined.
+      # arguments. A join can leave a block that only jumps, and then the
+      # pass does all of it again. The entry block stays first and is never
+      # joined.
+      #
+      # The pass keeps the counts of `Analysis#uses` right.
       class Blocks
+        include Counting
         include Renaming
 
         #: (Function f) -> Function
@@ -18,65 +25,76 @@ module Zr
         #: (Function f) -> void
         def initialize(f)
           @f = f
+          @uses = f.analysis.uses
           @rename = {}
         end
 
         #: () -> Function
         def run
-          loop { break unless pruned? | bypassed? | merged? }
+          loop do
+            bypass
+            prune
+            break unless join
+          end
           rename_uses unless @rename.empty?
-          @f.changed!(:cfg)
-          dominance_order unless defined_first?
+          @f.changed!(:edges)
+          dominance_order unless in_order? || defined_first?
           @f
         end
 
         private
 
-        # `{ name => [[block, k], ...] }`: each edge into a block, as the
-        # predecessor and the index of the target.
-        #: () -> Hash[String, Array[[Block, Integer]]]
-        def edges
-          into = Hash.new { |h, k| h[k] = [] } #: Hash[String, Array[[Block, Integer]]]
+        # Points each edge to a block that only jumps at the block after it.
+        # Only a `jump` passes arguments, so another edge skips such a block
+        # when it passes none.
+        #: () -> void
+        def bypass
+          onward = {} #: Hash[String, [String, Array[String]]]
           @f.blocks.each do |b|
-            b.insts.last&.targets&.each_with_index { |(name, _), k| into[name] << [b, k] }
+            i = b.insts[0]
+            onward[b.name] = i.targets[0] if i.op == :jump && b.params.empty? && !b.equal?(@f.entry_block)
           end
-          into
-        end
+          return if onward.empty?
 
-        # Each step below changes the function and answers whether it did.
+          moved = false
+          @f.blocks.each do |b|
+            t = b.insts.last
+            t.targets&.each_with_index do |(name, args), k|
+              to = nil #: [String, Array[String]]?
+              # A cycle of such blocks (`loop {}`) has no end.
+              onward.size.times do
+                step = onward[to ? to[0] : name]
+                break unless step && (t.op == :jump || step[1].empty?)
+
+                to = step
+              end
+              next if to.nil?
+
+              args.each { |a| read_less(a) }
+              to[1].each { |a| read_more(a) }
+              t.targets[k] = [to[0], to[1].dup]
+              moved = true
+            end
+          end
+          @f.changed!(:edges) if moved
+        end
 
         # Drops the unreachable blocks. The blocks in reverse postorder are
         # the reachable blocks.
-        #: () -> bool
-        def pruned?
+        #: () -> void
+        def prune
           reached = @f.analysis.rpo
-          return false if reached.size == @f.blocks.size
+          return if reached.size == @f.blocks.size
 
-          @f.blocks.replace(@f.blocks & reached)
-          @f.changed!(:cfg)
-          true
-        end
-
-        #: () -> bool
-        def bypassed?
-          changed = false
-          into = edges
-          @f.blocks.each do |b|
-            next if b.equal?(@f.entry_block) || !b.params.empty? || b.insts.size != 1 || b.insts[0].op != :jump
-
-            name, args = b.insts[0].targets[0]
-            next if name == b.name
-
-            into[b.name].each do |p, k|
-              t = p.insts.last
-              next unless t.op == :jump || args.empty?
-
-              t.targets[k] = [name, args.dup]
-              changed = true
+          gone = @f.blocks - reached
+          gone.each do |b|
+            b.insts.each do |i|
+              i.args.each { |a| read_less(a) if IR.value?(a) }
+              i.targets&.each { |_, args| args.each { |a| read_less(a) } }
             end
           end
-          @f.changed!(:cfg) if changed
-          changed
+          @f.blocks.replace(@f.blocks & reached)
+          @f.changed!(:edges)
         end
 
         # Joins all such blocks in one round, in layout order. A block that
@@ -85,42 +103,74 @@ module Zr
         # that took it. A predecessor after its successor in the layout moves up
         # to the successor's position. Thus each definition stays before the
         # blocks that it dominates, which `Types` needs.
+        #
+        # Returns whether a block now only jumps.
         #: () -> bool
-        def merged?
-          into = edges
+        def join
+          from = {} #: Hash[String, Block?]
+          laid = {} #: Hash[String, Integer]
+          @f.blocks.each_with_index do |b, at|
+            laid[b.name] = at
+            # The one predecessor, or nil when there are more.
+            b.insts.last&.targets&.each { |name, _| from[name] = from.key?(name) ? nil : b }
+          end
           joined = {} #: Hash[Block, bool]
                    .compare_by_identity
-          laid = {} #: Hash[String, Integer]
-          @f.blocks.each_with_index { |b, at| laid[b.name] = at }
+          bare = false
           @f.blocks.each do |b|
-            next if b.nil? || b.equal?(@f.entry_block) || into[b.name].size != 1
+            next if b.nil? || b.equal?(@f.entry_block)
 
-            p, = into[b.name][0]
-            t = p.insts.last
-            next if t.op != :jump || p.equal?(b)
+            p = from[b.name]
+            next if p.nil? || p.equal?(b) || p.insts.last.op != :jump
 
-            b.params.zip(t.targets[0][1]) { |(v, _), a| @rename[v] = a }
-            p.insts.pop
-            p.insts.concat(b.insts)
-            b.insts.last&.targets&.each_with_index do |(name, _), k|
-              into[name].map! { |from, at| from.equal?(b) && at == k ? [p, k] : [from, at] }
-            end
+            take(p, b)
+            b.insts.last&.targets&.each { |name, _| from[name] = p if from[name].equal?(b) }
             joined[b] = true
+            bare ||= p.insts.size == 1 && p.insts[0].op == :jump && p.params.empty?
             at = laid.fetch(b.name)
-            from = laid.fetch(p.name)
-            next if from < at
+            old = laid.fetch(p.name)
+            next if old < at
 
             # The hole stays until the `reject!` below.
             holes = @f.blocks #: Array[Block?]
             holes[at] = p
-            holes[from] = nil
+            holes[old] = nil
             laid[p.name] = at
           end
           return false if joined.empty?
 
           @f.blocks.reject! { |b| b.nil? || joined.key?(b) }
-          @f.changed!(:cfg)
-          true
+          @f.changed!(:edges)
+          bare
+        end
+
+        # Moves the instructions of `b` to the end of `p`, which jumps to it.
+        # The readers of a parameter then read the argument.
+        #: (Block p, Block b) -> void
+        def take(p, b)
+          args = p.insts.last.targets[0][1]
+          p.insts.pop
+          b.params.each_with_index do |(v, _), k|
+            a = resolve(args[k])
+            @rename[v] = a
+            read_less(a)
+            count = @uses.delete(v)
+            read_more(a, count) if count
+          end
+          p.insts.concat(b.insts)
+        end
+
+        # Whether each block comes after its immediate dominator in the
+        # layout. Then each value comes before its readers.
+        #: () -> bool
+        def in_order?
+          idom = @f.analysis.idom
+          seen = {} #: Hash[String?, bool]
+          @f.blocks.all? do |b|
+            seen[b.name] = true
+            dom = idom[b.name]
+            dom.nil? || seen.key?(dom)
+          end
         end
 
         # Whether each value comes before its readers in the layout, as
@@ -164,7 +214,7 @@ module Zr
             end
           end
           @f.blocks.replace(out)
-          @f.changed!(:cfg)
+          @f.changed!(:edges)
         end
       end
     end

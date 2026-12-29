@@ -19,7 +19,7 @@ module Zr::Kern
     # The collector marks `defined` with the rest of the record, so it
     # holds a Value like every other field it reads, not what the stack had.
     Frame[rec].defined = Machine.value(QNIL)
-    Frame[rec].nvalues = 1
+    Frame[rec].live = 1 << 1
     Task[zr_task()].top = rec
     argv = rec + Frame.size
     Machine.store64(argv, 0, Machine.word(zr_fix(7)))

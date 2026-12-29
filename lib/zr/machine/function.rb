@@ -24,6 +24,9 @@ module Zr
       # @rbs @f: IR::Function
       # @rbs @locals: Hash[String, { type: String, addr: String }]
       # @rbs @loops: Array[String]
+      # Whether what runs after the statement that lowers now always comes
+      # to a slow path (`SlowPaths#rest?`).
+      # @rbs @fails: bool
       # @rbs @roots: Roots?
       # @rbs @head: String
       # @rbs @inlining: Array[String]
@@ -32,16 +35,19 @@ module Zr
 
       # The root frame of a def: its stack `slot` and the `addr` of it, the
       # number `n` of Value slots made so far, a zero constant `zero`, the
-      # constant instruction `count` that holds the slot count, and the
-      # index `fill_at` in the entry block where the zero fill goes.
+      # constant instruction `count` that holds the slot count, the index
+      # `fill_at` in the entry block where the zero fill goes, the frame
+      # `prev` before it, and the numbers of the slots that a callee can
+      # write (`given`).
       # @rbs skip -- typed in sig/zr/machine/function.rbs
-      Roots = Struct.new(:slot, :addr, :n, :zero, :count, :fill_at)
+      Roots = Struct.new(:slot, :addr, :n, :zero, :count, :fill_at, :prev, :given)
 
       # The exit of an inlined body: the `type` of its def, the `block`
       # after the body (nil until the first `return`), and the `value`, the
-      # parameter of that block.
+      # parameter of that block. A body that is a test (`inline_test`) has
+      # the blocks `yes` and `no` in place of these.
       # @rbs skip -- typed in sig/zr/machine/function.rbs
-      Exit = Struct.new(:type, :block, :value)
+      Exit = Struct.new(:type, :block, :value, :yes, :no)
 
       #: (Lower unit, Def d) -> void
       def initialize(unit, d)
@@ -50,6 +56,7 @@ module Zr
         @f = IR::Function.new(d.name, d.params.map { |_, t| ir_type(t) }, ir_type(d.ret))
         @locals = {}
         @loops = []
+        @fails = false
         @roots = nil
         @inlining = [d.name]
         # The target of a `return` in an inlined body: the block after
@@ -59,7 +66,7 @@ module Zr
 
       #: () -> IR::Function
       def lower
-        enter_roots if @unit.collects?(@d.name) && !@unit.any_thread?(@d.name)
+        enter_roots if @unit.collects?(@d.name) && !@unit.any_thread?(@d.name) && !@unit.framed?(@d.name)
         @d.params.each_with_index do |(name, type), i|
           local = declare_local(@d.node, name, type)
           @f.store(@f.args[i], local[:addr])
@@ -80,22 +87,37 @@ module Zr
       def enter_roots
         # @type ivar @roots: Roots
         slot = @f.slot(16)
-        @roots = Roots.new(slot: slot, addr: @f.stack_addr(slot), n: 0, zero: @f.iconst("i64", 0))
+        @roots = Roots.new(slot: slot, addr: @f.stack_addr(slot), n: 0, zero: @f.iconst("i64", 0), given: {})
         @head = @f.symbol_value(@f.symbol("zr_static_#{Lower::ROOTS}"))
-        @f.store(@f.fetch("i64", @head), @roots.addr, 0)
+        @roots.prev = @f.fetch("i64", @head)
+        @f.store(@roots.prev, @roots.addr, 0)
         count, @roots.count = @f.iconst_later("i64")
         @f.store(count, @roots.addr, 8)
-        @f.store(@roots.addr, @head, 0)
         @roots.fill_at = @f.entry_block.insts.size
+        @f.store(@roots.addr, @head, 0, mark: IR::Inst::LINK)
       end
 
       #: () -> void
       def leave_roots
         # @type ivar @roots: Roots
         n = @roots.n
-        @roots.count.args[0] = n
+        # The low bit of the word is 0 for a count and 1 for a mask
+        # (`IR::Passes::Records`).
+        @roots.count.args[0] = n << 1
         @f.slots[@roots.slot.delete_prefix("ss").to_i].bytes = 16 + (8 * n)
-        fill = (0...n).map { |i| IR::Inst.new(:store, args: [@roots.zero, @roots.addr], offset: 16 + (8 * i), flags: "notrap aligned") }
+        # A def that sets the chain itself (a switch of fibers) can leave
+        # it at a frame that is not its own.
+        unless @unit.sees?(@d.name, IR::Effects::ROOTS)
+          @f.record = IR::Record.new(slot: @roots.slot, values: 16, live: 8, sees: IR::Effects::ROOTS, shared: [], written: [], held: [],
+                                     named: [], relinks: [], doubles: 0...0)
+        end
+        # A slot is free until the def writes it, and no call names a free
+        # slot to the collector. But a word of `Machine.roots` is in use at
+        # once: the callee that gets its address puts an object there.
+        fill = (0...n).map do |i|
+          mark = @roots.given.key?(i) ? IR::Inst::ACCESS : IR::Inst::CLEAR
+          IR::Inst.new(:store, args: [@roots.zero, @roots.addr], offset: 16 + (8 * i), flags: mark)
+        end
         @f.entry_block.insts.insert(@roots.fill_at, *fill)
       end
 
@@ -108,6 +130,20 @@ module Zr
         at
       end
 
+      # The address of `n` root slots in a row (`Machine.roots`): the
+      # argument words of a call, which the callee reads, and where it can
+      # put a new object that then stays alive.
+      #: (Prism::node node, Integer n) -> String
+      def root_slots(node, n)
+        # @type ivar @roots: Roots
+        refuse(node, "#{@d.name} has no root frame for Machine.roots") unless @roots
+
+        at = 16 + (8 * @roots.n)
+        n.times { |i| @roots.given[@roots.n + i] = true }
+        @roots.n += n
+        @f.iadd(@roots.addr, @f.iconst("i64", at))
+      end
+
       # `return`: first unlinks the root frame. In an inlined body, a
       # return is a jump with the value to the block after the body,
       # because a `ret` there would return from the caller.
@@ -116,7 +152,7 @@ module Zr
         # @type ivar @roots: Roots
         return @f.jump(inline_exit, [value].compact) if @exit
 
-        @f.store(@f.fetch("i64", @roots.addr), @head, 0) if @roots
+        @f.store(@roots.prev, @head, 0, mark: IR::Inst::UNLINK) if @roots
         @f.ret(value)
       end
 
@@ -193,10 +229,13 @@ module Zr
       #: (Prism::StatementsNode node, ?String? want) -> typed
       def statements(node, want = nil)
         last = [nil, "Void"] #: typed
+        after = @fails
         node.body.each_with_index do |s, i|
+          @fails = @unit.slow_paths.rest?(node.body, i + 1, after: after)
           last = expr(s, i == node.body.size - 1 ? want : nil)
           break if @f.terminated?
         end
+        @fails = after
         last
       end
 
@@ -230,6 +269,7 @@ module Zr
           local = declare_local(node, node.name.to_s, type)
           @f.store(value, local[:addr])
           [value, type]
+        when Prism::MultiWriteNode then halves(node)
         when Prism::LocalVariableOperatorWriteNode
           local = @locals[node.name.to_s] or refuse(node, "#{node.name} is read before it is assigned")
           current = @f.fetch(ir_type(local[:type]), local[:addr])
@@ -250,6 +290,13 @@ module Zr
           [nil, "Void"]
         when Prism::ReturnNode
           arguments = node.arguments
+          yes = @exit&.yes
+          no = @exit&.no
+          if yes && no && arguments
+            jump_if(arguments.arguments.first, yes, no)
+            return [nil, "Void"]
+          end
+
           value, type = arguments ? expr(arguments.arguments.first, @d.ret) : [nil, "Void"]
           refuse(node, "a return of #{type} from a def whose type says #{@d.ret}") unless fits?(@d.ret, type)
           ret(type == "Void" ? nil : value)
@@ -257,6 +304,30 @@ module Zr
         else
           refuse(node, "#{node.class.name.split("::").last.delete_suffix("Node")} is not in the kernel subset")
         end
+      end
+
+      # `low, high = Machine.umul_add(x, y, a, b)`: the one multiple
+      # assignment of the subset. Both halves are unsigned, so both locals
+      # are a Ptr.
+      #: (Prism::MultiWriteNode node) -> [nil, String]
+      def halves(node)
+        call = node.value
+        args = call.arguments&.arguments if call.is_a?(Prism::CallNode) && call.name == :umul_add && @unit.machine?(call.receiver)
+        args ||= [] #: Array[Prism::node]
+        names = node.lefts.filter_map { |target| target.name.to_s if target.is_a?(Prism::LocalVariableTargetNode) }
+        unless args.size == 4 && names.size == 2 && node.lefts.size == 2 && node.rest.nil? && node.rights.empty?
+          refuse(node, "a multiple assignment is `low, high = Machine.umul_add(x, y, a, b)` in the kernel subset")
+        end
+        words = args.map do |a|
+          value, type = expr(a, "Ptr")
+          refuse(a, "Machine.umul_add of a #{type}") unless %w[Ptr Word].include?(type)
+          value
+        end #: [String, String, String, String]
+        x, y, a, b = words
+        low, high = @f.umul_add(x, y, a, b)
+        @f.store(low, declare_local(node, names[0], "Ptr")[:addr])
+        @f.store(high, declare_local(node, names[1], "Ptr")[:addr])
+        [nil, "Void"]
       end
 
       # A size or an offset: an integer, a constant, or an operator over
@@ -305,7 +376,10 @@ module Zr
           refuse(args[0], "#{layout.name}[p] of a #{pt}") unless %w[Ptr Word Value].include?(pt) || view(pt)
           [ptr, layout.name]
         elsif (receiver = node.receiver).is_a?(Prism::ConstantReadNode) && (layout = @unit.struct_for(receiver.name.to_s))
-          return literal(node, layout.size, want) if node.name == :size && args.empty?
+          if node.name == :size && args.empty?
+            sees(IR::Effects::FRAMES) if layout.name == "Frame"
+            return literal(node, layout.size, want)
+          end
 
           refuse(node, "#{layout.name}.#{node.name}: a field is read through a view, `#{layout.name}[p].field`")
         elsif (receiver = node.receiver) && !OPERATORS.key?(node.name) && args.size <= 1
@@ -334,25 +408,34 @@ module Zr
 
       # A read or a write of the field `fname` of `layout` at `ptr`. A
       # field of a layout type is read as its address, which is a view of
-      # that layout when `view` is set (`RObject[o].iv` is an IvTab).
+      # that layout when `view` is set (`ClassExt[e].iv` is an IvTab).
       # `at` is the node of the address, for the write barrier.
       #: (Prism::CallNode node, Layout layout, String fname, String ptr, Prism::node? at, Prism::node? value_node, view: bool) -> typed
       def access(node, layout, fname, ptr, at, value_node, view:)
         off, type = layout.fields.fetch(fname) { refuse(node, "#{layout.name} has no field #{fname}") }
+        sees(IR::Effects::FRAMES) if layout.name == "Frame" || FRAME_FIELDS[layout.name] == fname
         if @unit.struct_for(type)
           refuse(node, "#{fname} is a #{type}; set its fields instead") if value_node
           [off.zero? ? ptr : @f.iadd(ptr, @f.iconst("i64", off)), view ? type : "Ptr"]
         elsif value_node
           value, vt = expr(value_node, type)
           refuse(value_node, "#{layout.name}.#{fname} is a #{type}, not a #{vt}") unless ir_type(vt) == ir_type(type)
-          region = cell?(layout) ? :heap : :malloc
-          @f.store(value, ptr, off, region: region)
+          @f.store(value, ptr, off, region: region(layout))
           barrier(ptr, value) if type == "Value" && cell?(layout) && !stack_image?(at)
           [nil, "Void"]
         else
-          [@f.fetch(ir_type(type), ptr, off, region: cell?(layout) ? :heap : :malloc), type]
+          [@f.fetch(ir_type(type), ptr, off, region: region(layout)), type]
         end
       end
+
+      # The fields that lead to a call record (`Frame`), by layout: the top
+      # of a task's chain of them, and the record that an Env still lives in.
+      FRAME_FIELDS = { "Task" => "top", "REnv" => "home" }.freeze #: Hash[String, String]
+
+      # Notes that the def being lowered (not the inlined one) sees frames
+      # that it did not make: `bits` are `IR::Effects::FRAMES` or `ROOTS`.
+      #: (Integer bits) -> void
+      def sees(bits) = @unit.sees(@inlining.fetch(0), bits)
 
       # Whether `node` reads a local that only ever holds the address of a
       # slot of this frame (`stack_images`). A cell image there, such as
@@ -405,6 +488,22 @@ module Zr
         args = node.arguments&.arguments || []
         %i[value ptr].include?(node.name) && args.size == 1 && args[0].is_a?(Prism::LocalVariableReadNode) &&
           names.include?(args[0].name)
+      end
+
+      # The layouts whose words are not a payload from the allocator: the
+      # cache entries and the metadata of a unit's functions, which the
+      # unit's code reads by their symbols, and the head and the maps of an
+      # arena.
+      LAYOUT_REGIONS = {
+        "IvarCache" => :sites, "SelfCache" => :sites, "SelfIvar" => :sites, "IvarStore" => :sites, "CallCache" => :sites,
+        "ConstCache" => :sites, "SuperCache" => :sites, "CaseCache" => :sites, "FrameMeta" => :sites,
+        "ArenaHead" => :marks, "MapWord" => :marks
+      }.freeze #: Hash[String, IR::region]
+
+      # The region (`IR::Effects`) of a field of `layout`.
+      #: (Layout layout) -> IR::region
+      def region(layout)
+        LAYOUT_REGIONS.fetch(layout.name) { cell?(layout) ? :heap : :malloc }
       end
 
       # Whether a store into a field of `layout` is a store into a cell.
@@ -721,14 +820,8 @@ module Zr
         callee or refuse(node, imports ? "#{name} is not an import or a machine def here" : "#{name} is not a def here; an import is `Libc.#{name}`")
         refuse(node, "#{name} takes #{callee.params.size} arguments, not #{args.size}") if args.size != callee.params.size
         types = callee.is_a?(Def) ? callee.params.map(&:last) : callee.params
-        values = args.zip(types).map do |arg, want|
-          # The sizes match, so each argument has a type.
-          type = want #: String
-          value, got = expr(arg, type)
-          refuse(arg, "#{name} wants a #{type} here, not a #{got}") unless fits?(type, got)
-          rooted(arg, value, got)
-        end
-        return inline(callee, values) if callee.is_a?(Def) && @unit.inline?(callee) && !@inlining.include?(callee.name)
+        values = arguments(name, args, types)
+        return inline(callee, values) if callee.is_a?(Def) && inlines?(callee)
 
         from = callee.from if callee.is_a?(Import)
         fn = @f.callee(name, types.map { |t| ir_type(t) }, ir_type(callee.ret), colocated: !callee.is_a?(Import), from: from)
@@ -740,9 +833,25 @@ module Zr
         end
       end
 
+      # The values of the arguments `args` of a call to `name`, which takes
+      # the `types`: as many as there are arguments.
+      #: (String name, Array[Prism::node] args, Array[String] types) -> Array[untyped]
+      def arguments(name, args, types)
+        args.zip(types).map do |arg, want|
+          # The sizes match, so each argument has a type.
+          type = want #: String
+          value, got = expr(arg, type)
+          refuse(arg, "#{name} wants a #{type} here, not a #{got}") unless fits?(type, got)
+          rooted(arg, value, got)
+        end
+      end
+
+      # Whether a call to `d` here is lowered as its body.
+      #: (Def d) -> boolish
+      def inlines?(d) = @unit.inline?(d) && !@inlining.include?(d.name)
+
       # Lowers the body of `d` in place of the call, with the argument
-      # `values`. Its parameters and locals are in a scope of their own,
-      # as in a call. A refusal in the body gives the file of the callee.
+      # `values`. A refusal in the body gives the file of the callee.
       #
       # The body cannot collect, so nothing in it goes in the root frame.
       # A Value is in a slot of its own, and `IR::Mem2Reg` can make it a
@@ -754,33 +863,52 @@ module Zr
       # block is the result of the call.
       #: (Def d, Array[untyped] values) -> typed
       def inline(d, values)
-        # @type ivar @exit: Exit
-        outer = [@locals, @d, @roots, @exit] #: [Hash[String, { type: String, addr: String }], Def, Roots?, Exit]
-        begin
-          @locals = {}
-          @d = d
-          @roots = nil
-          @exit = Exit.new(type: d.ret)
-          @inlining << d.name
-          d.params.each_with_index do |(name, type), i|
-            @f.store(values[i], declare_local(d.node, name, type)[:addr])
-          end
-          body = def_body(d)
+        leave = Exit.new(type: d.ret)
+        within(d, values, leave) do |body|
           value, type = body ? statements(body, d.ret) : [nil, "Void"]
           # Only a `return` in the body makes the exit block.
-          exit_block = @exit.block
+          exit_block = leave.block
           unless @f.terminated?
             refuse(d.node, "the body ends in #{type}, and the def's type says #{d.ret}") unless d.ret == "Void" || fits?(d.ret, type)
             ret(d.ret == "Void" ? nil : value) if exit_block
           end
           if exit_block
             @f.switch(exit_block, open: true)
-            value = @exit.value
+            value = leave.value
           end
           d.ret == "Void" ? [nil, "Void"] : [value, d.ret] #: typed
+        end
+      end
+
+      # Lowers the body of `d` in place of a call that only a branch tests:
+      # each result of the body is a jump to `yes` or `no` (`jump_if`). So
+      # the parts of a predicate branch on their own, and make no bit.
+      #: (Def d, Array[untyped] values, String yes, String no) -> void
+      def inline_test(d, values, yes, no)
+        within(d, values, Exit.new(type: d.ret, yes: yes, no: no)) { |body| test_statements(body, yes, no) }
+      end
+
+      # Yields the body of `d`, to be lowered in place of a call with the
+      # argument `values`. Its parameters and locals are in a scope of
+      # their own, as in a call, and `leave` is where its results go.
+      #: [T] (Def d, Array[untyped] values, Exit leave) { (Prism::StatementsNode?) -> T } -> T
+      def within(d, values, leave)
+        # @type ivar @exit: Exit
+        outer = [@locals, @d, @roots, @exit, @fails] #: [Hash[String, { type: String, addr: String }], Def, Roots?, Exit, bool]
+        begin
+          @locals = {}
+          @d = d
+          @roots = nil
+          @exit = leave
+          @fails = false
+          @inlining << d.name
+          d.params.each_with_index do |(name, type), i|
+            @f.store(values[i], declare_local(d.node, name, type)[:addr])
+          end
+          yield def_body(d)
         ensure
           @inlining.pop
-          @locals, @d, @roots, @exit = outer
+          @locals, @d, @roots, @exit, @fails = outer
         end
       end
 
@@ -821,9 +949,10 @@ module Zr
       # Lowers the test `node` as a branch: to `yes` when it is true, to
       # `no` when it is false. An `&&` or `||` branches on its left side
       # and tests its right side only when the left side does not decide.
-      # A `!` swaps the targets. Other nodes are tested as values. Thus a
-      # test makes no bit to test (no set, no widening, no join of a byte),
-      # and each compare feeds its branch directly.
+      # A `!` swaps the targets, and an inlined predicate and an `if`
+      # branch in their bodies. Other nodes are tested as values. Thus a test
+      # makes no bit to test (no set, no widening, no join of a byte), and
+      # each compare feeds its branch directly.
       #: (Prism::node? node, String yes, String no) -> void
       def jump_if(node, yes, no)
         case node
@@ -837,13 +966,35 @@ module Zr
           return jump_if(body.body[0], yes, no) if body.is_a?(Prism::StatementsNode) && body.body.one?
 
           @f.brif(condition_value(node).first, yes, no)
+        when Prism::IfNode
+          then_b = @f.label
+          else_b = @f.label
+          jump_if(node.predicate, then_b, else_b)
+          @f.switch(then_b)
+          test_statements(node.statements, yes, no)
+          @f.switch(else_b)
+          rest = node.subsequent
+          rest.is_a?(Prism::ElseNode) ? test_statements(rest.statements, yes, no) : jump_if(rest, yes, no)
         when Prism::CallNode
           return jump_if(node.receiver, no, yes) if node.name == :! && node.arguments.nil? && node.receiver
+
+          args = node.arguments&.arguments || []
+          if node.receiver.nil? && (d = @unit.def_for(node.name.to_s)) && d.ret == "Bool" && args.size == d.params.size && inlines?(d)
+            return inline_test(d, arguments(d.name, args, d.params.map(&:last)), yes, no)
+          end
 
           @f.brif(condition_value(node).first, yes, no)
         else
           @f.brif(condition_value(node).first, yes, no)
         end
+      end
+
+      # Lowers statements of which the last one is a test (`jump_if`).
+      #: (Prism::StatementsNode? node, String yes, String no) -> void
+      def test_statements(node, yes, no)
+        *first, last = node&.body || []
+        first.each { |s| expr(s) unless @f.terminated? }
+        jump_if(last, yes, no) unless @f.terminated?
       end
 
       # `[value, type]` of an expression that a branch can test: a Bool.
@@ -861,13 +1012,19 @@ module Zr
       # `if` as a value when both arms have the same type, else Void. The
       # arms lower before the shape of the merge block is known, so their
       # jumps are written last. `then_stmts` is the then arm. `else_part`
-      # is the statements of the else arm, an elsif, or nil.
+      # is the statements of the else arm, an elsif, or nil. An arm that is
+      # a slow path (`SlowPaths`) is marked cold, and so is what follows
+      # when only such arms come to it.
       #: (Prism::IfNode | Prism::UnlessNode node, String? want, Prism::StatementsNode? then_stmts, Prism::node? else_part) -> typed
       def branch(node, want, then_stmts, else_part)
         # @type var tv: untyped
         # @type var ev: untyped
         then_b = @f.label
         else_b = @f.label
+        then_slow = @unit.slow_paths.arm?(node.predicate, then_stmts, after: @fails)
+        else_slow = @unit.slow_paths.arm?(nil, else_part, after: @fails)
+        @f.cold(then_b) if then_slow
+        @f.cold(else_b) if else_slow
         jump_if(node.predicate, then_b, else_b)
         @f.switch(then_b)
         tv, tt = then_stmts ? statements(then_stmts, want) : [nil, "Void"]
@@ -881,6 +1038,7 @@ module Zr
 
         joined = then_open && else_open && tt == et && tt != "Void" ? tt : "Void"
         merge, params = joined == "Void" ? @f.block : @f.block([ir_type(joined)])
+        @f.cold(merge) if (then_slow || !then_open) && (else_slow || !else_open)
         carry = joined == "Void" ? [] : nil #: Array[String]?
         @f.finish(then_end, IR::Inst.new(:jump, targets: [[merge, carry || [tv]]])) if then_open
         @f.finish(else_end, IR::Inst.new(:jump, targets: [[merge, carry || [ev]]])) if else_open
@@ -899,7 +1057,9 @@ module Zr
         @f.switch(body)
         @loops.push(done)
         body = node.statements
+        after, @fails = @fails, false
         statements(body) if body
+        @fails = after
         @loops.pop
         @f.jump(head) unless @f.terminated?
         @f.switch(done)

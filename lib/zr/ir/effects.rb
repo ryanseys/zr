@@ -17,9 +17,16 @@ module Zr
     # - `heap`: a field of a cell.
     # - `malloc`: a payload from the allocator (String bytes, Array
     #   elements, table entries).
+    # - `fields`: the instance variables in the cell of a plain object.
+    # - `sites`: the data of a compiled unit: the cache entries of its call
+    #   and variable sites, and its functions' metadata.
+    # - `marks`: the head of an arena and its bitmaps. The write barrier
+    #   writes only these.
     # - `statics`: all other static words of the kernel.
     # - `volatile`: the poll word next to the task pointer, the preempt
     #   count and the signal words.
+    # - `fixed`: a word that does not change while the function runs. No
+    #   effect includes it, so a pass can move its load, or make it again.
     # A stack slot is not a region. `Forward` and `Mem2Reg` handle slots
     # by address.
     #
@@ -28,16 +35,31 @@ module Zr
     # and a program function write `ALL`. An import writes `UNKNOWN`,
     # because libc never has the address of a guard word. An import
     # that can run zr code before it returns (`CALLBACKS`) writes `ALL`.
+    #
+    # Two more bits say what a call can see of the frames below it. They
+    # are not regions, because they count reads too: a store into a frame
+    # is dead only when no later call can read it (`Records`).
+    # - `FRAMES`: the call can read or write a call record (`Frame`) that
+    #   it did not make. The collector reads each record's slots, a
+    #   backtrace each record's line.
+    # - `ROOTS`: the call can read the root frames of kernel defs
+    #   (`zr_static_kroots`), as the collector does.
     module Effects
       BITS = {
-        gates: 1, stamps: 2, task: 4, heap: 8, malloc: 16, statics: 32, volatile: 64, slot: 0
+        gates: 1, stamps: 2, task: 4, heap: 8, malloc: 16, statics: 32, volatile: 64,
+        fields: 128, sites: 256, marks: 512, slot: 0, fixed: 0
       }.freeze #: Hash[region, Integer]
-      ALL = 127
+      # All regions: what a store through an unknown address, or a load
+      # from one, can reach.
+      REGIONS = 1023
+      FRAMES = 1024
+      ROOTS = 2048
+      ALL = REGIONS | FRAMES | ROOTS
       # The regions that a store through an unknown address can write:
       # each word that a pointer can reach. A pointer can reach a guard
       # word only if its address escapes as a value. `Machine::Lower`
       # adds that region when it finds such an escape.
-      UNKNOWN = BITS.fetch(:heap) | BITS.fetch(:malloc) | BITS.fetch(:statics)
+      UNKNOWN = %i[heap malloc statics fields sites marks].sum { |region| BITS.fetch(region) } #: Integer
 
       # `zr_static_<name>` to its region. The task static contains the
       # task pointer at offset 0 and the poll word at offset 8.
@@ -86,6 +108,11 @@ module Zr
         # The block form lets Steep check the default against `region`.
         STATICS.fetch(name) { :statics }
       end
+
+      # The region of the word at `offset` of any `symbol`: a static of the
+      # kernel, or the data of a compiled unit.
+      #: (String symbol, ?Integer offset) -> region
+      def symbol_region(symbol, offset = 0) = static_region(symbol, offset) || :sites
 
       # Whether `effects` can write a word of `region`.
       # A nil `region` raises KeyError, as in `bit`.

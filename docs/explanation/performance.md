@@ -55,11 +55,6 @@ runtime, and a program that calls `eval` also carries the compiler.
 
 ### Known slow paths
 
-- **Bignum division on large numbers** (`bm_pidigits`): a
-  bignum is an Array of 30-bit limbs in the runtime's Ruby
-  (lib/zr/runtime/core/bignum.rb). Products of long numbers use
-  Karatsuba's method, but division is the schoolbook method;
-  ruby divides with GMP or Karatsuba-class methods in C.
 - **Regexp** (`bm_regexp_scan`): the engine is a port of Onigmo
   in Ruby, which the runtime compiles; ruby runs Onigmo's C.
 - **Small recursive methods** (`bm_ackermann`, `bm_tree_walker`):

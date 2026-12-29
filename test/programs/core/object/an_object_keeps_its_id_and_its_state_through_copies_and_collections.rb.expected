@@ -1,0 +1,23 @@
+true
+200
+true
+[:@a, :@b, :@c]
+[:@a]
+[:@a, :@c]
+false
+true
+[:own, 1, 2]
+[:own, 1, 2]
+true
+false
+[:own, 1, 2]
+a dup has no singleton method
+can't modify frozen Thing: #<Thing:0x @a=1, @late=2>
+true
+false
+[:@a, :@late]
+true
+true
+false
+false
+[[0, [0], "c0", [:@a, :@b, :@c]], [1, nil, nil, [:@a]], [2, [2], nil, [:@a, :@b]], [3, nil, "c3", [:@a, :@c]], [4, [4], nil, [:@a, :@b]], [5, nil, nil, [:@a]], [6, [6], "c6", [:@a, :@b, :@c]]]

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../support/ir_interp"
 require_relative "../../lib/zr/machine/lower"
 
 # The kernel's form: one `module Zr::Kern` of plain Ruby. A named
@@ -98,9 +99,14 @@ class KernelFormsTest < Minitest::Test
     end
   RUBY
 
-  def lowered(source)
+  def unit(source)
     unit = Zr::Machine::Lower.new([[source, "k.rb"]])
     unit.run
+    unit
+  end
+
+  def lowered(source)
+    unit = unit(source)
     defined = (unit.functions.map(&:name) + unit.data.map(&:name) + unit.raw).to_set
     unit.functions.to_h { |f| [f.name, Zr::IR::Fingerprint.of(f, defined)] }
   end
@@ -236,11 +242,14 @@ class KernelFormsTest < Minitest::Test
 
   # A def that may run the collector links its frame into the chain of
   # root frames (the `kroots` static). One that C may call on another OS
-  # thread (`any_thread`) does not: that chain is the Ruby thread's.
+  # thread (`any_thread`) does not: that chain is the Ruby thread's. One
+  # that keeps its Values in a call record of its own (`framed`) does not
+  # need to.
   ROOTED = <<~RUBY
     module Zr::Kern
       collects :zr_gc
       any_thread :elsewhere
+      framed :recorded
 
       #: () -> value
       def zr_gc
@@ -261,16 +270,79 @@ class KernelFormsTest < Minitest::Test
       def elsewhere
         keep(zr_gc)
       end
+
+      #: (value) -> value
+      def recorded(v)
+        keep(zr_gc)
+        v
+      end
     end
   RUBY
 
-  def test_an_any_thread_def_has_no_root_frame
-    unit = Zr::Machine::Lower.new([[ROOTED, "k.rb"]])
-    unit.run
-    roots = unit.functions.to_h { |f| [f.name, f.globals.map(&:symbol).include?("zr_static_kroots")] }
+  def test_a_collecting_def_has_a_root_frame_unless_it_says_why_not
+    roots = unit(ROOTED).functions.to_h { |f| [f.name, f.globals.map(&:symbol).include?("zr_static_kroots")] }
 
     assert roots.fetch("here"), "a collecting def links a root frame"
     refute roots.fetch("elsewhere"), "an any_thread def links none"
+    refute roots.fetch("recorded"), "a framed def links none"
+  end
+
+  # The words of Machine.roots are part of the root frame, so the collector
+  # finds them: here `zr_gc` reads the last word of its caller's frame.
+  def test_the_words_of_machine_roots_are_in_the_root_frame
+    unit = unit(<<~RUBY)
+      module Zr::Kern
+        collects :zr_gc
+
+        #: () -> word
+        def zr_gc
+          own = Machine.ptr(Machine.load64(Machine.static(:kroots, 8), 0))
+          frame = Machine.ptr(Machine.load64(own, 0))
+          count = Machine.load64(frame, 8) >> 1
+          Machine.load64(frame + 8 + (count * 8), 0)
+        end
+
+        #: () -> word
+        def call
+          words = Machine.roots(3)
+          Machine.store64(words, 16, 41)
+          zr_gc + Machine.load64(words, 0) + 1
+        end
+      end
+    RUBY
+
+    assert_equal 42, Zr::IR::Interp.new(unit.functions, data: unit.data).answer("call", [])
+  end
+
+  # A callee can put an object into such a word. So the call that gets its
+  # address names it to the collector, although the caller wrote nothing
+  # there. A word that the call does not get stays free: here the first.
+  def test_a_call_names_the_words_of_machine_roots_that_it_gets
+    unit = unit(<<~RUBY)
+      module Zr::Kern
+        collects :mask
+        any_thread :mask
+
+        #: (ptr) -> word
+        def mask(words)
+          frame = Machine.ptr(Machine.load64(Machine.static(:kroots, 8), 0))
+          Machine.load64(frame, 8)
+        end
+
+        #: () -> word
+        def call
+          Machine.roots(1)
+          mask(Machine.roots(2))
+        end
+      end
+    RUBY
+    unit.functions.each { |f| Zr::IR::Passes.prepare(f, strict: true) }
+
+    assert_equal 0b1101, Zr::IR::Interp.new(unit.functions, data: unit.data).answer("call", [])
+  end
+
+  def test_machine_roots_needs_a_root_frame
+    assert_match(/f has no root frame for Machine.roots/, refusal("#: () -> ptr\ndef f\n  Machine.roots(1)\nend"))
   end
 
   def test_an_any_thread_def_keeps_no_value_in_a_local

@@ -14,10 +14,13 @@ require_relative "verify"
 require_relative "passes/renaming"
 require_relative "passes/fold"
 require_relative "passes/forward"
+require_relative "passes/locals"
+require_relative "passes/records"
 require_relative "passes/chains"
 require_relative "passes/blocks"
 require_relative "passes/dce"
 require_relative "passes/inline"
+require_relative "passes/versions"
 
 module Zr
   module IR
@@ -28,12 +31,13 @@ module Zr
     # Each pass keeps these invariants: a value has one definition, and the
     # definition dominates its uses. The entry block stays first and keeps
     # its parameters. Each block ends in a terminator. A `brif` has no
-    # arguments. A store to a record slot is never removed, because the
-    # collector reads it as a root.
+    # arguments. A store to the function's record stays, because the
+    # collector reads it as a root: only `Records`, which knows which calls
+    # can start a collection, removes or moves one.
     module Passes
       module_function
 
-      # Inlines the small leaf functions of the unit into their callers,
+      # Inlines the small functions of the unit into their callers,
       # before the pipeline runs on each function.
       #: (Array[Function] functions) -> Array[Function]
       def inline(functions) = Inline.run(functions)
@@ -44,15 +48,22 @@ module Zr
       # first fold cannot see. Without the second fold, the runtime object is
       # 223 KB larger; the pass costs 0.6 s of the 9.3 s build of that object.
       # `Statics` runs after `Forward`, so it does not see the slot loads, and
-      # before `Chains`, so its gate test splits into the branch chain. `GVN`
-      # runs after `Statics` to number its new values. `LICM` runs last, so a
-      # loop has one copy of each value. `Threads` runs after `Chains`, whose
-      # split tests it can skip. `Switches` runs after both, on the tests
-      # that are left, and `Blocks` drops the blocks they leave.
+      # before `Chains`, so its gate test splits into the branch chain.
+      # `Versions` reads whole tests, so it also comes before `Chains`, and
+      # the passes after it clean up what it leaves. `Blocks` is the first of
+      # them: a copy often has one way in, and its parameters are then second
+      # names of values, which `GVN`, `LICM` and `Records` would take for
+      # other ones. `GVN` runs after these to number their new values. `LICM`
+      # runs last, so a loop has one copy of each value. `Threads` runs after
+      # `Chains`, whose split tests it can skip. `Switches` runs after both,
+      # on the tests that are left. `Records` runs when no pass changes the
+      # paths of the function any more. `Blocks` then drops the blocks that
+      # these leave, and `DCE` the values that no store takes now.
       #
-      # With timing on, each pass adds its seconds to its tally, the two
-      # folds to one.
-      PIPELINE = [Fold, Forward, Statics, GVN, LICM, Fold, Chains, Threads, Switches, Blocks, DCE].freeze
+      # With timing on, each pass adds its seconds to its tally, the two runs
+      # of a pass to one.
+      PIPELINE = [Fold, Locals, Forward, Statics, Versions, Blocks, GVN, LICM, Fold, Chains, Threads, Switches, Records, Blocks,
+                  DCE].freeze
 
       #: (Function f) -> Function
       def run(f)

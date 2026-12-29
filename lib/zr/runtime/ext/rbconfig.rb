@@ -365,9 +365,10 @@ module RbConfig
 
   # `MAKEFILE_CONFIG`'s values keep their `$(var)` references: mkmf writes
   # them into the Makefile verbatim, and `make` is what expands them. `CONFIG`
-  # is the same table with every reference already resolved, which is what
-  # `expand` below does.
-  MAKEFILE_CONFIG = CONFIG.dup
+  # is the same table with every reference already resolved, which the end
+  # of this file does. It writes through the Strings, as `expand` does, so
+  # the two tables must not share them.
+  MAKEFILE_CONFIG = CONFIG.transform_values(&:dup)
   # The prefix of an installed layout, as ruby gives it, or nil when the
   # layout is not there.
   TOPDIR = File.directory?(CONFIG["rubylibdir"]) ? prefix : nil
@@ -461,6 +462,24 @@ end
 # Neither is FROZEN, and real rbconfig does not freeze them either. mkmf
 # writes into both -- `init_mkmf` rewrites `warnflags` and `CC_WRAPPER` --
 # so a frozen table is a `FrozenError` before any extension is configured.
-RbConfig::CONFIG.each_key do |k|
-  RbConfig::CONFIG[k] = RbConfig.expand(RbConfig::CONFIG[k], RbConfig::CONFIG)
+#
+# Every program runs this as it starts, and `RbConfig.expand` compiles two
+# regexps. So the first pass resolves what the table above uses: a value
+# whose every `$` starts a `$(var)`, and each `var` has a value with no `$`.
+# `expand` gets only what is left, such as a `CC` from the environment with
+# a reference of its own.
+waiting = RbConfig::CONFIG.values.select { |value| value.include?("$") && ["$(", "${", "$$"].any? { |start| value.include?(start) } }
+waiting.reject! do |value|
+  head, *references = value.split("$(", -1)
+  next false unless references.size == value.count("$")
+
+  resolved = references.map do |reference|
+    name, rest = reference.split(")", 2)
+    found = RbConfig::CONFIG[name]
+    break if rest.nil? || found.nil? || found.include?("$")
+
+    found + rest
+  end
+  value.replace(head + resolved.join) if resolved
 end
+waiting.each { |value| RbConfig.expand(value) }

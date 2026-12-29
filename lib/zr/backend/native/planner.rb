@@ -1,8 +1,14 @@
 # frozen_string_literal: true
 
+require_relative "placement"
+require_relative "regalloc"
+require_relative "sink"
+require_relative "split"
 require_relative "../../bytes"
+require_relative "../../ir/frequency"
 require_relative "../../ir/inst"
 require_relative "../../ir/types"
+require_relative "../../ir/verify"
 
 module Zr
   module Backend
@@ -25,6 +31,10 @@ module Zr
       # - `frame_base`: the bytes below the first slot;
       # - `callee_saves(used)`: the callee-saved registers that the
       #   frame saves, in their order, given the registers the function uses;
+      # - `place_saves(bytes, saved)`: sets `@frame`, the size of the frame,
+      #   from the bytes below the saved registers and those registers;
+      # - `symbol_register?`: a symbol's address that is read more than once
+      #   is worth a register;
       # - `wide?(v)`: `v` is 64 bits wide.
       #
       # It also reads `@pinned`, the values that the backend reads from a
@@ -41,8 +51,8 @@ module Zr
         # @rbs @mask_tests: Hash[IR::Inst, [String, Integer | String]]
         # @rbs @uses: Hash[String, Integer]
         # @rbs @def_of: Hash[String, IR::Inst]
-        # @rbs @returns: Integer
         # @rbs @enters: bool
+        # @rbs @gated: bool
         # @rbs @pinned: Set[String]
         # @rbs @slot_at: Array[Integer]
         # @rbs @slots_end: Integer
@@ -55,16 +65,42 @@ module Zr
         # @rbs @via: Hash[String, String]
         # @rbs @silent: Set[String]
         # @rbs @from_sp: Hash[String, Integer]
+        # The `i8` and `i32` values whose register has zeros above the value.
+        # An operation can read such a byte directly from its home, and a copy
+        # is one plain move, or none.
+        #
+        # A register home contains a whole word, and most bytes have unknown
+        # bits above them (a narrowing keeps the old word, and a call returns
+        # only its low bits), so a read needs a zero extension. A flag set, a
+        # byte load and a small constant write zeros above the byte, and so
+        # do `band`, `bor` and `bxor` of two such bytes. Most bytes in a
+        # kernel function are of this kind: every `&&` and `||` of tests
+        # joins two of them. A write of a 32-bit register clears the rest of
+        # it, so this holds for each `i32` that an operation or a load makes.
         # @rbs @clean: Set[String]
+        # The additions of a constant, as `[value, base, root, k]`: the own
+        # base of each, and the first base of its chain with the sum of the
+        # constants.
+        # @rbs @sums: Array[[String, String, String, Integer]]
+        # @rbs @chain: Hash[String, [String, Integer]]
+        # The offset and the width of each load and store through an address,
+        # one after the other.
+        # @rbs @accesses: Hash[String, Array[untyped]]
         # @rbs @home: Hash[String, Integer]
         # @rbs @frame: Integer
         # The backend's own registers.
         # @rbs @reg: Hash[String, untyped]
-        # @rbs @saved_at: Hash[untyped, Integer]
+        # @rbs @saves: Hash[IR::Inst, Array[String]]
+        # @rbs @frequency: IR::Frequency
+        # The label of each block, and the one of the block that comes next.
+        # @rbs @labels: Hash[String, untyped]
+        # @rbs @next: untyped
 
         # The bits that an operand of each type gives to an instruction:
         # the width that its load gives it.
         WIDTH_MASK = { "i8" => 0xFF, "i32" => 0xFFFF_FFFF, "i64" => 0xFFFF_FFFF_FFFF_FFFF }.freeze #: Hash[String, Integer]
+        # The types that do not fill a register.
+        NARROW = %w[i8 i32].freeze #: Array[String]
         # The number of bytes that a load or store of each type moves.
         WIDTHS = { "i8" => 1, "i32" => 4, "i64" => 8, "f64" => 8 }.freeze #: Hash[String, Integer]
         # The instructions whose second result is a flag that they also set
@@ -74,34 +110,80 @@ module Zr
 
         private
 
-        # The blocks in the order of their code: the others in their own
-        # order, then the cold ones (`IR::Block#cold`), so that a common path
-        # falls through and fetches no taken branch over a slow path. A block
-        # is also cold when every block that jumps to it is cold. The entry
-        # stays first. The registers do not depend on this order: each value
-        # keeps one register or one home for its whole life.
-        #: () -> Array[IR::Block]
-        def laid_out
-          entry = @f.entry_block
-          before = Hash.new { |h, k| h[k] = [] } #: Hash[String, Array[String]]
-          @f.blocks.each { |b| b.insts.last&.targets&.each { |(to, _)| before[to] << b.name } }
-          cold = Set.new(@f.blocks.filter_map { |b| b.name if b.cold && !b.equal?(entry) })
-          # Most blocks come after the blocks that jump to them, so one pass
-          # in order finds most of them, and a loop's head needs another.
-          loop do
-            grew = false
-            @f.blocks.each do |b|
-              next if b.equal?(entry) || cold.include?(b.name) || before[b.name].empty?
-              next unless before[b.name].all? { |p| cold.include?(p) }
-
-              cold << b.name
-              grew = true
-            end
-            break unless grew
-          end
-          hot, slow = @f.blocks.partition { |b| !cold.include?(b.name) }
-          hot + slow
+        # Splits the values that live across calls (`Native::Split`). This
+        # changes the instructions, so it comes before every plan.
+        #: (Pools pools) -> void
+        def split_values(pools)
+          @frequency = IR::Frequency.new(@f)
+          Sink.run(@f, @frequency)
+          Split.run(@f, pools, @frequency, short: ->(k) { materialized(k) == 1 }, symbols: symbol_register?)
+          IR::Verify.check(@f, strict: true) if Config.current.verify?
         end
+
+        # The register of each value (`@reg`), and the values that a call on
+        # a slow path must save (`@saves`).
+        #: (Pools pools, Hash[String, String?] types) -> void
+        def give_registers(pools, types)
+          plan = Regalloc.of(@f, pools, @frequency, types: types, skip: @silent, via: @via, opened: @enters)
+          @reg = plan.registers
+          @saves = plan.saves
+        end
+
+        # A label for each block, and the blocks in the order of their code
+        # (`Placement`). A block without code has the label of the block that
+        # it jumps to.
+        #: (untyped assembler) -> Array[IR::Block]
+        def place_blocks(assembler)
+          onward = passed
+          @f.blocks.each { |b| @labels[b.name] = assembler.make_label(b.name) unless onward.key?(b.name) }
+          onward.each { |name, to| @labels[name] = @labels.fetch(to) }
+          @frequency ||= IR::Frequency.new(@f)
+          Placement.of(@f, @frequency, onward)
+        end
+
+        # `{ name => name }`: the blocks that only jump, and the first block
+        # with code that each leads to. Every argument of such a jump is
+        # already in its parameter's place.
+        #: () -> Hash[String, String]
+        def passed
+          onward = {} #: Hash[String, String]
+          entry = @f.entry_block
+          @f.blocks.each do |b|
+            i = b.insts.last
+            next if i.op != :jump || b.equal?(entry)
+            next unless b.insts.size == 1 || b.insts.all? { |x| x.equal?(i) || @silent.include?(x.results[0]) }
+
+            to, args = i.targets[0]
+            onward[b.name] = to if in_place?(block_named(to).params, args)
+          end
+          onward.keys.each do |name|
+            to = onward[name] or next
+            steps = onward.size
+            to = onward[to] while onward.key?(to) && (steps -= 1) >= 0
+            # Such blocks can be a loop (`loop {}`), and then one of them
+            # keeps its jump.
+            onward.delete(to)
+            onward[name] = to unless to == name
+          end
+          onward
+        end
+
+        # Whether the code of the block `name` comes next.
+        #: (String name) -> bool
+        def follows?(name) = @labels.fetch(name).equal?(@next)
+
+        # Whether a branch tests the opposite condition, and goes to `no`: when
+        # `yes` comes next, or when neither does and `no` is the likely one, so
+        # that few runs take the jump after the branch.
+        #: (String yes, String no) -> bool
+        def turned?(yes, no)
+          follows?(yes) || (!follows?(no) && @frequency.of(no) > @frequency.of(yes))
+        end
+
+        # Whether the block runs in many of the calls. Its code can be longer
+        # when that saves a jump.
+        #: (IR::Block b) -> bool
+        def common?(b) = @frequency.of(b.name) >= 0.25
 
         #: () -> Hash[String, String?]
         def assign_types
@@ -120,13 +202,21 @@ module Zr
         end
 
         # The first instruction after `n` of `insts` that is not neutral to
-        # the flags: the one that reads them, if any does. It counts an
-        # index, so no compare copies the rest of its block.
+        # the flags: the one that reads them, if any does. An instruction
+        # that emits nothing does not separate a compare from its reader.
         #: (Array[IR::Inst] insts, Integer n) -> IR::Inst?
         def flag_reader(insts, n)
           j = n + 1
-          j += 1 while j < insts.size && flag_neutral?(insts[j].op)
+          j += 1 while j < insts.size && (flag_neutral?(insts[j].op) || @silent.include?(insts[j].results[0]))
           insts[j]
+        end
+
+        # The instruction that has its code just before the one at `n`.
+        #: (Array[IR::Inst] insts, Integer n) -> IR::Inst?
+        def coded_before(insts, n)
+          n -= 1
+          n -= 1 while n >= 0 && @silent.include?(insts[n].results[0])
+          insts[n] unless n.negative?
         end
 
         # An `icmp` whose only use is a `brif` or a `select` in the same block,
@@ -149,12 +239,13 @@ module Zr
           @bit_tests = {}
           @mask_tests = {}
           @f.blocks.each do |b|
-            # An instruction that emits nothing does not separate a compare
-            # from its reader.
-            insts = b.insts.reject { |i| @silent.include?(i.results[0]) }
+            insts = b.insts
             insts.each_with_index do |cmp, n|
-              r = FLAG_SETTERS.include?(cmp.op) ? cmp.results[1] : cmp.results[0]
-              next unless (cmp.op == :icmp || cmp.op == :fcmp || FLAG_SETTERS.include?(cmp.op)) && @uses[r] == 1
+              r = if cmp.op == :icmp || cmp.op == :fcmp then cmp.results[0]
+                  elsif FLAG_SETTERS.include?(cmp.op) then cmp.results[1]
+                  else next
+                  end
+              next if @uses[r] != 1
 
               reader = flag_reader(insts, n)
               next unless reader && (reader.op == :brif || reader.op == :select) && reader.args[0] == r
@@ -167,7 +258,7 @@ module Zr
                 @via[r] = test[0]
               else
                 @fused[cmp] = reader
-                next unless cmp.op == :icmp && (test = mask_test(cmp, n.positive? ? insts[n - 1] : nil))
+                next unless cmp.op == :icmp && (test = mask_test(cmp, coded_before(insts, n)))
 
                 # The test reads the word, so the `band` is never made.
                 @mask_tests[cmp] = test
@@ -225,24 +316,62 @@ module Zr
           [x, constant(k, type_of(x)), k, band]
         end
 
-        # Counts the reads of each value, by an instruction or by a jump
-        # that gives it to a block. A value read once or never gets a
-        # different plan from a value read many times.
+        # Finds in one walk what the plans need of each instruction: its
+        # results, the slot addresses, the constants, and the additions that
+        # an address can fold.
         #: () -> void
-        def count_uses
-          @uses = Hash.new(0)
+        def survey
+          @uses = @f.analysis.uses
           @def_of = {}
-          @returns = 0
           # Whether foreign code calls this function. Such a function sets
           # up the gates and restores them before it returns.
           @enters = false
+          # Whether anything reads the gate word.
+          @gated = false
+          @va_list = nil
+          @stack = {}
+          @const = {}
+          @symbol = {}
+          @remade = Set.new
+          @clean = Set.new
+          @sums = []
+          @chain = {}
+          @accesses = {}
+          place_slots
           @f.blocks.each do |b|
             b.insts.each do |i|
-              @def_of[i.results[0]] = i if i.results[0]
-              @returns += 1 if i.op == :return
-              @enters = true if i.op == :gates_enter
-              i.args.each { |a| @uses[a] += 1 if IR.value?(a) }
-              i.targets&.each { |(_, args)| args.each { |a| @uses[a] += 1 if IR.value?(a) } }
+              v = i.results[0]
+              @def_of[v] = i if v
+              case i.op
+              when :iconst then constant_at(i, v)
+              when :symbol_value
+                g = global_of(i.args[0])
+                @symbol[v] = [g.symbol, g.colocated]
+                @remade << v if @uses.fetch(v, 0) <= 1 || !symbol_register?
+              when :stack_addr
+                at = @slot_at[Integer(i.args[0].delete_prefix("ss"))]
+                if slot_address?(at)
+                  @stack[v] = at
+                  @remade << v
+                end
+              when :iadd
+                sum_at(i, v)
+                @clean << v if type_of(v) == "i32"
+              when :load
+                @accesses[i.args[0]]&.push(i.offset, WIDTHS.fetch(i.type))
+                @clean << v if NARROW.include?(i.type)
+              when :store
+                @accesses[i.args[1]]&.push(i.offset, WIDTHS.fetch(type_of(i.args[0])))
+              when :icmp, :fcmp then @clean << v
+              when :isub, :imul, :udiv, :sdiv, :urem, :srem, :ishl, :ushr, :sshr, :ctz, :clz, :popcnt, :bswap
+                @clean << v if type_of(v) == "i32"
+              when :band, :bor, :bxor
+                type = type_of(v)
+                @clean << v if type == "i32" || (type == "i8" && i.args.all? { |a| @clean.include?(a) })
+              when :gates_enter then @enters = true
+              when :gates then @gated = true
+              when :va_list then @va_list = i
+              end
             end
           end
         end
@@ -257,7 +386,7 @@ module Zr
         # function, and the frame saves and restores it. A load or store
         # through a slot address uses sp directly and makes nothing.
         #: () -> void
-        def plan_slots
+        def place_slots
           off = frame_base
           @slot_at = @f.slots.map do |s|
             off = Bytes.align(off, [s.align, 8].max)
@@ -266,22 +395,11 @@ module Zr
             at
           end
           @slots_end = Bytes.align(off, 8)
-          @stack = {}
-          @va_list = nil
-          @f.blocks.each do |b|
-            b.insts.each do |i|
-              @va_list = i if i.op == :va_list
-              next unless i.op == :stack_addr
-
-              at = @slot_at[Integer(i.args[0].delete_prefix("ss"))]
-              @stack[i.results[0]] = at if slot_address?(at)
-            end
-          end
         end
 
-        # Maps every `iconst` to its value. A value is defined once, so its
-        # number is known at each use, and an instruction with an immediate
-        # form can use the number in place of a register.
+        # Maps the result of the `iconst` `i` to its value. A value is defined
+        # once, so its number is known at each use, and an instruction with
+        # an immediate form can use the number in place of a register.
         #
         # A constant is made at each read and nowhere else (`@remade`) when
         # one instruction makes it, or when it is read at most once. It has no
@@ -295,31 +413,16 @@ module Zr
         # A symbol's address that is read once is also made at its read.
         # `IR::Function#hoisted` puts it in the entry block, where it
         # otherwise uses a callee-saved register for the whole function. An
-        # address read more than once keeps its register: a send reads its
-        # site's cell five times before the call, and making the address at
-        # each read makes `fib` 6% slower.
-        #: () -> void
-        def plan_constants
-          @const = {}
-          @symbol = {}
-          @remade = Set.new(@stack.keys)
-          @f.blocks.each do |b|
-            b.insts.each do |i|
-              v = i.results[0]
-              case i.op
-              when :iconst
-                @const[v] = i.args[0]
-                type = type_of(v)
-                next unless WIDTH_MASK.key?(type)
+        # address read more than once keeps its register where a read costs an
+        # instruction of its own (`symbol_register?`): a send reads its site's
+        # cell five times before the call.
+        #: (IR::Inst i, String v) -> void
+        def constant_at(i, v)
+          k = @const[v] = i.args[0]
+          mask = WIDTH_MASK[i.type] or return
 
-                @remade << v if @uses[v] <= 1 || materialized(i.args[0] & WIDTH_MASK[type]) == 1
-              when :symbol_value
-                g = global_of(i.args[0])
-                @symbol[v] = [g.symbol, g.colocated]
-                @remade << v if @uses[v] <= 1
-              end
-            end
-          end
+          @remade << v if @uses.fetch(v, 0) <= 1 || materialized(k & mask) == 1
+          @clean << v if i.type == "i8" && k.between?(0, 255)
         end
 
         # Folds an address that is a base plus a constant into the loads and
@@ -339,43 +442,19 @@ module Zr
           @derived = {}
           @via = {}
           @silent = @remade | @pinned
-          memory = Hash.new { |h, k| h[k] = [] } #: Hash[String, Array[[Integer, Integer]]]
-          # `[value, base, root, k]` for each sum: its own base, and the
-          # first base of its chain with the sum of the constants.
-          sums = [] #: Array[[String, String, String, Integer]]
-          chain = {} #: Hash[String, [String, Integer]]
-          @f.blocks.each do |b|
-            b.insts.each do |i|
-              case i.op
-              when :load then memory[i.args[0]] << [i.offset, WIDTHS.fetch(i.type)]
-              when :store then memory[i.args[1]] << [i.offset, WIDTHS.fetch(type_of(i.args[0]))]
-              when :iadd
-                base, k = summed(i)
-                next unless base && k
-
-                if (link = chain[base])
-                  root, j = link
-                  k += j
-                else
-                  root = base
-                end
-                chain[i.results[0]] = [root, k]
-                sums << [i.results[0], base, root, k]
-              end
-            end
-          end
+          @from_sp = {}
           # A read that an addition does not fold into still uses it as a
           # value. A later addition that folds releases its base, so the
           # outer additions of a chain are decided first.
-          other = @uses.dup
-          memory.each { |v, reads| other[v] -= reads.size }
-          @from_sp = {}
-          sums.reverse_each do |v, base, root, k|
-            if other[v].zero? && memory[v].all? { |off, width| reaches?(root, k + off, width) }
+          folded = {} #: Hash[String, Integer]
+          @sums.reverse_each do |v, base, root, k|
+            accesses = @accesses.fetch(v)
+            if (accesses.size / 2) + folded.fetch(v, 0) == @uses.fetch(v, 0) &&
+               accesses.each_slice(2).all? { |off, width| reaches?(root, k + off, width) }
               @derived[v] = [root, k]
               @via[v] = root
               @silent << v
-              other[base] -= 1
+              folded[base] = folded.fetch(base, 0) + 1
             elsif (at = @stack[root]) && frame_reach?(at + k)
               # Read as a value, but it is a slot address plus a constant:
               # one addition from sp, which reads nothing of the chain. The
@@ -383,9 +462,24 @@ module Zr
               # A sum past the reach (a constant that the kernel folds into
               # a slot's address) stays an addition.
               @from_sp[v] = at + k
-              other[base] -= 1
+              folded[base] = folded.fetch(base, 0) + 1
             end
           end
+        end
+
+        # Notes the addition `i`, which makes `v`, when it adds a constant:
+        # its own base, and the first base of its chain with the sum of the
+        # constants. `@accesses` then collects the offset and the width of
+        # each load and store through it.
+        #: (IR::Inst i, String v) -> void
+        def sum_at(i, v)
+          base, k = summed(i)
+          return unless base && k
+
+          root, j = @chain[base]
+          @chain[v] = root ? [root, k += j] : [base, k]
+          @sums << [v, base, root || base, k]
+          @accesses[v] = []
         end
 
         # Returns `[base, k]` for an `iadd` of a value and a signed
@@ -412,33 +506,6 @@ module Zr
           immediate?(off, width)
         end
 
-        # The `i8` values whose register has zeros above the byte. An operation
-        # can read these directly from their home.
-        #
-        # A register home contains a whole word, and most bytes have unknown
-        # bits above them (a narrowing keeps the old word, and a call returns
-        # only its low byte), so a read needs a zero extension. A flag set, a
-        # byte load and a small constant write zeros above the byte, and so
-        # do `band`, `bor` and `bxor` of two such bytes. Most bytes in a
-        # kernel function are of this kind: every `&&` and `||` of tests
-        # joins two of them.
-        #: () -> void
-        def plan_bytes
-          @clean = Set.new
-          @f.blocks.each do |b|
-            b.insts.each do |i|
-              v = i.results[0]
-              next unless v && type_of(v) == "i8"
-
-              @clean << v if case i.op
-                             when :icmp, :fcmp, :load then true
-                             when :iconst then i.args[0].between?(0, 255)
-                             when :band, :bor, :bxor then i.args.all? { |a| @clean.include?(a) }
-                             end
-            end
-          end
-        end
-
         # The value of `v` at the width of `type`, when `v` is a constant.
         #: (untyped v, String type) -> Integer?
         def constant(v, type)
@@ -446,25 +513,25 @@ module Zr
           k && k & WIDTH_MASK.fetch(type, 0xFFFF_FFFF_FFFF_FFFF)
         end
 
-        # A frame home for each value with no register and no plan, then a
-        # place for each callee-saved register that the frame saves.
+        # A frame home for each value with no register and no plan, and for
+        # each register that a call on a slow path saves. Then a place for
+        # each callee-saved register that the frame saves.
         #: () -> void
         def assign_homes
           off = @slots_end
-          @f.blocks.each do |b|
-            (b.params.map(&:first) + b.insts.flat_map(&:results)).each do |v|
-              next if @reg.key?(v) || @silent.include?(v)
+          saved = {} #: Hash[String, bool]
+          @saves.each_value { |vs| vs.each { |v| saved[v] = true } }
+          place = lambda do |v|
+            next if (@reg.key?(v) && !saved.key?(v)) || @silent.include?(v)
 
-              @home[v] = off
-              off += 8
-            end
-          end
-          @saved_at = {}
-          callee_saves(@reg.values.uniq).each do |r|
-            @saved_at[r] = off
+            @home[v] = off
             off += 8
           end
-          @frame = Bytes.align(off, 16)
+          @f.blocks.each do |b|
+            b.params.each { |v, _| place.call(v) }
+            b.insts.each { |i| i.results.each(&place) }
+          end
+          place_saves(off, callee_saves(@reg.values.uniq))
         end
 
         # Every name in a function's instructions is defined in it.

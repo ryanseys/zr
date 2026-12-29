@@ -459,10 +459,13 @@ module Zr
             @functions = @functions.sort_by.with_index { |f, i| [first.fetch(f.name, first.size), i] }
           end
           # Initialized data comes before bss, so the written bytes are one
-          # run, not one segment between each pair of zero objects.
+          # run, not one segment between each pair of zero objects. The bss
+          # starts with its most aligned objects, which leaves no holes.
           waiting = pre ? pre.pending[:data].keys : [] #: Array[String]
           first = waiting.each_with_index.to_h
-          @data = @data.sort_by.with_index { |d, i| [first.fetch(d.name, first.size), d.section == :bss ? 1 : 0, i] }
+          @data = @data.sort_by.with_index do |d, i|
+            [first.fetch(d.name, first.size), d.section == :bss ? 1 : 0, d.section == :bss ? -d.align : 0, i]
+          end
           @functions.each { |f| @index[f.name] = @index.size }
           @types = pre ? pre.types.dup : []
           @type_at = @types.each_with_index.to_h

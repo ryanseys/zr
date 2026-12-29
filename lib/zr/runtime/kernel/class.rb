@@ -56,7 +56,15 @@ module Zr::Kern
     attr_accessor :rank #: word
     attr_accessor :midx #: ptr
     attr_accessor :mbins #: word
-    attr_accessor :obj_bytes #: word
+    # What the class expects of its next objects: the number of instance
+    # variables, of those that a program can see, and the header that each
+    # object gets (zr_class_expect).
+    attr_accessor :fields #: word
+    attr_accessor :shown #: word
+    attr_accessor :obj_flags #: word
+    # The number of members of a Struct or Data class (zr_struct_define),
+    # which `fields` counts too. 0 for any other class.
+    attr_accessor :nmembers #: word
     attr_accessor :autoloads #: value
     # The number of the ractor that created the class or module, 0 for
     # the main ractor (zr_class_owned_p).
@@ -78,16 +86,16 @@ module Zr::Kern
   # continues from there, as with CRuby's alias and zsuper entries. It is
   # nil for a definition. `core` is 1 for an entry that the core library
   # wrote before the program started.
-  # `ivar` is the word that a kind keeps next to its function: the inline
-  # cache hint for an accessor (cache.rb), or the cref of a `define_method`
-  # body, made at the first call (eval.rb, `zr_bmethod_cref`). An entry is
+  # `ivar` is the word that a kind keeps next to its function: the cache
+  # entry of an accessor (cache.rb), or the cref of a `define_method` body,
+  # made at the first call (eval.rb, `zr_bmethod_cref`). An entry is
   # 88 bytes: a Method's cell embeds one after three Values, and a 128-byte
   # cell has no more room.
   # `direct` is the second entry point of a compiled def with only
   # required positional parameters (Zr::Lower::Function). It is the same
   # body, but takes its arguments in registers with no count to check. A
   # call site that gives exactly that many arguments calls it through its
-  # cache entry (CallCache.direct). The `fn` of such a def is
+  # cache entry (CallCache.place). The `fn` of such a def is
   # `zr_direct_fn`, which takes the generic arguments and checks what the
   # site proved.
   class MEntry < Layout
@@ -136,9 +144,8 @@ module Zr::Kern
   # A compiled method takes `(recv, argc, argv, entry, blk, found)`: its
   # own entry, whose name and cref its frame records, and the ancestor list
   # node where the lookup found it. A builtin takes
-  # `(recv, argc, argv, cref, blk)`. A direct entry takes
-  # `(recv, entry, blk, found, ...)` plus up to four arguments in
-  # registers, with one signature for each count.
+  # `(recv, argc, argv, cref, blk)`. A direct entry takes its arguments in
+  # registers (Direct0 to Direct4).
   module Method
     #: (ptr, value, word, ptr, ptr, value, value) -> value
     def self.call(fn, v1, n, p1, p2, v2, v3) = Machine.indirect
@@ -149,29 +156,33 @@ module Zr::Kern
     def self.call(fn, v1, n, p, v2, v3) = Machine.indirect
   end
 
+  # A function that takes its arguments in registers, one signature for
+  # each count (`Zr::Lower::Function::DIRECT_ARGS`): the receiver, the
+  # cache entry that has the method (CallCache; its `entry` and `found`
+  # are the method's), the block, then the arguments.
   module Direct0
+    #: (ptr, value, ptr, value) -> value
+    def self.call(fn, v1, p, v2) = Machine.indirect
+  end
+
+  module Direct1
     #: (ptr, value, ptr, value, value) -> value
     def self.call(fn, v1, p, v2, v3) = Machine.indirect
   end
 
-  module Direct1
+  module Direct2
     #: (ptr, value, ptr, value, value, value) -> value
     def self.call(fn, v1, p, v2, v3, v4) = Machine.indirect
   end
 
-  module Direct2
+  module Direct3
     #: (ptr, value, ptr, value, value, value, value) -> value
     def self.call(fn, v1, p, v2, v3, v4, v5) = Machine.indirect
   end
 
-  module Direct3
+  module Direct4
     #: (ptr, value, ptr, value, value, value, value, value) -> value
     def self.call(fn, v1, p, v2, v3, v4, v5, v6) = Machine.indirect
-  end
-
-  module Direct4
-    #: (ptr, value, ptr, value, value, value, value, value, value) -> value
-    def self.call(fn, v1, p, v2, v3, v4, v5, v6, v7) = Machine.indirect
   end
   # Method kinds other than a compiled def and a builtin. Accessors keep
   # the ivar's id in `fn`.
@@ -186,9 +197,20 @@ module Zr::Kern
   # `method_missing`.
   KIND_MISSING = 9
 
+  # The word that a method entry's kind keeps in `ivar`.
+  #: (ptr) -> word
+  def zr_entry_word(e)
+    Machine.load64(Machine.ptr(MEntry[e].ivar), 0)
+  end
+
+  #: (ptr, word) -> void
+  def zr_entry_word_set(e, w)
+    Machine.store64(Machine.ptr(MEntry[e].ivar), 0, w)
+  end
+
   #: (word, value, value) -> value
   def zr_class_alloc(type, sup, klass)
-    c = zr_alloc(type, klass, RClass.size)
+    c = zr_alloc_owner(type, klass, RClass.size)
     RClass[c].name = Machine.value(QNIL)
     RClass[c].superclass = sup
     RClass[c].attached = Machine.value(QNIL)
@@ -202,7 +224,12 @@ module Zr::Kern
     ClassExt[ext].active = Machine.value(QNIL)
     ClassExt[ext].boxed = Machine.value(QNIL)
     ClassExt[ext].shadow = Machine.value(QNIL)
-    ClassExt[ext].obj_bytes = RObject.size
+    if sup == QNIL
+      ClassExt[ext].obj_flags = T_OBJECT | FL_ALLOCATED | SHAPED
+    else
+      # A subclass expects what its superclass does (class_boot).
+      zr_class_expect_as(ext, RClass[sup].ext)
+    end
     ClassExt[ext].autoloads = Machine.value(QFALSE)
     ClassExt[ext].owner = (Machine.gates & GATE_RACTOR) == 0 ? 0 : Task[zr_task()].ractor
     counter = Machine.static(:class_serial, 8)
@@ -227,7 +254,7 @@ module Zr::Kern
   # order. Returns QUNDEF if it raised.
   #: (value) -> value
   def zr_check_inheritable(sup)
-    if zr_special_p(sup) || zr_type(sup) != T_CLASS
+    if !zr_cell_p(sup, T_CLASS)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("superclass must be an instance of Class (given an instance of "), 62)
@@ -280,7 +307,7 @@ module Zr::Kern
   #: (value, value) -> value
   def zr_iclass_new(node, sup)
     mod = zr_type(node) == T_ICLASS ? RClass[node].attached : node
-    ic = zr_alloc(T_ICLASS, mod, RClass.size)
+    ic = zr_alloc_owner(T_ICLASS, mod, RClass.size)
     RClass[ic].name = Machine.value(QNIL)
     RClass[ic].superclass = sup
     RClass[ic].ext = RClass[node].ext
@@ -366,6 +393,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_proxies_of(mod)
     out = zr_ary_new(4)
+    zr_runs_close()
     a = 0
     while a < Heap[zr_heap()].arenas
       base = zr_arena_at(a)
@@ -526,7 +554,7 @@ module Zr::Kern
 
   #: (value) -> value
   def zr_check_module(m)
-    if zr_special_p(m) || zr_type(m) != T_MODULE
+    if !zr_cell_p(m, T_MODULE)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("wrong argument type "), 20)
@@ -701,7 +729,7 @@ module Zr::Kern
     # above it, so its alias of such a copy finds nothing.
     holder = Task[zr_task()].found
     # An include node of a module stands for the module.
-    owner = !zr_special_p(holder) && zr_type(holder) == T_ICLASS ? RClass[holder].attached : holder
+    owner = zr_cell_p(holder, T_ICLASS) ? RClass[holder].attached : holder
     if MEntry[e].from != QNIL && !zr_special_p(holder) && zr_vis_copy_p(owner, old_id)
       above = RClass[holder].superclass
       e = zr_special_p(above) ? Machine.ptr(0) : zr_find_method(above, old_id)
@@ -759,7 +787,7 @@ module Zr::Kern
       zr_memcpy(label, meta, FrameMeta.size)
       FrameMeta[label].name = new_id
     end
-    told = Machine.slot(TOLD_SIZE)
+    told = Machine.roots(TOLD)
     r = zr_method_copy_put(klass, new_id, e, MEntry[e].meta, vis, true, told)
     return r if r == QUNDEF
     copy = zr_find_method_at(zr_origin(klass), new_id)
@@ -768,7 +796,7 @@ module Zr::Kern
     # from the class that holds the alias (aliased_callable_method_entry),
     # as the module can be in the ancestor list more than once.
     from = MEntry[copy].from
-    if !zr_special_p(from) && zr_type(from) == T_ICLASS && zr_type(RClass[from].attached) == T_MODULE
+    if zr_cell_p(from, T_ICLASS) && zr_type(RClass[from].attached) == T_MODULE
       MEntry[copy].from = RClass[from].attached
     end
     r = zr_method_told(klass, new_id, told)
@@ -783,7 +811,7 @@ module Zr::Kern
   #: (ptr) -> value
   def zr_alias_deprecated(b)
     zr_buf_push(b, Machine.bytes(" is deprecated and will be removed in Ruby 4.3"), 46)
-    slot = Machine.slot(8)
+    slot = Machine.roots(1)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     found = Task[zr_task()].found
     r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
@@ -1093,7 +1121,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_mod_include_p(recv, argc, argv, cref, blk)
     m = Machine.value(Machine.load64(argv, 0))
-    if zr_special_p(m) || zr_type(m) != T_MODULE
+    if !zr_cell_p(m, T_MODULE)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("wrong argument type "), 20)
@@ -1234,7 +1262,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_singleton_class_shown(v)
     s = zr_singleton_class(v)
-    if s != QUNDEF && !zr_special_p(v) && zr_type(v) == T_CLASS
+    if s != QUNDEF && zr_cell_p(v, T_CLASS)
       zr_singleton_class(s)
     end
     s
@@ -1430,6 +1458,8 @@ module Zr::Kern
         GATE_FLO_EQ
       elsif mid == Machine.id(:-@)
         GATE_FLO_UMINUS
+      elsif mid == Machine.id(:<=>)
+        GATE_FLO_CMP
       else
         0
       end
@@ -1447,6 +1477,10 @@ module Zr::Kern
       GATE_FREEZE
     elsif klass == zr_global(G_STRING) && mid == Machine.id(:-@)
       GATE_STR_UMINUS
+    elsif klass == zr_global(G_STRING) && mid == Machine.id(:==)
+      GATE_STR_EQ
+    elsif klass == zr_global(G_STRING) && mid == Machine.id(:<=>)
+      GATE_STR_CMP
     elsif klass == zr_global(G_STRING) && mid == Machine.id(:getbyte)
       GATE_GETBYTE
     elsif klass == zr_global(G_STRING) && mid == Machine.id(:setbyte)
@@ -1473,6 +1507,8 @@ module Zr::Kern
       GATE_RANGE_EACH
     elsif klass == zr_global(G_SYMBOL) && mid == Machine.id(:===)
       GATE_SYM_EQQ
+    elsif klass == zr_global(G_SYMBOL) && mid == Machine.id(:==)
+      GATE_SYM_EQ
     elsif mid == Machine.id(:!) && zr_not_gated_p(klass)
       GATE_NOT
     else
@@ -1499,7 +1535,7 @@ module Zr::Kern
     attr_accessor :vis #: word
   end
 
-  GATE_ROWS = 61
+  GATE_ROWS = 65
 
   #: (word, word, word, word) -> word
   def zr_gate_row(i, klass, mid, bit)
@@ -1578,6 +1614,10 @@ module Zr::Kern
     i = zr_gate_row(i, G_INTEGER, Machine.id(:-@), GATE_UMINUS)
     i = zr_gate_row(i, G_FLOAT, Machine.id(:-@), GATE_FLO_UMINUS)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:<=>), GATE_CMP)
+    i = zr_gate_row(i, G_FLOAT, Machine.id(:<=>), GATE_FLO_CMP)
+    i = zr_gate_row(i, G_STRING, Machine.id(:<=>), GATE_STR_CMP)
+    i = zr_gate_row(i, G_STRING, Machine.id(:==), GATE_STR_EQ)
+    i = zr_gate_row(i, G_SYMBOL, Machine.id(:==), GATE_SYM_EQ)
     i = zr_gate_row(i, G_SYMBOL, Machine.id(:===), GATE_SYM_EQQ)
     i = zr_gate_row(i, G_RANGE, Machine.id(:each), GATE_RANGE_EACH)
     zr_gate_row(i, G_INTEGER, Machine.id(:to_f), GATE_INT_TO_F)
@@ -1735,7 +1775,7 @@ module Zr::Kern
       end
       zr_coverage_method_claim(single, mid, owned)
     end
-    told = Machine.slot(TOLD_SIZE)
+    told = Machine.roots(TOLD)
     r = zr_method_put(klass, mid, fn, arity, meta, cref, vis | core | (kind << ROW_KIND), told)
     # The compiled frame records the site's own meta, which names the
     # first class; this class's frames show the copy (zr_frame_label_meta).
@@ -1855,7 +1895,7 @@ module Zr::Kern
     zr_buf_push(b, Machine.bytes(" may be ignored\n"), 16)
     t = zr_task()
     kw = zr_kw_own(Task[t].kw)
-    slot = Machine.slot(24)
+    slot = Machine.roots(3)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
     Machine.store64(slot, 8, Machine.word(relaxed ? Machine.value(QTRUE) : Machine.value(QFALSE)))
     Machine.store64(slot, 16, Machine.word(zr_sym(FrameMeta[meta].name)))
@@ -2000,6 +2040,12 @@ module Zr::Kern
   # exist.
   #: (value, word) -> value
   def zr_method_added(klass, mid)
+    # Before the program starts, only the core's own empty hooks could
+    # run, and the core may not have defined them yet. CRuby calls none
+    # either before it runs a program (method_added, `ruby_running`).
+    if !zr_program_started_p()
+      return Machine.value(QNIL)
+    end
     if zr_type(klass) == T_ICLASS
       klass = RClass[klass].attached
     end
@@ -2012,11 +2058,7 @@ module Zr::Kern
     end
     # BasicObject and Module define both hooks, so a program that finds
     # none undefined it, and the call goes to method_missing as
-    # rb_funcall sends it. Before the program starts the core may not
-    # have defined them yet.
-    if zr_find_method(zr_class_of(recv), hook) == 0 && !zr_program_started_p()
-      return Machine.value(QNIL)
-    end
+    # rb_funcall sends it.
     zr_hook(recv, hook, zr_sym(mid))
   end
 
@@ -2050,7 +2092,7 @@ module Zr::Kern
   # (zr_method_put, zr_method_told).
   #: (value, word, ptr, word, word, ptr, value, word) -> value
   def zr_method_add_row(klass, mid, fn, arity, kind, meta, cref, vis)
-    told = Machine.slot(TOLD_SIZE)
+    told = Machine.roots(TOLD)
     r = zr_method_put(klass, mid, fn, arity, meta, cref, vis | (kind << ROW_KIND), told)
     return r if r == QUNDEF
     zr_method_told(klass, mid, told)
@@ -2059,10 +2101,11 @@ module Zr::Kern
   # How far the kind of an entry is shifted in the `row` of zr_method_put.
   ROW_KIND = 9
 
-  # What rb_method_entry_make has to say about a new entry: the text about
-  # a redefinition, the one about a name that ruby itself depends on (each
-  # a String or nil), and 1 for a basic operator of the core.
-  TOLD_SIZE = 24
+  # What rb_method_entry_make has to say about a new entry, in words of the
+  # caller's root frame: the text about a redefinition, the one about a name
+  # that ruby itself depends on (each a String or nil), and 1 for a basic
+  # operator of the core.
+  TOLD = 3
 
   # Writes a method entry, and finds what there is to warn about. As in
   # ruby 4.1's rb_method_entry_make, no warning comes here, where the entry
@@ -2183,7 +2226,7 @@ module Zr::Kern
     MEntry[e].core = core ? 1 : 0
     MEntry[e].cover = 0
     MEntry[e].direct = Machine.ptr(direct)
-    MEntry[e].ivar.index = 0
+    zr_entry_word_set(e, 0)
     MEntry[e].concealed = conceal ? 1 : 0
     MEntry[e].body = 0
     MEntry[e].imported = 0
@@ -2319,7 +2362,7 @@ module Zr::Kern
     MEntry[copy].direct = MEntry[e].direct
     MEntry[copy].body = MEntry[e].body
     MEntry[copy].cover = MEntry[e].cover
-    MEntry[copy].ivar.index = 0
+    zr_entry_word_set(copy, 0)
     MEntry[copy].from = from
     zr_write_barrier(holder, MEntry[e].cref)
     zr_write_barrier(holder, from)
@@ -2334,7 +2377,7 @@ module Zr::Kern
     MEntry[copy].kind = KIND_MISSING
     MEntry[copy].direct = 0
     MEntry[copy].body = 0
-    MEntry[copy].ivar.index = 0
+    zr_entry_word_set(copy, 0)
   end
 
   # A definition, an alias or a removal of `mid` in `klass` itself ends
@@ -2863,7 +2906,7 @@ end
   # about it. Undef when one raised.
   #: (value, word, ptr, ptr, word, bool) -> value
   def zr_method_copy(klass, mid, e, meta, vis, found)
-    told = Machine.slot(TOLD_SIZE)
+    told = Machine.roots(TOLD)
     r = zr_method_copy_put(klass, mid, e, meta, vis, found, told)
     return r if r == QUNDEF
     zr_method_told(klass, mid, told)
@@ -2880,7 +2923,7 @@ end
       from = Task[zr_task()].found
       # A module's own ancestor list is not the receiver's: a node in it
       # stands for its module, which `super` finds again in the receiver's.
-      if zr_type(klass) == T_MODULE && !zr_special_p(from) && zr_type(from) == T_ICLASS
+      if zr_type(klass) == T_MODULE && zr_cell_p(from, T_ICLASS)
         from = RClass[from].attached
       end
     end
@@ -3443,17 +3486,18 @@ end
     end
   end
 
-  # Changes the method stamp. Called for a definition, an alias, an undef,
-  # a visibility change, a module inserted into an ancestor list, a class
-  # whose superclass is set, and a collection (a swept class's address can
-  # go to a new class, and a cache entry identifies classes by address). A
-  # constant lookup walks the same ancestor lists, so the constant stamp
-  # changes too.
+  # Changes the method stamp, and empties the call caches. Called for a
+  # definition, an alias, an undef, a visibility change, a module inserted
+  # into an ancestor list, a class whose superclass is set, and a
+  # collection (a swept class's address can go to a new class, and a cache
+  # entry identifies classes by address). A constant lookup walks the same
+  # ancestor lists, so the constant stamp changes too.
   #: () -> void
   def zr_methods_changed
     s = Machine.static(:mcache_stamp, 8)
     stamp = Machine.load64(s, 0) + 1
     Machine.store64(s, 0, stamp)
+    zr_cells_clear()
     if Machine.load64(Machine.static(:mcache_mode, 8), 0) == 0 && !zr_imports_running_p()
       Machine.store64(Machine.static(:site_stamp, 8), 0, stamp)
     end
@@ -3539,6 +3583,12 @@ end
     if (Machine.word(v) & 7) == 0 && Machine.word(v) > QUNDEF
       return RBasic[v].klass
     end
+    zr_special_class(v)
+  end
+
+  # The class of a value that is no pointer to a cell.
+  #: (value) -> value
+  def zr_special_class(v)
     if zr_fixnum_p(v)
       zr_global(G_INTEGER)
     elsif v == QNIL
@@ -3549,10 +3599,8 @@ end
       zr_global(G_FALSE)
     elsif zr_symbol_p(v)
       zr_global(G_SYMBOL)
-    elsif zr_flonum_p(v)
-      zr_global(G_FLOAT)
     else
-      RBasic[v].klass
+      zr_global(G_FLOAT)
     end
   end
 
@@ -3684,18 +3732,25 @@ end
   end
 
   # Marks what a cell contains in addition to its class, by type, with the
-  # common kinds first. A String or a Float contains no Value, and
+  # common kinds first. A String, a Float or a bignum contains no Value, and
   # zr_mark_cell handles those without a queue.
   #: (value) -> void
   def zr_mark_children(v)
-    t = RBasic[v].flags & T_MASK
-    if t == T_OBJECT || t == T_BIGNUM || t == T_RATIONAL || t == T_COMPLEX
-      zr_mark_ivtab(Machine.ptr(RObject[v].iv))
+    flags = RBasic[v].flags
+    t = flags & T_MASK
+    if flags < 0
+      # A plain object: the values in its cell.
+      at = zr_obj_field(v, 0)
+      last = zr_obj_field(v, zr_shape_len(flags))
+      while at < last
+        zr_mark(Machine.value(Machine.load64(at, 0)))
+        at += 8
+      end
     elsif t == T_ARRAY
       zr_mark_ary(v)
     elsif t == T_HASH
       zr_mark_hash(v)
-    elsif t == T_STRING || t == T_FLOAT
+    elsif t == T_STRING || t == T_FLOAT || t == T_BIGNUM
       return
     elsif t == T_ICLASS
       # A refinement's proxy (zr_refinement_iclass) does not keep its node:
@@ -3763,15 +3818,17 @@ end
   #: (value) -> void
   def zr_release(v)
     t = RBasic[v].flags & T_MASK
-    if t == T_OBJECT || t == T_BIGNUM || t == T_RATIONAL || t == T_COMPLEX
-      zr_release_ivtab(Machine.ptr(RObject[v].iv))
-    elsif t == T_STRING
+    if t == T_STRING
       zr_str_buf_free(v)
     elsif t == T_ARRAY
       zr_ary_buf_free(v)
     elsif t == T_HASH
       zr_sized_xfree(RHash[v].entries, RHash[v].cap * HEntry.size)
       zr_sized_xfree(RHash[v].bins, RHash[v].nbins * 8)
+    elsif t == T_BIGNUM
+      if (RBasic[v].flags & FL_EMBED) == 0
+        zr_sized_xfree(RBignum[v].ptr, RBignum[v].len * 8)
+      end
     else
       zr_release_other(v, t)
     end
@@ -4126,7 +4183,7 @@ end
     i = 0
     while i < n
       row = zr_ary_at(rows, i)
-      if !zr_special_p(row) && zr_type(row) == T_ARRAY && zr_same_elements_p(row, list)
+      if zr_cell_p(row, T_ARRAY) && zr_same_elements_p(row, list)
         return i
       end
       i += 1
@@ -4206,7 +4263,7 @@ end
   def zr_holder_activation(holder)
     list = ClassExt[RClass[holder].ext].active
     outer = zr_ivar_get(holder, Machine.id(:__outer__))
-    if list != QNIL && !zr_special_p(outer) && zr_type(outer) == T_ARRAY
+    if list != QNIL && zr_cell_p(outer, T_ARRAY)
       both = zr_ary_new(RArray[outer].len + RArray[list].len)
       zr_ary_splat(both, outer)
       zr_ary_splat(both, list)
@@ -4340,7 +4397,7 @@ end
   # in Ruby also works.
   #: (value, value) -> value
   def zr_using_holders(list, mod)
-    if zr_special_p(mod) || zr_type(mod) != T_MODULE
+    if !zr_cell_p(mod, T_MODULE)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("wrong argument type "), 20)
@@ -4366,7 +4423,7 @@ end
   # from it.
   #: (value) -> value
   def zr_refined_target(h)
-    if zr_special_p(h) || zr_type(h) != T_MODULE
+    if !zr_cell_p(h, T_MODULE)
       return Machine.value(QNIL)
     end
     ClassExt[RClass[h].ext].refined
@@ -4399,7 +4456,7 @@ end
   def zr_mod_used_refinements(recv, argc, argv, cref, blk)
     out = zr_ary_new(4)
     list = Task[zr_task()].refine
-    if zr_special_p(list) || zr_type(list) != T_ARRAY
+    if !zr_cell_p(list, T_ARRAY)
       return out
     end
     n = RArray[list].len
@@ -4480,13 +4537,13 @@ end
   #: (value, word) -> ptr
   def zr_refined_entry_at(target, mid)
     list = Task[zr_task()].refine
-    if zr_special_p(list) || zr_type(list) != T_ARRAY
+    if !zr_cell_p(list, T_ARRAY)
       return 0
     end
     i = RArray[list].len - 1
     while i >= 0
       h = zr_ary_at(list, i)
-      if !zr_special_p(h) && zr_type(h) == T_MODULE && ClassExt[RClass[h].ext].refined == target
+      if zr_cell_p(h, T_MODULE) && ClassExt[RClass[h].ext].refined == target
         k = h
         while k != QNIL
           e = zr_find_method_at(k, mid)
@@ -4508,13 +4565,13 @@ end
   #: (value, word, ptr) -> ptr
   def zr_refined_entry_skip(target, mid, skip)
     list = Task[zr_task()].refine
-    if zr_special_p(list) || zr_type(list) != T_ARRAY
+    if !zr_cell_p(list, T_ARRAY)
       return 0
     end
     i = RArray[list].len - 1
     while i >= 0
       h = zr_ary_at(list, i)
-      if !zr_special_p(h) && zr_type(h) == T_MODULE && ClassExt[RClass[h].ext].refined == target
+      if zr_cell_p(h, T_MODULE) && ClassExt[RClass[h].ext].refined == target
         k = h
         while k != QNIL
           e = zr_find_method_at(k, mid)
@@ -4577,7 +4634,7 @@ end
         return found
       end
     end
-    ri = zr_alloc(T_ICLASS, h, RClass.size)
+    ri = zr_alloc_owner(T_ICLASS, h, RClass.size)
     RClass[ri].name = Machine.value(QNIL)
     RClass[ri].superclass = node
     RClass[ri].ext = RClass[h].ext

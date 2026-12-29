@@ -171,6 +171,87 @@ class PassesTest < Minitest::Test
     assert_equal %i[iconst store return], ops(f)
   end
 
+  # `keep` is read, and nothing reads `drop`. The value that only `drop` gets
+  # goes too, and the kept use counts agree with the function (the strict
+  # check).
+  def test_a_block_parameter_that_nothing_reads_goes_with_its_arguments
+    f = function("params", ["i64"], "i64") do |f, n|
+      one = f.iconst("i64", 1)
+      head, (keep,) = f.block(%w[i64 i64])
+      body = f.label
+      done = f.label
+      f.jump(head, [f.iconst("i64", 0), n])
+      f.switch(head)
+      f.brif(f.icmp("slt", keep, n), body, done)
+      f.switch(body)
+      f.jump(head, [f.iadd(keep, one), f.imul(keep, n)])
+      f.switch(done)
+      f.ret(keep)
+    end
+    f.analysis.uses
+    before = answer(f, [5])
+    Zr::IR::Passes::DCE.run(f)
+
+    assert_equal [1, 1], f.blocks.map { |b| b.params.size }.reject(&:zero?), "the entry and the loop"
+    refute_includes ops(f), :imul
+    Zr::IR::Verify.check(f, strict: true)
+    assert_equal before, answer(f, [5])
+  end
+
+  # A field of a struct in a struct: both sums go into the offsets.
+  def test_a_load_and_a_store_take_the_constant_of_their_address
+    f = function("fields", ["i64"], "i64") do |f, at|
+      inner = f.iadd(at, f.iconst("i64", 16))
+      f.store(f.iconst("i64", 9), f.iadd(inner, f.iconst("i64", 8)), 8)
+      far = f.iadd(at, f.iconst("i64", 1 << 20))
+      f.ret(f.iadd(f.fetch("i64", inner, 0), f.fetch("i64", far, 0)))
+    end
+    Zr::IR::Passes::Fold.run(f)
+    at = f.args[0]
+    accesses = f.blocks[0].insts.select { |i| %i[load store].include?(i.op) }
+
+    assert_equal [[at, 32], [at, 16]], accesses.first(2).map { |i| [i.args.last, i.offset] }
+    refute_equal at, accesses[2].args[0], "no target encodes this offset"
+  end
+
+  # `x | 1` has its lowest bit set, so a test of that bit has one answer.
+  def test_a_known_bit_decides_a_test
+    f = function("tagged", ["i64"], "i64") do |f, x|
+      tagged = f.bor(f.ishl(x, f.iconst("i64", 1)), f.iconst("i64", 1))
+      small = f.icmp("ne", f.band(tagged, f.iconst("i64", 1)), f.iconst("i64", 0))
+      f.ret(f.csel(small, tagged, f.iconst("i64", 0)))
+    end
+    Zr::IR::Passes::Fold.run(f)
+    Zr::IR::Passes::DCE.run(f)
+
+    assert_equal %i[iconst ishl bor return], ops(f)
+    assert_equal 11, answer(f, [5])
+  end
+
+  # Blocks that only jump, one after the other and in a circle.
+  def test_an_edge_skips_every_block_that_only_jumps
+    f = function("onward", ["i64"], "i64") do |f, x|
+      steps = Array.new(4) { f.label }
+      out, (r,) = f.block(["i64"])
+      spin = f.label
+      f.brif(x, steps[0], spin)
+      steps.each_with_index do |l, k|
+        f.switch(l)
+        k == 3 ? f.jump(out, [x]) : f.jump(steps[k + 1])
+      end
+      f.switch(spin)
+      f.jump(spin)
+      f.switch(out)
+      f.ret(r)
+    end
+    f.analysis.uses
+    Zr::IR::Passes::Blocks.run(f)
+
+    assert_equal [%i[brif], %i[return], %i[jump]], f.blocks.map { |b| b.insts.map(&:op) }.sort_by { |o| %i[brif return jump].index(o[0]) }
+    Zr::IR::Verify.check(f, strict: true)
+    assert_equal 3, answer(f, [3])
+  end
+
   def test_a_load_reads_what_the_last_store_to_its_slot_put
     f = function("forward", %w[i64 i64], "i64") do |f, x, y|
       rec = f.stack_addr(f.slot(32))
@@ -209,6 +290,14 @@ class PassesTest < Minitest::Test
     assert_equal %i[iadd iconst icmp brif], f.blocks[1].insts.map(&:op)
     assert_equal was, [[1, 9], [20, 9], [1, 1]].map { |args| answer(f, args) }
     assert_equal [1, 0, 0], was
+  end
+
+  # `x & 1` asks for one bit of `x`. Branches on `x` and on 1 would not.
+  def test_a_branch_on_a_bit_is_no_conjunction
+    f = function("odd", %w[i64], "i64") { |f, x| odd_or(f, x) { |v| f.ret(v) } }
+    Zr::IR::Passes.prepare(f, strict: true)
+
+    assert_equal [4, 2, 0], [3, 2, 0].map { |x| answer(f, [x]) }
   end
 
   def test_disjunction_branch_tests_second_only_when_first_fails
@@ -316,7 +405,7 @@ class PassesTest < Minitest::Test
       f.switch(c)
       f.ret(z)
       f.switch(d)
-      f.jump(c)
+      f.ret(f.imul(z, z))
       f.switch(q)
       f.jump(p, [f.iadd(x, x)])
       f.switch(r)
@@ -330,7 +419,7 @@ class PassesTest < Minitest::Test
     returns = f.blocks.index { |blk| blk.insts.last.op == :return }
     assert_operator adds, :<, returns, "the join's instructions stand ahead of the block that reads them"
     assert_equal was, [[1, 0, 5], [0, 1, 5]].map { |args| answer(f, args) }
-    assert_equal [11, 6], was
+    assert_equal [121, 6], was
   end
 
   # The exit of a `begin ... end while` loop: the lowering lays it out
@@ -711,6 +800,62 @@ class PassesTest < Minitest::Test
     assert_equal 88, was
   end
 
+  # The block that takes what leaves a loop passes on what the one block
+  # before it gives: the loop still names those values, so a later pass
+  # sees that they are the same.
+  def test_the_block_before_a_loop_takes_no_parameters
+    f = function("named", %w[i64 i64], "i64") do |f, n, m|
+      head, (i, acc) = f.block(%w[i64 i64])
+      body = f.label
+      done = f.label
+      f.jump(head, [n, m])
+      f.switch(head)
+      f.brif(f.icmp("sgt", i, f.iconst("i64", 0)), body, done)
+      f.switch(body)
+      f.jump(head, [f.isub(i, f.iconst("i64", 1)), f.iadd(acc, f.imul(m, m))])
+      f.switch(done)
+      f.ret(acc)
+    end
+    was = answer_with([f], [], [3, 5])
+    Zr::IR::LICM.run(f)
+    before = f.blocks.find { |b| b.insts.any? { |i| i.op == :imul } }
+
+    assert_empty before.params
+    assert_equal f.blocks[0].params.map(&:first), before.insts.last.targets[0][1]
+    assert_equal was, answer_with([f], [], [3, 5])
+  end
+
+  # The two ways through a loop have the same product. The block before the
+  # loop has one of them, for both.
+  def test_licm_moves_an_instruction_of_two_ways_once
+    f = function("ways", %w[i64 i64], "i64") do |f, n, m|
+      head, (i, acc) = f.block(%w[i64 i64])
+      body = f.label
+      odd = f.label
+      even = f.label
+      done = f.label
+      f.jump(head, [n, f.iconst("i64", 0)])
+      f.switch(head)
+      f.brif(f.icmp("sgt", i, f.iconst("i64", 0)), body, done)
+      f.switch(body)
+      left = f.isub(i, f.iconst("i64", 1))
+      f.brif(f.band(i, f.iconst("i64", 1)), odd, even)
+      [[odd, :iadd], [even, :isub]].each do |way, op|
+        f.switch(way)
+        square = f.imul(m, m)
+        f.jump(head, [left, f.public_send(op, acc, f.imul(square, m))])
+      end
+      f.switch(done)
+      f.ret(acc)
+    end
+    was = answer_with([f], [], [5, 3])
+    Zr::IR::LICM.run(f)
+
+    assert_equal([2], f.blocks.map { |b| b.insts.count { |i| i.op == :imul } }.reject(&:zero?))
+    assert_equal was, answer_with([f], [], [5, 3])
+    assert_equal 27, was
+  end
+
   # Each value that leaves a loop is live through all of it, so `LICM`
   # moves at most `LICM::LIMIT` out of one loop. The rest stay in it.
   def test_licm_moves_a_limited_number_of_values
@@ -819,14 +964,14 @@ class PassesTest < Minitest::Test
 def test_inline_expands_small_leaf_and_keeps_calls_in_a_cycle
   plus = function("plus_one", %w[i64], "i64") { |f, x| f.ret(f.iadd(x, f.iconst("i64", 1))) }
   twice = function("twice_plus", %w[i64], "i64") do |f, x|
-    a = f.call_val(f.callee("plus_one", %w[i64], "i64"), [x])
-    f.ret(f.call_val(f.callee("plus_one", %w[i64], "i64"), [f.imul(a, f.iconst("i64", 2))]))
+    a = f.call_val(f.callee("plus_one", %w[i64], "i64", effects: 0), [x])
+    f.ret(f.call_val(f.callee("plus_one", %w[i64], "i64", effects: 0), [f.imul(a, f.iconst("i64", 2))]))
   end
   caller = function("caller", %w[i64], "i64") do |f, x|
-    f.ret(f.call_val(f.callee("twice_plus", %w[i64], "i64"), [x]))
+    f.ret(f.call_val(f.callee("twice_plus", %w[i64], "i64", effects: 0), [x]))
   end
-  loop_a = function("ping", %w[i64], "i64") { |f, x| f.ret(f.call_val(f.callee("pong", %w[i64], "i64"), [x])) }
-  loop_b = function("pong", %w[i64], "i64") { |f, x| f.ret(f.call_val(f.callee("ping", %w[i64], "i64"), [x])) }
+  loop_a = function("ping", %w[i64], "i64") { |f, x| f.ret(f.call_val(f.callee("pong", %w[i64], "i64", effects: 0), [x])) }
+  loop_b = function("pong", %w[i64], "i64") { |f, x| f.ret(f.call_val(f.callee("ping", %w[i64], "i64", effects: 0), [x])) }
   functions = [plus, twice, caller, loop_a, loop_b]
   was = Zr::IR::Interp.new(functions).answer("caller", [20])
   Zr::IR::Passes.inline(functions).each { |f| Zr::IR::Passes.prepare(f, strict: true) }
@@ -851,8 +996,8 @@ end
       f.ret(f.fetch("i64", at))
     end
     caller = function("caller", %w[i64], "i64") do |f, x|
-      a = f.call_val(f.callee("through_slot", %w[i64], "i64"), [x])
-      f.ret(f.iadd(a, f.call_val(f.callee("through_buffer", %w[i64], "i64"), [x])))
+      a = f.call_val(f.callee("through_slot", %w[i64], "i64", effects: 0), [x])
+      f.ret(f.iadd(a, f.call_val(f.callee("through_buffer", %w[i64], "i64", effects: 0), [x])))
     end
     functions = [through, buffer, caller]
     Zr::IR::Passes.inline(functions).each { |f| Zr::IR::Passes.prepare(f, strict: true) }
@@ -860,6 +1005,57 @@ end
     assert_equal 1, ops(caller).count(:call)
     assert_equal 1, caller.slots.size
     assert_equal 41, Zr::IR::Interp.new(functions).answer("caller", [20])
+  end
+
+  # A small function that calls another one as its last act, or on a slow
+  # path, is a fast path with a way out: a caller gets a copy of it. One
+  # that goes on after its call stays a call.
+  def test_inline_expands_a_fast_path_and_keeps_its_slow_call
+    other = function("other", %w[i64], "i64") { |f, x| 40.times { x = f.imul(x, x) } && f.ret(x) }
+    last = function("last_call", %w[i64], "i64") { |f, x| odd_or(f, x) { |v| f.ret(f.call_val(f.callee("other", %w[i64], "i64"), [v])) } }
+    slow = function("slow_call", %w[i64], "i64") do |f, x|
+      odd_or(f, x, f.cold(f.label)) { |v| f.ret(f.iadd(f.call_val(f.callee("other", %w[i64], "i64"), [v]), v)) }
+    end
+    goes_on = function("goes_on", %w[i64], "i64") { |f, x| odd_or(f, x) { |v| f.ret(f.iadd(f.call_val(f.callee("other", %w[i64], "i64"), [v]), v)) } }
+    caller = function("caller", %w[i64], "i64") do |f, x|
+      f.ret([last, slow, goes_on].map { |g| f.call_val(f.callee(g.name, %w[i64], "i64"), [x]) }.reduce { |a, b| f.iadd(a, b) })
+    end
+    functions = [other, last, slow, goes_on, caller]
+    was = [21, 2].map { |x| Zr::IR::Interp.new(functions).answer("caller", [x]) }
+    Zr::IR::Passes.inline(functions).each { |f| Zr::IR::Passes.prepare(f, strict: true) }
+
+    assert_equal %w[goes_on other other], callees(caller).sort
+    assert_equal was, [21, 2].map { |x| Zr::IR::Interp.new(functions).answer("caller", [x]) }
+  end
+
+  # An odd argument plus one, or what the block returns for an even one.
+  def odd_or(f, x, even = f.label)
+    odd = f.label
+    f.brif(f.band(x, f.iconst("i64", 1)), odd, even)
+    f.switch(odd)
+    f.ret(f.iadd(x, f.iconst("i64", 1)))
+    f.switch(even)
+    yield x
+  end
+
+  # The function that each call in `f` names.
+  def callees(f)
+    f.blocks.flat_map(&:insts).filter_map { |i| f.callees.fetch(i.callee.delete_prefix("fn").to_i).symbol if i.op == :call }
+  end
+
+  # A leaf that sees the frames below its own stays a call: in its caller,
+  # its loads and stores would be plain ones, and the passes would not know
+  # that a store into a frame has a reader.
+  def test_inline_keeps_a_leaf_that_sees_the_frames
+    top = function("top_line", %w[i64], "i64") { |f, task| f.ret(f.fetch("i64", f.fetch("i64", task), 16)) }
+    top.peeks = true
+    caller = function("caller", %w[i64], "i64") do |f, task|
+      effects = Zr::IR::Effects::FRAMES
+      f.ret(f.call_val(f.callee("top_line", %w[i64], "i64", effects: effects), [task]))
+    end
+    Zr::IR::Passes.inline([top, caller]).each { |f| Zr::IR::Passes.prepare(f, strict: true) }
+
+    assert_equal 1, ops(caller).count(:call)
   end
 
   # A variadic function's va_list holds its own frame's arguments, so a

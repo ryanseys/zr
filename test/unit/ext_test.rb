@@ -222,6 +222,12 @@ class ExtTest < Minitest::Test
     assert_equal %w[OnigEncodingNone], Zr::Ext::CApi.missing(%w[OnigEncodingASCII OnigEncodingNone])
   end
 
+  def test_the_next_build_has_the_names_of_the_c_api_from_the_cache
+    names = Zr::Ext::CApi.names
+    Zr::Session.current.forget(:capi_names)
+    stub_method(Zr::Ext::CApi, :read_names, nil) { assert_equal names, Zr::Ext::CApi.names }
+  end
+
   # An extension's own global with a ruby-like name (zstd-ruby's
   # `rb_cCDict`), defined in one object and used in another, is not an
   # import of the extension.

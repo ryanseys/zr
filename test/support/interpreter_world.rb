@@ -295,7 +295,8 @@ module Zr
         def values(_ctx, _line, value) = ::Array.try_convert(value) || [value]
         def hash_update(_ctx, _line, hash, value) = hash.update(**value)
         def hash_store(_ctx, _line, hash, pairs) = pairs.each_slice(2) { |key, value| hash[key] = value }
-        def interp(_ctx, _line, parts) = parts.map { |part| "#{part}" }.join
+        def interp(_ctx, _line, parts) = parts.join
+        def interp_text(_ctx, _line, value) = "#{value}"
         def range(_ctx, _line, low, high, exclusive) = ::Range.new(low, high, exclusive)
         def ivar_get(ctx, _line, name) = ctx.self_.instance_variable_get(name)
         def ivar_set(ctx, _line, name, value) = ctx.self_.instance_variable_set(name, value)

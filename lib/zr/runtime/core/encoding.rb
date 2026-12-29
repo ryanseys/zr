@@ -417,6 +417,12 @@ class Encoding
     raise CompatibilityError, "incompatible character encodings: #{shown(a.encoding)} and #{shown(b.encoding)}"
   end
 
+  # The error that `to_sym` raises for broken text.
+  def self.symbol_broken(text)
+    Primitive.attr! :hidden
+    raise EncodingError, "invalid symbol in encoding #{text.encoding.name} :#{text.inspect}"
+  end
+
   # BINARY shows as both its names when an error gives it.
   def self.shown(encoding)
     Primitive.attr! :hidden
@@ -1246,7 +1252,9 @@ class Encoding
   # UTF-8 for a name that no encoding has.
   def self.locale_encoding
     Primitive.attr! :hidden
-    LOCALE[1] ||= by_name[LOCALE[0].upcase(:ascii)]&.send(:load) || UTF_8
+    # Every start asks for this one name, so it looks for the usual
+    # spelling before it builds the index of all of them (`by_name`).
+    LOCALE[1] ||= (BY_NAME[LOCALE[0]] || by_name[LOCALE[0].upcase(:ascii)])&.send(:load) || UTF_8
   end
 
   def self.read_locale

@@ -1,0 +1,165 @@
+#<struct Point x=nil, y=nil>
+#<struct Point x=1, y=nil>
+#<struct Point x=1, y=[2]>
+ArgumentError: struct size differs
+#<struct Point x="a", y=:b>
+#<struct Point x="a", y=:b>
+#<struct Point x=nil, y=1.5>
+ArgumentError: unknown keywords: z
+ArgumentError: unknown keywords: z
+#<struct Point x=1, y={y: 1}>
+#<struct Point x=nil, y=nil>
+#<struct Point x=1, y=2>
+#<struct Point x=1, y=2>
+#<struct Point x=1, y=2>
+#<struct Named x=nil, y=nil>
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: wrong number of arguments (given 3, expected 0)
+#<struct Named x="a", y=:b>
+#<struct Named x="a", y=:b>
+#<struct Named x=nil, y=1.5>
+ArgumentError: unknown keywords: z
+ArgumentError: unknown keywords: z
+ArgumentError: wrong number of arguments (given 2, expected 0)
+#<struct Named x=nil, y=nil>
+ArgumentError: wrong number of arguments (given 2, expected 0)
+#<struct Named x=1, y=2>
+#<struct Named x=1, y=2>
+#<struct Placed x=nil, y=nil>
+#<struct Placed x=1, y=nil>
+#<struct Placed x=1, y=[2]>
+ArgumentError: struct size differs
+#<struct Placed x={x: "a", y: :b}, y=nil>
+#<struct Placed x={y: :b, x: "a"}, y=nil>
+#<struct Placed x={y: 1.5}, y=nil>
+#<struct Placed x={x: 1, z: 1}, y=nil>
+#<struct Placed x={x: 1, y: 1, z: 1}, y=nil>
+#<struct Placed x=1, y={y: 1}>
+#<struct Placed x=nil, y=nil>
+#<struct Placed x=1, y=2>
+#<struct Placed x={x: 1, y: 2}, y=nil>
+#<struct Placed x={"x" => 1, "y" => 2}, y=nil>
+ArgumentError: missing keywords: :x, :y
+ArgumentError: missing keyword: :y
+#<data Coord x=1, y=[2]>
+ArgumentError: wrong number of arguments (given 3, expected 0..2)
+#<data Coord x="a", y=:b>
+#<data Coord x="a", y=:b>
+ArgumentError: missing keyword: :x
+ArgumentError: missing keyword: :y
+ArgumentError: unknown keyword: :z
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: missing keywords: :x, :y
+#<data Coord x=1, y=2>
+#<data Coord x=1, y=2>
+#<data Coord x=1, y=2>
+#<data None>
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: wrong number of arguments (given 3, expected 0)
+ArgumentError: unknown keywords: :x, :y
+ArgumentError: unknown keywords: :y, :x
+ArgumentError: unknown keyword: :y
+ArgumentError: unknown keywords: :x, :z
+ArgumentError: unknown keywords: :x, :y, :z
+ArgumentError: wrong number of arguments (given 2, expected 0)
+#<data None>
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: unknown keywords: :x, :y
+ArgumentError: unknown keywords: "x", "y"
+#<struct Point x=nil, y=nil>
+#<struct Point x=1, y=nil>
+#<struct Point x=1, y=[2]>
+ArgumentError: struct size differs
+#<struct Point x="a", y=:b>
+#<struct Point x="a", y=:b>
+#<struct Point x=nil, y=1.5>
+ArgumentError: unknown keywords: z
+ArgumentError: unknown keywords: z
+#<struct Point x=1, y={y: 1}>
+#<struct Point x=nil, y=nil>
+#<struct Point x=1, y=2>
+#<struct Point x=1, y=2>
+#<struct Point x=1, y=2>
+#<struct Named x=nil, y=nil>
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: wrong number of arguments (given 3, expected 0)
+#<struct Named x="a", y=:b>
+#<struct Named x="a", y=:b>
+#<struct Named x=nil, y=1.5>
+ArgumentError: unknown keywords: z
+ArgumentError: unknown keywords: z
+ArgumentError: wrong number of arguments (given 2, expected 0)
+#<struct Named x=nil, y=nil>
+ArgumentError: wrong number of arguments (given 2, expected 0)
+#<struct Named x=1, y=2>
+#<struct Named x=1, y=2>
+#<struct Placed x=nil, y=nil>
+#<struct Placed x=1, y=nil>
+#<struct Placed x=1, y=[2]>
+ArgumentError: struct size differs
+#<struct Placed x={x: "a", y: :b}, y=nil>
+#<struct Placed x={y: :b, x: "a"}, y=nil>
+#<struct Placed x={y: 1.5}, y=nil>
+#<struct Placed x={x: 1, z: 1}, y=nil>
+#<struct Placed x={x: 1, y: 1, z: 1}, y=nil>
+#<struct Placed x=1, y={y: 1}>
+#<struct Placed x=nil, y=nil>
+#<struct Placed x=1, y=2>
+#<struct Placed x={x: 1, y: 2}, y=nil>
+#<struct Placed x={"x" => 1, "y" => 2}, y=nil>
+ArgumentError: missing keywords: :x, :y
+ArgumentError: missing keyword: :y
+#<data Coord x=1, y=[2]>
+ArgumentError: wrong number of arguments (given 3, expected 0..2)
+#<data Coord x="a", y=:b>
+#<data Coord x="a", y=:b>
+ArgumentError: missing keyword: :x
+ArgumentError: missing keyword: :y
+ArgumentError: unknown keyword: :z
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: missing keywords: :x, :y
+#<data Coord x=1, y=2>
+#<data Coord x=1, y=2>
+#<data Coord x=1, y=2>
+#<data None>
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: wrong number of arguments (given 3, expected 0)
+ArgumentError: unknown keywords: :x, :y
+ArgumentError: unknown keywords: :y, :x
+ArgumentError: unknown keyword: :y
+ArgumentError: unknown keywords: :x, :z
+ArgumentError: unknown keywords: :x, :y, :z
+ArgumentError: wrong number of arguments (given 2, expected 0)
+#<data None>
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: unknown keywords: :x, :y
+ArgumentError: unknown keywords: "x", "y"
+Bare
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 1, expected 0)
+Bare
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 1, expected 0)
+true
+false
+FrozenError: can't modify frozen Coord: #<data Coord x=1, y=2>
+{x: 1, y: 2}
+[1, 2]
+[#<struct Late x=1, y=2>, #<data LateData x=1, y=2>]
+[#<struct Late x=2, y=1>, #<data LateData x="1", y="2">]
+[[:late, #<struct Late x=2, y=1>], [:data, 2]]
+LateBare
+true
+#<struct Point x=3, y=4>
+Point
+#<struct x=5, y=6>
+#<struct Point x=7, y=7>
+3
+true
+TypeError: can't create instance of singleton class
+NoMethodError: undefined method 'new' for class Integer
+NoMethodError: undefined method 'initialize' for an instance of NoInit

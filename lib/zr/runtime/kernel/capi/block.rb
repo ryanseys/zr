@@ -223,7 +223,7 @@ module Zr::Kern
 
   #: (value) -> bool
   def zr_capi_cblock_p(v)
-    !zr_special_p(v) && zr_type(v) == T_PROC && RProc[v].fn == Machine.addr(:zr_capi_cblock)
+    zr_cell_p(v, T_PROC) && RProc[v].fn == Machine.addr(:zr_capi_cblock)
   end
 
   # The `fn` of a C block: calls the C function with the first value
@@ -237,7 +237,8 @@ module Zr::Kern
     Machine.store64(args, 8, zr_capi_proc_data(p))
     Machine.store64(args, 16, argc)
     Machine.store64(args, 24, Machine.word(argv))
-    Machine.store64(args, 32, Machine.word(blk == QNIL ? blk : zr_block_proc(blk)))
+    passed = blk == QNIL ? blk : zr_block_proc(blk)
+    Machine.store64(args, 32, Machine.word(passed))
     rec = Machine.slot(Frame.size)
     t = zr_task()
     if Machine.word(rec) < Machine.word(Task[t].stack_limit)
@@ -250,7 +251,7 @@ module Zr::Kern
     Frame[rec].self = Machine.value(QNIL)
     Frame[rec].cref = Machine.value(QNIL)
     Frame[rec].blk = RProc[p].blk
-    Frame[rec].nvalues = 0
+    Frame[rec].live = 0
     Frame[rec].entry = 0
     Frame[rec].svars = Machine.value(QNIL)
     Frame[rec].defined = Machine.value(QNIL)

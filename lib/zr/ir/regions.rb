@@ -9,8 +9,8 @@ module Zr
     # the instructions of a block can write. `GVN` and `LICM` use them.
     #
     # A load or a store with no region gets one from its address, when the
-    # address is a static or a slot plus a constant. A static word gets its
-    # region from `Effects.static_region`. A slot is `:slot`, which
+    # address is a symbol or a slot plus a constant. A word of a symbol gets
+    # its region from `Effects.symbol_region`. A slot is `:slot`, which
     # `Forward` and `Mem2Reg` handle by address. An access with no region
     # and an unknown address can reach any region.
     #
@@ -57,14 +57,14 @@ module Zr
         return nil if root.nil?
         return :slot unless root.is_a?(String)
 
-        Effects.static_region(root, at + i.offset) || :statics
+        Effects.symbol_region(root, at + i.offset)
       end
 
       # The regions that the store `i` can write: the bit of its region, or all.
       #: (Inst i) -> Integer
       def write_bits(i)
         region = region_of(i, i.args[1])
-        region ? Effects.bit(region) : Effects::ALL
+        region ? Effects.bit(region) : Effects::REGIONS
       end
 
       # The region bits that the instructions of `b` can write.

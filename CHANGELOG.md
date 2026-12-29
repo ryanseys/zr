@@ -24,9 +24,77 @@ can change the command line or the environment variables.
   throw) leaves the C that runs without the GVL, as in ruby. zr dropped
   it, so a `throw` out of an ffi callback of a `blocking: true` function
   was lost.
+- A program starts in about half the time and with about half the memory:
+  the runtime's object has the functions and the data that a start uses
+  first, and the core library does less work before the program runs.
+- An object keeps up to 30 instance variables in its own cell, and its
+  header has the number of its shape, as in ruby. A program with many
+  objects uses less memory, and reads and writes instance variables
+  faster.
+- The members of a Struct and of a Data object are in the object too, and
+  a `new` that runs no code of the program makes the object with one
+  call. Such objects take less memory, and `new`, the readers, the
+  writers, `==` and `hash` are faster.
+- A `case` with classes in its `when` lists remembers the arm of up to 512
+  classes, in place of 32.
+- An Integer past 62 bits has its 64-bit words in the object, where it was
+  an Array of 30-bit numbers, and the runtime's own code works on them. All
+  arithmetic with long Integers is several times faster, with `**`, `pow`,
+  `gcd`, `digits`, `to_s`, `to_i` and a Float operand, and uses less memory.
+- zr compiles the library files of a program at the same time on all
+  CPUs, and the functions of a large file too. The first build of a program
+  with many libraries takes less than half the time on four CPUs.
+- On Linux, zr links with lld when it is installed (mold already), and
+  keeps the list of the C API's names between builds. With lld, a small
+  program builds in half the time, and one with `eval` in a third.
+- An Array or Hash literal of numbers, symbols and Strings is a table in
+  the binary, and one call makes the object from it. It was code for each
+  element. A file with a very long literal compiles in less than a second,
+  where it took minutes, and the binary is smaller.
+- `"a#{b}c"` makes its String with one allocation of the right size, and
+  its literal parts are no objects of their own.
+- Allocation and collection take less time. A new object takes the next
+  cell of a run of free ones, and the sweep of a collection reads only the
+  dead cells that own memory of their own. A program that makes many
+  objects takes up to 40% less CPU time.
+- The runtime's own functions keep their slow paths (an error, a full
+  arena, an Array that must grow) out of the way of the common path.
+- A method call takes less time. A call site compares one word to know
+  that its method is still the right one, because a change of a method
+  empties the caches. A call with up to four arguments passes them in
+  registers, whatever kind of method it finds. A method that calls nothing
+  writes no frame record, and any other one writes only what the path that
+  runs needs.
+- `<<`, `push`, `pop`, `shift`, `empty?`, `[]` and `[]=` of an Array, and
+  `getbyte` and `setbyte` of a String, run at the call site, with no call
+  in the common case.
+- A long String or Array that grows can stay at its place in memory, so
+  its bytes are not copied each time. `<<` onto a String scans only the
+  bytes that it adds.
+- Loops and arithmetic take less time. zr makes a copy of the fast paths
+  through a method in which a test that passed is not done again: whether
+  a value is a small Integer, whether an operator is redefined, which
+  class an object has. A loop tests before it starts what its iterations
+  need. The native backends give values that move into each other one
+  register, and order the blocks so that the common path has few jumps.
+- Float code takes less than half the time. The result of an operator is a
+  plain double until something needs it as an object, and so are the
+  locals of a method that hold such results.
+- A method of the core whose work needs no code of the program does it in
+  the runtime's own loops: `sum`, `max`, `min`, `index`, `include?`,
+  `count`, `delete`, `inject(:+)`, `join`, `+`, `concat`, `zip` and
+  `flat_map` on an Array of numbers and Strings; `tr`, `delete`, `squeeze`,
+  `count`, `upcase` and their like on ASCII text; `pack` and `unpack`; and
+  `format`. They take from a tenth to a half of the time.
+- The core library has the runtime's small functions in its own code, in
+  place of a call. `block_given?` is a test of one word.
 
 ### Fixed
 
+- A signal that arrives while the main thread runs with the signal's
+  exception masked (`Thread.handle_interrupt`) is raised where the mask
+  ends. The exception was lost until the thread's next wait, so a process
+  that got SIGHUP there went on.
 - C that calls `xfree`, `errno` or `rb_nativethread_lock_lock` on a
   thread that ended, or on one that C started, no longer damages the
   thread that holds the GVL. The ffi gem frees each thread's errno that
@@ -60,6 +128,39 @@ can change the command line or the environment variables.
   gives it away with nothing to run.
 - `Thread#status` is `"sleep"` and `Thread#stop?` is true while the thread
   runs C without the GVL.
+- A String key of a Hash, and a String that `-str` returned, stayed in
+  memory until the program ended. The collector now frees each one that
+  nothing uses.
+- `defined?(x)` returns a US-ASCII String, as in ruby, and `-"text"`
+  returns a String of the literal's own encoding when another String with
+  the same bytes came first.
+- A program could crash in the collector some time after a call of
+  `instance_exec`, `instance_eval` or `class_eval` whose block ran for
+  more than two collections.
+- A program could crash in the collector some time after the first call of
+  a method that `define_method` made under `module_function`, or of a copy
+  of any `define_method` method: one in a `Method`, or one in a subclass
+  that changes its visibility.
+- A warning about a redefined method could crash when a collection ran
+  while zr made its text. So could the warnings of `alias`, of an unused
+  block and of a deprecated constant, and `Complex.polar` with Floats.
+- `GC::Profiler.raw_data` could give wrong rows, or crash, when a
+  collection ran while it made them.
+- `"#{a}#{b}"` turns `a` to text before it runs `b`, as ruby does, and a
+  caller's line in `to_s` is the line of the `#{`. zr ran all parts first.
+- `to_sym` makes a Symbol of broken US-ASCII, UTF-16 and UTF-32 text, as
+  ruby does, and its error for other broken text has the encoding's name.
+- `Integer#upto` and `Integer#downto` go on past the last 62-bit number,
+  and their enumerators have ruby's sizes, also for a Float stop.
+- An interpolated String, the name of a Symbol, a String after `<<`, and
+  one that `String.new` makes with an encoding know as much of their bytes
+  as in ruby, so `ObjectSpace.dump` shows the same `coderange`. A byte
+  above ASCII that `<<` adds to a broken US-ASCII String leaves it
+  US-ASCII.
+- `0.0 / 0.0` is a NaN with a clear sign bit on x86-64 too, as in ruby, so
+  `[0.0 / 0.0].pack("G")` gives the same bytes on each processor.
+- Under wasm, a search for a byte in a String with a character past 0x7f
+  could give a wrong result.
 - A program can remove, undefine or replace a method of the core, such as
   `Array#each`, or a constant of it, such as `ArgumentError`. The core
   library and eval go on with their own, as ruby's C does. Such a program
@@ -98,6 +199,17 @@ can change the command line or the environment variables.
 - An error in the conversion of a `*value`, a `**value` or a `&value` has
   the line that ruby gives. The parser's warnings for the string of an eval
   go to the program's `Warning.warn`.
+- `each_slice`, `each_cons`, `each_with_index`, `each_with_object` and
+  `to_h` give the `each` of a program's class the value that ruby gives.
+- `pack` keeps what it wrote to `buffer:` before an error, and `unpack`
+  with a block gives it the values before one. `unpack1` goes on to the
+  next directive when the text has no number for the first one, an `@` at
+  the end of a template moves nothing, and `pack("f")` rounds a NaN and the
+  largest numbers as C does. A count that no memory can hold raises
+  NoMemoryError.
+- `format("%s", x)` writes `#<X>` with its address for an object whose
+  `to_s` gives no String, and `%d` does not use an `Integer#to_s` of the
+  program.
 - `define_method` and `attr_accessor` in a method make public methods,
   whatever the class body around the method set. `Module.nesting` in the
   string of an eval starts at the scope of the eval. `Hash.new` refuses a

@@ -288,7 +288,8 @@ module Zr
           when Hir::HashLit then hash_lit(node, ctx)
           when Hir::KwSplatElement then kwsplat_element(node, ctx)
           when Hir::RangeLit then range(node, ctx)
-          when Hir::Interp then World.interp(ctx, node.line, node.parts.map { |part| walk(part, ctx) })
+          when Hir::Interp then World.interp(ctx, node.line, node.parts.map { |part| part.is_a?(Hir::Literal) ? part.value : walk(part, ctx) })
+          when Hir::Embedded then embedded(node, ctx)
           when Hir::RegexpLit then regexp(node)
           when Hir::IvarRead then World.ivar_get(ctx, node.line, node.name)
           when Hir::IvarWrite then ivar_write(node, walk(node.value, ctx), ctx)
@@ -430,15 +431,13 @@ module Zr
 
         # A frozen String literal, as the compiler gives it: the one
         # interned String of its text (`shared` true, nil and :uminus, with
-        # a send of `freeze` or `-@` when the program redefines it), a
-        # frozen String of its own for a text that is not UTF-8 (false), or
-        # under debug_frozen_string_literal one that knows its file and line
-        # (:debug). The last two are one object for the site.
+        # a send of `freeze` or `-@` when the program redefines it), or
+        # under debug_frozen_string_literal the site's own String, which
+        # knows its file and line (:debug).
         #: (Hir::FrozenString node) -> String
         def frozen_string(node)
           case node.shared
           when :debug then frozen_sites[node] ||= World.debug_string(node.value, @file, node.line)
-          when false then frozen_sites[node] ||= World.frozen_string(node.value, 3)
           else World.frozen_string(node.value, { true => 0, nil => 1, uminus: 2 }.fetch(node.shared))
           end
         end
@@ -586,9 +585,13 @@ module Zr
           out
         end
 
+        # The most values that run before their pairs go into a Hash, whose
+        # keys' own `hash` runs then (`Lower::Literals`).
+        PART = 256
+
         # `{k => v, **h}`: the pairs are flat, key then value, and a double
-        # splat is a key with a nil value. All the pairs up to the next
-        # double splat run before the first of them is stored. (An
+        # splat is a key with a nil value. The pairs up to the next double
+        # splat, or PART values, run before the first of them is stored. (An
         # `each_slice` calls `each`, whose frame a backtrace shows.)
         #: (Hir::HashLit node, Ctx ctx, ?Integer line) -> Hash[value, value]
         def hash_lit(node, ctx, line = node.line)
@@ -602,6 +605,7 @@ module Zr
               World.hash_update(ctx, line, out, walk(key.value, ctx))
             else
               held << walk(key, ctx) << walk(node.pairs[at + 1], ctx)
+              held = held_pairs(line, held, out, ctx) if held.size == PART
             end
             at += 2
           end
@@ -622,6 +626,13 @@ module Zr
         def kwsplat_element(node, ctx)
           h = hash_lit(node.pairs, ctx)
           h.empty? ? [] : [h]
+        end
+
+        # The text of `#{value}`.
+        #: (Hir::Embedded node, Ctx ctx) -> value
+        def embedded(node, ctx)
+          refuse(node, "a call under a refinement") if node.using
+          World.interp_text(ctx, node.line, walk(node.value, ctx))
         end
 
         # Constants. The lookup is the kernel's, so a name in the string
@@ -685,7 +696,6 @@ module Zr
         def send_to(node, recv, ctx)
           cover_safe(node, recv) if node.covers
           return nil if node.safe && nil.equal?(recv)
-          return recv if node.interp && (String === recv || Symbol === recv)
 
           World.vm_stack_args(ctx, node.line, node.args.size) if node.args.size > MANY_ARGS
           args = elements(node.args, node.line, ctx)

@@ -7,17 +7,36 @@ exceptions, `break`, `return` and `throw` move through compiled code.
 
 In CRuby, a method call goes through the interpreter's call cache. zr
 has no interpreter, so each send site in compiled code owns its inline
-cache, in `.bss`: four `CallCache` entries.
+cache, in `.bss`: one `CallCache` entry of 64 bytes.
 
-A cache entry has two keys: the receiver's class, and the global
-*method stamp*. Every change to a method table or an ancestor chain
-changes the stamp. The site itself tests the first entry. When the
-class and the stamp match, the site calls the method's code directly,
-with `(recv, argc, argv, entry, blk, found)`. The callee checks its own
-arity.
+A cache entry has one key: the receiver's class. The site itself tests
+its entry. When the class matches, the site calls the method's code
+directly.
 
-When the first entry misses, the kernel tests the other three, then a
-global cache, and then walks the ancestors. The walk applies
+Most sites give a fixed number of arguments, four at most. They pass
+them in registers, as `(recv, cc, blk, a1, ..., an)`, where `cc` is the
+address of the cache entry. The entry has the function that takes them
+(`zr_entry_call`), and the kernel chose it when it filled the entry, so
+nothing is left to check at the call:
+
+- For a def that takes exactly that many required parameters, it is the
+  def's own body, its *direct entry*. The body reads the method entry
+  and the node where the method was found from `cc` at its start.
+- For a method of the core, it is `zr_builtin_call0` to
+  `zr_builtin_call4`, which make the builtin's frame with the arguments
+  in it.
+- For any other method, and for a wrong count, it is `zr_method_call0`
+  to `zr_method_call4`, which put the arguments in memory and call the
+  method's generic function.
+
+A site with a splat, with keywords or with more arguments calls the
+generic function itself, with `(recv, argc, argv, entry, blk, found)`,
+and that function checks the count.
+
+When the entry misses, the kernel tests up to three more entries of the
+site, then a global cache, and then walks the ancestors. It makes those
+entries when a second class comes to the site, because most sites only
+ever see one. The walk applies
 refinements, boxes and visibility, uses `method_missing` if it finds
 no method, and fills an entry with the result.
 
@@ -25,23 +44,31 @@ zr fills an entry only when nothing else decides the result: no
 refinement in use, and no box that shadows the class. A site under
 `using` always calls the kernel.
 
-### Why one global stamp
+### When methods change
 
-A stamp for each class would miss less after a change. But a global
-stamp is simple to keep correct, and Ruby programs change methods
-mostly while they start. The collector also changes the stamp when it
-frees a class, because a new class can get the freed address. A
-measurement showed that this costs one miss for each site after each
-collection, and no profile shows that cost.
+Every change to a method table or an ancestor chain empties all cache
+entries (`zr_methods_changed`). The kernel keeps the filled entries in a
+list, and each change takes the list apart. So a site needs no second
+test for a change, and an entry is never stale.
+
+To empty only the entries of one class or name would miss less after a
+change. But Ruby programs change methods mostly while they start, one
+def after the other, and then the list is short. The collector also
+empties the entries when it frees a class, because a new class can get
+the freed address.
+
+The caches that the kernel tests itself (the global cache, the entry of a
+`super` site, the table of a `case`) keep the *method stamp* of their
+time instead: a word that each change increments.
 
 ## Fast paths without dispatch
 
 Some operations do not send while nobody changed them:
 
-- Integer `+ - * < <= > >= ==` and Float arithmetic are inline at the
-  site, behind a *gate*. The gate word is in a register of its own
-  (`x28`), so the test is one bit test. A redefinition of one of these
-  methods on a core class sets its gate for the rest of the run.
+- `+ - * / < <= > >= ==` and the minus sign of Integers and Floats are
+  inline at the site, behind a *gate*. The gate word is in a register of
+  its own (`x28`), so the test is one bit test. A redefinition of one of
+  these methods on a core class sets its gate for the rest of the run.
 - `recv[i]`, `recv[i] = v` and `recv << v` test for a core Array, Hash
   or String at the site.
 - `!` is inline for nil, true and false.
@@ -61,10 +88,48 @@ Some operations do not send while nobody changed them:
   `def Foo.===`, a changed Module#===, a Range constant or a box thus
   keeps the chain. A traced program keeps the chain too, so each `===`
   gives its event.
-- A cache entry for an attribute reader or writer, `nil?`, `frozen?`,
-  `Array#size`, BasicObject's `==`/`!=` or one of the type checks has a
-  *shape*. The site then does the body in place, with the entry's own
-  guards.
+- A cache entry for an attribute reader or writer, a struct member,
+  `nil?`, `frozen?`, `Array#size`, BasicObject's `==`/`!=` or one of the
+  type checks has a *form*. The site then does the body in place, with
+  the entry's own guards. The compiler knows from the names of the file
+  which form a site will most likely find, and tells the kernel. An entry
+  with that form keeps the class in place of the form's number, so one
+  compare tells the site both that the entry is for the receiver's class
+  and that it can do the body in place.
+- `Klass.new(...)` with no block has a cache entry for `new` and one for
+  `initialize`. While `new` is Class#new, the site makes the object and
+  sends `initialize` itself, with no frame between them, as ruby's
+  `opt_new` does. When `initialize` is the core's (a class with none of
+  its own, a Struct or a Data class), the first entry has the address of
+  a *maker*, one kernel function that makes the whole object from the
+  arguments (`zr_maker`, `lib/zr/runtime/kernel/cache.rb`). A maker that
+  gets anything else than plain arguments leaves the call to `new`.
+
+## Floats without objects
+
+A Float that fits is a *flonum*: the Value itself holds the bits. Each
+other Float is an object. To make a Value after each operator and to read
+it again in the next one costs more than the arithmetic. So the lowering
+(`lib/zr/lower/function/numbers.rb`) keeps a double as a double while
+only operators read it: `x * x + y * y > 4.0` makes no Value at all.
+
+The code does not know the classes, but it has a good guess.
+`Hir::Kinds` (`lib/zr/hir/kinds.rb`) reads all the code that is compiled
+together and says for each operand if it can be an Integer or a Float: a
+literal, the result of `Math.sqrt`, an instance variable or a struct
+member that gets such a value, an element of an Array of them. An operator
+with a Float among its operands tests for that way first. A wrong guess
+costs time only, because each operator still tests what it gets, and all
+other operands go to an ordinary send.
+
+A local can be a double too. A local that the program gives the result
+of such an operator has a second word in the frame record, for the
+double. While the double is the local's value, the local's own slot
+contains `undef`. The first read that needs an object makes it and stores
+it in the slot, so `x.equal?(x)` is true, as in ruby. Only a local that no
+block and no binding can see has a second word. (The locals of a block
+that runs in place in its method, as in `n.times { |i| ... }`, count as the
+method's own.)
 
 ## A small def inlined at its site
 
@@ -73,8 +138,8 @@ zr copies a def into each site that calls it
 only required positional parameters, and has a body of reads: self's
 instance variables, readers and type checks of its arguments, fixnum
 arithmetic, branches and a return. The site keeps its cache entry and
-its class-and-stamp test. When the direct entry of the hit is the def's
-own body, the copy runs with no frame.
+its class test. When the direct entry of the hit is the def's own body,
+the copy runs with no frame.
 
 Every guard inside the copy jumps to the ordinary call, which runs the
 def from its start: an entry that misses, a receiver of another kind,
@@ -106,11 +171,32 @@ the caller's frame back on top before it continues. Only a block with
 at most one parameter, no block of its own inside, no binding, no
 `super` and no `def` runs this way (`Lower::Scope#iterator_template?`).
 
-Constants and instance variables have cache entries too. The entry of
-a constant has two keys: the scope, and a constant stamp. The entry of
-an instance variable contains a guess: the slot where the name was
-last time. Every use checks the guess, so the guess can be wrong, but
-never stale.
+## Constants and instance variables
+
+These have cache entries too. The entry of a constant has two keys: the
+scope, and a constant stamp.
+
+A function has one entry for all the instance variables of its self. Its
+key is the *shape* of the last self: the list of the names that the
+object has, in the order in which it got them. The number of the shape is
+in the object's header
+([Runtime layouts](../reference/runtime-layouts.md#instance-variables)).
+So the function compares one word of self with one word of the entry, and
+then each `@name` in it is one load of the place and one load of the
+value. A shape never changes, so the entry is never stale. When self has
+another shape, the kernel does the read or the write and gives the entry
+the new shape.
+
+Each write in an `initialize` gives a new object one more name, so the
+shape changes at each. zr puts writes that follow each other into one
+run (`Zr::Lower::Function::Ivars`): one comparison of the whole header
+proves that the object is new, that it is not frozen, and that its cell
+has room, and then the run stores the values and the new header. An old
+object never passes the comparison, so the run needs no write barrier.
+
+A class and a module have no shape. There the entry contains a guess:
+the index where the name was last time. Every use checks the guess, so
+the guess can be wrong, but never stale.
 
 ## Testing the caches
 

@@ -209,8 +209,11 @@ module Zr
       def values(ctx, line, value) = Primitive.zr_walk_values_m(ctx, line, value)
       #: (untyped ctx, Integer line, untyped value) -> Proc?
       def block_pass(ctx, line, value) = Primitive.zr_walk_block_pass_m(ctx, line, value)
+      # Each part is a String, or what interp_text gives for a `#{value}`.
       #: (untyped ctx, Integer line, Array[untyped] parts) -> String
       def interp(ctx, line, parts) = Primitive.zr_walk_interp_m(ctx, line, parts)
+      #: (untyped ctx, Integer line, untyped value) -> untyped
+      def interp_text(ctx, line, value) = Primitive.zr_walk_interp_text_m(ctx, line, value)
       # A Hash literal: the keys and values of `pairs`, and `**value`.
       #: (untyped ctx, Integer line, Hash[untyped, untyped] hash, Array[untyped] pairs) -> Hash[untyped, untyped]
       def hash_store(ctx, line, hash, pairs) = Primitive.zr_walk_hash_store_m(ctx, line, hash, pairs)
@@ -304,8 +307,8 @@ module Zr
       # A path from the system, in the locale's encoding (`zr_path_str`).
       def path(string) = Primitive.zr_path_str(string)
       # A frozen String literal of the walked code (Tree#frozen_string):
-      # `kind` 0 interns, 1 interns unless String#freeze is redefined, 2
-      # unless String#-@ is, and 3 freezes a copy.
+      # `kind` 0 interns, 1 interns unless String#freeze is redefined, and 2
+      # unless String#-@ is.
       def frozen_string(text, kind) = Primitive.zr_walk_frozen_m(text, kind)
       # A frozen copy of `text` that names `file:line`, where it was made,
       # and `string` itself with its place.

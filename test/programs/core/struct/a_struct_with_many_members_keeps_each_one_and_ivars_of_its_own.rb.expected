@@ -1,0 +1,253 @@
+[1, 1, [nil], 1]
+true
+true
+[:@own, :@other]
+"first"
+"second"
+true
+true
+true
+[:@own, :@other]
+"second"
+false
+"v0"
+"changed"
+"changed"
+"first"
+[:@other]
+1
+"v0"
+can't modify frozen Wide1: ...
+can't modify frozen Wide1: ...
+true
+[:@other]
+true
+1
+[:m0, "v0"]
+["v0", "v0"]
+23
+struct size differs
+[5, 5, [nil], 5]
+true
+true
+[:@own, :@other]
+"first"
+"second"
+true
+true
+true
+[:@own, :@other]
+"second"
+false
+"v4"
+"changed"
+"changed"
+"first"
+[:@other]
+5
+"v4"
+can't modify frozen Wide5: ...
+can't modify frozen Wide5: ...
+true
+[:@other]
+true
+5
+[:m4, "v4"]
+["v0", "v4"]
+59
+struct size differs
+[29, 29, [nil], 29]
+true
+true
+[:@own, :@other]
+"first"
+"second"
+true
+true
+true
+[:@own, :@other]
+"second"
+false
+"v28"
+"changed"
+"changed"
+"first"
+[:@other]
+29
+"v28"
+can't modify frozen Wide29: ...
+can't modify frozen Wide29: ...
+true
+[:@other]
+true
+29
+[:m28, "v28"]
+["v0", "v28"]
+314
+struct size differs
+[30, 30, [nil], 30]
+true
+true
+[:@own, :@other]
+"first"
+"second"
+true
+true
+true
+[:@own, :@other]
+"second"
+false
+"w29"
+"changed"
+"changed"
+"first"
+[:@other]
+30
+"w29"
+can't modify frozen Wide30: ...
+can't modify frozen Wide30: ...
+true
+[:@other]
+true
+30
+[:m29, "w29"]
+["v0", "w29"]
+325
+struct size differs
+[31, 31, [nil], 31]
+true
+true
+[:@own, :@other]
+"first"
+"second"
+true
+true
+true
+[:@own, :@other]
+"second"
+false
+"v30"
+"changed"
+"changed"
+"first"
+[:@other]
+31
+"v30"
+can't modify frozen Wide31: ...
+can't modify frozen Wide31: ...
+true
+[:@other]
+true
+31
+[:m30, "v30"]
+["v0", "v30"]
+336
+struct size differs
+[32, 32, [nil], 32]
+true
+true
+[:@own, :@other]
+"first"
+"second"
+true
+true
+true
+[:@own, :@other]
+"second"
+false
+"w31"
+"changed"
+"changed"
+"first"
+[:@other]
+32
+"w31"
+can't modify frozen Wide32: ...
+can't modify frozen Wide32: ...
+true
+[:@other]
+true
+32
+[:m31, "w31"]
+["v0", "w31"]
+347
+struct size differs
+[60, 60, [nil], 60]
+true
+true
+[:@own, :@other]
+"first"
+"second"
+true
+true
+true
+[:@own, :@other]
+"second"
+false
+"w59"
+"changed"
+"changed"
+"first"
+[:@other]
+60
+"w59"
+can't modify frozen Wide60: ...
+can't modify frozen Wide60: ...
+true
+[:@other]
+true
+60
+[:m59, "w59"]
+["v0", "w59"]
+655
+struct size differs
+[90, 90, [nil], 90]
+true
+true
+[:@own, :@other]
+"first"
+"second"
+true
+true
+true
+[:@own, :@other]
+"second"
+false
+"w89"
+"changed"
+"changed"
+"first"
+[:@other]
+90
+"w89"
+can't modify frozen Wide90: ...
+can't modify frozen Wide90: ...
+true
+[:@other]
+true
+90
+[:m89, "w89"]
+["v0", "w89"]
+985
+struct size differs
+1
+30
+31
+60
+"from initialize"
+[:@note, :@extra]
+:last
+:last
+1770
+[]
+nil
+1
+30
+31
+40
+true
+40
+true
+0
+false
+missing keyword: :d39

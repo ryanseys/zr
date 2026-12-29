@@ -37,6 +37,8 @@ module Zr
     # - `ctz` and `clz` of zero give the width; `popcnt` counts the set
     #   bits; `bswap` reverses the bytes. All four are as wide as their
     #   operand, which is i32 or i64.
+    # - `umul_add x, y, a, b` is `x * y + a + b` of four unsigned i64
+    #   values, which always fits 128 bits: the low half and the high half.
     # - A function takes, and a call passes, at most `REGISTER_ARGS` values.
     #   A call to a wasm import passes all the arguments of the import,
     #   because no native backend makes such a call.
@@ -47,7 +49,7 @@ module Zr
       # the default and then one target for each key. Like a `brif`, it
       # passes no block arguments.
       TERMINATORS = %i[jump brif switch return].freeze #: Array[op]
-      # Opcodes with two results.
+      # Opcodes with two results, of which the second one is a flag.
       PAIRS = %i[sadd_overflow ssub_overflow smul_overflow].freeze #: Array[op]
       # The two-operand integer opcodes with one result.
       BINOPS = %i[iadd isub imul udiv sdiv urem srem band bor bxor ishl ushr sshr].freeze #: Array[op]
@@ -72,6 +74,18 @@ module Zr
       # compiled code; at return, the register gets back the value of the
       # foreign code.
       GATES = %i[gates gates_set gates_enter].freeze #: Array[op]
+
+      # What `flags` says of a load or a store: it does not trap, and its
+      # address is aligned. The lowering marks three kinds of stores with
+      # what they tell of the function's record (`Passes::Records`): a slot
+      # is free from here, the record becomes the top of its chain, and the
+      # frame before it does. A fourth mark says that the value is not a
+      # cell (a fixnum). To all other code they are stores.
+      ACCESS = "notrap aligned"
+      CLEAR = "clear"
+      PLAIN = "plain"
+      LINK = "link"
+      UNLINK = "unlink"
 
       # `region`: for a load or a store, the `IR::Effects` region of the
       # word, or nil when the lowering does not know it.

@@ -40,6 +40,60 @@ class UnitCacheTest < Minitest::Test
     end
   end
 
+  # A file whose code tells what the lowering knows of it: a rescue clause
+  # keeps the ids of its nodes, and the frames keep the file's name.
+  RESCUES = <<~'RUBY'
+    require_relative "user"
+    def safe
+      User.nope
+    rescue NoMethodError => e
+      puts e.name
+    end
+    safe
+  RUBY
+
+  # The part of Cache::Unit that the lowering uses, in memory.
+  class Memory
+    def initialize = @kept = {}
+    def key(unit, entry) = [unit.file, entry]
+    def kept?(key) = @kept.key?(key)
+    def take(key) = @kept[key]
+    def keep(key, functions, data) = @kept[key] = [functions, data]
+  end
+
+  # The files that a build makes ahead go to the cache and leave nothing
+  # else: the program's own file, which is lowered after them, is the same.
+  def test_units_made_ahead_leave_the_rest_of_the_program_as_it_is
+    Dir.mktmpdir("zr-unit-ahead-") do |dir|
+      dir = File.realpath(dir)
+      File.write(File.join(dir, "demo.rb"), DEMO)
+      File.write(File.join(dir, "user.rb"), USER.sub("require", "require_relative"))
+      plain = Dir.chdir(dir) { lowered(Memory.new) }
+      ahead = Dir.chdir(dir) do
+        lowered(Memory.new) do |lower|
+          assert_equal [0, 1], lower.uncached
+          lower.uncached.each { |i| lower.keep_unit(i) { |functions| functions.map { |f| code(f) } } }
+          assert_empty lower.uncached
+        end
+      end
+
+      assert_equal plain, ahead
+    end
+  end
+
+  # The IR and the data of RESCUES. The block gets the lowering first.
+  def lowered(cache)
+    hir = Zr::Hir.build(RESCUES, "main.rb", Zr::BuildOptions.new, prebuilt: Zr::EvalSupport.for(Zr::Target.default), extensions: Zr::Ext)
+    runtime = Zr::Runtime.for(Zr::Target.default)
+    lower = Zr::Lower.new(hir, runtime.description, Zr::Machine::Symbols.new(runtime.symbols.names, sites: runtime.symbols.sites),
+                          fixed: runtime.fixed_ids, units: cache)
+    yield lower if block_given?
+    functions, data = lower.run { |f| code(f) }
+    [functions, data.map { |d| [d.name, d.section, d.bytes, d.relocs] }]
+  end
+
+  def code(function) = "#{function.name} #{Zr::IR::Fingerprint.of(function, [])}"
+
   # A unit as the key reads it, with a require of the unit at index 1.
   Unit = Struct.new(:source, :file, :internal, :hidden, :activates, :body, :context)
 

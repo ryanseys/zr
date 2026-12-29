@@ -321,10 +321,22 @@ module Zr::Kern
       table = FrameMeta[meta].locals
       n = Machine.load64(table, 0)
       env = zr_env_new(Machine.value(QNIL), n, table)
-      zr_memcpy(REnv[env].slots, rec + Frame.size, n * 8)
-      zr_write_barrier_all(env)
       RProc[b].env = env
       zr_write_barrier(b, env)
+      # A local that has no value yet is nil: `live` does not name its slot.
+      live = Frame[rec].live
+      i = zr_live_slot(live, 0)
+      while i >= 0 && i < n
+        v = Machine.value(Machine.load64(rec + Frame.size + (i * 8), 0))
+        if v == QUNDEF
+          # The local is a double (`Function::Numbers`). The table has the
+          # offset of each after the names.
+          v = zr_float_new(Machine.f64(Machine.load64(rec + Machine.load64(table + ((1 + n + i) * 8), 0), 0)))
+        end
+        Machine.store64(REnv[env].slots + (i * 8), 0, Machine.word(v))
+        zr_write_barrier(env, v)
+        i = zr_live_slot(live, i + 1)
+      end
     end
     b
   end

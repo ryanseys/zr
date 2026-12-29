@@ -10,7 +10,6 @@
 module Zr::Kern
   # CRuby's type tags of the objects that zr keeps as plain ones, which a
   # census counts under them (zr_class_census).
-  T_STRUCT = 9
   T_MATCH = 13
   T_COMPLEX = 14
   T_RATIONAL = 15
@@ -28,7 +27,8 @@ module Zr::Kern
     if Machine.word(klass) == 0 || zr_special_p(klass)
       return false
     end
-    if (RBasic[v].flags & FL_CONCEALED) != 0 || (RBasic[klass].flags & FL_CONCEALED) != 0
+    # A plain object has the number of its shape in place of the flag.
+    if (RBasic[v].flags > 0 && (RBasic[v].flags & FL_CONCEALED) != 0) || (RBasic[klass].flags & FL_CONCEALED) != 0
       return false
     end
     if t == T_CLASS && (RBasic[v].flags & FL_SINGLETON) != 0
@@ -48,6 +48,7 @@ module Zr::Kern
   def zr_objspace_objects(mod)
     zr_collect_kind(SIZE_CLASSES, true)
     out = zr_ary_new(1024)
+    zr_runs_close()
     a = 0
     while a < Heap[zr_heap()].arenas
       base = zr_arena_at(a)
@@ -126,6 +127,7 @@ module Zr::Kern
   #: (ptr) -> word
   def zr_objspace_tally(counts)
     Libc.memset(counts, Machine.i32(0), 32 * 8)
+    zr_runs_close()
     live_cells = 0
     a = 0
     while a < Heap[zr_heap()].arenas
@@ -139,7 +141,7 @@ module Zr::Kern
         if tag == T_OBJECT || tag == T_DATA
           # A cell of the runtime itself may have no class.
           k = RBasic[Machine.value(cell)].klass
-          if Machine.word(k) != 0 && !zr_special_p(k) && zr_type(k) == T_CLASS
+          if Machine.word(k) != 0 && zr_cell_p(k, T_CLASS)
             census = zr_class_census(k)
             if census != T_NONE
               tag = census
@@ -157,9 +159,9 @@ module Zr::Kern
   end
 
   # The CRuby type of the instances of `klass` that zr keeps as plain
-  # objects: T_STRUCT for a Struct, a Range or a Data, T_FILE for an IO,
-  # and T_MATCH, T_COMPLEX or T_RATIONAL; T_NONE for any other class. A
-  # subclass has its superclass's, and the class keeps it.
+  # objects: T_STRUCT for a Range, T_FILE for an IO, and T_MATCH, T_COMPLEX
+  # or T_RATIONAL; T_NONE for any other class. A subclass has its
+  # superclass's, and the class keeps it.
   #: (value) -> word
   def zr_class_census(klass)
     ext = RClass[klass].ext
@@ -180,7 +182,7 @@ module Zr::Kern
   # The CRuby type of the core class `k` itself, or T_NONE.
   #: (value) -> word
   def zr_census_root(k)
-    if k == zr_core_class(Machine.id(:Struct)) || k == zr_core_class(Machine.id(:Range)) || k == zr_core_class(Machine.id(:Data))
+    if k == zr_core_class(Machine.id(:Range))
       return T_STRUCT
     end
     if k == zr_core_class(Machine.id(:IO))
@@ -275,6 +277,7 @@ module Zr::Kern
       zr_mark(zr_global(i))
       i += 1
     end
+    zr_mark_fstrings(0)
     zr_objspace_take(s, from, vm, out)
     zr_mark_ivtab(zr_gvars())
     zr_objspace_take(s, from, globals, out)
@@ -365,8 +368,8 @@ module Zr::Kern
     elsif t == T_HASH
       # A copy can fill a Hash without zr_hash_append, so the size counts too.
       bits = bits | ((RBasic[v].flags & FL_HASH_ST) == 0 && RHash[v].live <= zr_hash_ar_bound(v) ? DUMP_AR_TABLE : 0)
-    elsif t == T_OBJECT || t == T_BIGNUM || t == T_RATIONAL || t == T_COMPLEX
-      bits = bits | (zr_ivtab_embedded_p(Machine.ptr(RObject[v].iv)) ? DUMP_EMBEDDED : 0)
+    elsif RBasic[v].flags < 0
+      bits = bits | (zr_obj_embedded_p(v) ? DUMP_EMBEDDED : 0)
     end
     zr_fix(bits)
   end
@@ -390,9 +393,9 @@ module Zr::Kern
   end
 
   # The bytes that `v` uses: its cell, and the buffer that a String, an
-  # Array or a Hash keeps outside the cell. An immediate uses none. The
-  # ivar entries that an object keeps outside its cell do not count: ruby
-  # keeps such fields in an object of their own.
+  # Array, a Hash or a bignum keeps outside the cell. An immediate uses none. The
+  # instance variables that an object keeps outside its cell do not count:
+  # ruby keeps such fields in an object of their own.
   #: (value) -> value
   def zr_objspace_memsize(v)
     if zr_special_p(v)
@@ -407,8 +410,7 @@ module Zr::Kern
     elsif t == T_HASH
       n += (RHash[v].cap * HEntry.size) + (RHash[v].nbins * 8)
     elsif t == T_BIGNUM
-      iv = Machine.ptr(RObject[v].iv)
-      n += zr_ivtab_embedded_p(iv) ? 0 : IvTab[iv].cap * IvEntry.size
+      n += (RBasic[v].flags & FL_EMBED) != 0 ? 0 : RBignum[v].len * 8
     end
     zr_fix(n)
   end
@@ -618,5 +620,39 @@ module Zr::Kern
   def zr_class_conceal_m(klass)
     RBasic[klass].flags = RBasic[klass].flags | FL_CONCEALED
     klass
+  end
+
+  # The same for `mod` and each class and module under it, at any depth.
+  # A constant can also name a class from elsewhere, whose path does not
+  # start with `mod`'s.
+  #: (value) -> value
+  def zr_class_conceal_tree_m(mod)
+    zr_class_conceal_m(mod)
+    ext = RClass[mod].ext
+    i = 0
+    while i < ClassExt[ext].clen
+      inner = CEntry[ClassExt[ext].ctab + (i * CEntry.size)].value
+      if !zr_special_p(inner) && (zr_type(inner) == T_CLASS || zr_type(inner) == T_MODULE) && zr_class_path_under_p(inner, mod)
+        zr_class_conceal_tree_m(inner)
+      end
+      i += 1
+    end
+    mod
+  end
+
+  # Whether the path of `inner` is the path of `mod`, `::` and a name.
+  #: (value, value) -> bool
+  def zr_class_path_under_p(inner, mod)
+    path = RClass[inner].name
+    scope = RClass[mod].name
+    if path == QNIL || scope == QNIL
+      return false
+    end
+    n = RString[scope].len
+    if RString[path].len < n + 3
+      return false
+    end
+    at = RString[path].ptr
+    zr_bytes_eq(at, n, RString[scope].ptr, n) && Machine.u8(Machine.load8(at + n, 0)) == 58 && Machine.u8(Machine.load8(at + n, 1)) == 58
   end
 end

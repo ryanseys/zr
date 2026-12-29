@@ -344,7 +344,7 @@ module Zr::Kern
       end
       return zr_str_set_index(zr_str_copy_encoding(zr_str_new(RString[str].ptr, RString[str].len), str), target)
     end
-    args = Machine.slot(16)
+    args = Machine.roots(2)
     Machine.store64(args, 0, Machine.word(zr_capi_encoding_object(target)))
     Machine.store64(args, 8, Machine.word(zr_capi_encoding_object(source)))
     converted = zr_send(str, Machine.id(:encode), 2, args)
@@ -622,7 +622,7 @@ module Zr::Kern
   # Encoding.find gives for the `n`-byte name at `name`.
   #: (ptr, word, ptr, word) -> value
   def zr_capi_str_found(bytes, len, name, n)
-    arg = Machine.slot(8)
+    arg = Machine.roots(1)
     Machine.store64(arg, 0, Machine.word(zr_str_new(name, n)))
     enc = zr_c_result(zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg))
     zr_capi_str(bytes, len, zr_fix2long(zr_c_result(zr_send(enc, Machine.id(:index), 0, Machine.ptr(0)))))
@@ -714,7 +714,7 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     n = Machine.sword(len)
-    args = Machine.slot(40)
+    args = Machine.roots(5)
     Machine.store64(args, 0, Machine.word(zr_capi_unsigned(Machine.word(str))))
     Machine.store64(args, 8, Machine.word(zr_fix(n < 0 ? 0 - 1 : n)))
     Machine.store64(args, 16, Machine.word(zr_fix(Machine.sword(base))))

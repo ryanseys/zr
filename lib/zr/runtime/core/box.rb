@@ -296,10 +296,6 @@ module Ruby
       loaded
     end
 
-    # REQUIRE: a literal require or require_relative at the start of a line.
-    REQUIRE = /^\s*require(_relative)?[\s(]+["']([^"'#]+)["']/
-    private_constant :REQUIRE
-
     # Whether the file at `path`, with each file that it requires by a
     # literal name, is Ruby that the box's load path holds. A C extension,
     # which zr links into the program and a box cannot load again, holds
@@ -309,7 +305,9 @@ module Ruby
       return true if seen[path]
 
       seen[path] = true
-      File.read(path).scan(REQUIRE).all? do |relative, name|
+      # A literal require or require_relative at the start of a line. As a
+      # constant, every start would compile the regexp.
+      File.read(path).scan(/^\s*require(_relative)?[\s(]+["']([^"'#]+)["']/).all? do |relative, name|
         found = resolve(relative ? File.expand_path(name, File.dirname(path)) : name)
         found && ruby_only?(found, seen)
       end

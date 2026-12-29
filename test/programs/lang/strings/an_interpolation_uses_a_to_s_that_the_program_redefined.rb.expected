@@ -1,0 +1,12 @@
+1 sym  true text 1.5 1180591620717411303424 Object
+#<Integer:XX>
+twice sym  true text 1.5 twice Object
+#<Integer:XX>
+1 sym  true text 1.5 1180591620717411303424 Object
+1 :sym  true text 1.5 1180591620717411303424 Object
+1 :sym  true text 1.5 1180591620717411303424 Object
+1! :sym ! true text 1.5 1180591620717411303424! Object
+1! :sym ! always text 1.5 1180591620717411303424! a module
+:"1!:a"
+:b2!
+firstsecondsecond

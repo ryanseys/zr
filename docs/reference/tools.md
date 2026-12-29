@@ -199,8 +199,8 @@ is not the pinned one: the same version, patch level and revision
 Every generator takes `--check`. With `--check`, it writes nothing, and
 it fails if the file is out of date. `zr-dev gen all` runs every
 generator in order (`rake gen` runs it too), but `openssl_constants`
-(`test/unit/openssl_constants_test.rb` checks its rows) and
-`gem-compat`. It skips, with a warning, a generator that reads another
+(`test/unit/openssl_constants_test.rb` checks its rows), `gem-compat`
+and `startup_order`. It skips, with a warning, a generator that reads another
 OS's system library (`libsystem` runs only on macOS). `--except
 NAME,...` leaves out more. CI runs `gen all --check`.
 
@@ -230,6 +230,7 @@ in `tool/gen/`.
 | `zr-dev gen builtin_lines` | `lib/zr/runtime/core/builtin_lines.rb` |
 | `zr-dev gen tables` | This OS's errno, fcntl, etc and socket tables, into `lib/zr/runtime/core/os/<os>/` and `lib/zr/runtime/ext/os/<os>/`. The socket table reads `ext/socket/mkconstants.rb` from `RUBY_SRC`. |
 | `zr-dev gen gem-compat` | `docs/reference/gem-compat.md`: how far each gem gets with zr, from `log/gems/compat.tsv`. It runs no gem; `zr-dev gems sweep --save` writes the table. The table is not committed, so `gen all` leaves this page out, and without the table the command stops. |
+| `zr-dev gen startup_order` | `lib/zr/native/startup_order.rb`: the runtime's functions that programs enter first, which come first in the runtime's object (`Native::Order`). It builds the programs of `benchmark/` and runs each one under ptrace, so it needs x86-64 Linux and takes about two minutes. Not in `gen all`: nearly each change to the runtime changes a line, and a list that is a little old costs next to nothing. `test/unit/startup_order_test.rb` fails when it is much too old. |
 | `zr-dev gen capi` | `docs/reference/c-api.md`: the functions and data of ruby's C API that the kernel gives C extensions, from `lib/zr/runtime/kernel/capi/*.rb` |
 | `zr-dev gen perf` | `docs/explanation/performance.md`: the run and build times, from the newest reports in `benchmark/results/` |
 | `zr-dev gen targets` | The table of targets in `README.md`, and the table of how far CI checks each target in `docs/reference/targets.md`, from `Zr::Target::ALL` and `Zr::Target::SUPPORT`: the lines between the two `targets` markers of each file |

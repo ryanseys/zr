@@ -201,7 +201,7 @@ module Zr
 
             held = @b.temp(:pattern)
             test = @b.noted(@b.send_to(@b.set(held, value, line), :===, [@b.read(subject, line)], line), node)
-            failing(test, Interp.new([inspect_of(held, line), Literal.new(" === ", line), inspect_of(subject, line), Literal.new(" does not return true", line)], line), line)
+            failing(test, reason([inspect_of(held, line), Literal.new(" === ", line), inspect_of(subject, line), Literal.new(" does not return true", line)], line), line)
           end
 
           # `x`: the subject bound to the local.
@@ -216,6 +216,13 @@ module Zr
             return test if @why.nil?
 
             Or.new(test, Seq.new([@b.set(@why, reason, line), @b.set(@key, Literal.new(nil, line), line), Literal.new(false, line)], line), line)
+          end
+
+          # Why a pattern did not match, as a String: `parts` are literals and
+          # values.
+          #: (Array[node] parts, Integer line) -> Interp
+          def reason(parts, line)
+            Interp.new(parts.map { |part| part.is_a?(Literal) ? part : Embedded.new(part, line) }, line)
           end
 
           # The inspect of a value in a reason, as core#sprintf's `%p` makes
@@ -246,7 +253,7 @@ module Zr
             call = Or.new(@b.read(cache, line), @b.set(cache, asked, line), line)
             refused = @b.send_to(@b.core(:Kernel, line), :raise, [@b.core(:TypeError, line), Literal.new("deconstruct must return Array", line)], line)
             typed = If.new(@b.send_to(@b.read(d, line), :is_a?, [@b.core(:Array, line)], line), Literal.new(true, line), @b.noted(refused, node), line)
-            steps = [failing(responds, Interp.new([inspect_of(subject, line), Literal.new(" does not respond to #deconstruct", line)], line), line),
+            steps = [failing(responds, reason([inspect_of(subject, line), Literal.new(" does not respond to #deconstruct", line)], line), line),
                      Seq.new([@b.set(d, call, line), typed], line)]
             [d, steps]
           end
@@ -270,7 +277,7 @@ module Zr
             rest = node.rest
             n = pre.size + post.size
             length = rest ? @b.send_to(size_of(d, line), :>=, [Literal.new(n, line)], line) : @b.send_to(size_of(d, line), :==, [Literal.new(n, line)], line)
-            steps << failing(length, Interp.new([inspect_of(d, line), Literal.new(" length mismatch (given ", line), size_of(d, line), Literal.new(", expected #{n}#{rest ? "+" : ""})", line)], line), line)
+            steps << failing(length, reason([inspect_of(d, line), Literal.new(" length mismatch (given ", line), shown(size_of(d, line), line), Literal.new(", expected #{n}#{rest ? "+" : ""})", line)], line), line)
             pre.each_with_index { |p, i| steps << nested(p, element(d, Literal.new(i, line), line), line) }
             post.each_with_index do |p, i|
               at = @b.send_to(size_of(d, line), :-, [Literal.new(post.size - i, line)], line)
@@ -293,8 +300,8 @@ module Zr
             m = middle.size
             # A subject shorter than the middle fails on its length, as ruby's
             # compiler words it for an array pattern with a rest.
-            short = Interp.new([inspect_of(d, line), Literal.new(" length mismatch (given ", line), size_of(d, line),
-                                Literal.new(", expected #{m}+)", line)], line)
+            short = reason([inspect_of(d, line), Literal.new(" length mismatch (given ", line), shown(size_of(d, line), line),
+                            Literal.new(", expected #{m}+)", line)], line)
             steps << failing(@b.send_to(size_of(d, line), :>=, [Literal.new(m, line)], line), short, line)
             i = @b.temp(:at)
             found = @b.temp(:found)
@@ -315,7 +322,7 @@ module Zr
               binds << bind(node.right.expression, @b.send_to(@b.read(d, line), :[], [from, size_of(d, line)], line), line)
             end
             steps << Seq.new([@b.set(i, Literal.new(0, line), line), @b.set(found, Literal.new(false, line), line), loop,
-                              failing(@b.read(found, line), Interp.new([inspect_of(d, line), Literal.new(" does not match to find pattern", line)], line), line)], line)
+                              failing(@b.read(found, line), reason([inspect_of(d, line), Literal.new(" does not match to find pattern", line)], line), line)], line)
             steps.concat(binds)
             conjunction(steps, line)
           end
@@ -333,13 +340,13 @@ module Zr
             asked = bare && listed ? ArrayLit.new(keys.map { |k| Literal.new(k, line) }, line) : Literal.new(nil, line)
             d = @b.temp(:pairs)
             responds = @b.send_to(@b.read(subject, line), :respond_to?, [Literal.new(:deconstruct_keys, line)], line)
-            steps << failing(responds, Interp.new([inspect_of(subject, line), Literal.new(" does not respond to #deconstruct_keys", line)], line), line)
+            steps << failing(responds, reason([inspect_of(subject, line), Literal.new(" does not respond to #deconstruct_keys", line)], line), line)
             refused = @b.send_to(@b.core(:Kernel, line), :raise, [@b.core(:TypeError, line), Literal.new("deconstruct_keys must return Hash", line)], line)
             typed = If.new(@b.send_to(@b.read(d, line), :is_a?, [@b.core(:Hash, line)], line), Literal.new(true, line), @b.noted(refused, node), line)
             keyed = @b.noted(@b.send_to(@b.read(subject, line), :deconstruct_keys, [asked], line), node)
             steps << Seq.new([@b.set(d, keyed, line), typed], line)
             if node.elements.empty? && node.rest.nil?
-              steps << failing(@b.send_to(@b.read(d, line), :empty?, [], line), Interp.new([inspect_of(d, line), Literal.new(" is not empty", line)], line), line)
+              steps << failing(@b.send_to(@b.read(d, line), :empty?, [], line), reason([inspect_of(d, line), Literal.new(" is not empty", line)], line), line)
             end
             node.elements.each do |e|
               key = Literal.new(e.key.unescaped.to_sym, line)
@@ -355,7 +362,7 @@ module Zr
             when Prism::NoKeywordsParameterNode
               rest = @b.temp(:rest)
               steps << Seq.new([@b.set(rest, without_keys(d, keys, line), line),
-                                failing(@b.send_to(@b.read(rest, line), :empty?, [], line), Interp.new([Literal.new("rest of ", line), inspect_of(rest, line), Literal.new(" is not empty", line)], line), line)], line)
+                                failing(@b.send_to(@b.read(rest, line), :empty?, [], line), reason([Literal.new("rest of ", line), inspect_of(rest, line), Literal.new(" is not empty", line)], line), line)], line)
             when Prism::AssocSplatNode
               steps << bind(node.rest.value, without_keys(d, keys, line), line) if node.rest.value
             end
@@ -368,7 +375,7 @@ module Zr
             test = @b.send_to(@b.read(d, line), :key?, [key], line)
             return test if @why.nil?
 
-            Or.new(test, Seq.new([@b.set(@why, Interp.new([Literal.new("key not found: ", line), shown(key, line)], line), line),
+            Or.new(test, Seq.new([@b.set(@why, reason([Literal.new("key not found: ", line), shown(key, line)], line), line),
                                   @b.set(@key, key, line), @b.set(@matchee, @b.read(d, line), line), Literal.new(false, line)], line), line)
           end
 

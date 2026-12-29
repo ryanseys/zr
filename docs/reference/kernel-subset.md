@@ -97,6 +97,8 @@ keeps it.
 | `module Name` | a signature: one `#: (ptr, types) -> type` then `def self.call(fn, a, b) = Machine.indirect` |
 | `collects :name` | a def that can run the collector; each caller then can run it too |
 | `inline :name` | a def that lowering copies into its callers |
+| `slow :name` | a def that is called on slow paths only, such as one that raises |
+| `framed :name` | a def that keeps its Values alive in a call record (`Frame`) that it links itself, so it gets no root frame |
 | `#: (types) -> type` then `def name(a, b) = Machine.raw` | a function that the backend gives as machine code; the only one is `zr_switch`, `(ptr, ptr) -> void` |
 
 Each layer of the kernel has its imports in one file: `kernel/imports.rb`
@@ -110,6 +112,13 @@ its libc does not have.
 Lowering also copies a small def into its callers when the def cannot
 run the collector and has no `while` or `break`. `inline :name` is
 necessary only for a larger def.
+
+An arm of an `if` is a slow path when each way through it calls a slow
+def, there or in the statements after the `if`, or when it passes an
+error on (`return v if v == QUNDEF`). A def that does nothing but come to
+a slow call is slow too, so `slow :name` is necessary only where such a
+chain ends. Machine code for a slow path is after the code of the common
+path, and takes no register from it.
 
 ## Calls
 
@@ -157,6 +166,7 @@ view costs nothing.
 | `Machine.ptr(x)`, `Machine.value(x)` | `x` as a `ptr` or a `value`; `Machine.ptr(view)` is the view's address |
 | `Machine.add_wrap(a, b)`, `sub_wrap`, `mul_wrap`, `shl_wrap` | `a + b`, `a - b`, `a * b` or `a << b`, for a `word` operation that must wrap into the signed range |
 | `Machine.uadd_wrap(a, b)`, `usub_wrap`, `umul_wrap`, `ushl_wrap` | the same for a `ptr`, which wraps into [0, 2**64) |
+| `low, high = Machine.umul_add(x, y, a, b)` | the low and the high half of `x * y + a + b`, for four unsigned 64-bit numbers; both halves are a `ptr`, and the form is the one multiple assignment of the subset |
 | `Machine.sdiv(a, b)`, `Machine.srem(a, b)` | `a / b` or `a % b` (truncated), for an operand that can be negative; `a` and `b` are the same integer type |
 | `Machine.f64(w)`, `Machine.bits(f)` | the same 64 bits as the other type |
 | `Machine.to_f64(w)` | the value of a `word` as a double |
@@ -164,6 +174,7 @@ view costs nothing.
 | `Machine.sqrt(f)`, `floor`, `ceil`, `trunc`, `nearest`, `fabs` | the `f64` operation |
 | `Machine.ctz(x)`, `clz`, `popcnt`, `bswap` | the trailing or leading zeros of the `word` `x` (64, for zero), its set bits, or its bytes in reverse order |
 | `Machine.slot(n)` | the address of `n` bytes of the frame |
+| `Machine.roots(n)` | the address of `n` words of the def's root frame, each 0 at first: the argument words of a call, which must stay alive during it |
 | `Machine.static(:name, n)` | the address of `n` zeroed bytes that every def that uses `:name` shares |
 | `Machine.gates` | the gate word, from its register (`x28`; a global on wasm) |
 | `Machine.gates_set(w)` | sets the gate word to `w`: stores its static and sets its register, for all functions |
@@ -188,6 +199,10 @@ zr checks these rules:
 - In a def that can collect, every `value` is in a frame slot that the
   collector reads: parameters, locals, and the result of a call that
   goes to another call.
+- The collector does not read the memory of `Machine.slot`. So a new
+  object that only such memory holds is gone after the next collection:
+  the argument words of a send go into `Machine.roots`.
+  `test/unit/kernel_slots_test.rb` finds a def that breaks this rule.
 
 zr does not check these rules. Obey them:
 
