@@ -46,7 +46,6 @@ class Data
   # built only when the call was wrong and the message needs them.
   def initialize_members(**kwargs)
     Primitive.attr! :hidden
-    Primitive.zr_frozen_error(self) if Primitive.zr_frozen_p_m(self)
     members = member_names
     count = Primitive.zr_ary_len_m(members)
     seen = Array.new(count, false)
