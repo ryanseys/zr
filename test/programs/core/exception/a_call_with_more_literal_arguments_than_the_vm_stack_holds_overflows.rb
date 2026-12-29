@@ -19,3 +19,4 @@ begin
 rescue SystemStackError => e
   p e.class
 end
+# zr-test: env RUBY_THREAD_VM_STACK_SIZE=65536

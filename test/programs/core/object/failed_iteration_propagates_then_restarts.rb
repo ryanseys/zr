@@ -13,3 +13,4 @@ rescue ArgumentError => ex
   puts "propagated: #{ex.message}"
 end
 p e.next
+# zr-test: needs fibers

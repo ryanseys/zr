@@ -46,3 +46,4 @@ end
 bump, get = make
 bump.call
 p get.call                  # 6
+# zr-test: needs fibers

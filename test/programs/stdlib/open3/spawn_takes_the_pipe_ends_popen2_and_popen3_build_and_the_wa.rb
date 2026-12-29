@@ -18,3 +18,4 @@ Open3.popen2("cat") do |stdin, stdout, wait_thr|
   p stdout.read
   p wait_thr.value.success?
 end
+# zr-test: needs pipes processes

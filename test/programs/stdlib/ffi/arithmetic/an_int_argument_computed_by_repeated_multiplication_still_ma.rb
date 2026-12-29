@@ -26,3 +26,4 @@ end
 p = P.new
 b = p.backoff_for(3)   # 5*2*2*2 = 40
 puts M.abs(b)
+# zr-test: needs dlopen

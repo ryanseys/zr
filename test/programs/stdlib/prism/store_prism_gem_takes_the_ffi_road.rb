@@ -13,3 +13,4 @@ require "prism"
 r = Prism.parse("1 + 2\n")
 puts r.success?, r.value.class
 puts Prism::VERSION
+# zr-test: env ZR_TEST_DISABLE_BUILTIN=prism

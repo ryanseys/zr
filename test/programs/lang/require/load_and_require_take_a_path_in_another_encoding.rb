@@ -23,3 +23,4 @@ Dir.mktmpdir do |dir|
   p require(req)
 end
 p File.realpath(Dir.pwd.encode(Encoding::Windows_31J)).encoding
+# zr-test: needs byte_paths

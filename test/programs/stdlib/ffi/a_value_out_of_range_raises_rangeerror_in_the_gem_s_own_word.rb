@@ -107,3 +107,4 @@ attempt { s[:c] = -2**63 - 1 }
 attempt { f.call(2**64) }
 attempt { FFI::Function.new(:ulong, [:ulong]) { 2**64 }.call(1) }
 attempt { FFI::Function.new(:uint8, [:int]) { 2**32 }.call(1) }
+# zr-test: needs dlopen

@@ -32,3 +32,4 @@ end
 puts "main_turns: #{main_turns}"
 spinner.join
 puts "done"
+# zr-test: needs fibers

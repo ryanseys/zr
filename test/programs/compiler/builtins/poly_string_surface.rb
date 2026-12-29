@@ -97,3 +97,4 @@ p a.slice(1, 2)
 p a.insert(1, 9)
 p a
 p fv({ "a" => 1, "b" => 2 }).count
+# zr-test: needs fibers

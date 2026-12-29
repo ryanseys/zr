@@ -10,3 +10,4 @@ IO.popen("printf 'x'", external_encoding: "binary") { |io| p io.read.encoding }
 IO.popen(["printf", "y"], mode: "rb") { |io| p [io.read, io.binmode?] }
 r, w = IO.pipe(binmode: true)
 p [r.binmode?, w.binmode?, r.external_encoding]
+# zr-test: needs pipes

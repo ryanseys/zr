@@ -31,3 +31,4 @@ puts Native::Rec.size
 p r[:tag]
 p r[:mode]
 p r[:flg2]
+# zr-test: needs ffi

@@ -29,3 +29,4 @@ ensure
   puts "outer ensure"
 end
 puts "not reached"
+# zr-test: exit 1

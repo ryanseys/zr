@@ -14,3 +14,4 @@ rescue ArgumentError => e
   puts "ArgumentError: #{e.message}"
 end
 
+# zr-test: needs libssl

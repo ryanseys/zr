@@ -21,3 +21,4 @@ end
 p Loop.big_abs(-3_000_000_000)
 p Loop.kind_abs(:udp)
 puts "still running"
+# zr-test: needs dlopen

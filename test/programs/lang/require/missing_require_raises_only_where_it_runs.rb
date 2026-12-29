@@ -17,3 +17,4 @@ end
 puts "reached"
 require_relative "zz_missing_relative_file"
 puts "not reached"
+# zr-test: exit 1

@@ -46,3 +46,4 @@ rescue FrozenError, TypeError => e
   p [e.class, e.message]
 end
 t.kill.join
+# zr-test: needs fibers

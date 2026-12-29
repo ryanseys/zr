@@ -38,3 +38,4 @@ p $?.success?
 worker.kill
 worker.join
 p Thread.list.size
+# zr-test: needs fibers

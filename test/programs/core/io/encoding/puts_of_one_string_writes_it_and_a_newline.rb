@@ -36,3 +36,4 @@ puts s
 p (STDOUT.puts("x".freeze)), $stdout.puts
 STDERR.puts "eighteen"
 
+# zr-test: needs pipes

@@ -78,3 +78,4 @@ t("raise to_str and exception") { o = Object.new; def o.to_str = "s"; def o.exce
 t("raise blank exception") { x = Blank.new; def x.exception(m = nil) = ArgumentError.new(m.to_s); begin; raise x, ToS.new("z"); rescue => e; [e.class, e.message]; end }
 t("raise respond_to_missing") { o = Object.new; def o.respond_to_missing?(m, p) = m == :exception; def o.method_missing(m, *a) = (m == :exception ? IOError.new("mm") : super); begin; raise o; rescue => e; [e.class, e.message]; end }
 t("raise blank") { raise Blank.new }
+# zr-test: needs processes

@@ -18,3 +18,4 @@ consumer = Thread.new do
 end
 producer.join
 puts consumer.value
+# zr-test: needs fibers

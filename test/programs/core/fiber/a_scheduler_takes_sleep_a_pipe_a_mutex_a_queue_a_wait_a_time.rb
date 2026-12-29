@@ -42,3 +42,4 @@ end
 thread.join
 p log.sort_by(&:to_s)
 p Fiber.scheduler
+# zr-test: needs fibers

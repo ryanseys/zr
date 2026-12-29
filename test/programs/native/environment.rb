@@ -16,3 +16,4 @@ begin; raise "x"; rescue; p $@.class, $@.first; end
 $0 = "renamed"
 p $0, $PROGRAM_NAME
 p Process.pid.is_a?(Integer), Process.pid > 0, Process.pid == $$
+# zr-test: needs macos linux

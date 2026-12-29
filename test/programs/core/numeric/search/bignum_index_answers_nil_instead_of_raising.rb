@@ -35,3 +35,4 @@ p [1, 2][B].inspect
 p [1, 2].slice(0, B)
 p [1, 2].first(B)
 p [1, 2].values_at(B)
+# zr-test: exit 1

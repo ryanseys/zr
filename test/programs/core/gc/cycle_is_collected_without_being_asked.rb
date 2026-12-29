@@ -57,3 +57,4 @@ p watch.size == 0
 # explicit pass at the end reclaims all of it, so the census is empty and
 # stable. The two answers above are the subject; the residue never was.
 GC.start
+# zr-test: env ZR_TEST_GC=1

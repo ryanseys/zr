@@ -122,3 +122,5 @@ show("next multiple") { ev("[1].map { next 1, 2 }") }
 show("case break") { ev("[1, 2].each { |x| case x when 2 then break :two end }") }
 show("redo in lambda") { ev("n = 0; l = -> { n += 1; redo if n < 4; n }; l.call") }
 show("redo through ensure") { ev("$o = []; n = 0; [1].each { begin; n += 1; redo if n < 3; ensure; $o << [n, $!]; end }; $o") }
+# zr-test: env ZR_EVAL=walk
+# zr-test: limits build_mb=6144 run_mb=3072

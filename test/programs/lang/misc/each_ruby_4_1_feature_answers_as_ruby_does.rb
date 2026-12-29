@@ -46,3 +46,5 @@ t(:ractor_value_twice) { r = Ractor.new { 1 }; [r.value, (r.value rescue $!.clas
 t(:make_shareable_io) { Ractor.make_shareable($stdout) }
 t(:shareable_io) { Ractor.shareable?(STDIN.dup.freeze) }
 t(:r2k_hash) { Hash.ruby2_keywords_hash?({}) }
+# zr-test: needs fibers
+# zr-test: limits run_mb=2048

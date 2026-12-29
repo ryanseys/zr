@@ -10,3 +10,4 @@ GC.start
 t = GC.stat
 puts t["cycle"] >= s["cycle"]
 puts "done"
+# zr-test: exit 1

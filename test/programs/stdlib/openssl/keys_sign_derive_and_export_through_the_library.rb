@@ -69,3 +69,4 @@ bob = OpenSSL::PKey.generate_key(dh_params)
 p alice.p.num_bits, alice.params_ok?, alice.compute_key(bob.pub_key) == bob.compute_key(alice.pub_key)
 p alice.derive(bob) == bob.derive(alice), OpenSSL::PKey::DH.new(dh_params.to_pem).p == dh_params.p
 
+# zr-test: needs libssl

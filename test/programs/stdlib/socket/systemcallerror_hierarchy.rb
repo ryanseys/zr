@@ -37,3 +37,4 @@ rescue SystemCallError
 rescue TypeError
   p "TypeError stays a TypeError"
 end
+# zr-test: needs sockets

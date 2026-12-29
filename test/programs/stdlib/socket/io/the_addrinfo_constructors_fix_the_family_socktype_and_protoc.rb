@@ -41,3 +41,4 @@ p ux.inspect
 # to_sockaddr round-trips through Socket.unpack_sockaddr_in.
 packed = Addrinfo.tcp("127.0.0.1", 8080).to_sockaddr
 p Socket.unpack_sockaddr_in(packed)
+# zr-test: needs sockets

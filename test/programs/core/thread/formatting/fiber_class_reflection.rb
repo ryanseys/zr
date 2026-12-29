@@ -18,3 +18,4 @@ puts(case x when Fiber then "is fiber" else "no" end)
 
 # Fiber.current is also a Fiber.
 p Fiber.current.is_a?(Fiber)
+# zr-test: needs fibers

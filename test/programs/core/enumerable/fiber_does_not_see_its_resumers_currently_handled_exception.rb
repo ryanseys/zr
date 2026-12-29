@@ -14,3 +14,4 @@ begin
 rescue RuntimeError
   puts f.resume
 end
+# zr-test: needs fibers

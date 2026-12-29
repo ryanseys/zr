@@ -26,3 +26,4 @@ Dir.chdir(Dir.mktmpdir) do
                      STDOUT => "out", STDERR => [:child, 3], 3 => [:child, 4], 4 => [:child, STDOUT])
   p File.read("out")
 end
+# zr-test: needs processes

@@ -18,3 +18,4 @@ rd, wr = IO.pipe
 wr.write("hello world")
 p rd.readpartial(5), rd.readpartial(100), rd.nonblock?
 wr.write_nonblock("x"); p wr.nonblock?, rd.read_nonblock(5)
+# zr-test: needs sockets

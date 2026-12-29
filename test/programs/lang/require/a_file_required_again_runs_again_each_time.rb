@@ -30,3 +30,4 @@ p [a == b, a.equal?(b), a.frozen?, a.source.frozen?, a.source.equal?(a.source)]
 a.source << "x"
 p a.source
 p a.match?("a")
+# zr-test: needs fibers

@@ -25,3 +25,4 @@ p system("kill -15 $$"), $?.termsig, $?.signaled?, system("kill -TERM $$"), $?.t
 p system("echo", "with", "args"), system("echo with args"), system(""), $?.success?, (system(nil) rescue $!.class), (system("true", 1) rescue $!.class), (system rescue $!.class), (Process.wait rescue $!.class), (Process.wait(999999) rescue $!.class), (Process.wait(999999) rescue $!.message)
 p `true`, `false`, $?.exitstatus, (`no-such-command-zzz 2>&1`.empty?), $?.exitstatus, `echo "  spaced  "`, `echo trailing   `, `printf 'no newline'`, `printf '%s\n%s\n' l1 l2`.lines, `echo done`.chomp
 at_exit { p :exited, `echo at_exit`.chomp }
+# zr-test: needs macos linux

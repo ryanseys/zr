@@ -41,3 +41,4 @@ p seen
 sum = 0
 { a: 1, b: 2, c: 3 }.each_pair { |_k, v| sum += v }
 p sum
+# zr-test: needs fibers

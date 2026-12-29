@@ -82,3 +82,4 @@ t("popen") { [IO.popen(ToStr.new("echo hi"), &:read), IO.popen({ "A" => "1" }, T
 t("popen int") { IO.popen(1) }
 t("resolve_feature_path") { [$LOAD_PATH.resolve_feature_path(ToPath.new("erb"))&.first, $LOAD_PATH.resolve_feature_path(ToPath.new("__zr_none"))] }
 t("resolve_feature_path int") { $LOAD_PATH.resolve_feature_path(1) }
+# zr-test: needs processes

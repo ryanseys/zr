@@ -58,3 +58,7 @@ t(:allocate) { tm.allocate.sec }
 t(:from_time_bad) { tm.from_time(1) }
 t(:not_a_time) { tm.new(2001).is_a?(Time) }
 t(:methods) { (tm.instance_methods(false)).sort }
+# zr-test: env TZ=Asia/Tokyo
+# Named time zones: WASI has none, and local time is UTC there, as
+# wasi-libc gives it to ruby too.
+# zr-test: needs macos linux

@@ -3,3 +3,4 @@
 
 Fiber.current[:via_current] = 100
 puts Fiber[:via_current]
+# zr-test: exit 1

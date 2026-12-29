@@ -30,3 +30,4 @@ end
 
 p raises_before_a_loop(Object.new)
 p raises_before_a_range_loop(Object.new)
+# zr-test: env ZR_TEST_RT_LEAKCHECK=1

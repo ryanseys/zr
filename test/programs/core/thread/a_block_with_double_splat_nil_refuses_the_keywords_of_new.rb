@@ -14,3 +14,4 @@ show("thread of a lambda") { Thread.new(k: 1, &none).join }
 show("fiber of a lambda") { Fiber.new(&none).resume(k: 1) }
 show("fiber of a method") { Fiber.new(&method(:refuses)).resume(k: 1) }
 show("with none") { p Thread.new(&none).value, Fiber.new(&none).resume }
+# zr-test: needs fibers

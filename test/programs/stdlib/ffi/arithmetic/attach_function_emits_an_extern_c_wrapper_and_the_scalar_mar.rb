@@ -20,3 +20,4 @@ end
 puts LibC.abs(-7)
 puts LibC.my_strlen("hello world")
 puts LibM.pow(2.0, 10.0)
+# zr-test: needs dlopen

@@ -19,3 +19,4 @@ puts shown(outer), outer.to_s == outer.inspect
 puts shown(Fiber.new(&:itself))
 p Fiber.singleton_methods.include?(:new), Fiber.public_instance_methods(false).include?(:inspect)
 
+# zr-test: needs fibers

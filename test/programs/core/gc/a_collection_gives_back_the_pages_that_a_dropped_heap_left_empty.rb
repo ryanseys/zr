@@ -36,3 +36,4 @@ GC.compact
 Process.warmup
 p GC.stat(:compact_count) - compactions
 p GC.stat[:compact_count] == GC.stat(:compact_count)
+# zr-test: needs processes

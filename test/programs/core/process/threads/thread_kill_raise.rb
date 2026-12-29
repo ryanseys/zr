@@ -47,3 +47,4 @@ p u.alive?             # false
 v = Thread.new { q.pop }
 p v.kill.equal?(v)     # true
 v.join
+# zr-test: needs fibers

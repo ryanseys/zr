@@ -7,3 +7,4 @@
 # RUNTIME NameError, not a compile error.
 
 puts Base64.strict_encode64("hi")
+# zr-test: exit 1

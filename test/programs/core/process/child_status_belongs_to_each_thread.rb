@@ -8,3 +8,4 @@ pid = spawn("exit 3"); Process.wait(pid); p $?.exitstatus, $?.pid == pid
 Thread.new { system("exit 4"); p $?.exitstatus }.join
 p $?.exitstatus
 p Process.waitall
+# zr-test: needs processes

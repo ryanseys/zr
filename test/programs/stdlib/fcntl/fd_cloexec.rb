@@ -13,3 +13,4 @@ w.close
 f = File.open("/etc/hosts")
 p f.fcntl(Fcntl::F_GETFD)
 f.close
+# zr-test: needs pipes

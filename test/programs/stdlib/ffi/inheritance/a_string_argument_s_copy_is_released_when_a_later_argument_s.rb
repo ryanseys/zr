@@ -24,3 +24,5 @@ rescue ArgumentError => e
   puts e.message
 end
 puts LibC.strtol("42", nil, 10)
+# zr-test: env ZR_TEST_RT_LEAKCHECK=1
+# zr-test: needs dlopen

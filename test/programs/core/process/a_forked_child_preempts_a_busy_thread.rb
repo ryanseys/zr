@@ -13,3 +13,4 @@ w.close
 puts r.gets
 Process.wait(pid)
 p $?.success?
+# zr-test: needs fibers

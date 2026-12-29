@@ -186,3 +186,4 @@ begin
 rescue Fiddle::ClearedReferenceError => e
   p [e.class, e.message]
 end
+# zr-test: needs macos

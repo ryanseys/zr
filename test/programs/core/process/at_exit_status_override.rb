@@ -4,3 +4,4 @@ at_exit { puts "h1" }
 at_exit { puts "h2"; exit 42 }
 at_exit { puts "h3" }
 puts "body"
+# zr-test: exit 42

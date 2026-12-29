@@ -60,3 +60,4 @@ show :str_eval, Object.new.instance_eval("caller_locations(0, 1)[0]")
 show :define_method, (define_method(:dmx) { caller_locations(0, 1)[0] }; dmx)
 show :tp, (r = nil; tp = TracePoint.new(:call) { |x| r ||= caller_locations(1, 1)[0] }; def tpm = 1; tp.enable { tpm }; r)
 show :ensure, (begin; ensure; $ens = caller_locations(0, 1)[0]; end; $ens)
+# zr-test: needs fibers

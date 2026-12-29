@@ -24,3 +24,4 @@ p run { raise Interrupt }
 p run { raise SignalException.new(0) }
 p run { at_exit { raise SignalException.new("USR1") } }
 p run { at_exit { raise MySig.new("USR2") } }
+# zr-test: needs processes

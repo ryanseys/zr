@@ -28,3 +28,4 @@ Dir.mktmpdir do |dir|
   p $results
   p($others.flatten.map { |x| x == path })
 end
+# zr-test: needs fibers

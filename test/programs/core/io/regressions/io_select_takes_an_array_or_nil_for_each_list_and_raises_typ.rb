@@ -7,3 +7,4 @@ p((IO.select(nil, "x", nil, 0) rescue $!))
 p((IO.select([], nil, true, 0) rescue $!))
 p IO.select([r], nil, nil, 0).map(&:size)
 p r.gets
+# zr-test: needs pipes

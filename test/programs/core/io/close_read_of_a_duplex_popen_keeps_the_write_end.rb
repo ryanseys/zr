@@ -55,3 +55,4 @@ end
 r.close_read
 p r.closed?
 w.close
+# zr-test: needs processes

@@ -63,3 +63,4 @@ Thread.report_on_exception = true
 p Thread.new { 1 + 1 }.value
 
 puts "done"
+# zr-test: needs fibers

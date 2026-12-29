@@ -55,3 +55,4 @@ Dir.mktmpdir do |dir|
     show("pos of it") { f.pos }
   end
 end
+# zr-test: needs pipes fibers

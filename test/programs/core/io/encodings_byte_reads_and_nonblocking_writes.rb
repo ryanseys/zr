@@ -31,3 +31,4 @@ $/ = $/.encode(Encoding::UTF_16)
 p IO.readlines(path).map(&:encoding)
 p File.open(path) { |f| f.gets }
 File.delete(path)
+# zr-test: needs pipes

@@ -4,3 +4,4 @@ at_exit { puts "h-after" }
 at_exit { raise "handler boom" }
 at_exit { puts "h-before" }
 puts "body"
+# zr-test: exit 1

@@ -11,3 +11,4 @@ p(begin; Array.zzz; rescue NoMethodError; :nome; end)
 p b.eval("Array.zzz")
 p b.eval("Array.respond_to?(:zzz)")
 p b.eval("Array.new(2, 7)")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

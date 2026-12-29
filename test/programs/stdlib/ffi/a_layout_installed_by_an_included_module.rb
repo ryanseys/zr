@@ -53,3 +53,4 @@ p b.tag
 p GSSAPI::LibGSSAPI::UnManagedGssBufferDesc.size
 p GSSAPI::LibGSSAPI::GssIOVBufferDesc.size
 p GSSAPI::LibGSSAPI::GssIOVBufferDesc.offset_of(:buffer)
+# zr-test: needs dlopen

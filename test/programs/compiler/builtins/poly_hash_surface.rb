@@ -79,3 +79,4 @@ p s.slice(1, 2)
 p s.slice(1)
 p s.count("a")
 p s.index("c")
+# zr-test: needs fibers

@@ -29,3 +29,4 @@ p Named.superclass
 p Named.ancestors.include?(IO)
 p Named.instance_method(:name).owner
 
+# zr-test: needs libssl

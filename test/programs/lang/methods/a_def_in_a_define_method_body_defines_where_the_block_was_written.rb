@@ -49,3 +49,4 @@ class << o2
 end
 o2.define_singleton_method(:baz) {}
 p rec
+# zr-test: exit 1

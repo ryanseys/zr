@@ -71,3 +71,4 @@ class Other < FFI::Struct
   layout :v, [:uint8, 2]
 end
 p Other.new[:v].class == Framed.new[:bytes].class
+# zr-test: needs ffi

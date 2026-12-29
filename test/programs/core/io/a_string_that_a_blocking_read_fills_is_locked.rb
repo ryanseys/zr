@@ -19,3 +19,4 @@ w.write("abc")
 p try { r.readpartial(3, "x".freeze) }, try { r.sysread(3, "x".freeze) }
 w.close
 p r.readpartial(3, +""), try { r.read(3, +"z") }
+# zr-test: needs pipes fibers

@@ -11,3 +11,4 @@ g = GC.stat
 puts "str_count >= 1000: " + (g["str_count"] >= 1000 ? "yes" : "no")
 puts "str_bytes > 0: " + (g["str_bytes"] > 0 ? "yes" : "no")
 puts "retained: " + arr.length.to_s
+# zr-test: exit 1

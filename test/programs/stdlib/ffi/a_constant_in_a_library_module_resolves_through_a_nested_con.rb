@@ -23,3 +23,4 @@ puts(m == Outer::CMath::MODE ? "int" : "collision")
 puts Verbs::MODE
 puts Outer::CMath::MODE + 1
 puts Outer::CMath.fabs(-1.5)
+# zr-test: needs dlopen

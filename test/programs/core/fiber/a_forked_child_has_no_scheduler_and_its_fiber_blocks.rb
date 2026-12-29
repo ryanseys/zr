@@ -44,3 +44,4 @@ Thread.new do
   Process.wait(pid)
   r.close
 end.join
+# zr-test: needs fibers

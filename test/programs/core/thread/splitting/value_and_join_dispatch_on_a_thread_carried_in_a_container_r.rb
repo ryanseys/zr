@@ -9,3 +9,4 @@ m = Mutex.new
 n = 0
 m.synchronize { n += 1 }
 puts n
+# zr-test: needs fibers

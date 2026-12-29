@@ -44,3 +44,4 @@ end
   w.close
   p [sync, r.read]
 end
+# zr-test: needs pipes fibers

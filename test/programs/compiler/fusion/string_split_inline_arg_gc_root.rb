@@ -75,3 +75,4 @@ ok = ok && same_strings(positive, expected_positive)
 ok = ok && same_strings(negative, expected_negative)
 
 puts(ok ? "ok" : "bad")
+# zr-test: exit 1

@@ -39,3 +39,4 @@ class Enumerator
   def next_values = [:redefined]
 end
 p [7].each.next
+# zr-test: needs fibers

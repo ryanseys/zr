@@ -25,3 +25,4 @@ p r.read
 r.close
 p IO.read(path, 5)
 File.delete(path)
+# zr-test: needs pipes

@@ -32,3 +32,4 @@ p Thread.current.report_on_exception
 workers = [Thread.new { 1 }, Thread.new { 2 }]
 workers.each(&:join)
 p workers.map(&:status)
+# zr-test: needs fibers

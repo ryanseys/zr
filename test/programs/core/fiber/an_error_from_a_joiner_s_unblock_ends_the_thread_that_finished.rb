@@ -41,3 +41,4 @@ ensure
 end
 reported.join
 p reported.status
+# zr-test: needs fibers

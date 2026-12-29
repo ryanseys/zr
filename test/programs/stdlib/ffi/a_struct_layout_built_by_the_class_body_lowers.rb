@@ -51,3 +51,4 @@ s[:count] = 9
 p s[:flags]
 p s[:count]
 puts "still running"
+# zr-test: needs ffi

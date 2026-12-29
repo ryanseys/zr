@@ -47,3 +47,4 @@ attempt("join(1) on a fast thread") { Thread.new { 1 }.join(1).class }
 attempt("join(nil) on a fast thread") { Thread.new { 1 }.join(nil).class }
 attempt("join(bad)") { Thread.new { 1 }.join(:x) }
 
+# zr-test: needs fibers

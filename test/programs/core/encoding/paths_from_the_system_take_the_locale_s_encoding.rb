@@ -11,3 +11,4 @@ p Dir.children(__dir__).map(&:encoding).uniq.map(&:to_s)
 p [encoding_of(Dir.pwd), encoding_of(File.expand_path("x"))]
 p encoding_of(caller_locations(0).first.path)
 p encoding_of((raise "x" rescue $!.backtrace.first))
+# zr-test: env LC_ALL=ja_JP.eucJP

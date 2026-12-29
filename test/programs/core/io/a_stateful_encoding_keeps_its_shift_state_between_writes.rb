@@ -12,3 +12,4 @@
   w.close
   p r.read.b
 end
+# zr-test: needs pipes

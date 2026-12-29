@@ -99,7 +99,7 @@ program that it builds need some gigabytes together. A machine
 that swaps does not fail: it becomes about ten times slower. The
 memory limit prevents this.
 
-A test with a memory limit of its own (`.limits`) needs more than one
+A test with a memory limit of its own (`limits`) needs more than one
 worker's share. Only one of these tests runs at a time. The parent then
 replaces its worker, because Ruby keeps the heap pages of such a build.
 
@@ -127,7 +127,7 @@ the whole group.
 A program test passes only when its stdout, its stderr and its exit
 status are ruby's. A different output is a failure. A refusal, a build
 that fails, a crash of the backend, a trap or a limit is an error. A
-test skips only when this machine cannot run it (`.needs`, or no
+test skips only when this machine cannot run it (`needs`, or no
 wasmtime for a WASI target), or when the baseline of the target allows
 its failure.
 

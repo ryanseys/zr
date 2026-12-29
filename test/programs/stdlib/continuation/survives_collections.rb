@@ -36,3 +36,4 @@ if saved.is_a?(Continuation)
 end
 p Continuation.respond_to?(:new), [].respond_to?(:callcc, true)
 
+# zr-test: env ZR_GC_STRESS=1

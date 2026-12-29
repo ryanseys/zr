@@ -21,3 +21,4 @@ end
 Reg1.handler = H1
 Reg1.handler.run(5) { |v| puts "reg1 #{v}" }   # reg1 5
 
+# zr-test: needs fibers

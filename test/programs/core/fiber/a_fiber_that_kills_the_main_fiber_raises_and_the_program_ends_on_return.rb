@@ -23,3 +23,5 @@ begin
 ensure
   puts "main ensure"
 end
+# zr-test: exit 1
+# zr-test: needs fibers

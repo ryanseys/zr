@@ -131,3 +131,4 @@ rescue => e
   p e.backtrace_locations.size, e.backtrace.size
 end
 errors
+# zr-test: needs fibers

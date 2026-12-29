@@ -50,3 +50,4 @@ t(:uncaught_throw) { begin; throw :zz, 1; rescue UncaughtThrowError => e; [e.tag
 t(:errno_new) { [Errno::ENOENT.new.message, Errno::ENOENT.new("x").message, Errno::ENOENT::Errno, SystemCallError.new("m", 2).class, SystemCallError.new(nil, 99999).message] }
 t(:signal_exception) { [SignalException.new("INT").signo, SignalException.new(15).message, Interrupt.new.signo] }
 t(:nested_cause_cycle) { begin; begin; raise "a"; rescue => a; raise "b"; end; rescue => b; begin; raise a, cause: b; rescue => c; [c.message, c.cause&.message]; end; end }
+# zr-test: needs fibers

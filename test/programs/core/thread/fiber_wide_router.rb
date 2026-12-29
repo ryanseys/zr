@@ -42,3 +42,4 @@ f = Fiber.new do
   puts router(n + 9, "abc")
 end
 f.resume
+# zr-test: needs fibers

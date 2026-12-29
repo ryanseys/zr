@@ -15,3 +15,4 @@ p "hello".match(r)
 "hello".scan(/l/) { "ok" =~ /ok/ }
 p $~[0]
 p "hello".scan(/l/) { |x| x }
+# zr-test: exit 1

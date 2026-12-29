@@ -14,3 +14,4 @@ rescue
   end
 end
 p tries
+# zr-test: exit 1

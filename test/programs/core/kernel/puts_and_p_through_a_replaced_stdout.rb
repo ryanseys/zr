@@ -37,3 +37,4 @@ $stdout.puts
 STDOUT.print "x\n"
 $stderr.puts "err"
 
+# zr-test: needs pipes

@@ -62,3 +62,4 @@ def floats(n)
   y
 end
 p floats(6)
+# zr-test: needs fibers

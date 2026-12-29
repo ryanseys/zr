@@ -46,3 +46,4 @@ p g.next
 
 # is_a? / class
 p e.is_a?(Enumerator)
+# zr-test: needs fibers

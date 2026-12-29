@@ -8,3 +8,4 @@ p(Enumerator.new { |y| (1..3).each(&y) }.first(2))
 e = Enumerator.new { |y| [10, 20].each(&y) }
 p e.next
 p e.next
+# zr-test: needs fibers

@@ -13,4 +13,5 @@ lang/syntax/a_syntax_error_is_reported_once_after_the_warnings_of_the_pa.rb:3: s
 > 3 |   break
     |   ^~~~~ Invalid break
   4 | end
+  5 | # zr-test: exit 1
 

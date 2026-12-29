@@ -25,3 +25,4 @@ b.v = {x: 1, y: 2}
 puts consume(b.v)
 b.v = "abc"
 puts consume(b.v)
+# zr-test: exit 1

@@ -17,3 +17,4 @@ w.write("ab")
 w.close
 b = +"q"
 p r.read(5, b), b, r.read(5, b), b
+# zr-test: needs pipes

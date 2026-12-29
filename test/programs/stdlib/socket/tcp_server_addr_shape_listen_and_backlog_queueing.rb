@@ -21,3 +21,4 @@ s2 = server.accept
 p s2.gets
 [c1, c2, s1, s2].each(&:close)
 server.close
+# zr-test: needs sockets

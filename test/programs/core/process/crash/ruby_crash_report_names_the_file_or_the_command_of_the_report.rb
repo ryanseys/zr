@@ -59,3 +59,4 @@ Dir.mktmpdir do |dir|
     p err.include?("[BUG] Segmentation fault")
   end
 end
+# zr-test: needs processes

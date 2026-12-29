@@ -18,3 +18,4 @@ end
 rescue ArgumentError, RangeError, TypeError => e
   p [e.class, e.message]
 end
+# zr-test: needs pipes

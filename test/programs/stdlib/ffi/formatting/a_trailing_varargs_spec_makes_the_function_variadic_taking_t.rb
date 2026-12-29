@@ -24,3 +24,4 @@ C.printf("[%s=%d]\n", :string, "k", :int, 7)
 
 # no extra args (just the fixed format)
 C.printf("plain\n")
+# zr-test: needs dlopen

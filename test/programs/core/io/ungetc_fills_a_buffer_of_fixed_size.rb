@@ -35,3 +35,4 @@ rescue IOError => e
   p e.message
 end
 p r.read.bytesize
+# zr-test: needs pipes

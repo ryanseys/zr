@@ -25,3 +25,4 @@ begin
 rescue StopIteration => e
   p e.result
 end
+# zr-test: needs fibers

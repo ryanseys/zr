@@ -46,3 +46,4 @@ Dir.mktmpdir do |home|
   end
   Gem.clear_paths
 end
+# zr-test: limits build_mb=4096 run_mb=3072

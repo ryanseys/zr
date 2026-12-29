@@ -19,3 +19,4 @@ begin
 rescue SystemCallError => e
   puts "Dir.chroot: #{e.class}"
 end
+# zr-test: needs nonroot

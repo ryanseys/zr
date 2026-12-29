@@ -22,3 +22,4 @@ puts "trap set"
 # File.readlink — skip (needs symlink)
 
 puts "done"
+# zr-test: needs processes

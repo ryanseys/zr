@@ -73,3 +73,4 @@ rescue ArgumentError => e
 end
 
 p TOPLEVEL_BINDING.class, TOPLEVEL_BINDING.receiver, TOPLEVEL_BINDING.source_location
+# zr-test: needs macos linux

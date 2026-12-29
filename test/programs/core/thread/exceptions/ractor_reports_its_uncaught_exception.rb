@@ -34,3 +34,4 @@ Thread.report_on_exception = true
 Ractor.new { raise NotImplementedError, "unattended" }
 sleep 0.2
 puts "done"
+# zr-test: needs fibers

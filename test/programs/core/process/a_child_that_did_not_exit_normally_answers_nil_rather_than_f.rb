@@ -35,3 +35,4 @@ p ks.exitstatus
 p ks.exitstatus.nil?
 p ks.success?
 p ks.coredump?
+# zr-test: needs processes

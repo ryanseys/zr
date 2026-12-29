@@ -52,3 +52,4 @@ t.raise RuntimeError, "before kill"
 t.kill
 Thread.pass while t.alive?
 p((t.join rescue $!))
+# zr-test: needs fibers

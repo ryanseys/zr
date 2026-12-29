@@ -44,3 +44,4 @@ p [e.class, e.to_a]
 s = (1..2).lazy.map(&:to_s)
 p s.to_s.sub(/0x[0-9a-f]+/, "0xADDR")
 p s.inspect.include?("map")
+# zr-test: needs fibers

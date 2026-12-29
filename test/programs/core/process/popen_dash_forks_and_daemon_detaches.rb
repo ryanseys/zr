@@ -29,3 +29,4 @@ w.close
 Process.wait(pid)
 p r.read
 
+# zr-test: needs processes

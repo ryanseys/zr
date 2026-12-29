@@ -13,3 +13,4 @@ tp.enable(target_thread: nil)
 Thread.new { 1 }.join
 tp.disable
 p seen.pop until seen.empty?
+# zr-test: needs fibers

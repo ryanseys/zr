@@ -51,3 +51,4 @@ p attempt { Holder.new(missing) { |x| x } }
 # Once more in a loop: a leak here is unbounded, not a one-off.
 10.times { attempt { takes_one(missing) { |x| x } } }
 puts "done"
+# zr-test: env ZR_TEST_RT_LEAKCHECK=1

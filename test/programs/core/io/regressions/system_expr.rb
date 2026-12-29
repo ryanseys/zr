@@ -4,3 +4,4 @@ puts($? == 0)
 ok = system("false")
 puts ok
 puts($? == 0)
+# zr-test: needs processes

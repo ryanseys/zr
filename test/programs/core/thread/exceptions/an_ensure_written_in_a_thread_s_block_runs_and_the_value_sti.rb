@@ -44,3 +44,4 @@ r = [4].map do |w|
   end
 end
 p r.map(&:value)
+# zr-test: needs fibers

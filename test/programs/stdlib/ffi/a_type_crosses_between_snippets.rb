@@ -56,3 +56,4 @@ p [Three.size, t[:t][:a]]
 # too.
 eval "class Sized < FFI::Struct; layout :pad, [:char, Pt.size]; end"
 p Sized.size
+# zr-test: needs ffi

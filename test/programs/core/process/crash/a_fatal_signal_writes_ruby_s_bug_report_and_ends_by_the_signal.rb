@@ -33,3 +33,4 @@ end
   p lines.include?("* Loaded features:")
   p [status.signaled?, status.termsig == Signal.list[signal.to_s], status.exitstatus]
 end
+# zr-test: needs processes

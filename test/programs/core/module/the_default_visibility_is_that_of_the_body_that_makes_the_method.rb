@@ -59,3 +59,4 @@ class B
   attr_reader :b5
 end
 show("B") { [B.public_instance_methods(false), B.protected_instance_methods(false), B.private_instance_methods(false)] }
+# zr-test: needs macos linux

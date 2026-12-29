@@ -35,3 +35,4 @@ p o.bool
 p o.level == Socket::SOL_SOCKET
 p o.optname == Socket::SO_KEEPALIVE
 srv.close
+# zr-test: needs sockets

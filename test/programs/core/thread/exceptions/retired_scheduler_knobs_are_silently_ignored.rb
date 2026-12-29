@@ -5,3 +5,4 @@
 
 
 puts 1
+# zr-test: env ZR_TEST_THREADS=not-a-number

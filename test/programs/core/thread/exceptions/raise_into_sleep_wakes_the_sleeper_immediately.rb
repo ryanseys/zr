@@ -18,3 +18,4 @@ v = t.value
 elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 p v
 p elapsed < 5
+# zr-test: needs fibers

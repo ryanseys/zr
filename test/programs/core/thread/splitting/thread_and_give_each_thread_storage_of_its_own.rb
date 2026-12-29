@@ -24,3 +24,4 @@ p done.status                    # false (finished normally)
 # Thread.main / identity ==
 p Thread.main == Thread.current  # true
 p Thread.new { 1 } != Thread.current  # true (distinct instances)
+# zr-test: needs fibers

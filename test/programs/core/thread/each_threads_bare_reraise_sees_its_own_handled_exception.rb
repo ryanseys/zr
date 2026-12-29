@@ -25,3 +25,4 @@ t2 = Thread.new do
   end
 end
 t2.join
+# zr-test: needs fibers

@@ -41,3 +41,4 @@ begin
 rescue StopIteration
   puts "stop"
 end
+# zr-test: needs fibers

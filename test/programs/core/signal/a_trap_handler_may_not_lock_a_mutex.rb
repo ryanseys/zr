@@ -34,3 +34,4 @@ trap(:USR2) { seen = [mon.mon_owned?]; mon.enter; seen << :reentered; mon.exit }
 Process.kill(:USR2, $$)
 sleep 0.1
 p seen
+# zr-test: needs processes

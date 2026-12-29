@@ -24,3 +24,4 @@ p t { s.push(2, timeout: -1) }
 p t { Thread.new { 1 }.join(:x) }
 p t { Thread.new { 1 }.join("2") }
 
+# zr-test: needs fibers

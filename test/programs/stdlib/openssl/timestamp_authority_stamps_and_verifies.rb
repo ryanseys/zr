@@ -86,3 +86,4 @@ factory.allowed_digests = ["sha1"]
 rejected = factory.create_timestamp(tsa_key, tsa, request)
 p rejected.status.to_i, rejected.failure_info, rejected.status_text, rejected.token
 
+# zr-test: needs libssl

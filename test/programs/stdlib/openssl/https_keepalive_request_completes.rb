@@ -90,3 +90,4 @@ rescue EOFError => e
   puts "raise: #{e.class}"
 end
 
+# zr-test: needs libssl

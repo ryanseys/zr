@@ -10,3 +10,4 @@ puts result.inspect
 # Flat 3-param form
 result2 = h.each_with_object([]) { |k, v, memo| memo << v * 100 }
 puts result2.inspect
+# zr-test: exit 1

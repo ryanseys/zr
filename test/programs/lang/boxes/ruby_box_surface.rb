@@ -27,3 +27,4 @@ p Ruby::Box.instance_method(:initialize).arity
 p Ruby::Box.instance_method(:eval).arity
 p Ruby::Box.instance_method(:load_path).arity
 p Ruby::Box.instance_method(:require).arity
+# zr-test: ruby -W:no-experimental

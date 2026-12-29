@@ -34,3 +34,4 @@ p g.transfer        # 0
 p g.transfer(10)    # acc=10 -> yields 10
 p g.transfer(5)     # acc=15 -> yields 15
 p g.transfer(100)   # acc=115
+# zr-test: needs fibers

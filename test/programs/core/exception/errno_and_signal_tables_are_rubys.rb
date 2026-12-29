@@ -15,3 +15,5 @@ p SignalException.new("WINCH").message, SignalException.new(6).message, SignalEx
 p SignalException.new("IOT").message, SignalException.new(0).message
 p((Process.kill(:EXIT, 0) rescue $!.message))
 
+# The errno tables of macOS and Linux: WASI has no ENOKEY or ENOTBLK.
+# zr-test: needs macos linux

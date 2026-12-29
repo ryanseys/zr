@@ -11,3 +11,4 @@ puts err { Thread.new }
 puts err { Fiber.new }
 t = Thread.new { 7 }
 p t.value
+# zr-test: needs fibers

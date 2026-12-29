@@ -8,3 +8,4 @@ klass = Class.new do
   @@cv1 = 1
 end
 p klass.class_variables
+# zr-test: exit 1

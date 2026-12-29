@@ -47,3 +47,4 @@ p parsed.specs.map { |s| [s.name, s.version.to_s] }.sort
 p parsed.platforms.map(&:to_s)
 p parsed.dependencies.keys.sort
 p parsed.bundler_version.to_s
+# zr-test: limits run_mb=5120

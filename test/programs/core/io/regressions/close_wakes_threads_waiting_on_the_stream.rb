@@ -43,3 +43,4 @@ parked(t)
 w.close
 p t.value
 r.close
+# zr-test: needs sockets

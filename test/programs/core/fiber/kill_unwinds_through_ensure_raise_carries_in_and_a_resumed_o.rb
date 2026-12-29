@@ -40,3 +40,4 @@ p t { [m.frozen?, m.lock.class, m.locked?, m.unlock.class] }
 p t { Thread.current.priority = 3; Thread.current.priority }, t { Thread.current.native_thread_id.is_a?(Integer) }
 p t { Thread.pending_interrupt? }, t { Thread.current.group.class }, t { ThreadGroup::Default.class }
 
+# zr-test: needs fibers

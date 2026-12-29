@@ -21,3 +21,4 @@ ticks2 = 0
 Thread.new { 5.times { sleep 0.01; ticks2 += 1 }; wr.puts "done" }
 p reader.value, ticks2
 
+# zr-test: needs fibers

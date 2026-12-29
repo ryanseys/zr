@@ -37,3 +37,4 @@ sleep 0.01
 t.kill
 p [:kill_running, t.status]
 t.join
+# zr-test: needs fibers

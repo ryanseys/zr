@@ -16,3 +16,4 @@ while i < 50000
 end
 after = GC.stat["cycle"]
 puts(after > before ? "collected" : "NO COLLECTION")
+# zr-test: exit 1

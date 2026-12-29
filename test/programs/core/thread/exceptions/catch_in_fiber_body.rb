@@ -14,3 +14,4 @@ v = catch(:x) do
   nil
 end
 p v
+# zr-test: needs fibers

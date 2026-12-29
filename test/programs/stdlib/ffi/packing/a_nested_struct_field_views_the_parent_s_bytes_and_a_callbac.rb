@@ -46,3 +46,4 @@ puts M::S.offset_of(:tail)
 s[:fn] = proc { |x, y| x + y }
 puts s[:fn].class
 puts s[:fn].call(20, 22)
+# zr-test: needs dlopen

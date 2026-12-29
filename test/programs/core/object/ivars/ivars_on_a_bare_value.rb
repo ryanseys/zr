@@ -81,3 +81,4 @@ p defined?(f.instance_variables)
 f.instance_variable_set(:@q, 1)
 p f.instance_eval { defined?(@q) }
 p f.instance_eval { defined?(@never) }
+# zr-test: exit 1

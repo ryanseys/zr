@@ -68,3 +68,4 @@ class C
   p [1].map { Module.method(:constants).call.include?(:INNER) }
 end
 p [1].map { constants.call.include?(:INNER) }
+# zr-test: needs fibers

@@ -14,3 +14,5 @@ end
 pid = fork { exit(Ruby::Box.new.require("digest/sha2") ? 0 : 1) }
 p Process.wait2(pid)[1].success?
 p Ruby::Box.new.require("digest/sha2")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental
+# zr-test: needs processes

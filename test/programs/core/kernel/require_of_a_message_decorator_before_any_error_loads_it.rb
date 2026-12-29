@@ -11,3 +11,4 @@ begin
 rescue NameError => e
   p e.detailed_message.include?("Did you mean?")
 end
+# zr-test: limits run_mb=3072

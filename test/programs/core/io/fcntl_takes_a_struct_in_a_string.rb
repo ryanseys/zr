@@ -15,3 +15,4 @@ Dir.mktmpdir do |dir|
 end
 p((STDIN.fcntl(Fcntl::F_GETFL, "x".freeze) rescue $!.class))
 
+# zr-test: needs macos

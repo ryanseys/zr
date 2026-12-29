@@ -50,3 +50,4 @@ p `echo one`.strip
 who = "two"
 p `echo #{who}`.strip
 p $?.success?
+# zr-test: needs processes

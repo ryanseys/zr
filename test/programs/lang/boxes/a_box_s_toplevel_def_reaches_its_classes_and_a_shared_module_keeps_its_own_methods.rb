@@ -26,3 +26,4 @@ loader = Ruby::Box.root.eval("->(dump) { Marshal.load(dump) }")
 p loader.call(Marshal.dump({a: 1}))
 p Ruby::Box.root.eval("Math.sqrt(9)")
 p Ruby::Box.root.eval("Math::PI.floor")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

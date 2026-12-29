@@ -12,3 +12,4 @@ end
 r, = IO.pipe
 r.close
 p r.inspect, r.to_io, r.each_line
+# zr-test: needs pipes

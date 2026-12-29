@@ -35,3 +35,4 @@ p JSON.generate(0.0 / 0.0, allow_nan: true)
 p JSON.parse("[NaN,Infinity,-Infinity]", allow_nan: true).map(&:to_s)
 p JSON.generate([[1]], max_nesting: 1) rescue p [$!.class, $!.message]
 p JSON.parse("[[1]]", max_nesting: 1) rescue p [$!.class, $!.message]
+# zr-test: needs macos linux

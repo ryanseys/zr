@@ -1,2 +1,7 @@
 # rb_gc_impl_set_params reads the RUBY_GC_* variables as the program starts, and under -w reports what became of each, in its order and words.
 p :started
+# zr-test: env RUBYOPT=-w RUBY_GC_HEAP_GROWTH_FACTOR=2.0 RUBY_GC_HEAP_GROWTH_MAX_BYTES=409600
+# zr-test: env RUBY_GC_MALLOC_LIMIT=60000000 RUBY_GC_MALLOC_LIMIT_MAX=160m RUBY_GC_HEAP_INIT_BYTES=0
+# zr-test: env RUBY_GC_HEAP_FREE_SLOTS=x RUBY_GC_HEAP_FREE_SLOTS_MIN_RATIO=2 RUBY_GC_HEAP_FREE_SLOTS_GOAL_RATIO=0
+# zr-test: env RUBY_GC_OLDMALLOC_LIMIT=0x400 RUBY_GC_OLDMALLOC_LIMIT_GROWTH_FACTOR=0.5
+# zr-test: env RUBY_GC_RACTOR_HEAP_INIT_BYTES=99999999999999999g

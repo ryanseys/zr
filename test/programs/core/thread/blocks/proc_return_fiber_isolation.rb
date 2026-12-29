@@ -17,3 +17,4 @@ results << worker(4)
 f.resume
 results << worker(5)
 p results
+# zr-test: needs fibers

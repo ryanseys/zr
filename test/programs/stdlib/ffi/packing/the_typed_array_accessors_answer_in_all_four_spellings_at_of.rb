@@ -89,3 +89,4 @@ begin
 rescue IndexError => e
   puts "IndexError"
 end
+# zr-test: needs ffi

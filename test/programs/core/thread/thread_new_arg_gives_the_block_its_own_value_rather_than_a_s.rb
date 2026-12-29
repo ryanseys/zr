@@ -20,3 +20,4 @@ p seen                                      # [:tag]
 
 # no argument -> the param is nil
 p Thread.new { |n| n.inspect }.value        # "nil"
+# zr-test: needs fibers

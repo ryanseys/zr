@@ -15,3 +15,4 @@ t("no pattern") { [1].slice_before }
 t("after nil") { [1, nil, 2].slice_after(nil).to_a }
 t("block") { [1, 2, 3].slice_before(&:even?).to_a }
 [1, 2].slice_before(nil).each { p _1 }
+# zr-test: exit 1

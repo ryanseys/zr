@@ -60,3 +60,4 @@ Thread.handle_interrupt(SignalException => :never) do
   sender.join
 end
 puts "after the mask"
+# zr-test: needs fibers

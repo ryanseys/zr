@@ -58,3 +58,4 @@ Marshal.load(Marshal.dump([a, a, :s, nil, true, "x"]), ->(o) { seen2 << o.inspec
 p seen2
 frozen = Marshal.load(Marshal.dump({ a: ["x"] }), freeze: true)
 p frozen.frozen?, frozen[:a].frozen?, frozen[:a][0].frozen?
+# zr-test: needs macos linux

@@ -44,3 +44,4 @@ end
 
 s = maybe(true)
 s.puts "through a union"
+# zr-test: needs pipes

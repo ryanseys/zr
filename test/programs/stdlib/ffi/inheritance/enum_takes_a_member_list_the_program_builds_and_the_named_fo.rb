@@ -52,3 +52,4 @@ p r[:code]
 r[:code] = :ok
 p r[:code]
 p Lib::Record.size
+# zr-test: needs dlopen

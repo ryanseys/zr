@@ -60,3 +60,4 @@ end
 p Encoding.find("cp1250"), Encoding::CP1252 == Encoding::Windows_1252
 p Encoding.list.size, Encoding.compatible?(l, "x"), Encoding.compatible?(l, "é")
 p 0xE9.chr(Encoding::ISO_8859_1).bytes, 0xE9.chr(Encoding::ISO_8859_1).encoding
+# zr-test: needs macos linux

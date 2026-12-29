@@ -53,3 +53,4 @@ end
 Timeout.timeout(5) { :timed }
 p Process.instance_variable_get(:@calls).to_i.positive?
 p $LOADED_FEATURES.grep(/timeout/).map { File.basename(_1) }
+# zr-test: needs fibers

@@ -15,3 +15,4 @@ rescue Ractor::IsolationError => e
 end
 p inside.value
 p Ractor.new { ENV["HOME"].nil? }.value
+# zr-test: exit 1

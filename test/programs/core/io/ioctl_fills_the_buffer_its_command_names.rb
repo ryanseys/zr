@@ -44,3 +44,4 @@ w.close
 # A closed stream refuses before the call.
 puts answer { r.ioctl(FIONREAD, +"\0" * 4) }
 
+# zr-test: needs pipes

@@ -64,3 +64,4 @@ erb = <<~ERB
 ERB
 t("erb sexp") { Ripper.sexp(erb) }
 t("erb sexp_raw") { Ripper.sexp_raw(erb) }
+# zr-test: needs pipes

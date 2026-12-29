@@ -16,3 +16,4 @@ outer = Fiber.new do
 end
 puts outer.resume
 puts outer.resume
+# zr-test: needs fibers

@@ -27,3 +27,4 @@ p(([1].tally(BasicObject.new) rescue $!.class), ([1].tally(nil) rescue $!.class)
 regexp = Regexp.new("x")
 def regexp.===(other) = true
 p [1, 2].grep(regexp)
+# zr-test: exit 1

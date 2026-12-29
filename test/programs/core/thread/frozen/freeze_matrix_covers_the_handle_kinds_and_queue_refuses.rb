@@ -62,3 +62,4 @@ begin
 rescue TypeError => e
   puts e.message.start_with?("cannot freeze #<Thread::SizedQueue:0x")
 end
+# zr-test: needs fibers

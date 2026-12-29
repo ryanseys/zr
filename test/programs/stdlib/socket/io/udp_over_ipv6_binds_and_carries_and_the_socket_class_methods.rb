@@ -38,3 +38,4 @@ p sk.class
 sk.close
 
 p Socket.gethostname.is_a?(String)
+# zr-test: needs sockets

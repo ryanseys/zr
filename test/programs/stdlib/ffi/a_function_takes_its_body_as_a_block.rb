@@ -22,3 +22,4 @@ p buf.read_array_of_int(4)
 # A callback may answer nothing, and say so.
 sink = FFI::Function.new(:void, [:pointer, :pointer]) { |_a, _b| nil }
 p sink.class
+# zr-test: needs dlopen

@@ -54,3 +54,5 @@ plain = Object.new
 before = ObjectSpace.memsize_of(Object.new)
 20.times { |i| plain.instance_variable_set(:"@p#{i}", i) }
 p ObjectSpace.memsize_of(plain) == before, ObjectSpace.memsize_of(Object.new) == before, embedded?(plain)
+# The slot sizes of a 64-bit host: wasm32's words are 4 bytes.
+# zr-test: needs macos linux

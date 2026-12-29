@@ -27,3 +27,4 @@ p from[1] > 0
 recv.close
 send.close
 p :done
+# zr-test: needs sockets

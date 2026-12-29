@@ -12,3 +12,4 @@ nap = Fiddle::Function.new(Fiddle::Handle::DEFAULT["usleep"], [Fiddle::TYPE_INT]
   nap.call(1_000) until ended == 32
 end
 p :ok
+# zr-test: needs dlopen

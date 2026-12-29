@@ -45,3 +45,4 @@ Dir.mktmpdir do |dir|
   waiter.join
   t { ran }
 end
+# zr-test: needs fibers

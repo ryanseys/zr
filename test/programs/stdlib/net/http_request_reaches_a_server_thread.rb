@@ -22,3 +22,4 @@ res = Net::HTTP.start("127.0.0.1", port) { |h| h.get("/b") }
 p res.code, res.body
 t.join
 
+# zr-test: needs sockets fibers

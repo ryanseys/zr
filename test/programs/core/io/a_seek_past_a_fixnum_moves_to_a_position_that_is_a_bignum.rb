@@ -23,3 +23,4 @@ File.open(path) do |f|
   p f.read(5)
 end
 File.delete(path)
+# zr-test: needs macos

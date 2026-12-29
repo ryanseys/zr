@@ -9,3 +9,4 @@ t2 = Thread.new { 1000.times { m.synchronize { count += 1 } } }
 t1.join
 t2.join
 puts count
+# zr-test: needs fibers

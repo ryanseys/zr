@@ -11,3 +11,4 @@ rescue NoMethodError => e
   puts "joined the failure"
 end
 puts worker.value
+# zr-test: needs fibers

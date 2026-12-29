@@ -27,3 +27,4 @@ puts L.inet_ntoa(a)
 tv = Timeval.new
 puts L.gettimeofday(tv, nil)
 puts tv[:tv_sec] > 1_600_000_000
+# zr-test: needs dlopen

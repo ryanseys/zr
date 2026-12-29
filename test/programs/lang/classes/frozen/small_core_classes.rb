@@ -95,3 +95,4 @@ show("produce first") { Enumerator.produce(1) { |x| x + 1 }.first(3) }
 show("produce size") { Enumerator.produce(1) { |x| x + 1 }.size }
 show("produce inspect") { Enumerator.produce(1) { |x| x + 1 }.inspect.sub(/0x\h+/, "0xADDR") }
 show("Enumerator constants") { Enumerator.constants.sort }
+# zr-test: needs fibers

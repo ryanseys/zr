@@ -28,3 +28,4 @@ child = fork do
 end
 Process.waitpid(child)
 p $?.success?
+# zr-test: needs fibers

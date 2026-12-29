@@ -93,3 +93,4 @@ try("a fiber in a ractor is the ractor's") do
 end
 try("main still owns its classes") { class Main; def later = 1; end; Main.new.later }
 try("main sets an unshareable const") { Main.const_set(:LATE, [1]); Main::LATE }
+# zr-test: needs fibers

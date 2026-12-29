@@ -48,3 +48,4 @@ w.close
 # what is observable here is that the module reports itself as one.
 p Fcntl.class
 p Fcntl.name
+# zr-test: needs macos linux

@@ -22,3 +22,4 @@ end
 p main.transfer(1, k: 2)
 p main.transfer(k: 2)
 p main.transfer
+# zr-test: needs fibers

@@ -36,3 +36,4 @@ class Point
 end
 p pt.double.sum
 p Nope
+# zr-test: exit 1

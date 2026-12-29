@@ -21,3 +21,4 @@ ff3 = proc { |n| true if n == 2...n == 2 }
 f = Fiber.new { (1..4).map { |i| Fiber.yield(ff3[i]) } }
 mine = (1..4).map { |i| [ff3[i], f.resume] }
 p mine
+# zr-test: needs fibers

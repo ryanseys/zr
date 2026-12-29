@@ -24,3 +24,4 @@ begin
 rescue Errno::ECONNREFUSED
   puts "refused"
 end
+# zr-test: needs sockets

@@ -7,3 +7,4 @@
 MAIN_ONLY = 42
 box = Ruby::Box.new
 box.eval("begin; p MAIN_ONLY; rescue NameError => e; puts 'invisible'; end")
+# zr-test: env RUBY_BOX=1 RUBYOPT=-W:no-experimental

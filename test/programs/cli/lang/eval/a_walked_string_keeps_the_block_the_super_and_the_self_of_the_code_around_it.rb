@@ -88,3 +88,6 @@ copy = inner.dup
 copy.eval("a = 50")
 p inner.local_variable_get(:a)
 p eval("Object.new.instance_eval { [binding.receiver.equal?(self), eval('self').equal?(self)] }")
+# zr-test: env ZR_EVAL=walk
+# zr-test: needs macos linux
+# zr-test: limits build_mb=6144 run_mb=3072

@@ -38,3 +38,4 @@ p L.strnlen_u32("abc", 2**32 - 1)
 p L.strnlen_u32("abc", -1)
 p L.strnlen_i8("abc", 2.9)
 
+# zr-test: needs dlopen

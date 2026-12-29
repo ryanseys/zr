@@ -30,3 +30,4 @@ Dir.mktmpdir("zrscan") do |d|
   e.read
   p e.scan.size
 end
+# zr-test: needs processes

@@ -23,3 +23,4 @@ for c, d in two
   got = c
 end
 p [got.call, d]
+# zr-test: limits run_mb=3072

@@ -35,3 +35,4 @@ c = T_fiber_ivar_persists_across_yield_Counter.new
 puts c.step
 puts c.step
 puts c.step
+# zr-test: needs fibers

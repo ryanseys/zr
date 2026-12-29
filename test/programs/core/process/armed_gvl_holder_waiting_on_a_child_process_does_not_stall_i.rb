@@ -11,3 +11,5 @@ sleep 0.2
 File.write(flag, "go")
 p t.value
 File.delete(flag)
+# zr-test: env ZR_TEST_GVL=1
+# zr-test: needs fibers

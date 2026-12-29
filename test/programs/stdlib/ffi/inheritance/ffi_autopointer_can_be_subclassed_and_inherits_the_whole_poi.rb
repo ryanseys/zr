@@ -69,3 +69,4 @@ buf.write_int(4242)
 view = Slot.new(buf.address, "view")
 p view.read_int
 puts "still running"
+# zr-test: needs ffi

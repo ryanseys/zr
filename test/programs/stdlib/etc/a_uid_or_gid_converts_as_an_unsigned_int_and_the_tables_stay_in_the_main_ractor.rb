@@ -39,3 +39,4 @@ p Ractor.new { [Etc.nprocessors.class, Etc.uname.class, Etc.systmpdir.class, Etc
 p Ractor.new { Etc::Passwd.each { break } }.value rescue p $!.class
 p Ractor.new { Etc::Group.each { break } rescue $!.class }.value
 p Ractor.new { Etc::Passwd.each rescue $!.class }.value
+# zr-test: needs users

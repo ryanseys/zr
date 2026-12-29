@@ -29,3 +29,6 @@ p Time.mktime(0, 30, 1, 30, 10, 2005, 0, 0, true, nil).utc_offset
 p Time.local(0, 30, 1, 30, 7, 2005, 0, 0, false, nil).utc_offset
 p Time.local(0, 30, 1, 30, 12, 2005, 0, 0, true, nil).utc_offset
 p Time.local(2005, 10, 30, 1, 30).utc_offset
+# Named time zones: WASI has none, and local time is UTC there, as
+# wasi-libc gives it to ruby too.
+# zr-test: needs macos linux

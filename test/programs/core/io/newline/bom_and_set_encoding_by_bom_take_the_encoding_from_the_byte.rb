@@ -24,3 +24,4 @@ w.write("\xFF\xFEa\x00")
 w.close
 p [r.set_encoding_by_bom, r.read]
 File.delete(path)
+# zr-test: needs pipes

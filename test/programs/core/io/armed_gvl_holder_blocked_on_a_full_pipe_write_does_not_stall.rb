@@ -10,3 +10,5 @@ sleep 0.2
 data = r.read
 p writer.value
 p data.bytesize
+# zr-test: env ZR_TEST_GVL=1
+# zr-test: needs pipes fibers

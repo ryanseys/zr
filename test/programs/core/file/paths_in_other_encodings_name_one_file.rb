@@ -33,3 +33,4 @@ Dir.mktmpdir do |dir|
     p Dir.exist?(dirname)
   end
 end
+# zr-test: needs byte_paths

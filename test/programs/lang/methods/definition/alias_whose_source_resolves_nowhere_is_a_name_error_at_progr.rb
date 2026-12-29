@@ -6,3 +6,4 @@ class Typo
   alias_method :foo, :nope_missing
 end
 puts "unreached"
+# zr-test: exit 1

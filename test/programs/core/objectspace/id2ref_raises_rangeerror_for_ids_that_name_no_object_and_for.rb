@@ -8,3 +8,4 @@ p found(1.5.object_id), found(0), found(8), found(2), found(99999999999998)
 Ractor.new {}.value
 p found(id).class, found(nil.object_id), found(1.object_id), found(:a.object_id)
 p found("x".freeze.object_id), found(Object.object_id)
+# zr-test: needs fibers

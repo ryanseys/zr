@@ -32,3 +32,4 @@ Dir.mktmpdir do |dir|
   # A block that closes nothing reads to the end.
   File.open(path) { |f| p f.each_char.to_a.size }
 end
+# zr-test: needs pipes

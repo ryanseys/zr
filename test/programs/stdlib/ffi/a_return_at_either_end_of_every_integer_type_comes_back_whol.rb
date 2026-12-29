@@ -50,3 +50,4 @@ end
 p L.strtoull("18446744073709551615", nil, 10)
 p L.strtoll("-9223372036854775808", nil, 10)
 
+# zr-test: needs dlopen

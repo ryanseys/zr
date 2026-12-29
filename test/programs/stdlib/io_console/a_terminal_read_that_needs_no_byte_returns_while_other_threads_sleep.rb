@@ -55,3 +55,4 @@ p s.read_nonblock(20, exception: false)
 m.close
 s.close
 p [sleeper.alive?, waiter.alive?]
+# zr-test: needs macos

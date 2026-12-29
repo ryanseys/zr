@@ -4,3 +4,4 @@ at_exit { exit 3 }
 at_exit { puts :first, $!.inspect }
 exit 5
 
+# zr-test: exit 3

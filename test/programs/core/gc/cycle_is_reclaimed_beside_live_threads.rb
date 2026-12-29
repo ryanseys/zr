@@ -65,3 +65,5 @@ elapsed = timed do
 end
 puts "sleeping collected=#{sleeping.size == 0} bounded=#{elapsed < 30.0}"
 napper.join
+# zr-test: env ZR_TEST_GC=1
+# zr-test: needs fibers

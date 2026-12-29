@@ -16,3 +16,4 @@ Dir.mktmpdir do |root|
   p Dir.glob("*", base: root).sort
   p File.open(IO::NULL).closed?, Dir.new(root).children.sort.size
 end
+# zr-test: needs rlimits

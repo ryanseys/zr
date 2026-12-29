@@ -31,3 +31,4 @@ while w < nt
 end
 ws.each { |t| t.join }
 puts "sum=#{acc.reduce(0.0) { |a, b| a + b }}"
+# zr-test: needs fibers

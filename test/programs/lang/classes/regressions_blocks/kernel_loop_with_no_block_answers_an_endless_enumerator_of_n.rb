@@ -6,3 +6,4 @@ p loop.take(2)
 e2 = loop
 p e2.next
 p e2.next
+# zr-test: needs fibers

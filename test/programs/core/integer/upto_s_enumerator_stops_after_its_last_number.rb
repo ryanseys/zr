@@ -8,3 +8,4 @@ rescue StopIteration => stop
   puts "#{stop.class}: #{stop.message}"
   p stop.result
 end
+# zr-test: needs fibers

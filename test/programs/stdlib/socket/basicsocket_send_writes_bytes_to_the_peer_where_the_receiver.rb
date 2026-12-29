@@ -16,3 +16,4 @@ puts n
 puts b.recv(5)
 a.close
 b.close
+# zr-test: needs sockets

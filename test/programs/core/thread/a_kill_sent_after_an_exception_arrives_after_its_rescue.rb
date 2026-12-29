@@ -27,3 +27,4 @@ t = Thread.new { loop { IO.select(nil, [w]) } }
 Thread.pass
 t.kill
 p t.join(5)&.status
+# zr-test: needs pipes

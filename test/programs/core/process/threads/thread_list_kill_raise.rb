@@ -52,3 +52,4 @@ v = Thread.new { q.pop }
 p v.kill.equal?(v)                       # true
 v.join
 puts "done"
+# zr-test: needs fibers

@@ -10,3 +10,4 @@ e = [1, 2].each
 p "#{e}".start_with?("#<Enumerator")
 r.close
 w.close
+# zr-test: needs pipes

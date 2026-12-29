@@ -67,3 +67,4 @@ rest = proc { |*a| a }
 p rest.call(1, "b", :c)
 nested = proc { |v| two.call(v, v) }
 p nested.call(7)
+# zr-test: env ZR_TEST_GC=1

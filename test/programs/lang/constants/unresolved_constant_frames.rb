@@ -33,3 +33,4 @@ failure { Pkg::Inner::PROBE.call }
 # when the body actually runs, and nothing above it is disturbed.
 puts "reached the include"
 include NeverDefined
+# zr-test: exit 1

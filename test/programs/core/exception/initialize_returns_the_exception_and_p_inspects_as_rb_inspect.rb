@@ -32,3 +32,4 @@ end.enable do
   raise "m" rescue nil
 end
 events.each { p _1 }
+# zr-test: needs fibers

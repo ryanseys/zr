@@ -5,3 +5,4 @@
 
 require "io/console"
 p STDOUT.winsize
+# zr-test: exit 1

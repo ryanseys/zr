@@ -8,3 +8,4 @@ end
 p t.value
 f.close
 File.delete("tfg.tmp")
+# zr-test: needs fibers

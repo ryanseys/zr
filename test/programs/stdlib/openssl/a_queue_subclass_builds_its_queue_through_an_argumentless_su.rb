@@ -37,3 +37,4 @@ p q.is_a?(Queue)
 p Jobs.superclass
 p Jobs.ancestors.take(3)
 
+# zr-test: needs libssl

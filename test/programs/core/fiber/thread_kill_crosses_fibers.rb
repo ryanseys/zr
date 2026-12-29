@@ -59,3 +59,4 @@ t = Thread.new { Fiber.new { begin; sleep; rescue => e; "fiber rescued #{e.messa
 wait_sleeping(t)
 t.raise("boom")
 p t.value
+# zr-test: needs fibers

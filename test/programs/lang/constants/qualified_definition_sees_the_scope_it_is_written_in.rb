@@ -63,3 +63,4 @@ module ApiNotify
   end
 end
 p ApiNotify::ActiveRecord::Logger.superclass
+# zr-test: exit 1

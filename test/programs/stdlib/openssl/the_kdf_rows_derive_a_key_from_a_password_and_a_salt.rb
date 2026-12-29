@@ -20,3 +20,4 @@ p OpenSSL::KDF::KDFError.superclass
 p OpenSSL::PKCS5.pbkdf2_hmac("password", "salt", 1000, 32, "SHA256") ==
   OpenSSL::KDF.pbkdf2_hmac("password", salt: "salt", iterations: 1000, length: 32, hash: "SHA256")
 
+# zr-test: needs libssl

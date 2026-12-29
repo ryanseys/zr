@@ -45,3 +45,4 @@ end
 r, w = SubIO.pipe
 p r.class, w.class, $init
 File.binwrite("b.txt", "﻿hi"); File.open("b.txt") { |f| f.set_encoding("BOM|UTF-8"); p f.read.bytes, f.external_encoding }; File.open("b.txt", "r:BOM|UTF-8") { |f| p f.read.bytes }; File.delete("b.txt")
+# zr-test: needs pipes

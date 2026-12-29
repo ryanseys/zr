@@ -198,3 +198,4 @@ rescue ArgumentError => e
   p e.message
 end
 p Thread.new { loop { Thread.stop } }.tap { |w| Thread.pass; w.wakeup; Thread.pass; w.kill; w.join }.status
+# zr-test: needs macos linux

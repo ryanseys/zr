@@ -30,3 +30,4 @@ g = GC.stat
 puts "live set: " + retained.length.to_s
 puts "full sweeps kept running: " + (g["full_runs"] > 6 ? "yes" : "no")
 puts "old generation bounded: " + (g["old_bytes"] < 10_000_000 ? "yes" : "no")
+# zr-test: exit 1

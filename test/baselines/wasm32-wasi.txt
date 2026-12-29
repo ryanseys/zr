@@ -7,7 +7,7 @@
 # from this file. Thus the file cannot become out of date.
 
 # A wasm guest runs no ruby of its own. (What WASI preview 1 has no call
-# for, such as processes and sockets, is a `.needs` item, not a line here.)
+# for, such as processes and sockets, is a `needs` item, not a line here.)
 cli/stdlib/rbconfig/ruby_is_bindir_and_ruby_install_name.rb	RbConfig.ruby: a wasm guest has no ruby executable
 
 # wasm32-wasi runs eval through the tree walker (lib/zr/eval/interpreter).

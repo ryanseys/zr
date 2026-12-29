@@ -28,3 +28,4 @@ pair = FFI::MemoryPointer.new(:int, 2)
 other = Thread.new { 50.times { Lib.sort_blocking(pair, 2, 4, proc { |*| Thread.pass; 0 }) } }
 p(50.times.sum { catch(:out) { Lib.sort_blocking(pair, 2, 4, proc { |*| Thread.pass; throw :out, 1 }) } })
 other.join
+# zr-test: needs dlopen

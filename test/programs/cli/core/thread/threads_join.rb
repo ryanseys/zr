@@ -9,3 +9,4 @@ threads = (1..4).map do |i|
 end
 threads.each(&:join)
 p seen.sort
+# zr-test: needs fibers

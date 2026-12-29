@@ -30,3 +30,5 @@ rescue Date::Error => e
   p [e.class, e.message]
 end
 p Date.today.is_a?(Date), Date.today.to_time.is_a?(Time)
+# zr-test: exit 1
+# zr-test: needs macos linux

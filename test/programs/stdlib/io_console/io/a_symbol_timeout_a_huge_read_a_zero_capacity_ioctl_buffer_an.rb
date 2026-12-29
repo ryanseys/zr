@@ -55,3 +55,4 @@ p r.read_nonblock(80)
 
 r.close
 w.close
+# zr-test: needs pipes

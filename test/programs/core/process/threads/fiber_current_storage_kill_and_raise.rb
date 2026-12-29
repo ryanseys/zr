@@ -31,3 +31,4 @@ r = Fiber.new do
 end
 p r.resume
 p r.raise("boom")
+# zr-test: needs fibers

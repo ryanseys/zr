@@ -24,3 +24,4 @@ puts S.offset_of(:h)
 puts S.size
 puts Lib.my_labs(7)
 puts Lib.my_fabs(-1.5)
+# zr-test: needs dlopen

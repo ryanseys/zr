@@ -22,3 +22,4 @@ arr = FFI::MemoryPointer.new(:int32, 6)
 arr.write_array_of_int32([5, 2, 8, 1, 9, 3])
 C.qsort(arr, 6, 4, proc { |a, b| a.read_int32 <=> b.read_int32 })
 p arr.read_array_of_int32(6)
+# zr-test: needs dlopen

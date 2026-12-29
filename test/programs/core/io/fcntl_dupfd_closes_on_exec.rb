@@ -25,3 +25,4 @@ IO.pipe do |r, w|
   p c.close_on_exec?
   c.close
 end
+# zr-test: needs pipes

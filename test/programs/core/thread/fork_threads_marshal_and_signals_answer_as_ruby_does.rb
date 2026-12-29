@@ -35,3 +35,4 @@ t(:marshal_singleton) { o = Object.new; def o.x = 1; Marshal.dump(o) }
 t(:marshal_load_proc) { Marshal.load(Marshal.dump([1, "a"]), ->(x) { x.is_a?(Integer) ? x + 1 : x }) }
 t(:marshal_float_special) { [Float::NAN, -0.0, Float::INFINITY].map { Marshal.load(Marshal.dump(_1)).to_s } }
 t(:objectspace_weakmap_gc) { m = ObjectSpace::WeakMap.new; 100.times { m[Object.new] = 1 }; GC.start; m.size <= 100 }
+# zr-test: needs fibers
