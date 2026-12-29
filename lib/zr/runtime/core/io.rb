@@ -1050,6 +1050,9 @@ class IO
     @nonblock = false
     # FMODE_TTY: a terminal writes at once, as a synchronous stream does.
     @tty = Primitive.zr_io_tty_p(fd)
+    # A pipe or a socket: a read can wait long for another process.
+    kind = rows[2] & 0o170000
+    @pipe = kind == 0o010000 || kind == 0o140000
     @lineno = 0
     clear_buffer
     @wbuf = +"".b
@@ -1332,12 +1335,12 @@ class IO
   # The mode and the conversions of a stream, which a reopen copies.
   def mode_state
     Primitive.attr! :hidden
-    [@mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom]
+    [@mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom, @pipe]
   end
 
   def adopt_mode(state)
     Primitive.attr! :hidden
-    @mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom = state
+    @mode, @readable, @writable, @external, @internal, @binmode, @universal, @read_options, @write_options, @bom, @pipe = state
     @bom_written = false
   end
 
@@ -2635,7 +2638,10 @@ class IO
   # A system call on a descriptor that is not ready would stop every
   # green thread. So a task that shares the process with others yields
   # to the scheduler until the descriptor is ready. A single task waits
-  # in the system call itself, or in poll(2) when the descriptor cannot wait.
+  # in the system call itself, or in poll(2) when the descriptor cannot
+  # wait. It also polls before it reads a pipe or a socket, since a signal
+  # that comes right before read(2) would not end that call
+  # (Thread#wait_fds).
   def park_until(event, fd = @fd)
     Primitive.attr! :hidden
     # rb_io_wait: a non-blocking fiber hands a descriptor that is not
@@ -2646,8 +2652,9 @@ class IO
       return IO.send(:blocking_operation, self) { scheduler.io_wait(self, event, @timeout) }
     end
     return wait_timeout(event, fd) if @timeout
-    return unless @nonblock || (Primitive.zr_threaded && !Thread.send(:alone?))
-
+    unless @nonblock || (Primitive.zr_threaded && !Thread.send(:alone?))
+      return if !@pipe || event != READABLE || Primitive.zr_io_wait(fd, event, 0) != 0
+    end
     Thread.current.send(:wait_io, fd, event, tty_read_deadline(event, fd))
   end
 

@@ -40,7 +40,14 @@ class Thread
   EVENT_RESUMED = 4
   EVENT_SUSPENDED = 8
   EVENT_EXITED = 16
-  private_constant :UNINTERRUPTIBLE, :KILL, :UNSET, :EVENT_STARTED, :EVENT_READY, :EVENT_RESUMED, :EVENT_SUSPENDED, :EVENT_EXITED
+  # The nanoseconds that a wait stays in one system call while no thread
+  # can run. A signal that comes right before the call does not end it, so
+  # the waiter looks for one after FIRST_NAP, and then each time after
+  # twice as long, up to LONGEST_NAP.
+  FIRST_NAP = 10_000_000
+  LONGEST_NAP = 1_000_000_000
+  private_constant :UNINTERRUPTIBLE, :KILL, :UNSET, :EVENT_STARTED, :EVENT_READY, :EVENT_RESUMED, :EVENT_SUSPENDED, :EVENT_EXITED,
+                   :FIRST_NAP, :LONGEST_NAP
 
   # The scheduler's state is Thread's own: a subclass that reads it
   # reads Thread's.
@@ -374,7 +381,7 @@ class Thread
       wake_due
       # A thread parked on a descriptor wakes when it is ready even while
       # others keep the run queue full, as ruby's timer thread checks.
-      atomically { poll_waiters(wait: false) } unless @io_waiters.empty?
+      atomically { poll_waiters(0) } unless @io_waiters.empty?
       return nil if @queue.empty? || !@current.send(:quantum_spent?)
 
       @queue << @current
@@ -434,10 +441,11 @@ class Thread
     # back to `from`).
     def next_to_run(from, deadly)
       Primitive.attr! :hidden
+      nap = FIRST_NAP
       while (to = @queue.shift).nil?
-        next if came_back
+        next if came_back || signal_wakes_main
         if !@io_waiters.empty?
-          poll_waiters
+          poll_waiters(nap)
           wake_due
         elsif @sleepers.empty?
           stuck = deadly && deadlocked?
@@ -459,23 +467,35 @@ class Thread
           end
 
           @switching = true
-          Primitive.zr_nanosleep(1_000_000_000)
-        elsif (to = next_sleeper)
+          Primitive.zr_nanosleep(nap)
+        elsif (to = next_sleeper(nap))
           break
         end
-        signal_wakes_main
+        nap = longer_nap(nap)
       end
       to
     end
 
+    # How long the next nap of a wait is, after one of `nap` nanoseconds.
+    def longer_nap(nap)
+      Primitive.attr! :hidden
+      [nap * 2, LONGEST_NAP].min
+    end
+
+    # The milliseconds for one poll(2) of a wait that ends at `deadline`,
+    # if at all (nil), and naps for `nap` nanoseconds.
+    def nap_time(deadline, nap)
+      Primitive.attr! :hidden
+      nap = [nap, deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)].min if deadline
+      nap > 0 ? (nap + 999_999) / 1_000_000 : 0
+    end
+
     # rb_check_deadlock: whether every live thread waits for another one to
     # wake it. A signal can end a plain `sleep`, so the program goes on
-    # with a thread in one, and with a signal whose command has not run.
+    # with a thread in one.
     def deadlocked?
       Primitive.attr! :hidden
-      return false if @ignore_deadlock || Primitive.zr_trap_pending(Signal.send(:quiet_signal))
-
-      @threads.all? { |thread| !thread.alive? || thread.send(:stuck?) }
+      !@ignore_deadlock && @threads.all? { |thread| !thread.alive? || thread.send(:stuck?) }
     end
 
     # Back in `from` after a switch.
@@ -563,38 +583,35 @@ class Thread
       Primitive.zr_thread_event(EVENT_RESUMED, to)
     end
 
-    # A signal that came while every thread waited cut the wait short, and
-    # no safe point ran its command: the main thread wakes to run it.
+    # A signal whose command no safe point ran wakes the main thread to run
+    # it, unless that one waits inside the command of another signal.
+    # Whether it did.
     def signal_wakes_main
       Primitive.attr! :hidden
-      Thread.main.send(:signalled) if Primitive.zr_trap_pending(0)
+      Primitive.zr_trap_pending(0) && !Primitive.zr_hidden_get(Signal, :__delivering__) && Thread.main.send(:signalled)
     end
 
-    # The sleeper whose deadline comes first, once it passes; nil when a
-    # signal cut the wait short, since its handler may have woken
-    # another thread.
-    def next_sleeper
+    # The sleeper whose deadline comes first, once it passes; nil when the
+    # wait ended before, for a signal, or after `nap` nanoseconds.
+    def next_sleeper(nap)
       Primitive.attr! :hidden
       @sleepers.sort! { |a, b| a[0] <=> b[0] }
       deadline, thread = @sleepers.first
       left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
-      return nil if left > 0 && !Primitive.zr_idle_sleep(left)
+      return nil if left > 0 && (!Primitive.zr_idle_sleep([left, nap].min) || nap < left)
 
       @sleepers.shift
       thread.send(:timed_out)
       thread
     end
 
-    # One wait on every descriptor that a thread parks on, for as long as
-    # the first sleeper allows, or no wait at all without `wait`: each
+    # One wait on every descriptor that a thread parks on, for at most
+    # `nap` nanoseconds, or as long as the first sleeper allows: each
     # thread whose descriptor became ready wakes. A wait that a signal cut
     # short wakes no thread, and the calling loop looks at the run queue
     # again.
-    def poll_waiters(wait: true)
+    def poll_waiters(nap)
       Primitive.attr! :hidden
-      deadline = @sleepers.map(&:first).min
-      left = deadline && [((deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)) / 1_000_000.0).ceil, 0].max
-      left = 0 unless wait
       waiters = @io_waiters.dup
       fds = waiters.map { |fd, _, _| fd }
       events = waiters.map { |_, wanted, _| wanted }
@@ -603,7 +620,7 @@ class Thread
         fds << wake
         events << IO::READABLE
       end
-      ready = Primitive.zr_io_wait_fds(fds, events, left || -1)
+      ready = Primitive.zr_io_wait_fds(fds, events, nap_time(@sleepers.map(&:first).min, nap))
       if ready.is_a?(Integer)
         # A descriptor closed under its waiter: every waiter looks again.
         waiters.each { |_, _, thread| thread.wakeup if thread.send(:sleeping?) }
@@ -1441,14 +1458,14 @@ class Thread
   end
 
   # A signal came while another thread ran: the main thread runs its
-  # commands, so it wakes if it sleeps.
+  # commands, so it wakes if it sleeps. Whether it did.
   def signalled
     Primitive.attr! :hidden
-    return nil unless @status == :sleep
+    return false unless @status == :sleep
 
     @signalled = true
     wakeup
-    nil
+    true
   end
 
   # rb_thread_call_without_gvl's wait: the C runs on a worker OS thread,
@@ -1472,22 +1489,28 @@ class Thread
 
   # The events each descriptor of `fds` came ready for, from its row of
   # `events`; all zero once `deadline` passes; or the negated errno. A
-  # thread alone waits in the system call itself; among others it parks,
-  # and the scheduler polls for it while no thread can run. A wakeup
-  # does not end the wait; a raise or a kill does. A wait that the
-  # program asks for by name (IO.select, IO#wait) is a blocking region,
-  # which `gives_way`; the check before a read or a write is not.
+  # thread alone waits in the system call itself, for one nap after the
+  # other; among others it parks, and the scheduler polls for it while no
+  # thread can run. A wakeup does not end the wait; a raise or a kill does.
+  # A wait that the program asks for by name (IO.select, IO#wait) is a
+  # blocking region, which `gives_way`; the check before a read or a write
+  # is not.
   def wait_fds(fds, events, deadline, gives_way: false)
     Primitive.attr! :hidden
     give_way(fds, events) if gives_way && Primitive.zr_threaded
+    nap = FIRST_NAP
     loop do
-      left = deadline && [((deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)) / 1_000_000.0).ceil, 0].max
+      over = deadline && deadline <= Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
       alone = !Primitive.zr_threaded || Thread.send(:alone?)
-      ready = Primitive.zr_io_wait_fds(fds, events, alone ? (left || -1) : 0)
-      return ready if ready.is_a?(Integer) || ready.any?(&:positive?) || left&.zero?
-      next if alone
+      Primitive.zr_trap_check if alone
+      ready = Primitive.zr_io_wait_fds(fds, events, alone ? Thread.send(:nap_time, deadline, nap) : 0)
+      return ready if ready.is_a?(Integer) || ready.any?(&:positive?) || over
 
-      watching(fds, events) { wait(deadline, false) }
+      if alone
+        nap = Thread.send(:longer_nap, nap)
+      else
+        watching(fds, events) { wait(deadline, false) }
+      end
     end
   end
 

@@ -262,6 +262,10 @@ can change the command line or the environment variables.
   an Array left two frames of it on the stack. When the program then ran
   the same line again, the next garbage collection or backtrace could run
   forever.
+- A signal that comes just as the program starts to wait (`sleep`, `gets`,
+  `IO.select`, `accept`, `Queue#pop`) runs its trap at once, or ends the
+  program. zr noticed it only when the wait ended, so now and then a
+  server ignored a SIGTERM until its next client came.
 - A program whose main thread sleeps while its other threads wait for work
   runs on until a signal ends the `sleep`, as in ruby. zr ended it with
   "No live threads left. Deadlock?". A deadlock is now only what ruby calls

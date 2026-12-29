@@ -328,11 +328,16 @@ module Zr::Kern
     zr_fix(0 - err)
   end
 
-  # waitpid: returns [pid, raw status], or the negated errno.
+  # waitpid: returns [pid, raw status], or the negated errno. The handlers
+  # of a POSIX signal that came already run first, since that signal does
+  # not end the call.
   #: (value, value) -> value
   def zr_proc_wait(pid, flags)
     status = Machine.slot(8)
     Machine.store64(status, 0, 0)
+    if zr_trap_check() == QUNDEF
+      return Machine.value(QUNDEF)
+    end
     r = Libc.waitpid(Machine.i32(zr_fix2long(pid)), status, Machine.i32(zr_fix2long(flags)))
     while r < Machine.i32(0)
       failed = zr_io_retry()
