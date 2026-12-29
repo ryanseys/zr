@@ -654,7 +654,9 @@ module Zr
             shown_id = id(shown || name)
             lambda do |f, v|
               line!(f, word) if word
-              check(@kern.zr_ractor_gvar_check(gvar)) unless internal
+              next check(@kern.zr_gvar_store(gvar, v)) if internal
+
+              check(@kern.zr_ractor_gvar_check(gvar))
               next check(@kern.zr_gvar_hooked(shown_id, gvar, v)) if hooked
 
               check(@kern.zr_gvar_assign(gvar, v))

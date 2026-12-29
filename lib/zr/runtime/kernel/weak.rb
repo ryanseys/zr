@@ -241,9 +241,9 @@ module Zr::Kern
   end
 
   # Calls each proc of a row with its object's id. A proc that raises gets
-  # ruby's warning, `prog: warning: Exception in finalizer #<Proc...>`,
-  # then its error, and the next one runs. Under a nil $VERBOSE it gets
-  # neither.
+  # ruby's warning, `prog:3: warning: Exception in finalizer #<Proc...>`
+  # (with no line at the end of the program), then its error, and the next
+  # one runs. Under a nil $VERBOSE it gets neither.
   #: (value) -> void
   def zr_finalizer_row_run(row)
     if zr_special_p(row)
@@ -261,8 +261,13 @@ module Zr::Kern
         if zr_gvar_get(Machine.id(:$VERBOSE)) != QNIL
           b = Machine.slot(Buf.size)
           zr_buf_init(b)
-          zr_buf_str(b, zr_gvar_get(Machine.id(:$0)))
-          zr_buf_push(b, Machine.bytes(": warning: Exception in finalizer "), 34)
+          if zr_frame_with_file(Task[zr_task()].top) == 0
+            zr_buf_str(b, zr_global(G_ARGV0))
+            zr_buf_push(b, Machine.bytes(": "), 2)
+          else
+            zr_buf_str(b, zr_warn_position())
+          end
+          zr_buf_push(b, Machine.bytes("warning: Exception in finalizer "), 32)
           shown = zr_inspect(zr_ary_at(row, i))
           if shown == QUNDEF
             Task[zr_task()].pending = Machine.value(QNIL)

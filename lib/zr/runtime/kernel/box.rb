@@ -282,9 +282,9 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
-  # The globals table key for a name symbol, after alias resolution.
+  # The key of the runtime's global `name` in a box's table.
   #: (value) -> value
   def zr_box_gvar_key(name)
-    zr_fix(zr_gvar_resolve(zr_sym2id(name)))
+    zr_fix(zr_sym2id(name))
   end
 end

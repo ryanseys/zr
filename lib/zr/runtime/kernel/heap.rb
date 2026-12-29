@@ -1689,7 +1689,10 @@ module Zr::Kern
   end
 
   # `alias $new $old`: the alias refers to the same entry. The table maps
-  # an alias to its resolved target name.
+  # an alias to its resolved target name. Only the program's own reads and
+  # writes resolve a name (zr_gvar_read, zr_gvar_assign): after `alias
+  # $stdout $log`, the runtime still writes to its own $stdout, as the C
+  # variable rb_stdout stays in ruby.
   #: () -> ptr
   def zr_gvar_aliases
     Machine.static(:gvar_aliases, IvTab.size)
@@ -1715,10 +1718,11 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
+  # The runtime's own read of the global `id`, which is no alias.
   #: (word) -> value
   def zr_gvar_get(id)
     # `$?` is the current thread's own (core/process.rb, `status`).
-    if zr_gvar_resolve(id) == Machine.id(:$?)
+    if id == Machine.id(:$?)
       return zr_core_send(zr_core_class(Machine.id(:Process)), Machine.id(:status), 0, 0)
     end
     # `$FILENAME` is ARGF's current file (argf_filename_getter).
@@ -1734,21 +1738,19 @@ module Zr::Kern
     # as rb_stdout and rb_stderr are per box in ruby.
     registered = zr_global(G_BOX)
     if b == QNIL && Machine.word(registered) != 0 && registered != QNIL
-      target = zr_gvar_resolve(id)
-      if target == Machine.id(:$stdout) || target == Machine.id(:$stderr) || target == Machine.id(:$stdin)
+      if id == Machine.id(:$stdout) || id == Machine.id(:$stderr) || id == Machine.id(:$stdin)
         b = zr_box_reach()
       end
     end
     if b != QNIL
-      v = zr_hash_lookup(zr_box_gvars(b), zr_fix(zr_gvar_resolve(id)))
+      v = zr_hash_lookup(zr_box_gvars(b), zr_fix(id))
       return v == QUNDEF ? Machine.value(QNIL) : v
     end
-    target = zr_gvar_resolve(id)
-    word = zr_gvar_mirror_word(target)
+    word = zr_gvar_mirror_word(id)
     if word != 0
       return Machine.value(Machine.load64(word, 0))
     end
-    e = zr_gvar_row(target)
+    e = zr_gvar_row(id)
     if e == 0
       return Machine.value(QNIL)
     end
@@ -1771,12 +1773,13 @@ module Zr::Kern
   def zr_gvar_read(id)
     r = zr_ractor_gvar_check(id)
     return r if r == QUNDEF
+    target = zr_gvar_resolve(id)
     # An alias of `$<` (English's $DEFAULT_INPUT) is ARGF, as `$<` is.
-    if zr_gvar_resolve(id) == Machine.id(:$<)
+    if target == Machine.id(:$<)
       return zr_core_class(Machine.id(:ARGF))
     end
     # rb_gvar_undef_getter: under $VERBOSE, a global that was never set warns.
-    if zr_box_current() == QNIL && zr_gvar_row(zr_gvar_resolve(id)) == 0 && zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
+    if zr_box_current() == QNIL && zr_gvar_row(target) == 0 && zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("global variable '"), 17)
@@ -1786,7 +1789,7 @@ module Zr::Kern
       zr_buf_free(b)
       return r if r == QUNDEF
     end
-    zr_gvar_get(id)
+    zr_gvar_get(target)
   end
 
   #: (word) -> value
@@ -1822,21 +1825,21 @@ module Zr::Kern
     zr_bool(zr_gvar_row(zr_gvar_resolve(id)) != 0)
   end
 
+  # The runtime's own write of the global `id`, which is no alias.
   #: (word, value) -> value
   def zr_gvar_set(id, v)
     b = zr_box_current()
     if b != QNIL
-      zr_hash_store(zr_box_gvars(b), zr_fix(zr_gvar_resolve(id)), v)
+      zr_hash_store(zr_box_gvars(b), zr_fix(id), v)
       return v
     end
-    target = zr_gvar_resolve(id)
-    e = zr_gvar_row(target)
+    e = zr_gvar_row(id)
     if e == 0
-      zr_ivtab_set(zr_gvars(), target, v)
+      zr_ivtab_set(zr_gvars(), id, v)
     else
       IvEntry[e].value = v
     end
-    zr_gvar_mirror(target, v)
+    zr_gvar_mirror(id, v)
     v
   end
 
@@ -1886,6 +1889,7 @@ module Zr::Kern
   # used, and returns the value to store.
   #: (word, word, value) -> value
   def zr_gvar_hooked(shown, id, v)
+    id = zr_gvar_resolve(id)
     argv = Machine.slot(24)
     Machine.store64(argv, 0, Machine.word(zr_sym(shown)))
     Machine.store64(argv, 8, Machine.word(zr_sym(id)))
@@ -1896,8 +1900,8 @@ module Zr::Kern
     v
   end
 
-  # Stores the value, then runs the trace_var commands of the global with
-  # it. Returns QUNDEF if one raised.
+  # Stores the value in the global `id`, which is no alias, then runs the
+  # trace_var commands of the global with it. Returns QUNDEF if one raised.
   #: (word, value) -> value
   def zr_gvar_store(id, v)
     zr_gvar_set(id, v)
@@ -1905,7 +1909,7 @@ module Zr::Kern
       return v
     end
     argv = Machine.slot(16)
-    Machine.store64(argv, 0, Machine.word(zr_sym(zr_gvar_resolve(id))))
+    Machine.store64(argv, 0, Machine.word(zr_sym(id)))
     Machine.store64(argv, 8, Machine.word(v))
     if zr_core_send(zr_global(G_KERNEL), Machine.id(:traced_assign), 2, argv) == QUNDEF
       return Machine.value(QUNDEF)

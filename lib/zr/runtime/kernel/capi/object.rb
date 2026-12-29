@@ -808,14 +808,15 @@ module Zr::Kern
   def rb_gv_get(name)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_gvar_get(zr_capi_gvar_id(name)))
+    zr_c_result(zr_gvar_get(zr_gvar_resolve(zr_capi_gvar_id(name))))
   end
 
   #: (ptr, value) -> value
   def rb_gv_set(name, v)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_gvar_set(zr_capi_gvar_id(name), v))
+    id = zr_capi_gvar_id(name)
+    zr_c_result(zr_gvar_hooked(id, id, v))
   end
 
   # The id of the global variable `name`, `$` first.

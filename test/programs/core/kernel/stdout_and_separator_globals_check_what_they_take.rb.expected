@@ -11,3 +11,11 @@ ofs: TypeError: value of $, must be String
 rs: TypeError: value of $/ must be String
 with ors!
 [nil, nil]
+still here
+"12"
+["a\n", "b"]
+"a"
+5
+5
+5
+6

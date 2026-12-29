@@ -13,3 +13,13 @@ alias $b $never_set
 p $b
 $never_set = 1
 p $b
+
+# ruby's own variables take aliases as a program's do. A hook of the
+# original hears a write through the alias.
+alias $out $stdout
+$out = $stderr
+STDOUT.puts $stdout.equal?($stderr)
+$stdout = STDOUT
+p $out.equal?(STDOUT)
+trace_var(:$orig) { |value| puts "traced #{value}" }
+$copy = 11

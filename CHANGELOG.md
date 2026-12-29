@@ -280,6 +280,9 @@ can change the command line or the environment variables.
   of a class whose `to_s` gives no String.
 - `KeyError.new("x", key: 1)`, `NoMethodError.new`, `Interrupt.new` and
   `Module#dup` work while a TracePoint for C calls is on. They crashed.
+- `alias $stdout $log` gives the name to the program's variable for the
+  program's code alone, and so for the other variables of ruby. The core
+  library read the program's variable too, and `puts` never returned.
 - A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
   that ruby makes of it. So ARGF sends such a `$stdin` the method that the
   program called, for example `readline`, `tell` or `binmode`.

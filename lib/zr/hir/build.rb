@@ -1965,7 +1965,7 @@ module Zr
       #: (untyped node, Integer line) -> node
       def alias_global(node, line)
         if node.old_name.is_a?(Prism::GlobalVariableReadNode) && !FRAME_GVARS.include?(node.old_name.name)
-          GvarAlias.new(node.new_name.name, node.old_name.name, line)
+          GvarAlias.new(node.new_name.name, gvar_name(node.old_name.name), line)
         else
           # `$&` is a register of the frame that last matched, not a
           # global, so the runtime cannot keep an alias entry for it. The
