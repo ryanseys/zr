@@ -180,7 +180,12 @@ module Zr::Kern
   #: (ptr, value, word, word, ptr, value, word, word) -> value
   def zr_trace_send_invoke(e, recv, mid, argc, argv, blk, kw, before)
     kw = zr_kw_own(kw)
-    zr_trace_owned_invoke(e, zr_method_owner(zr_box_view(zr_class_of(recv)), mid), recv, argc, argv, blk, kw, before)
+    t = zr_task()
+    # The callee's `super` starts from the node where the lookup found `e`.
+    found = Task[t].found
+    owner = zr_method_owner(zr_box_view(zr_class_of(recv)), mid)
+    Task[t].found = found
+    zr_trace_owned_invoke(e, owner, recv, argc, argv, blk, kw, before)
   end
 
   # The shape of a call, which a :call row carries in its value: the
@@ -199,11 +204,13 @@ module Zr::Kern
   end
 
   # The same, for an entry of `owner`, which `super` finds above the
-  # receiver's own method.
+  # receiver's own method. The hooks run code of the program, and each
+  # lookup there changes Task#found, which the call reads.
   #: (ptr, value, value, word, ptr, value, word, word) -> value
   def zr_trace_owned_invoke(e, owner, recv, argc, argv, blk, kw, before)
     after = before * 2
     events = Machine.load64(Machine.static(:trace_events, 8), 0)
+    found = Task[zr_task()].found
     # A :call goes to TracePoint.fire while :line is on, even when no
     # TracePoint wants the :call itself, so the body fires its lines.
     if (events & before) != 0 || (before == TRACE_CALL && (events & TRACE_BUILTIN_LINES) != 0)
@@ -211,6 +218,7 @@ module Zr::Kern
                              Machine.value(QNIL), blk)
       return r if r == QUNDEF
     end
+    Task[zr_task()].found = found
     value = zr_invoke(e, recv, argc, argv, blk, kw)
     # A method that CRuby writes in Ruby and that raised in its own body
     # reports its :raise and its :return at the line that raised, which

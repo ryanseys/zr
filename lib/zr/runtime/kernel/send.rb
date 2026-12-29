@@ -910,10 +910,7 @@ module Zr::Kern
     end
     k = zr_super_from(rec, recv, owner, entry != 0)
     checked = zr_super_self_check(recv, owner, k)
-    if checked == QUNDEF
-      zr_kw_take()
-      return checked
-    end
+    return checked if checked == QUNDEF
     # The site's cache entry is valid for the node and name that it was
     # filled for, under the method stamp, as for a send. The callee reads
     # the keywords that the site set.
@@ -921,10 +918,7 @@ module Zr::Kern
     traced = zr_trace_sends_p() && zr_trace_program_frame_p(rec)
     if cc != 0 && !traced && k != QNIL && SuperCache[cc].node == k && SuperCache[cc].mid == mid && SuperCache[cc].stamp == Machine.load64(Machine.static(:mcache_stamp, 8), 0) && Task[t].refine == QNIL
       checked = zr_super_above_check(recv, k, SuperCache[cc].found)
-      if checked == QUNDEF
-        zr_kw_take()
-        return checked
-      end
+      return checked if checked == QUNDEF
       return Method.call(SuperCache[cc].fn, recv, argc, argv, SuperCache[cc].entry, blk, SuperCache[cc].found)
     end
     kw = zr_kw_take()
@@ -1070,8 +1064,11 @@ module Zr::Kern
     zr_super_wrong_self(recv, above)
   end
 
+  # The error of both checks. Its text sends `to_s`, which must not take
+  # the keywords of the super.
   #: (value, value) -> value
   def zr_super_wrong_self(recv, expected)
+    zr_kw_take()
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     # Both classes show through their own to_s, as %PRIsVALUE writes them.

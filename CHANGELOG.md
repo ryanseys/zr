@@ -273,6 +273,8 @@ can change the command line or the environment variables.
 - A thread that sleeps in its `ensure` clause no longer keeps the program
   from its end. `Thread.handle_interrupt` with Object or Integer holds a kill
   back too, and a `sleep` under a mask goes on to its end.
+- `KeyError.new("x", key: 1)`, `NoMethodError.new`, `Interrupt.new` and
+  `Module#dup` work while a TracePoint for C calls is on. They crashed.
 - A program's own object as `$stdin`, `$stdout` or `$stderr` gets the calls
   that ruby makes of it. So ARGF sends such a `$stdin` the method that the
   program called, for example `readline`, `tell` or `binmode`.
