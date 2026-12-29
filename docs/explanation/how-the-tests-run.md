@@ -138,12 +138,13 @@ baseline cannot become out of date.
 
 ## Kept binaries
 
-The program tests keep the binary of each program in the cache
+On macOS, the program tests keep the binary of each program in the cache
 (`ZR_TEST_BINARIES`, `test/support/binaries.rb`). The key is every
 input of the binary's bytes: the runtime's digest, the linker, the
 program and its files, and the variables that change a build. A later
 run of an unchanged program uses the kept binary and does not build.
-`ZR_TEST_BINARIES_GB` limits the size of the kept binaries. A test
+`ZR_TEST_BINARIES_GB` limits the size of the kept binaries. On Linux no
+binary is kept: to compress one takes longer than to build it again. A test
 below `test/programs/cli/` builds with `zr build` each time, because
 the build is what it tests.
 

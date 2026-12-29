@@ -179,7 +179,7 @@ jobs:
   # fewer and slower cores than a developer's machine, and the rdoc
   # programs took longer.
   # No program keeps its binary (ZR_TEST_BINARIES=0): a job runs each
-  # program once and saves no binary, and an ELF binary is deflated whole.
+  # program once and saves no binary.
   test:
     needs: runtime
     runs-on: ${{ fromJSON(inputs.lane).os }}
