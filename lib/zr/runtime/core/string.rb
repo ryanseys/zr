@@ -352,9 +352,9 @@ class String
   end
 
   # The case methods that the kernel maps: by their tables' order
-  # (zr_str_case_utf8_m) and, for ASCII text, by zr_str_map_case's codes.
+  # (zr_str_case_utf8_m) and, for ASCII text, by zr_str_map_case's kinds.
   CASE_KINDS = { up: 0, down: 1, title: 2, swap: 3 }.freeze
-  KERNEL_CASE = { up: 1, down: 2, title: 3 }.freeze
+  KERNEL_CASE = { up: 1, down: 2, swap: 3, title: 4 }.freeze
   private_constant :CASE_KINDS, :KERNEL_CASE
 
   # The four case mappings, each character through the Unicode tables.
@@ -365,12 +365,12 @@ class String
   # more_args, which says "too many options" as check_case_options does.
   def upcase(option = (given = 0; nil), other = (given ||= 1; nil))
     Primitive.attr! :more_args
-    mapped_case(:up, case_mode(:up, given || 2, option, other))
+    (Primitive.zr_str_case_plain(self, 1) if given == 0) || mapped_case(:up, case_mode(:up, given || 2, option, other))
   end
 
   def downcase(option = (given = 0; nil), other = (given ||= 1; nil))
     Primitive.attr! :more_args
-    mapped_case(:down, case_mode(:down, given || 2, option, other))
+    (Primitive.zr_str_case_plain(self, 2) if given == 0) || mapped_case(:down, case_mode(:down, given || 2, option, other))
   end
 
   def capitalize(option = (given = 0; nil), other = (given ||= 1; nil))
@@ -379,12 +379,12 @@ class String
     # rb_str_capitalize returns an empty String itself, not a copy.
     return self if Primitive.zr_str_bytesize(self) == 0
 
-    mapped_case(:title, mode)
+    (Primitive.zr_str_case_plain(self, 4) if given == 0) || mapped_case(:title, mode)
   end
 
   def swapcase(option = (given = 0; nil), other = (given ||= 1; nil))
     Primitive.attr! :more_args
-    mapped_case(:swap, case_mode(:swap, given || 2, option, other))
+    (Primitive.zr_str_case_plain(self, 3) if given == 0) || mapped_case(:swap, case_mode(:swap, given || 2, option, other))
   end
 
   # The bang forms read their options, then refuse a frozen receiver,
@@ -720,6 +720,8 @@ class String
   end
 
   def squeeze(*sets)
+    text = Primitive.zr_str_squeeze_set(self, sets)
+    return text if text
     raise ArgumentError, "invalid byte sequence in #{Encoding.at(Primitive.zr_str_encoding_index_m(self))}" unless Primitive.zr_str_valid_p(self)
 
     member = sets.empty? ? nil : charset_test(sets)
@@ -1174,6 +1176,8 @@ class String
   # The characters are walked by byte offset and read as code points:
   # no String a character, as `rb_str_count` makes none.
   def count(*sets)
+    found = Primitive.zr_str_count_set(self, sets)
+    return found if found
     raise ArgumentError, +"wrong number of arguments (given 0, expected 1+)" if sets.empty?
 
     member = charset_test(sets)
@@ -1188,6 +1192,9 @@ class String
     # rb_str_delete_bang: an empty String is done before the arguments
     # are counted or read.
     return String.new(self) if Primitive.zr_str_bytesize(self) == 0
+
+    text = Primitive.zr_str_delete_set(self, sets)
+    return text if text
     raise ArgumentError, +"wrong number of arguments (given 0, expected 1+)" if sets.empty?
 
     member = charset_test(sets)
@@ -1382,6 +1389,9 @@ class String
   def tr(from = (given = 0; nil), to = (given ||= 1; nil))
     Primitive.attr! :more_args
     tr_arity(given ||= 2)
+    text = Primitive.zr_str_tr_set(self, from, to, false) if given == 2
+    return text if text
+
     copy = String.new(self)
     given == 1 ? copy.send(:tr_pairs, from) : copy.send(:tr_trans, from, to, false)
     copy
@@ -1704,6 +1714,9 @@ class String
   end
 
   def tr_s(from, to)
+    text = Primitive.zr_str_tr_set(self, from, to, true)
+    return text if text
+
     copy = String.new(self)
     copy.send(:tr_trans, from, to, true)
     copy
@@ -2923,6 +2936,13 @@ class String
     src = Primitive.zr_str_operand(src)
     repl = Primitive.zr_str_operand(repl)
     return false if Primitive.zr_str_bytesize(self) == 0
+
+    text = Primitive.zr_str_tr_set(self, src, repl, sflag)
+    unless text.nil?
+      modifiable
+      Primitive.zr_str_replace(self, text) if text
+      return text && true
+    end
     return !mutate(OWN[:delete].bind_call(self, src)).nil? if Primitive.zr_str_bytesize(repl) == 0
 
     e1 = Encoding.compatible?(self, src) || Encoding.incompatible(self, src)
@@ -3937,7 +3957,7 @@ class String
     # An encoding with no case table of its own maps ASCII letters and
     # leaves every other byte (rb_str_ascii_casemap).
     return ascii_cased(kind, encoding) unless encoding.equal?(Encoding::UTF_8) || Encoding.cased?(encoding)
-    return Primitive.zr_str_map_case_m(self, KERNEL_CASE[kind]) if mode != :turkic && KERNEL_CASE.key?(kind) && Primitive.zr_str_ascii_check(self)
+    return Primitive.zr_str_map_case_m(self, KERNEL_CASE[kind]) if mode != :turkic && Primitive.zr_str_ascii_check(self)
     # The fold is Onigmo's case fold, which the kernel reads.
     return Primitive.zr_str_fold_utf8_m(self) if mode == :fold
 

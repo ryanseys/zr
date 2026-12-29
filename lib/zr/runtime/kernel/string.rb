@@ -1887,48 +1887,58 @@ module Zr::Kern
     Machine.value(QTRUE)
   end
 
-  # Returns the error for a String whose bytes are not all characters, or
-  # nil when they are.
-  #: (value, ptr, word) -> value
-  def zr_non_ascii_stop(s, what, len)
-    if zr_str_bytes_are_chars(s)
-      return Machine.value(QNIL)
-    end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("String#"), 7)
-    zr_buf_push(b, what, len)
-    zr_buf_push(b, Machine.bytes(" on a non-ASCII String"), 22)
-    zr_unimplemented(zr_buf_take(b))
+  # The kinds of zr_str_map_case: capitals, small letters, the other case of
+  # each letter, and small letters after a capital.
+  CASE_UP = 1
+  CASE_DOWN = 2
+  CASE_SWAP = 3
+  CASE_TITLE = 4
+
+  # The bit that tells a capital from a small letter, set in each byte of
+  # `w` that is a letter. `w` has eight ASCII characters. The letters are
+  # from the first byte that `from` takes to 128 up to the one before the
+  # byte that `after` takes there.
+  #: (ptr, ptr, ptr) -> ptr
+  def zr_ascii_letters(w, from, after)
+    (Machine.uadd_wrap(w, from) & (Machine.uadd_wrap(w, after) ^ Machine.ptr(-1)) & Machine.ptr(-0x7F7F_7F7F_7F7F_7F80)) >> 2
   end
 
-  # Returns a copy with each byte mapped: 1 upcases, 2 downcases, 3
-  # capitalizes.
+  # Returns a copy of `s`, which is all ASCII, with its letters changed to
+  # the kind `how`.
   #: (value, word) -> value
   def zr_str_map_case(s, how)
-    r = zr_non_ascii_stop(s, Machine.bytes("upcase, downcase or capitalize"), 30)
-    return r if r == QUNDEF
+    up = Machine.ptr((how & 1) == 0 ? 0 : -1)
+    down = Machine.ptr(how >= CASE_DOWN ? -1 : 0)
     n = RString[s].len
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
+    copy = zr_str_room(n)
+    from = RString[s].ptr
+    to = RString[copy].ptr
     i = 0
     while i < n
-      c = Machine.u8(Machine.load8(RString[s].ptr + i, 0))
-      up = how == 1 || (how == 3 && i == 0)
-      if up && c >= 97 && c <= 122
-        c -= 32
-      elsif !up && c >= 65 && c <= 90
-        c += 32
+      # The last eight bytes are read in one piece too, some of them again.
+      at = i + 8 <= n ? i : n - 8
+      if at >= 0
+        w = Machine.ptr(Machine.load64(from + at, 0))
+      else
+        at = i
+        w = Machine.ptr(Machine.u8(Machine.load8(from + i, 0)))
       end
-      zr_buf_byte(b, c)
-      i += 1
+      small = zr_ascii_letters(w, Machine.ptr(0x1F1F_1F1F_1F1F_1F1F), Machine.ptr(0x0505_0505_0505_0505))
+      large = zr_ascii_letters(w, Machine.ptr(0x3F3F_3F3F_3F3F_3F3F), Machine.ptr(0x2525_2525_2525_2525))
+      w ^= (small & up) | (large & down)
+      if n >= 8
+        Machine.store64(to + at, 0, Machine.word(w))
+        i = at + 8
+      else
+        Machine.store8(to + at, 0, Machine.i8(Machine.word(w)))
+        i += 1
+      end
     end
-    zr_str_copy_encoding(zr_buf_take(b), s)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_upcase(recv, argc, argv, cref, blk)
-    zr_str_map_case(recv, 1)
+    if how == CASE_TITLE && n > 0
+      c = Machine.u8(Machine.load8(from, 0))
+      Machine.store8(to, 0, Machine.i8(c >= 97 && c <= 122 ? c - 32 : c))
+    end
+    zr_str_copy_encoding(copy, s)
   end
 
   # The core's own case mapping, which skips any String method that a
@@ -1938,14 +1948,15 @@ module Zr::Kern
     zr_str_map_case(s, zr_fix2long(how))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_downcase(recv, argc, argv, cref, blk)
-    zr_str_map_case(recv, 2)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_capitalize(recv, argc, argv, cref, blk)
-    zr_str_map_case(recv, 3)
+  # The same for a call with no option. Nil for text that is not ASCII, or in
+  # an encoding that can have rules of its own.
+  #: (value, value) -> value
+  def zr_str_case_plain(s, how)
+    index = zr_str_encoding_index(s)
+    if !zr_plain_encoding_p(index) || !zr_str_ascii_only(s)
+      return Machine.value(QNIL)
+    end
+    zr_str_map_case(s, zr_fix2long(how))
   end
 
   #: (value, word, ptr, value, value) -> value
