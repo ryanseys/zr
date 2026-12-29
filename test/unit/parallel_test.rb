@@ -138,7 +138,9 @@ class ParallelTest < Minitest::Test
   # forked from the parent, takes the rest: here each one retires after
   # one item.
   def test_a_retired_worker_gives_its_place_to_a_new_one
-    pids = stub_method(Parallel, :retire?, true) do
+    grown = Object.new
+    def grown.retire? = true
+    pids = stub_method(Parallel::Growth, :new, grown) do
       Parallel.map((1..6).to_a, jobs: 2, weight: ->(x) { x }) { |x| [x * x, Process.pid] }
     end
 
@@ -146,16 +148,22 @@ class ParallelTest < Minitest::Test
     assert_equal 6, pids.map(&:last).uniq.size
   end
 
-  # The resident size of a worker that macOS swaps out does not grow, so
-  # the limit reads the footprint.
-  def test_a_worker_whose_pages_are_swapped_out_retires
-    stub_method(Zr::Native::Resident, :bytes_of, 1 << 30) do
-      stub_method(Zr::Native::Resident, :footprint_of, 3 << 30) do
-        assert Parallel.retire?(1 << 30)
-        refute Parallel.retire?(5 << 29)
-      end
-      stub_method(Zr::Native::Resident, :footprint_of, nil) { refute Parallel.retire?(1 << 30) }
+  # A worker looks at its memory once a second.
+  def test_a_worker_that_grew_past_the_limit_retires_at_its_next_look
+    limit = Parallel::Growth::RETIRE_BYTES
+    growth = grown_from(1 << 30)
+
+    stub_method(Zr::Native::Resident, :charged_to, (1 << 30) + limit + 1) do
+      refute_predicate growth, :retire?, "it looks again after a second"
+      later(2) { assert_predicate growth, :retire? }
     end
+    stub_method(Zr::Native::Resident, :charged_to, (1 << 30) + limit) { later(4) { refute_predicate growth, :retire? } }
+  end
+
+  def test_a_worker_whose_memory_the_system_does_not_give_never_retires
+    growth = grown_from(nil)
+
+    later(2) { refute_predicate growth, :retire? }
   end
 
   def test_a_worker_that_ends_with_no_answer_raises
@@ -168,6 +176,12 @@ class ParallelTest < Minitest::Test
   private
 
   Parallel = Zr::Native::Parallel
+
+  # The growth of a worker that has `bytes` at its fork.
+  def grown_from(bytes) = stub_method(Zr::Native::Resident, :charged_to, bytes) { Parallel::Growth.new }
+
+  # Runs the block with the clock `seconds` ahead.
+  def later(seconds, &) = stub_method(Zr::Timing, :now, Zr::Timing.now + seconds, &)
 
   # With no `ZR_JOBS`, which overrides the memory bound. `available` is
   # the memory the system can give now, nil when it does not say.
