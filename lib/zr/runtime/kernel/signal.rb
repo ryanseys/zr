@@ -19,16 +19,21 @@ module Zr::Kern
   # The system handler for a POSIX signal that Ruby handles. It adds one to
   # the count of `signo`. Only this handler changes the count, and it
   # only increases, so the program reads it without a lock. The program
-  # reads it at the next safe point.
+  # reads it at the next safe point. The handler can run on another thread
+  # than the one that holds the GVL, so it wakes that one too, and it leaves
+  # errno as it was.
   #: (i32) -> void
   def zr_trap_caught(signo)
     Machine.gates_enter
+    errno = zr_errno()
     count = Machine.static(:signal_counts, NSIG * 8) + (Machine.u32(signo) * 8)
     Machine.store64(count, 0, Machine.load64(count, 0) + 1)
     Machine.store64(Machine.static(:signal_pending, 8), 0, 1)
     Machine.store64(Machine.static(:preempt_count, 8), 0, 1)
     zr_poll_set()
     zr_chld_note(signo)
+    zr_gvl_wake()
+    zr_os_set_errno(errno)
   end
 
   # SIGCHLD with default handling while a thread waits for a child. The
@@ -36,7 +41,9 @@ module Zr::Kern
   #: (i32) -> void
   def zr_chld_caught(signo)
     Machine.gates_enter
+    errno = zr_errno()
     zr_chld_note(signo)
+    zr_os_set_errno(errno)
   end
 
   # A child changed state. The handler increases the count and writes a
@@ -180,6 +187,24 @@ module Zr::Kern
       signo += 1
     end
     Machine.value(QNIL)
+  end
+
+  # Sets the pending mark again while a signal waits. When the handler runs
+  # on another thread just as zr_trap_next clears the mark, that scan can
+  # miss the signal, so the timer thread calls this at each of its ticks.
+  any_thread :zr_trap_remind
+
+  #: () -> void
+  def zr_trap_remind
+    counts = Machine.static(:signal_counts, NSIG * 8)
+    taken = Machine.static(:signal_taken, NSIG * 8)
+    signo = 1
+    while signo < NSIG
+      if Machine.load64(taken + (signo * 8), 0) != Machine.load64(counts + (signo * 8), 0)
+        Machine.store64(Machine.static(:signal_pending, 8), 0, 1)
+      end
+      signo += 1
+    end
   end
 
   # The largest signal number a SignalException takes (NSIG).

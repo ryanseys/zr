@@ -98,6 +98,20 @@ module Zr::Kern
     a
   end
 
+  # zr_ary_new for as many elements as the program has: undef when memory
+  # has no room for them.
+  #: (word) -> value
+  def zr_ary_made(n)
+    zr_memory_made_p(n * 8) ? zr_ary_new(n) : zr_no_memory()
+  end
+
+  # rb_ary_new_capa for the core library: an empty Array with room for
+  # `n` elements, a count that the core checked against zr_ary_max_size.
+  #: (value) -> value
+  def zr_ary_new_m(n)
+    zr_ary_made(zr_fix2long(n))
+  end
+
   # Returns the length as a fixnum, for core code that must not dispatch.
   #: (value) -> value
   def zr_ary_len_m(a)
@@ -152,6 +166,33 @@ module Zr::Kern
   # Most pushes fit, so the test is in the writer's code.
   inline :zr_ary_reserve
 
+  # The capacity that a buffer of `a` gets when it grows for `n` elements:
+  # double, up to CRuby's limit, so the byte count cannot overflow.
+  #: (value, word) -> word
+  def zr_ary_grown_capa(a, n)
+    capa = RArray[a].capa * 2
+    capa < n || capa > ARY_MAX_SIZE ? n : capa
+  end
+
+  # zr_ary_reserve for a caller that can raise. When memory has no room
+  # for the larger buffer, it changes nothing and returns false, and the
+  # caller returns zr_no_memory().
+  #: (value, word) -> bool
+  def zr_ary_room_p(a, n)
+    n <= RArray[a].capa || zr_ary_grow_p(a, n)
+  end
+  inline :zr_ary_room_p
+
+  #: (value, word) -> bool
+  def zr_ary_grow_p(a, n)
+    if !zr_memory_p(zr_ary_grown_capa(a, n) * 8)
+      return false
+    end
+    zr_ary_grow(a, n)
+    true
+  end
+  slow :zr_ary_grow_p
+
   #: (value, word) -> void
   def zr_ary_grow(a, n)
     len = RArray[a].len
@@ -166,11 +207,7 @@ module Zr::Kern
       RArray[a].capa = RArray[a].capa + gap
       return
     end
-    capa = RArray[a].capa * 2
-    # Doubling stops at CRuby's limit, so the byte count cannot overflow.
-    if capa < n || capa > ARY_MAX_SIZE
-      capa = n
-    end
+    capa = zr_ary_grown_capa(a, n)
     if gap != 0 || (RBasic[a].flags & (FL_EMBED | FL_ARY_KEPT)) != 0
       p = zr_xmalloc(capa * 8)
       zr_memcpy(p, RArray[a].ptr, len * 8)
@@ -188,14 +225,47 @@ module Zr::Kern
   end
   slow :zr_ary_grow
 
-  #: (value, value) -> void
-  def zr_ary_push(a, v)
-    n = RArray[a].len
-    zr_ary_reserve(a, n + 1)
+  # Writes `v` after the `n` elements of `a`, whose buffer has room.
+  #: (value, word, value) -> void
+  def zr_ary_put(a, n, v)
     Machine.store64(RArray[a].ptr + (n * 8), 0, Machine.word(v))
     RArray[a].len = n + 1
     zr_write_barrier(a, v)
   end
+  inline :zr_ary_put
+
+  #: (value, value) -> void
+  def zr_ary_push(a, v)
+    n = RArray[a].len
+    zr_ary_reserve(a, n + 1)
+    zr_ary_put(a, n, v)
+  end
+
+  # zr_ary_push for code that can raise: nil, or undef when memory has no
+  # room for one element more.
+  #: (value, value) -> value
+  def zr_ary_pushed(a, v)
+    n = RArray[a].len
+    if n >= RArray[a].capa
+      return zr_ary_push_full_p(a, v) ? Machine.value(QNIL) : zr_no_memory()
+    end
+    zr_ary_put(a, n, v)
+    Machine.value(QNIL)
+  end
+
+  # Pushes `v` onto `a`, whose buffer is full. False, and nothing pushed,
+  # when memory has no room for a larger one.
+  #: (value, value) -> bool
+  def zr_ary_push_full_p(a, v)
+    n = RArray[a].len
+    if !zr_memory_p(zr_ary_grown_capa(a, n + 1) * 8)
+      return false
+    end
+    zr_ary_grow(a, n + 1)
+    zr_ary_put(a, n, v)
+    true
+  end
+  slow :zr_ary_push_full_p
 
   #: (value, value) -> void
   def zr_ary_unshift(a, v)
@@ -231,7 +301,9 @@ module Zr::Kern
       return zr_raise_buf(zr_global(G_INDEX_ERROR), b)
     end
     if i >= n
-      zr_ary_reserve(a, i + 1)
+      if !zr_ary_room_p(a, i + 1)
+        return zr_no_memory()
+      end
       j = n
       while j < i
         Machine.store64(RArray[a].ptr + (j * 8), 0, QNIL)
@@ -244,9 +316,13 @@ module Zr::Kern
     v
   end
 
-  # An Array of the `argc` Values at `argv`.
+  # An Array of the `argc` Values at `argv`, or undef when memory has no
+  # room for them.
   #: (word, ptr) -> value
   def zr_ary_of(argc, argv)
+    if !zr_memory_made_p(argc * 8)
+      return zr_no_memory()
+    end
     a = zr_ary_new(argc)
     zr_copy_words(RArray[a].ptr, argv, argc)
     RArray[a].len = argc
@@ -279,6 +355,9 @@ module Zr::Kern
     n = b >= a ? b - a + 1 : 0
     if n > ARY_MAX_SIZE
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("array size too big"), 18)
+    end
+    if !zr_memory_made_p(n * 8)
+      return zr_no_memory()
     end
     out = zr_ary_new(n)
     p = RArray[out].ptr
@@ -325,17 +404,18 @@ module Zr::Kern
     end
     v = zr_splat_to_a(v)
     return v if v == QUNDEF
-    i = 0
-    while i < RArray[v].len
-      zr_ary_push(a, zr_ary_at(v, i))
-      i += 1
+    if !zr_ary_room_p(a, RArray[a].len + RArray[v].len)
+      return zr_no_memory()
     end
+    zr_ary_push_words(a, RArray[v].ptr, RArray[v].len)
     a
   end
 
-  # Pushes the `n` Values at `p` onto `a`. They are not in `a`.
+  # Pushes the `n` Values at `p` onto `a`. They are not in `a`. None when
+  # `n` is below zero, as for a forwarding def that got too few arguments.
   #: (value, ptr, word) -> void
   def zr_ary_push_words(a, p, n)
+    return if n <= 0
     m = RArray[a].len
     zr_ary_reserve(a, m + n)
     zr_copy_words(RArray[a].ptr + (m * 8), p, n)
@@ -354,7 +434,9 @@ module Zr::Kern
     if (RBasic[a].flags & FL_FREEZE) != 0
       return zr_frozen_error(a)
     end
-    zr_ary_reserve(a, RArray[a].len + n)
+    if !zr_ary_room_p(a, RArray[a].len + n)
+      return zr_no_memory()
+    end
     zr_ary_push_words(a, RArray[b].ptr, n)
     a
   end
@@ -364,6 +446,9 @@ module Zr::Kern
   def zr_ary_plus(a, b)
     n = RArray[a].len
     m = RArray[b].len
+    if !zr_memory_made_p((n + m) * 8)
+      return zr_no_memory()
+    end
     sum = zr_ary_new(n + m)
     zr_copy_words(RArray[sum].ptr, RArray[a].ptr, n)
     zr_copy_words(RArray[sum].ptr + (n * 8), RArray[b].ptr, m)
@@ -379,9 +464,11 @@ module Zr::Kern
   end
 
   # The row `i` of `a.zip(*columns)`: the element of `a` and that of each
-  # Array in `columns`, or nil where one is too short.
+  # Array in `columns`, or nil where one is too short. undef when the rows
+  # filled the memory: zip has no safe point.
   #: (value, value, value) -> value
   def zr_ary_zip_row(a, columns, index)
+    return Machine.value(QUNDEF) if zr_memory_due() == QUNDEF
     i = zr_fix2long(index)
     n = RArray[columns].len
     row = zr_ary_new(n + 1)
@@ -482,6 +569,16 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
+    first = argc == 0 ? Machine.value(QNIL) : Machine.value(Machine.load64(argv, 0))
+    # One argument that is an Array, or has to_ary, is copied, as
+    # rb_check_array_type finds it. A size converts as NUM2LONG does.
+    if argc == 1 && !zr_fixnum_p(first)
+      given = zr_check_ary(first)
+      return given if given == QUNDEF
+      if given != QNIL
+        return zr_ary_splice(recv, zr_fix(0), zr_fix(RArray[recv].len), given)
+      end
+    end
     RArray[recv].len = 0
     if argc == 0
       # rb_warning: under $VERBOSE, a block with no size is not used.
@@ -491,41 +588,10 @@ module Zr::Kern
       end
       return recv
     end
-    first = Machine.value(Machine.load64(argv, 0))
-    if argc == 1 && zr_cell_p(first, T_ARRAY)
-      i = 0
-      while i < RArray[first].len
-        zr_ary_push(recv, zr_ary_at(first, i))
-        i += 1
-      end
-      return recv
-    end
-    n = 0
-    if zr_fixnum_p(first)
-      n = zr_fix2long(first)
-    else
-      # One argument with to_ary is copied, as rb_check_array_type finds
-      # it. A size converts as NUM2LONG does.
-      if argc == 1 && !zr_special_p(first) && zr_find_method(zr_class_of(first), Machine.id(:to_ary)) != 0
-        given = zr_send(first, Machine.id(:to_ary), 0, 0)
-        return given if given == QUNDEF
-        if given != QNIL
-          if !zr_cell_p(given, T_ARRAY)
-            return zr_raise_gives(first, Machine.bytes("Array"), 5, Machine.bytes("#to_ary gives "), 14, given)
-          end
-          i = 0
-          while i < RArray[given].len
-            zr_ary_push(recv, zr_ary_at(given, i))
-            i += 1
-          end
-          return recv
-        end
-      end
-      size = Machine.slot(8)
-      r = zr_index_operand(first, size)
-      return r if r == QUNDEF
-      n = Machine.load64(size, 0)
-    end
+    size = Machine.slot(8)
+    r = zr_index_operand(first, size)
+    return r if r == QUNDEF
+    n = Machine.load64(size, 0)
     if n < 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative array size"), 19)
     end
@@ -537,19 +603,16 @@ module Zr::Kern
       r = zr_warn_here(Machine.bytes("block supersedes default value argument"), 39)
       return r if r == QUNDEF
     end
+    # As in CRuby, the whole buffer comes first, before the block's first
+    # call too.
+    if !zr_memory_made_p(n * 8)
+      return zr_no_memory()
+    end
+    zr_ary_reserve(recv, n)
     if blk == QNIL
-      # As rb_ary_initialize's fill: one store, then the stored words
-      # again until the size, so the copies number the log of `n`. The
-      # one store's write barrier covers each copy of the same value.
       if n > 0
-        zr_ary_reserve(recv, n)
         zr_ary_push(recv, fill)
-        while RArray[recv].len < n
-          len = RArray[recv].len
-          chunk = len <= n - len ? len : n - len
-          zr_memcpy(RArray[recv].ptr + (len * 8), RArray[recv].ptr, chunk * 8)
-          RArray[recv].len = len + chunk
-        end
+        zr_ary_repeat(recv, 0, n)
       end
       return recv
     end
@@ -561,6 +624,59 @@ module Zr::Kern
       i += 1
     end
     recv
+  end
+
+  # Repeats the elements of `a` from `from` to its end until it has `n`
+  # elements, which its buffer has room for: the words that are there,
+  # then all of them again, so the copies number the log of `n`. The
+  # write barrier of the elements covers each copy.
+  #: (value, word, word) -> void
+  def zr_ary_repeat(a, from, n)
+    at = RArray[a].ptr + (from * 8)
+    while RArray[a].len < n
+      len = RArray[a].len - from
+      left = n - RArray[a].len
+      chunk = len <= left ? len : left
+      zr_memcpy(at + (len * 8), at, chunk * 8)
+      RArray[a].len = RArray[a].len + chunk
+    end
+  end
+
+  # `ary * n` for `n` of at least 0, whose product with the length the
+  # caller checked (rb_ary_times).
+  #: (value, value) -> value
+  def zr_ary_times(a, n)
+    total = RArray[a].len * zr_fix2long(n)
+    if !zr_memory_made_p(total * 8)
+      return zr_no_memory()
+    end
+    out = zr_ary_new(total)
+    if total > 0
+      zr_memcpy(RArray[out].ptr, RArray[a].ptr, RArray[a].len * 8)
+      RArray[out].len = RArray[a].len
+      zr_ary_repeat(out, 0, total)
+      zr_write_barrier_all(out)
+    end
+    out
+  end
+
+  # `ary.fill(v)` over `n` elements from `from`, of at least 0: the end
+  # of the Array when they go past it.
+  #: (value, value, value, value) -> value
+  def zr_ary_fill_run(a, from, n, v)
+    at = zr_fix2long(from)
+    stop = at + zr_fix2long(n)
+    if stop > RArray[a].len
+      r = zr_ary_store(a, stop - 1, v)
+      return r if r == QUNDEF
+    end
+    p = RArray[a].ptr
+    while at < stop
+      Machine.store64(p + (at * 8), 0, Machine.word(v))
+      at += 1
+    end
+    zr_write_barrier(a, v)
+    a
   end
 
   # Returns the index of `v` in `a`, compared by identity, or -1.
@@ -807,11 +923,10 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    i = 0
-    while i < argc
-      zr_ary_push(recv, Machine.value(Machine.load64(argv + (i * 8), 0)))
-      i += 1
+    if !zr_ary_room_p(recv, RArray[recv].len + argc)
+      return zr_no_memory()
     end
+    zr_ary_push_words(recv, argv, argc)
     recv
   end
 
@@ -843,6 +958,7 @@ module Zr::Kern
     k = Machine.load64(out, 0)
     left = RArray[recv].len - k
     taken = zr_ary_of(k, RArray[recv].ptr + (left * 8))
+    return taken if taken == QUNDEF
     RArray[recv].len = left
     taken
   end
@@ -868,6 +984,7 @@ module Zr::Kern
       return zr_frozen_error(recv)
     end
     taken = zr_ary_of(k, RArray[recv].ptr)
+    return taken if taken == QUNDEF
     zr_ary_drop_front(recv, k)
     taken
   end
@@ -895,7 +1012,8 @@ module Zr::Kern
   #: (value) -> value
   def zr_ary_reversed(a)
     n = RArray[a].len
-    out = zr_ary_new(n)
+    out = zr_ary_made(n)
+    return out if out == QUNDEF
     p = RArray[a].ptr
     q = RArray[out].ptr
     i = 0
@@ -927,7 +1045,9 @@ module Zr::Kern
       RArray[recv].ptr = RArray[recv].ptr - (argc * 8)
       RArray[recv].capa = RArray[recv].capa + argc
     else
-      zr_ary_reserve(recv, n + argc)
+      if !zr_ary_room_p(recv, n + argc)
+        return zr_no_memory()
+      end
       zr_memmove(RArray[recv].ptr + (argc * 8), RArray[recv].ptr, n * 8)
     end
     zr_memcpy(RArray[recv].ptr, argv, argc * 8)
@@ -1183,18 +1303,8 @@ module Zr::Kern
   # last `nrights`, or an empty Array.
   #: (value, word, word) -> value
   def zr_masgn_rest(ary, nlefts, nrights)
-    from = nlefts
-    to = RArray[ary].len - nrights
-    if to < from
-      to = from
-    end
-    out = zr_ary_new(to - from)
-    i = from
-    while i < to
-      zr_ary_push(out, zr_ary_at(ary, i))
-      i += 1
-    end
-    out
+    n = RArray[ary].len - nlefts - nrights
+    zr_ary_of(n < 0 ? 0 : n, RArray[ary].ptr + (nlefts * 8))
   end
 
   # The value of the `i`th of the `nrights` targets after a rest: from
@@ -1244,7 +1354,8 @@ module Zr::Kern
     # is `a` itself.
     m = RArray[vals].len
     if beg > n
-      zr_ary_store(a, beg - 1, Machine.value(QNIL))
+      r = zr_ary_store(a, beg - 1, Machine.value(QNIL))
+      return r if r == QUNDEF
       n = beg
     end
     if beg + len > n
@@ -1271,7 +1382,9 @@ module Zr::Kern
       return a
     end
     tail = n - beg - len
-    zr_ary_reserve(a, n - len + m)
+    if !zr_ary_room_p(a, n - len + m)
+      return zr_no_memory()
+    end
     p = RArray[a].ptr
     if m != len
       zr_memmove(p + ((beg + m) * 8), p + ((beg + len) * 8), tail * 8)

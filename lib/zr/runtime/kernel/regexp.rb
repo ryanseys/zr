@@ -707,7 +707,8 @@ module Zr::Kern
     if b < 0
       return Machine.value(QNIL)
     end
-    zr_str_byteslice(zr_match_string(m), zr_fix(b), zr_fix(zr_fix2long(zr_ary_at(offsets, i + 1)) - b))
+    s = zr_match_string(m)
+    zr_str_piece(s, RString[s].ptr + b, zr_fix2long(zr_ary_at(offsets, i + 1)) - b)
   end
 
   # `$+`: the last group that matched, or nil when no group matched.
@@ -733,7 +734,8 @@ module Zr::Kern
     if m == QNIL
       return Machine.value(QNIL)
     end
-    zr_str_byteslice(zr_match_string(m), zr_fix(0), zr_ary_at(zr_match_offsets(m), 1))
+    s = zr_match_string(m)
+    zr_str_piece(s, RString[s].ptr, zr_fix2long(zr_ary_at(zr_match_offsets(m), 1)))
   end
 
   # `$'`: the text after the match.
@@ -744,7 +746,7 @@ module Zr::Kern
     end
     s = zr_match_string(m)
     e = zr_fix2long(zr_ary_at(zr_match_offsets(m), 2))
-    zr_str_byteslice(s, zr_fix(e), zr_fix(RString[s].len - e))
+    zr_str_piece(s, RString[s].ptr + e, RString[s].len - e)
   end
 
   # `$_`, the last line read, is next to `$~`.

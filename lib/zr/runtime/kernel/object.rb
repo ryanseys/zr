@@ -1591,7 +1591,9 @@ module Zr::Kern
       return zr_buf_take_at(b, ENC_USASCII)
     end
     # A plain ASCII name is US-ASCII, and escapes a control byte in hex.
-    zr_buf_str_escaped(b, p, n, zr_symbol_tag(id) != 0 || zr_bytes_ascii_only_p(p, n))
+    if !zr_buf_str_escaped(b, p, n, zr_symbol_tag(id) != 0 || zr_bytes_ascii_only_p(p, n))
+      return zr_no_memory()
+    end
     zr_buf_take(b)
   end
 
@@ -1664,12 +1666,24 @@ module Zr::Kern
 
   # Writes `n` bytes double-quoted and escaped, as String#inspect does. A
   # binary string writes each high byte in hex. A text string keeps a
-  # valid UTF-8 character and writes all other bytes in hex.
-  #: (ptr, ptr, word, bool) -> void
+  # valid UTF-8 character and writes all other bytes in hex. False, and `b`
+  # is freed, when memory has no room for the text.
+  #: (ptr, ptr, word, bool) -> bool
   def zr_buf_str_escaped(b, p, n, binary)
     zr_buf_byte(b, 34)
     i = 0
     while i < n
+      # The characters that stand for themselves go in one piece.
+      run = i
+      while i < n && zr_inspect_plain_p(Machine.u8(Machine.load8(p + i, 0)))
+        i += 1
+      end
+      if !zr_buf_room_p(b, i - run + 8)
+        zr_buf_free(b)
+        return false
+      end
+      zr_buf_push(b, p + run, i - run)
+      break if i == n
       c = Machine.u8(Machine.load8(p + i, 0))
       if c >= 128
         len = binary ? 0 : zr_utf8_char_len(p + i, n - i)
@@ -1713,6 +1727,14 @@ module Zr::Kern
       i += 1 if c < 128
     end
     zr_buf_byte(b, 34)
+    true
+  end
+
+  # Whether the byte `c` is a character that String#inspect always writes as
+  # it is: printable ASCII but `"`, `#` and the backslash.
+  #: (word) -> bool
+  def zr_inspect_plain_p(c)
+    c >= 32 && c < 127 && c != 34 && c != 35 && c != 92
   end
 
   #: (word) -> word
@@ -1777,7 +1799,9 @@ module Zr::Kern
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
-    zr_buf_str_escaped(b, RString[recv].ptr, RString[recv].len, !zr_str_wide_p(recv))
+    if !zr_buf_str_escaped(b, RString[recv].ptr, RString[recv].len, !zr_str_wide_p(recv))
+      return zr_no_memory()
+    end
     zr_buf_take(b)
   end
 
@@ -1961,7 +1985,9 @@ module Zr::Kern
     zr_buf_class_of(b, recv)
     if zr_bytes_index(RString[m].ptr, RString[m].len, 10) >= 0
       zr_buf_byte(b, 58)
-      zr_buf_str_escaped(b, RString[m].ptr, RString[m].len, !zr_str_wide_p(m))
+      if !zr_buf_str_escaped(b, RString[m].ptr, RString[m].len, !zr_str_wide_p(m))
+        return zr_no_memory()
+      end
     else
       zr_buf_push(b, Machine.bytes(": "), 2)
       zr_buf_str(b, m)

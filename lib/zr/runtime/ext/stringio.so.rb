@@ -872,11 +872,17 @@ class StringIO
       replace_bytes(string, bytes.b + tail.b)
       ptr.pos = 0
     else
-      body = pos > len ? string.b + ("\0" * (pos - len)) : string.b
-      body[pos - count, count] = bytes.b
-      replace_bytes(string, body)
+      overwrite(string, pos - count, bytes)
       ptr.pos = pos - count
     end
+  end
+
+  # Writes `bytes` into `string` at `at`, in place. A position of its own
+  # can be past any String's end.
+  def overwrite(string, at, bytes)
+    Primitive.attr! :hidden
+    Primitive.zr_no_memory unless Primitive.zr_memory_for_p(at + bytes.bytesize)
+    Primitive.zr_str_overwrite(string, at, bytes)
   end
 
   def replace_bytes(string, bytes)
@@ -1048,10 +1054,7 @@ class StringIO
       # strio_extend: the end must fit in a long.
       raise ArgumentError, "string size too big" if len > MAX_LENGTH - ptr.pos
 
-      body = string.b
-      body << ("\0" * (ptr.pos - olen)) if ptr.pos > olen
-      body[ptr.pos, len] = str.b
-      replace_bytes(string, body)
+      overwrite(string, ptr.pos, str)
     end
     ptr.pos += len
     len

@@ -95,12 +95,34 @@ module Zr::Kern
   # Most appends fit, so the test is in the writer's code.
   inline :zr_str_reserve
 
+  #: (value, word) -> word
+  def zr_str_grown_capa(s, n)
+    capa = RString[s].capa * 2
+    capa < n ? n : capa
+  end
+
+  # zr_str_reserve for a caller that can raise. When memory has no room
+  # for the larger buffer, it changes nothing and returns false, and the
+  # caller returns zr_no_memory().
+  #: (value, word) -> bool
+  def zr_str_room_p(s, n)
+    n <= RString[s].capa || zr_str_grow_p(s, n)
+  end
+  inline :zr_str_room_p
+
+  #: (value, word) -> bool
+  def zr_str_grow_p(s, n)
+    if !zr_memory_p(zr_str_grown_capa(s, n) + 1)
+      return false
+    end
+    zr_str_grow(s, n)
+    true
+  end
+  slow :zr_str_grow_p
+
   #: (value, word) -> void
   def zr_str_grow(s, n)
-    capa = RString[s].capa * 2
-    if capa < n
-      capa = n
-    end
+    capa = zr_str_grown_capa(s, n)
     if zr_str_embedded_p(s) || zr_str_gap(s) != 0
       p = zr_xmalloc(capa + 1)
       zr_memcpy(p, RString[s].ptr, RString[s].len)
@@ -119,7 +141,9 @@ module Zr::Kern
   # buffer of a read (io_setstrbuf) and String.new(capacity:).
   #: (value, value) -> value
   def zr_str_reserve_m(s, n)
-    zr_str_reserve(s, zr_fix2long(n))
+    if !zr_memory_made_p(zr_fix2long(n)) || !zr_str_room_p(s, zr_fix2long(n))
+      return zr_no_memory()
+    end
     Machine.store8(RString[s].ptr + RString[s].len, 0, Machine.i8(0))
     s
   end
@@ -307,6 +331,33 @@ module Zr::Kern
     s
   end
 
+  # zr_str_room for text of any size: undef, with a NoMemoryError, when
+  # memory has no room for it.
+  #: (word) -> value
+  def zr_str_made(len)
+    len < MEMORY_ASKED ? zr_str_room(len) : zr_str_made_large(len)
+  end
+  inline :zr_str_made
+
+  #: (word) -> value
+  def zr_str_made_large(len)
+    zr_memory_freed_p(len) ? zr_str_room(len) : zr_no_memory()
+  end
+  slow :zr_str_made_large
+
+  # zr_str_new for a copy of what the program has, as zr_str_made.
+  #: (ptr, word) -> value
+  def zr_str_copied(bytes, len)
+    len < MEMORY_ASKED ? zr_str_new(bytes, len) : zr_str_copied_large(bytes, len)
+  end
+  inline :zr_str_copied
+
+  #: (ptr, word) -> value
+  def zr_str_copied_large(bytes, len)
+    zr_memory_freed_p(len) ? zr_str_new(bytes, len) : zr_no_memory()
+  end
+  slow :zr_str_copied_large
+
   # `String#initialize(source)`: copies the bytes and encoding of the
   # source into the receiver. A nil source leaves the receiver empty.
   #: (value, value) -> value
@@ -323,23 +374,27 @@ module Zr::Kern
       return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
     end
     zr_str_take_bytes(recv, src)
-    zr_str_modified(recv)
-    zr_str_exact_copy(recv, src)
   end
 
   # Puts the bytes of `src` in place of the bytes of `recv`, in a buffer of
-  # their size. If `src` is `recv`, nothing changes.
-  #: (value, value) -> void
+  # their size, with their encoding. If `src` is `recv`, nothing changes.
+  #: (value, value) -> value
   def zr_str_take_bytes(recv, src)
-    if Machine.word(recv) == Machine.word(src)
-      return
-    end
     n = RString[src].len
+    if Machine.word(recv) == Machine.word(src)
+      zr_str_modified(recv)
+      return recv
+    end
+    if !zr_memory_p(n)
+      return zr_no_memory()
+    end
     zr_str_buf_free(recv)
     zr_str_buf_new(recv, n)
     zr_memcpy(RString[recv].ptr, RString[src].ptr, n)
     Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
     RString[recv].len = n
+    zr_str_modified(recv)
+    zr_str_exact_copy(recv, src)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -353,7 +408,7 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_to_s(recv, argc, argv, cref, blk)
     if zr_real_class(recv) != zr_global(G_STRING)
-      return zr_str_new(RString[recv].ptr, RString[recv].len)
+      return zr_str_copied(RString[recv].ptr, RString[recv].len)
     end
     recv
   end
@@ -543,7 +598,9 @@ module Zr::Kern
   #: (value) -> value
   def zr_str_b_m(s)
     cr = RBasic[s].flags & FL_CR_MASK
-    out = zr_str_set_index(zr_str_new(RString[s].ptr, RString[s].len), ENC_BINARY)
+    out = zr_str_copied(RString[s].ptr, RString[s].len)
+    return out if out == QUNDEF
+    zr_str_set_index(out, ENC_BINARY)
     if cr != 0 && zr_enc_ascii_compat_p(zr_str_encoding_index(s))
       zr_str_set_coderange(out, cr == FL_CR_7BIT ? FL_CR_7BIT : FL_CR_VALID)
     end
@@ -962,7 +1019,8 @@ module Zr::Kern
       return zr_str_join_incompatible(recv, other)
     end
     len = RString[recv].len
-    s = zr_str_room(len + RString[other].len)
+    s = zr_str_made(len + RString[other].len)
+    return s if s == QUNDEF
     zr_copy_bytes(RString[s].ptr, RString[recv].ptr, len)
     zr_copy_bytes(RString[s].ptr + len, RString[other].ptr, RString[other].len)
     index = zr_str_join_index(recv, other)
@@ -996,9 +1054,7 @@ module Zr::Kern
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("argument too big"), 16)
     end
     total = n * RString[recv].len
-    # A size no allocator can supply is a NoMemoryError the program can
-    # rescue, not the end of the process. Only a large one is tried.
-    if total > 268435456 && zr_memory_for_p(zr_fix(total)) == QFALSE
+    if !zr_memory_made_p(total + 1)
       return zr_no_memory()
     end
     b = Machine.slot(Buf.size)
@@ -1007,7 +1063,7 @@ module Zr::Kern
       # As rb_str_times: one copy, then the copied bytes again until the
       # whole length, so the copies number the log of `n`, not `n`.
       zr_buf_str(b, recv)
-      zr_buf_reserve(b, total - Buf[b].len)
+      zr_buf_reserve(b, total + 1 - Buf[b].len)
       while Buf[b].len < total
         chunk = Buf[b].len <= total - Buf[b].len ? Buf[b].len : total - Buf[b].len
         zr_memcpy(Buf[b].ptr + Buf[b].len, Buf[b].ptr, chunk)
@@ -1111,7 +1167,9 @@ module Zr::Kern
     if n == 1 && (index == ENC_BINARY || index == ENC_USASCII)
       cr = FL_CR_7BIT
     end
-    zr_str_reserve(s, n)
+    if !zr_str_room_p(s, n)
+      return zr_no_memory()
+    end
     Machine.store8(RString[s].ptr + n - 1, 0, Machine.i8(c))
     RString[s].len = n
     Machine.store8(RString[s].ptr + n, 0, Machine.i8(0))
@@ -1135,22 +1193,40 @@ module Zr::Kern
   inline :zr_str_forget_broken
 
   # Writes the bytes of `other` after the bytes of `s`, and changes nothing
-  # else that `s` knows of itself. The two can be one String.
-  #: (value, value) -> void
-  def zr_str_extend(s, other)
+  # else that `s` knows of itself. The two can be one String. False, and
+  # nothing changed, when memory has no room.
+  #: (value, value) -> bool
+  def zr_str_extend_p(s, other)
     len = RString[s].len
     more = RString[other].len
-    zr_str_reserve(s, len + more)
+    if len + more > RString[s].capa
+      return zr_str_extend_full_p(s, other)
+    end
     zr_copy_bytes(RString[s].ptr + len, RString[other].ptr, more)
     RString[s].len = len + more
     Machine.store8(RString[s].ptr + len + more, 0, Machine.i8(0))
+    true
   end
+
+  # zr_str_extend_p for a String whose buffer is too small.
+  #: (value, value) -> bool
+  def zr_str_extend_full_p(s, other)
+    n = RString[s].len + RString[other].len
+    if !zr_memory_p(zr_str_grown_capa(s, n) + 1)
+      return false
+    end
+    zr_str_grow(s, n)
+    zr_str_extend_p(s, other)
+  end
+  slow :zr_str_extend_full_p
 
   # Appends the bytes of `other` to `recv`, whatever the encoding of each.
   # The write buffer of an IO takes text as bytes.
   #: (value, value) -> value
   def zr_str_cat_bytes(recv, other)
-    zr_str_extend(recv, other)
+    if !zr_str_extend_p(recv, other)
+      return zr_no_memory()
+    end
     zr_str_modified(recv)
     recv
   end
@@ -1166,8 +1242,7 @@ module Zr::Kern
     end
     zr_str_forget_broken(s)
     if zr_str_coderange(other) == FL_CR_7BIT && zr_plain_encoding_p(zr_str_encoding_index(s))
-      zr_str_extend(s, other)
-      s
+      zr_str_extend_p(s, other) ? s : zr_no_memory()
     else
       zr_str_append_text(s, other)
     end
@@ -1207,7 +1282,9 @@ module Zr::Kern
         end
       end
     end
-    zr_str_extend(s, other)
+    if !zr_str_extend_p(s, other)
+      return zr_no_memory()
+    end
     zr_str_set_index(s, index)
     zr_str_set_coderange(s, zr_str_coderange_and(cr, piece))
     s
@@ -1220,7 +1297,9 @@ module Zr::Kern
   def zr_str_cat_range(recv, other, from, len)
     count = zr_fix2long(len)
     n = RString[recv].len + count
-    zr_str_reserve(recv, n)
+    if !zr_str_room_p(recv, n)
+      return zr_no_memory()
+    end
     zr_memcpy(RString[recv].ptr + RString[recv].len, RString[other].ptr + zr_fix2long(from), count)
     RString[recv].len = n
     Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
@@ -1422,7 +1501,9 @@ module Zr::Kern
   # one. A MatchData keeps this copy of the text it matched.
   #: (value) -> value
   def zr_str_new_frozen_m(s)
-    copy = zr_str_copy_encoding(zr_str_new(RString[s].ptr, RString[s].len), s)
+    copy = zr_str_copied(RString[s].ptr, RString[s].len)
+    return copy if copy == QUNDEF
+    zr_str_copy_encoding(copy, s)
     RBasic[copy].klass = zr_real_class(s)
     RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
     copy
@@ -1654,7 +1735,8 @@ module Zr::Kern
       to += zr_str_char_len_at(s, to)
       count -= 1
     end
-    zr_str_copy_encoding(zr_str_new(RString[s].ptr + from, to - from), s)
+    out = zr_str_copied(RString[s].ptr + from, to - from)
+    out == QUNDEF ? out : zr_str_copy_encoding(out, s)
   end
 
   #: (value, value) -> value
@@ -1824,7 +1906,8 @@ module Zr::Kern
     up = Machine.ptr((how & 1) == 0 ? 0 : -1)
     down = Machine.ptr(how >= CASE_DOWN ? -1 : 0)
     n = RString[s].len
-    copy = zr_str_room(n)
+    copy = zr_str_made(n)
+    return copy if copy == QUNDEF
     from = RString[s].ptr
     to = RString[copy].ptr
     i = 0
@@ -1879,7 +1962,8 @@ module Zr::Kern
     # puts each one in its place from the back. An invalid byte is one
     # character.
     n = RString[recv].len
-    out = zr_str_new(RString[recv].ptr, n)
+    out = zr_str_copied(RString[recv].ptr, n)
+    return out if out == QUNDEF
     i = 0
     while i < n
       len = zr_str_char_len_at(recv, i)
@@ -2070,7 +2154,9 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_str_uplus(recv, argc, argv, cref, blk)
     if zr_frozen_p(recv) || zr_str_chilled_p(recv)
-      copy = zr_str_exact_copy(zr_str_new(RString[recv].ptr, RString[recv].len), recv)
+      copy = zr_str_copied(RString[recv].ptr, RString[recv].len)
+      return copy if copy == QUNDEF
+      zr_str_exact_copy(copy, recv)
       RBasic[copy].klass = zr_real_class(recv)
       return copy
     end
@@ -2088,7 +2174,9 @@ module Zr::Kern
       return bare ? zr_str_intern(recv) : recv
     end
     if zr_real_class(recv) != zr_global(G_STRING)
-      copy = zr_str_exact_copy(zr_str_new(RString[recv].ptr, RString[recv].len), recv)
+      copy = zr_str_copied(RString[recv].ptr, RString[recv].len)
+      return copy if copy == QUNDEF
+      zr_str_exact_copy(copy, recv)
       RBasic[copy].klass = zr_real_class(recv)
       RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
       return copy
@@ -2416,8 +2504,8 @@ module Zr::Kern
       # `<<` takes one argument, so push it here unless a frozen Array
       # must raise.
       if k == zr_global(G_ARRAY) && argc == 1 && !zr_modify_frozen_p(recv)
-        zr_ary_push(recv, other)
-        return recv
+        r = zr_ary_pushed(recv, other)
+        return r == QUNDEF ? r : recv
       end
       if k == zr_global(G_ARRAY)
         return zr_ary_push_m(recv, argc, argv, Machine.value(QNIL), Machine.value(QNIL))
@@ -2510,9 +2598,15 @@ module Zr::Kern
     zr_bool(zr_bytes_eq(RString[s].ptr + off, n, RString[other].ptr, n))
   end
 
-  # Returns a new String of `len` bytes from `off`. Both are already in range.
+  # Returns a new String of `len` bytes from `off`. Both are already in
+  # range. The core's walks over the characters or lines of a String come
+  # here for each, and have no safe point.
   #: (value, value, value) -> value
   def zr_str_byteslice(s, off, len)
+    if !zr_memory_p(zr_fix2long(len))
+      return zr_no_memory()
+    end
+    return Machine.value(QUNDEF) if zr_memory_due() == QUNDEF
     zr_str_piece(s, RString[s].ptr + zr_fix2long(off), zr_fix2long(len))
   end
 
@@ -2538,8 +2632,6 @@ module Zr::Kern
       return zr_frozen_error(s)
     end
     zr_str_take_bytes(s, other)
-    zr_str_modified(s)
-    zr_str_exact_copy(s, other)
   end
 
   # `setbyte`: sets the byte at the fixnum `i` to the fixnum `byte` modulo
@@ -2588,6 +2680,16 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     zr_fix(i)
+  end
+
+  # The index of the first `byte` in the bytes of `s` from `from` up to
+  # `stop`, or nil. The caller keeps both within the String.
+  #: (value, value, value, value) -> value
+  def zr_str_byte_index(s, byte, from, stop)
+    start = zr_fix2long(from)
+    p = RString[s].ptr
+    at = Libc.memchr(p + start, Machine.i32(zr_fix2long(byte)), zr_fix2long(stop) - start)
+    at == 0 ? Machine.value(QNIL) : zr_fix(at - p)
   end
 
   # Returns the first `n` bytes of `s` as a new String, and moves the rest
@@ -2698,6 +2800,10 @@ module Zr::Kern
     m = RString[other].len
     old = RString[s].len
     n = old - cut + m
+    # Room for the copy that a splice into itself takes too.
+    if !zr_memory_p(m) || !zr_str_room_p(s, n)
+      return zr_no_memory()
+    end
     # When a String is spliced into itself, the code reads its bytes before
     # any of them move.
     src = RString[other].ptr
@@ -2705,7 +2811,6 @@ module Zr::Kern
       src = zr_xmalloc(m + 1)
       zr_memcpy(src, RString[s].ptr, m)
     end
-    zr_str_reserve(s, n)
     if m != cut
       zr_memmove(RString[s].ptr + at + m, RString[s].ptr + at + cut, old - at - cut)
     end
@@ -2722,6 +2827,31 @@ module Zr::Kern
     s
   end
 
+  # Writes the bytes of `other` over those of `s` at `at`, whatever their
+  # encodings, and fills a gap before them with NULs, as StringIO writes
+  # (strio_extend). `s` keeps its encoding.
+  #: (value, value, value) -> value
+  def zr_str_overwrite(s, at, other)
+    if zr_modify_frozen_p(s)
+      return zr_frozen_error(s)
+    end
+    from = zr_fix2long(at)
+    m = RString[other].len
+    old = RString[s].len
+    stop = from + m > old ? from + m : old
+    if !zr_str_room_p(s, stop)
+      return zr_no_memory()
+    end
+    if from > old
+      Libc.memset(RString[s].ptr + old, Machine.i32(0), from - old)
+    end
+    zr_memmove(RString[s].ptr + from, RString[other].ptr, m)
+    RString[s].len = stop
+    Machine.store8(RString[s].ptr + stop, 0, Machine.i8(0))
+    zr_str_modified(s)
+    s
+  end
+
   # Appends one byte as it is, and does not change the flags
   # (`append_as_bytes`).
   #: (value, value) -> value
@@ -2730,7 +2860,9 @@ module Zr::Kern
       return zr_frozen_error(recv)
     end
     n = RString[recv].len + 1
-    zr_str_reserve(recv, n)
+    if !zr_str_room_p(recv, n)
+      return zr_no_memory()
+    end
     Machine.store8(RString[recv].ptr + RString[recv].len, 0, Machine.i8(zr_fix2long(byte)))
     RString[recv].len = n
     Machine.store8(RString[recv].ptr + n, 0, Machine.i8(0))
@@ -2849,12 +2981,20 @@ module Zr::Kern
   #: (value) -> value
   def zr_str_fold_utf8_m(s)
     n = RString[s].len
+    if !zr_memory_p(n + 12)
+      return zr_no_memory()
+    end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     # Most folds keep the length of the text.
-    zr_buf_reserve(b, n)
+    zr_buf_reserve(b, n + 12)
     i = 0
     while i < n
+      # The longest fold is three characters.
+      if !zr_buf_room_p(b, 12)
+        zr_buf_free(b)
+        return zr_no_memory()
+      end
       p = RString[s].ptr + i
       # The fold of an ASCII character is its lower case.
       c = Machine.u8(Machine.load8(p, 0))
@@ -2891,12 +3031,20 @@ module Zr::Kern
   def zr_str_case_utf8_m(s, kind, turkic)
     k = zr_fix2long(kind)
     n = RString[s].len
+    if !zr_memory_p(n + 12)
+      return zr_no_memory()
+    end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
-    zr_buf_reserve(b, n)
+    zr_buf_reserve(b, n + 12)
     step = k
     i = 0
     while i < n
+      # The longest mapping is three characters.
+      if !zr_buf_room_p(b, 12)
+        zr_buf_free(b)
+        return zr_no_memory()
+      end
       p = RString[s].ptr + i
       len = zr_utf8_char_len(p, n - i)
       code = zr_utf8_decode(p, len)

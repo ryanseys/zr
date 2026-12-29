@@ -14,17 +14,22 @@ module Zr::Kern
   # kernel's other state is the GVL holder's, as it is the running green
   # thread's, and a handoff comes only where a green switch would.
   #
-  # Only the GVL holder takes asynchronous signals. A thread masks them
+  # The GVL holder takes the asynchronous signals. A thread masks them
   # before it gives the GVL away and unmasks them when it wakes, so a
   # signal interrupts the blocking call of the thread that runs, as it
-  # does on one OS thread. While the GVL is free, the timer thread holds it
-  # for a moment at each of its ticks to take them (zr_gvl_tick).
+  # does on one OS thread. Two more places take them. The main thread, which
+  # runs their commands, does not mask them for C that it runs without the
+  # GVL: one ends the C's system call, as in ruby. And while it waits for
+  # its turn, it looks at each tick of the timer thread for those that came
+  # as every thread masked them (zr_gvl_look).
   #
   # Threads are native by default; ZR_THREADS=green keeps every thread on
   # one OS thread, switched as fibers (the wasi model).
 
   # One thread's OS thread and its turn. The root fiber of each Ruby
-  # thread has one (RFiber#native) from its first handoff.
+  # thread has one (RFiber#native) from its first handoff. The mutex guards
+  # `turn` and `region`: a region does not end while another thread runs
+  # its `ubf`.
   class ThreadState < Layout
     attr_accessor :mutex #: ptr
     attr_accessor :cond #: ptr
@@ -63,17 +68,18 @@ module Zr::Kern
     # 1 when the thread ended before its first turn: its OS thread ends.
     # 2 when that OS thread reads this state no more.
     attr_accessor :cancel #: word
-    # Why this thread has the GVL when no switch handed it on
-    # (zr_gvl_let_go): GRANTED_BACK, GRANTED_SIGNAL, or 0.
+    # Why this thread has the GVL when no switch handed it on:
+    # GRANTED_BACK, GRANTED_SIGNAL, or 0.
     attr_accessor :granted #: word
   end
 
   REGION_FREE = 1
   REGION_KEPT = 2
 
-  # The thread was back from a region and waited for the GVL.
+  # The thread was back from a region and waited for the GVL
+  # (zr_gvl_let_go).
   GRANTED_BACK = 1
-  # A signal came for the main thread, which sleeps (zr_gvl_tick).
+  # A signal came for the main thread, which sleeps (zr_gvl_look).
   GRANTED_SIGNAL = 2
 
   # The GVL's state for the threads that run C without it. The GVL
@@ -361,7 +367,7 @@ module Zr::Kern
   end
 
   # In a forked child only the thread that forked runs: its OS thread has a
-  # new id, and the GVL's lock and pipe are the child's own.
+  # new id, and its lock and the GVL's lock and pipe are the child's own.
   #: () -> value
   def zr_gvl_after_fork
     if !zr_threads_native()
@@ -373,8 +379,11 @@ module Zr::Kern
     ThreadState[ts].tid = zr_os_thread_id()
     ThreadState[ts].fiber = Machine.word(root)
     zr_thread_states_forked(ts)
+    # The parent's timer thread can have held the mutexes.
+    zr_xfree(ThreadState[ts].mutex)
+    ThreadState[ts].mutex = zr_xmalloc(PTHREAD_OBJECT_BYTES)
+    Libc.pthread_mutex_init(ThreadState[ts].mutex, Machine.ptr(0))
     g = Machine.static(:gvl, Gvl.size)
-    # The parent's timer thread can have held the mutex.
     if Gvl[g].mutex != 0
       zr_xfree(Gvl[g].mutex)
       Gvl[g].mutex = Machine.ptr(0)
@@ -445,9 +454,36 @@ module Zr::Kern
       ThreadState[ts].sleeping = 1
       Libc.pthread_cond_wait(ThreadState[ts].cond, ThreadState[ts].mutex)
       ThreadState[ts].sleeping = 0
+      if ThreadState[ts].turn == 0
+        zr_gvl_look(ts)
+      end
     end
     ThreadState[ts].turn = 0
     Libc.pthread_mutex_unlock(ThreadState[ts].mutex)
+  end
+
+  # The timer thread woke the main thread, which waits for its turn. It
+  # takes the signals that came while every thread masked them: Linux keeps
+  # such a signal for the first thread that unmasks it, but macOS for the
+  # main thread alone. When a command waits and the GVL is free, no switch
+  # comes to wake this thread, so it takes the GVL.
+  any_thread :zr_gvl_look
+
+  #: (ptr) -> void
+  def zr_gvl_look(ts)
+    zr_signals_mask(false)
+    zr_signals_mask(true)
+    if !zr_signal_waits()
+      return
+    end
+    g = Machine.static(:gvl, Gvl.size)
+    Libc.pthread_mutex_lock(Gvl[g].mutex)
+    if Gvl[g].free != 0
+      Gvl[g].free = 0
+      ThreadState[ts].granted = GRANTED_SIGNAL
+      ThreadState[ts].turn = 1
+    end
+    Libc.pthread_mutex_unlock(Gvl[g].mutex)
   end
 
   # The thread holds the GVL again, in fiber `f`: the per-thread words are
@@ -513,7 +549,7 @@ module Zr::Kern
   # ms it sets the poll word (send.rb), so a thread that computes with no
   # call into the kernel yields to the scheduler at its next back edge or
   # method entry, as with CRuby's timer thread, and it looks after the
-  # threads that run C without the GVL.
+  # signals and the threads that run C without the GVL.
   #: (ptr) -> ptr
   def zr_poll_timer(arg)
     Machine.gates_enter
@@ -523,6 +559,7 @@ module Zr::Kern
     Machine.store64(ts, 8, 100000000)
     while true
       Libc.nanosleep(ts, 0)
+      zr_trap_remind()
       zr_poll_set()
       zr_gvl_tick()
     end
@@ -537,6 +574,11 @@ module Zr::Kern
     end
     Machine.store64(started, 0, 1)
     zr_gvl_lockable()
+    if zr_threads_native()
+      # The timer thread reads the main thread's state. The first call
+      # comes from that thread.
+      zr_thread_state(zr_fiber_root(), true)
+    end
     tid = Machine.slot(8)
     if Libc.pthread_create(tid, 0, Machine.addr(:zr_poll_timer), 0) == Machine.i32(0)
       Libc.pthread_detach(Machine.ptr(Machine.load64(tid, 0)))
@@ -544,10 +586,9 @@ module Zr::Kern
   end
 
   # A tick of the timer thread. The threads that an interrupt asked to stop
-  # get its signal again (zr_region_ask). While the GVL is free, every Ruby
-  # thread masks the asynchronous signals, so the timer holds the GVL for a
-  # moment and takes them. The main thread runs their commands: C that it
-  # runs in a region stops, or else it sleeps, and the GVL wakes it.
+  # get its signal again (zr_region_ask). The main thread looks for signals
+  # if it waits for its turn, and C that it runs in a region stops while a
+  # signal's command waits.
   any_thread :zr_gvl_tick
 
   #: () -> void
@@ -559,59 +600,52 @@ module Zr::Kern
       zr_region_signal(ts)
       ts = ThreadState[ts].link
     end
-    free = Gvl[g].free
-    Gvl[g].free = 0
-    main = zr_signal_waits_for()
-    if main != 0 && ThreadState[main].region == REGION_KEPT
-      zr_region_stop(main)
-    end
     Libc.pthread_mutex_unlock(Gvl[g].mutex)
-    if free == 0
+    main = zr_main_state()
+    if main == 0
       return
     end
-    zr_signals_mask(false)
-    zr_signals_mask(true)
-    main = zr_signal_waits_for()
-    if main != 0 && ThreadState[main].region != 0
+    Libc.pthread_mutex_lock(ThreadState[main].mutex)
+    if ThreadState[main].sleeping != 0
+      Libc.pthread_cond_broadcast(ThreadState[main].cond)
+    elsif ThreadState[main].region != 0 && zr_signal_waits()
       zr_region_stop(main)
-      main = Machine.ptr(0)
     end
-    zr_gvl_let_go(g, main)
+    Libc.pthread_mutex_unlock(ThreadState[main].mutex)
   end
 
-  # The state of the main thread while a signal's command waits for it,
-  # else 0.
-  any_thread :zr_signal_waits_for
+  # The main thread's state, or 0 while the program has one thread.
+  any_thread :zr_main_state
 
   #: () -> ptr
-  def zr_signal_waits_for
-    if Machine.load64(Machine.static(:signal_pending, 8), 0) == 0
-      return Machine.ptr(0)
-    end
+  def zr_main_state
     RFiber[Machine.value(Machine.load64(Machine.static(:root_fiber, 8), 0))].native
+  end
+
+  # Whether a signal came whose command has not run.
+  any_thread :zr_signal_waits
+
+  #: () -> bool
+  def zr_signal_waits
+    Machine.load64(Machine.static(:signal_pending, 8), 0) != 0
   end
 
   # Gives up the GVL with no thread to hand it to. It goes to the thread
   # that waits longest for it since it came back from a region, if one
   # does: no switch comes to move that thread to the run queue. Else it
-  # goes to `sleeper`, or goes free when that is 0.
+  # goes free.
   any_thread :zr_gvl_let_go
 
-  #: (ptr, ptr) -> void
-  def zr_gvl_let_go(g, sleeper)
+  #: (ptr) -> void
+  def zr_gvl_let_go(g)
     Libc.pthread_mutex_lock(Gvl[g].mutex)
     to = zr_gvl_back_take(g)
-    why = GRANTED_BACK
-    if to == 0
-      to = sleeper
-      why = GRANTED_SIGNAL
-    end
     if to == 0
       Gvl[g].free = 1
     end
     Libc.pthread_mutex_unlock(Gvl[g].mutex)
     if to != 0
-      ThreadState[to].granted = why
+      ThreadState[to].granted = GRANTED_BACK
       zr_gvl_give(to)
     end
   end
@@ -764,28 +798,31 @@ module Zr::Kern
       if ubf != 0
         zr_os_poll_start()
       end
-      zr_region_mark(g, me, REGION_KEPT)
+      zr_region_mark(me, REGION_KEPT)
       return
     end
-    ThreadState[me].region = REGION_FREE
+    zr_region_mark(me, REGION_FREE)
     RFiber[Machine.value(cur)].kroots = Machine.ptr(Machine.load64(zr_kroots(), 0))
-    zr_signals_mask_region()
+    if me != zr_main_state()
+      zr_signals_mask_region()
+    end
     if plan == 1
-      zr_gvl_let_go(g, Machine.ptr(0))
+      zr_gvl_let_go(g)
     else
       zr_gvl_give(plan)
     end
   end
 
-  # The start or the end of a region that keeps the GVL. The timer thread
-  # stops its C for a signal under the same mutex (zr_gvl_tick).
+  # The start or the end of a region. The threads that stop its C do so
+  # under the same mutex, as ruby's `interrupt_lock`, since the frame of the
+  # region's caller can hold what `ubf` reads.
   any_thread :zr_region_mark
 
-  #: (ptr, ptr, word) -> void
-  def zr_region_mark(g, me, region)
-    Libc.pthread_mutex_lock(Gvl[g].mutex)
+  #: (ptr, word) -> void
+  def zr_region_mark(me, region)
+    Libc.pthread_mutex_lock(ThreadState[me].mutex)
     ThreadState[me].region = region
-    Libc.pthread_mutex_unlock(Gvl[g].mutex)
+    Libc.pthread_mutex_unlock(ThreadState[me].mutex)
   end
 
   # The end of a region: the thread, in fiber `cur`, has the GVL again.
@@ -799,8 +836,9 @@ module Zr::Kern
   def zr_region_back(me, cur, check)
     g = Machine.static(:gvl, Gvl.size)
     Libc.pthread_setspecific(Gvl[g].key, Machine.ptr(0))
-    if ThreadState[me].region != REGION_FREE
-      zr_region_mark(g, me, 0)
+    kept = ThreadState[me].region == REGION_KEPT
+    zr_region_mark(me, 0)
+    if kept
       return !check || zr_blocking_point()
     end
     took = zr_region_take(g, me)
@@ -853,7 +891,6 @@ module Zr::Kern
   #: (ptr, ptr) -> bool
   def zr_region_take(g, me)
     Libc.pthread_mutex_lock(Gvl[g].mutex)
-    ThreadState[me].region = 0
     if ThreadState[me].asked != 0
       zr_region_answered(g, me)
     end
@@ -865,14 +902,29 @@ module Zr::Kern
     ThreadState[me].link = Gvl[g].back
     Gvl[g].back = me
     Libc.pthread_mutex_unlock(Gvl[g].mutex)
+    zr_signals_mask(true)
     zr_poll_set()
-    byte = Machine.slot(8)
-    Machine.store8(byte, 0, Machine.i8(1))
-    Libc.write(Machine.i32(Gvl[g].wake_w), byte, 1)
+    zr_gvl_wake()
     zr_gvl_wait(me)
     granted = ThreadState[me].granted != 0
     ThreadState[me].granted = 0
     granted
+  end
+
+  # Ends the wait of a scheduler that sleeps until a deadline or watches
+  # descriptors (zr_gvl_wake_fd), from any thread and from a signal's
+  # handler.
+  any_thread :zr_gvl_wake
+
+  #: () -> void
+  def zr_gvl_wake
+    g = Machine.static(:gvl, Gvl.size)
+    if Gvl[g].ready == 0
+      return
+    end
+    byte = Machine.slot(8)
+    Machine.store8(byte, 0, Machine.i8(1))
+    Libc.write(Machine.i32(Gvl[g].wake_w), byte, 1)
   end
 
   # The region that an interrupt asked to stop ends, so no signal comes to
@@ -914,9 +966,8 @@ module Zr::Kern
   def zr_region_unwound
     me = zr_region_self()
     if me != 0 && ThreadState[me].region == REGION_KEPT
-      g = Machine.static(:gvl, Gvl.size)
-      Libc.pthread_setspecific(Gvl[g].key, Machine.ptr(0))
-      zr_region_mark(g, me, 0)
+      Libc.pthread_setspecific(Gvl[Machine.static(:gvl, Gvl.size)].key, Machine.ptr(0))
+      zr_region_mark(me, 0)
     end
   end
 
@@ -1032,16 +1083,16 @@ module Zr::Kern
     zr_bool(zr_special_p(ready) || zr_fix2long(zr_ary_at(ready, 0)) == 0)
   end
 
-  # Thread#raise or #kill of a thread that runs C without the GVL, or a
-  # signal for the main thread there: the C's unblocking function stops
-  # it, or a signal ends its system call.
+  # Thread#raise or #kill of a thread that runs C without the GVL: the C's
+  # unblocking function stops it, or a signal ends its system call.
   #: (value) -> value
   def zr_region_unblock(root)
     ts = RFiber[root].native
-    if ts == 0 || ThreadState[ts].region == 0
+    if ts == 0
       return Machine.value(QNIL)
     end
-    ubf = ThreadState[ts].ubf
+    Libc.pthread_mutex_lock(ThreadState[ts].mutex)
+    ubf = ThreadState[ts].region == 0 ? Machine.ptr(0) : ThreadState[ts].ubf
     if ubf == Machine.ptr(UBF_SIGNAL)
       zr_region_ask(ts)
     elsif ubf != 0
@@ -1049,13 +1100,14 @@ module Zr::Kern
       Machine.store64(argv, 0, Machine.word(ThreadState[ts].ubf_data))
       zr_call_c_returned(ubf, argv, 1)
     end
+    Libc.pthread_mutex_unlock(ThreadState[ts].mutex)
     Machine.value(QNIL)
   end
 
-  # The same for a signal, from the timer thread, at each of its ticks
-  # until the main thread runs the signal's command. The timer holds the GVL
-  # or its mutex, so the region's caller, whose frame can hold what `ubf`
-  # reads, does not go on meanwhile.
+  # The same for a signal that waits for the main thread, from the timer
+  # thread, at each of its ticks until the C has stopped. No thread with the
+  # GVL does this: `ubf` can wait for a lock that C holds while it waits for
+  # the GVL.
   any_thread :zr_region_stop
 
   #: (ptr) -> void
@@ -1070,20 +1122,19 @@ module Zr::Kern
   # Ends the system call of the C that `ts` runs in a region. The C can be
   # on its way to that call still, so the timer thread sends the signal
   # again until the region ends, as ruby's does (ubf_wakeup_all_threads).
+  # The caller holds the thread's mutex.
   any_thread :zr_region_ask
 
   #: (ptr) -> void
   def zr_region_ask(ts)
     g = Machine.static(:gvl, Gvl.size)
     Libc.pthread_mutex_lock(Gvl[g].mutex)
-    if ThreadState[ts].region != 0
-      if ThreadState[ts].asked == 0
-        ThreadState[ts].asked = 1
-        ThreadState[ts].link = Gvl[g].asked
-        Gvl[g].asked = ts
-      end
-      zr_region_signal(ts)
+    if ThreadState[ts].asked == 0
+      ThreadState[ts].asked = 1
+      ThreadState[ts].link = Gvl[g].asked
+      Gvl[g].asked = ts
     end
+    zr_region_signal(ts)
     Libc.pthread_mutex_unlock(Gvl[g].mutex)
   end
 
@@ -1149,8 +1200,8 @@ module Zr::Kern
     Libc.pthread_sigmask(Machine.i32(SIG_SETMASK), set, Machine.ptr(0))
   end
 
-  # A thread in a region takes no asynchronous signal but SIGVTALRM, which
-  # an interrupt sends to end its system call.
+  # A thread in a region, other than the main one, takes no asynchronous
+  # signal but SIGVTALRM, which an interrupt sends to end its system call.
   any_thread :zr_signals_mask_region
 
   #: () -> void

@@ -538,8 +538,11 @@ module Zr::Kern
     true
   end
 
+  # Only the core can raise, so a number whose digits take much memory is
+  # for it when there is none.
   #: (ptr, ptr, value) -> bool
   def zr_format_big(t, b, v)
+    return false unless zr_memory_p(zr_big_size(v) * 128)
     negative = zr_big_neg_p(v)
     text = zr_big_to_s(v, 10)
     from = RString[text].ptr + (negative ? 1 : 0)

@@ -653,7 +653,7 @@ module Packing
     end
     return at if n.nil? || c == +"w"
 
-    raise NoMemoryError, +"failed to allocate memory" if n > 1 << 28 && !Primitive.zr_memory_for_p(8 * n)
+    Primitive.zr_no_memory unless Primitive.zr_memory_for_p(8 * n)
     n.times { out << nil }
     at
   end

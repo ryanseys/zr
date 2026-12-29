@@ -104,13 +104,7 @@ class Array
     raise ArgumentError, +"negative array size" if n < 0
 
     from = Primitive.zr_ary_len_m(self) - n
-    from = 0 if from < 0
-    out = []
-    while from < Primitive.zr_ary_len_m(self)
-      out << Primitive.zr_ary_aref1_m(self, from)
-      from += 1
-    end
-    out
+    Primitive.zr_ary_aref2_m(self, from < 0 ? 0 : from, n)
   end
 
   def first(n = (none = true))
@@ -120,13 +114,7 @@ class Array
     n = Primitive.zr_index_operand_m(n)
     raise ArgumentError, +"negative array size" if n < 0
 
-    out = []
-    i = 0
-    while i < n && i < Primitive.zr_ary_len_m(self)
-      out << Primitive.zr_ary_aref1_m(self, i)
-      i += 1
-    end
-    out
+    Primitive.zr_ary_aref2_m(self, 0, n)
   end
 
   # A comparison already in flight on this Array compares as equal.
@@ -1161,9 +1149,8 @@ class Array
     raise ArgumentError, +"negative argument" if other < 0
     raise ArgumentError, +"argument too big" if other > 0 && Primitive.zr_ary_max_size / other < Primitive.zr_ary_len_m(self)
 
-    out = []
-    other.times { out.concat(self) }
-    out
+    # An empty Array times any count, a bignum too, is empty.
+    Primitive.zr_ary_times(self, Primitive.zr_ary_len_m(self) == 0 ? 0 : other)
   end
 
   # rb_ary_diff: a short array on either side compares each pair with
@@ -1329,10 +1316,15 @@ class Array
       reentry_checked("product") { |check| product_walk(arrays) { |combo| yield combo; check.call } }
       return self
     end
+    # Room for the result and the smallest cell of each combination.
+    Primitive.zr_no_memory if total > PRODUCT_ASKED && !Primitive.zr_memory_for_p(total * 72)
     result = []
     product_walk(arrays) { |combo| result << combo }
     result
   end
+  # A smaller product needs no question about memory.
+  PRODUCT_ASKED = 1_000_000
+  private_constant :PRODUCT_ASKED
 
   # The combinations of `arrays`, the last one turning fastest. Returns
   # nil after the last one.
@@ -1367,7 +1359,7 @@ class Array
     end
     n = rows[0].size
     rows.each { |row| raise IndexError, "element size differs (#{row.size} should be #{n})" if row.size != n }
-    (0...n).map { |i| rows.map { |row| row[i] } }
+    Array.new(n) { |i| rows.map { |row| row[i] } }
   end
 
   # `fill(value)`, `fill(value, start [, length])`, `fill(value, range)`,
@@ -1412,20 +1404,18 @@ class Array
     raise ArgumentError, +"argument too big" if first >= max || len > max - first
 
     stop = first + len
+    return Primitive.zr_ary_fill_run(self, first, len, value) unless block_given?
+
     # rb_ary_fill sets the new length before the first yield.
-    Primitive.zr_ary_aset_at(self, stop - 1, nil) if block_given? && stop > Primitive.zr_ary_len_m(self)
+    Primitive.zr_ary_aset_at(self, stop - 1, nil) if stop > Primitive.zr_ary_len_m(self)
     i = first
     while i < stop
-      if block_given?
-        # rb_ary_fill stops at a block that shortens the array past i.
-        v = yield(i)
-        break if i >= Primitive.zr_ary_len_m(self)
+      # rb_ary_fill stops at a block that shortens the array past i.
+      v = yield(i)
+      break if i >= Primitive.zr_ary_len_m(self)
 
-        Primitive.zr_frozen_error(self) if frozen?
-        Primitive.zr_ary_aset_at(self, i, v)
-      else
-        Primitive.zr_ary_aset_at(self, i, value)
-      end
+      Primitive.zr_frozen_error(self) if frozen?
+      Primitive.zr_ary_aset_at(self, i, v)
       i += 1
     end
     self

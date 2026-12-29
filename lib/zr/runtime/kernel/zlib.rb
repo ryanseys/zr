@@ -95,18 +95,22 @@ module Zr::Kern
   end
 
   # Sets the output of a call: `room` bytes past the end of `buf`, which
-  # grows to contain them. A nil `buf` gets no output.
-  #: (ptr, value, word) -> void
+  # grows to contain them. A nil `buf` gets no output. False when memory
+  # has no room for a buffer of that size.
+  #: (ptr, value, word) -> bool
   def zr_zlib_output(z, buf, room)
     if buf == QNIL
       ZStream[z].next_out = 0
       ZStream[z].avail_out = 0
-      return
+      return true
     end
     len = RString[buf].len
-    zr_str_reserve(buf, len + room)
+    if !zr_str_room_p(buf, len + room)
+      return false
+    end
     ZStream[z].next_out = RString[buf].ptr + len
     ZStream[z].avail_out = room
+    true
   end
 
   # Adds the bytes that the call wrote to the length of `buf`.
@@ -128,7 +132,9 @@ module Zr::Kern
     z = zr_zlib_stream(addr)
     o = zr_fix2long(op)
     f = zr_fix2long(flush)
-    zr_zlib_output(z, buf, zr_fix2long(room))
+    if !zr_zlib_output(z, buf, zr_fix2long(room))
+      return zr_no_memory()
+    end
     err = 0
     if o == ZLIB_DEFLATE
       err = zr_deflate(z, f)
@@ -156,7 +162,9 @@ module Zr::Kern
   #: (value, value, value, value, value) -> value
   def zr_zlib_params(addr, level, strategy, buf, room)
     z = zr_zlib_stream(addr)
-    zr_zlib_output(z, buf, zr_fix2long(room))
+    if !zr_zlib_output(z, buf, zr_fix2long(room))
+      return zr_no_memory()
+    end
     err = zr_deflate_params(z, zr_fix2long(level), zr_fix2long(strategy))
     zr_zlib_output_taken(z, buf)
     zr_fix(err)

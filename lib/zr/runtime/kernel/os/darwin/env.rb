@@ -56,6 +56,23 @@ module Zr::Kern
     Machine.u32(Libc.arc4random()) & 4294967295
   end
 
+  # Fills the `n` bytes at `p` with random bits. arc4random, a call in the
+  # process itself, never fails.
+  #: (ptr, word) -> bool
+  def zr_os_random_fill(p, n)
+    i = 0
+    while i < n
+      bits = zr_os_random()
+      k = 0
+      while k < 4 && i < n
+        Machine.store8(p + i, 0, Machine.i8((bits >> (k * 8)) & 255))
+        k += 1
+        i += 1
+      end
+    end
+    true
+  end
+
   # The ten fields of darwin's passwd that an Etc::Passwd contains, in the
   # order of etc.c's setup_passwd: name at 0, password at 8, uid at 16,
   # gid at 20, gecos at 40, dir at 48, shell at 56, then the password

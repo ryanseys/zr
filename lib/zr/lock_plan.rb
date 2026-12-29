@@ -119,7 +119,7 @@ module Zr
        %w[gvl_debug]],
       [:gvl, :main, "the root fiber of the main thread, and whether the program has begun",
        %w[root_fiber program_started]],
-      [:gvl, :main, "the count of each signal whose Ruby handler ran: only the main thread runs them",
+      [:gvl, :main, "the count of each signal whose Ruby handler ran: only the main thread runs them, and the timer thread reads it",
        %w[signal_taken]],
 
       [:boot, :main, "the process's own stack, contexts, arguments and environment",

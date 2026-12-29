@@ -124,17 +124,19 @@ module Zr::Kern
   def zr_buf_reserve(b, n)
     need = Buf[b].len + n
     if need > Buf[b].capa
-      capa = Buf[b].capa * 2
-      if capa < need
-        capa = need
-      end
-      p = zr_xmalloc(capa)
-      zr_memcpy(p, Buf[b].ptr, Buf[b].len)
-      if !zr_buf_inline_p(b)
-        zr_sized_xfree(Buf[b].ptr, Buf[b].capa)
-      end
-      zr_buf_grown(b, p, capa)
+      zr_buf_grow(b, Buf[b].capa * 2 < need ? need : Buf[b].capa * 2)
     end
+  end
+
+  # Moves the bytes to a block of `capa` bytes.
+  #: (ptr, word) -> void
+  def zr_buf_grow(b, capa)
+    p = zr_xmalloc(capa)
+    zr_memcpy(p, Buf[b].ptr, Buf[b].len)
+    if !zr_buf_inline_p(b)
+      zr_sized_xfree(Buf[b].ptr, Buf[b].capa)
+    end
+    zr_buf_grown(b, p, capa)
   end
 
   # Adds `n` bytes to the text and returns where they are: the caller
@@ -147,6 +149,15 @@ module Zr::Kern
     len = Buf[b].len
     Buf[b].len = len + n
     Buf[b].ptr + len
+  end
+
+  # Whether the buffer can take `n` more bytes, for code that builds a
+  # String of any size and can raise. When memory has no room, that code
+  # frees the buffer and returns zr_no_memory().
+  #: (ptr, word) -> bool
+  def zr_buf_room_p(b, n)
+    need = Buf[b].len + n
+    need <= Buf[b].capa || zr_memory_p(Buf[b].capa * 2 < need ? need : Buf[b].capa * 2)
   end
 
   #: (ptr, ptr, word) -> void
@@ -201,7 +212,10 @@ module Zr::Kern
       zr_memcpy(RString[s].ptr, Buf[b].ptr, n)
       zr_buf_free(b)
     else
-      zr_buf_reserve(b, 1)
+      # The NUL alone does not double a buffer of the exact size.
+      if Buf[b].capa == n
+        zr_buf_grow(b, n + 1)
+      end
       RString[s].ptr = Buf[b].ptr
       RString[s].capa = Buf[b].capa - 1
       zr_own(s)

@@ -194,6 +194,13 @@ module Zr::Kern
     Machine.u32(Machine.load32(bits, 0))
   end
 
+  # Fills the `n` bytes at `p` with random bits. False when the host has
+  # none.
+  #: (ptr, word) -> bool
+  def zr_os_random_fill(p, n)
+    Libc.random_get(zr_wasi_addr(p), Machine.i32(n)) == Machine.i32(0)
+  end
+
   # There is no user database: getpwnam and similar calls find no user.
   #: (ptr) -> value
   def zr_os_passwd_row(pw)

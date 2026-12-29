@@ -234,7 +234,8 @@ module Zr::Kern
     end
     at = Task[t].kw_at
     # A copy is a plain keywords Hash, also of a ruby2_keywords one.
-    copy = zr_hash_dup_m(Machine.value(Machine.load64(at, 0)))
+    lent = Machine.value(Machine.load64(at, 0))
+    copy = zr_hash_tables_copy(zr_copy_cell(lent), lent)
     RBasic[copy].flags = RBasic[copy].flags ^ (RBasic[copy].flags & FL_RUBY2)
     Machine.store64(at, 0, Machine.word(copy))
     if Task[t].kw == KW_LENT
@@ -1651,7 +1652,8 @@ module Zr::Kern
   end
 
   # Runs a requested safe point. It resets the poll word and the count,
-  # and runs the handlers of POSIX signals that arrived and the postponed
+  # raises NoMemoryError when memory is short (zr_memory_due), and runs
+  # the handlers of POSIX signals that arrived and the postponed
   # jobs that C triggered (postponed_jobs.rb). Then, if a
   # second thread set up preemption, it yields to the scheduler, which
   # runs the finalizers that a collection queued where a thread may
@@ -1661,7 +1663,7 @@ module Zr::Kern
   def zr_preempt_expired
     Machine.store64(zr_poll_slot(), 0, zr_gvl_stressed() ? 1 : 0)
     Machine.store64(Machine.static(:preempt_count, 8), 0, PREEMPT_TICKS)
-    if zr_trap_check() == QUNDEF || zr_postponed_run() == QUNDEF
+    if zr_memory_due() == QUNDEF || zr_trap_check() == QUNDEF || zr_postponed_run() == QUNDEF
       return Machine.value(QUNDEF)
     end
     mid = Machine.load64(Machine.static(:preempt_mid, 8), 0)

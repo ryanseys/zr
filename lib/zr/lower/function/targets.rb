@@ -122,7 +122,7 @@ module Zr
           nr = imm(target.rights.size)
           target.lefts.each_with_index { |t, i| assign_target(t, kernel("zr_ary_at", ary.call, imm(i)), prepared) }
           rest = target.rest
-          assign_target(rest, kernel("zr_masgn_rest", ary.call, nl, nr), prepared) unless rest.nil? || rest.is_a?(Symbol)
+          assign_target(rest, checked(kernel("zr_masgn_rest", ary.call, nl, nr)), prepared) unless rest.nil? || rest.is_a?(Symbol)
           target.rights.each_with_index { |t, i| assign_target(t, kernel("zr_masgn_right", ary.call, nl, nr, imm(i)), prepared) }
           release(@sp - 1)
         end

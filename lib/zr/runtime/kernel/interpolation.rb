@@ -100,7 +100,8 @@ module Zr::Kern
       Piece[piece].size = Piece[piece].size + Piece[piece].len
       i += 1
     end
-    s = zr_str_room(Piece[piece].size)
+    s = zr_str_made(Piece[piece].size)
+    return s if s == QUNDEF
     zr_str_set_index(s, Piece[piece].encoding)
     # One part alone is copied with what ruby knows of it (rb_str_resurrect).
     zr_str_set_coderange(s, n == 1 ? Piece[piece].cr : Piece[piece].known)

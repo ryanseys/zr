@@ -233,19 +233,34 @@ module Zr::Kern
   #: (word, word, ptr, word) -> ptr
   def zr_capi_xmalloc(n, size, what, len)
     zr_c_entered()
-    zr_xmalloc(zr_capi_size(n, size, what, len))
+    bytes = zr_capi_size(n, size, what, len)
+    zr_capi_memory(bytes)
+    zr_xmalloc(bytes)
   end
 
   #: (word, word) -> ptr
   def zr_capi_xcalloc(n, size)
     zr_c_entered()
-    zr_capi_zalloc(zr_capi_size(n, size, Machine.bytes("calloc"), 6))
+    bytes = zr_capi_size(n, size, Machine.bytes("calloc"), 6)
+    zr_capi_memory(bytes)
+    zr_capi_zalloc(bytes)
+  end
+
+  # Raises NoMemoryError in the C that asked for `n` bytes that memory
+  # does not have (rb_memerror).
+  #: (word) -> void
+  def zr_capi_memory(n)
+    if !zr_memory_made_p(n)
+      zr_c_result(zr_no_memory())
+    end
   end
 
   #: (ptr, word, word, ptr, word) -> ptr
   def zr_capi_xrealloc(p, n, size, what, len)
     zr_c_entered()
-    zr_capi_realloc(p, zr_capi_size(n, size, what, len))
+    bytes = zr_capi_size(n, size, what, len)
+    zr_capi_memory(bytes)
+    zr_capi_realloc(p, bytes)
   end
 
   #: (ptr) -> void

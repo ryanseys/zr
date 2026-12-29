@@ -624,20 +624,12 @@ class IO
     fd
   end
 
-  # A length that any allocator can supply, below which a read need not
-  # check. The bounds are written out, because Integer#** reaches
-  # Rational, which the core does not have yet while this file loads.
-  ROOM_FREELY = 2_147_483_648
-  ROOM_AT_MOST = 9_223_372_036_854_775_807
-  private_constant :ROOM_FREELY, :ROOM_AT_MOST
-
   # CRuby fills a read's whole buffer before it reads, so a length that
   # no allocator can supply raises NoMemoryError and reads nothing. The
   # machine sets the limit, not a constant in this file.
   def self.room_for!(length)
     Primitive.attr! :hidden
-    return if length.nil? || length < ROOM_FREELY
-    raise NoMemoryError, +"failed to allocate memory" if length > ROOM_AT_MOST || !Primitive.zr_memory_for_p(length)
+    Primitive.zr_no_memory unless length.nil? || length <= 0 || Primitive.zr_memory_for_p(length)
   end
 
   # rb_time_interval: a wait as a number of seconds, to the nanosecond. A
@@ -3531,22 +3523,22 @@ class IO
     left = limit
     extra = 16
     while true
-      byte = nil
+      ended = false
       while true
         fill_cooked if pos >= @buffer.bytesize && !@eof
         break if pos >= @buffer.bytesize
 
-        byte = @buffer.getbyte(pos)
-        pos += 1
-        left -= 1
-        break if (wide ? ends_with?(last, pos) : byte == newline) || left == 0
-
-        byte = nil
+        stop = wide ? pos + 1 : [pos + left, @buffer.bytesize].min
+        at = wide ? nil : Primitive.zr_str_byte_index(@buffer, newline, pos, stop)
+        stop = at + 1 if at
+        left -= stop - pos
+        pos = stop
+        ended = wide ? ends_with?(last, pos) : !at.nil?
+        break if ended || left == 0
       end
-      return(pos.zero? ? nil : take(pos)) if byte.nil? && pos >= @buffer.bytesize && @eof
+      return(pos.zero? ? nil : take(pos)) if !ended && left > 0 && @eof
 
-      if (wide ? ends_with?(last, pos) : byte == newline) && pos >= size && char_boundary?(pos - size) &&
-         @buffer.byteslice(pos - size, size) == separator
+      if ended && pos >= size && char_boundary?(pos - size) && @buffer.byteslice(pos - size, size) == separator
         line = take(pos)
         skip_newlines if paragraph
         return line

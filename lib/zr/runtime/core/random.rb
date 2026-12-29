@@ -101,9 +101,8 @@ class Random < random_base
     size = Primitive.zr_index_operand_m(size)
     raise ArgumentError, +"negative string size (or size too big)" if size < 0
 
-    out = "".b
-    out << (Primitive.zr_random_seed & 0xff) while out.bytesize < size
-    out
+    Primitive.zr_no_memory unless Primitive.zr_memory_for_p(size)
+    Primitive.zr_random_str(size)
   end
 
   def self.seed = default.seed
@@ -432,21 +431,11 @@ class Random::Base
     size = Primitive.zr_index_operand_m(implicit_integer(size))
     raise ArgumentError, +"negative string size (or size too big)" if size < 0
 
-    out = "".b
-    while size >= 4
-      x = next_int32
-      4.times do
-        out << (x & 0xff)
-        x >>= 8
-      end
+    Primitive.zr_no_memory unless Primitive.zr_memory_for_p(size)
+    out = Primitive.zr_str_reserve_m("".b, size)
+    while size > 0
+      Primitive.zr_str_push_bits(out, next_int32, size < 4 ? size : 4)
       size -= 4
-    end
-    if size > 0
-      x = next_int32
-      size.times do
-        out << (x & 0xff)
-        x >>= 8
-      end
     end
     out
   end

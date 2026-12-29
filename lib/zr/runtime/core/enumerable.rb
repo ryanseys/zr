@@ -688,7 +688,7 @@ module Enumerable
     raise ArgumentError, +"attempt to take negative size" if n < 0
     raise ArgumentError, +"array size too big" if n > Primitive.zr_ary_max_size
 
-    out = []
+    out = Primitive.zr_ary_new_m(n)
     return out if n == 0
 
     Primitive.zr_enum_each(self, nil) do |x|
@@ -776,7 +776,7 @@ module Enumerable
     raise ArgumentError, +"attempt to take negative size" if n < 0
     raise ArgumentError, +"array size too big" if n > Primitive.zr_ary_max_size
 
-    out = []
+    out = Primitive.zr_ary_new_m(n)
     return out if n == 0
 
     Primitive.zr_enum_each(self, nil) do |x|

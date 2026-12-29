@@ -1832,7 +1832,7 @@ class String
   end
 
   def sum(bits = 16)
-    bits = Primitive.zr_index_operand_m(bits)
+    bits = Integer.send(:int_operand, bits)
     total = 0
     OWN[:each_byte].bind_call(self) { |b| total += b }
     bits > 0 ? total & ((1 << bits) - 1) : total
@@ -2517,9 +2517,8 @@ class String
     return self if none && same && capacity <= 0
 
     Primitive.zr_frozen_error(self) if Primitive.zr_modify_frozen_m(self)
-    # A capacity no allocator can supply is a NoMemoryError, as ruby
-    # reserves the capacity it is given.
-    raise NoMemoryError, +"failed to allocate memory" if capacity > 268_435_456 && !Primitive.zr_memory_for_p(capacity)
+    # As ruby, which reserves the capacity it is given.
+    Primitive.zr_no_memory unless capacity <= 0 || Primitive.zr_memory_for_p(capacity)
 
     if none
       Primitive.zr_str_discard(self) if capacity > 0

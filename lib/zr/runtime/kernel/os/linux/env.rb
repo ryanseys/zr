@@ -55,6 +55,22 @@ module Zr::Kern
     Machine.u32(Machine.load32(bits, 0))
   end
 
+  # Fills the `n` bytes at `p` with random bits. The kernel gives fewer
+  # bytes than asked when a signal comes. False when it gives none.
+  #: (ptr, word) -> bool
+  def zr_os_random_fill(p, n)
+    at = 0
+    while at < n
+      got = Libc.getrandom(p + at, n - at, Machine.i32(0))
+      if got > 0
+        at += got
+      elsif got == 0 || zr_errno() != EINTR
+        return false
+      end
+    end
+    true
+  end
+
   # The seven fields of Linux's passwd that an Etc::Passwd contains, in the
   # order of etc.c's setup_passwd: name at 0, password at 8, uid at 16,
   # gid at 20, gecos at 24, dir at 32 and shell at 40.

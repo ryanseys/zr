@@ -91,6 +91,25 @@ class KernelSlowPathsTest < Minitest::Test
     assert_equal ["refuse"], cold_calls(f)
   end
 
+  def test_a_slow_def_is_called_however_small_it_is
+    f = function(<<~RUBY)
+      slow :grow
+
+      #: (word) -> value
+      def grow(n) = Machine.value(n + 1)
+
+      #: (word) -> value
+      def test(n)
+        if n > 9
+          return grow(n)
+        end
+        Machine.value(n)
+      end
+    RUBY
+
+    assert_equal ["grow"], cold_calls(f)
+  end
+
   def test_an_arm_that_can_leave_before_its_slow_call_is_not_cold
     f = function(<<~RUBY)
       #: (word) -> value

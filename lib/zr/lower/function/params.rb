@@ -380,7 +380,7 @@ module Zr
             rest = p.rest #: Symbol
             start = @f.iadd(imm(p.required.size), given_opt)
             count = @f.isub(avail, given_opt)
-            bind(rest, kernel(shared_rest?(rest) ? "zr_rest_of" : "zr_ary_of", count, @f.iadd(argv, @f.ishl(start, imm(3)))))
+            bind(rest, checked(kernel(shared_rest?(rest) ? "zr_rest_of" : "zr_ary_of", count, @f.iadd(argv, @f.ishl(start, imm(3))))))
           end
           p.post.each_with_index do |name, i|
             index = @f.iadd(@f.isub(argc, imm(p.post.size)), imm(i))

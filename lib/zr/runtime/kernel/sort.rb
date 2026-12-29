@@ -252,10 +252,16 @@ module Zr::Kern
     if n <= SORT_INSERTION_MAX
       zr_sort_merge(st, Sort[st].base, n, Machine.ptr(0))
     else
-      buffer = zr_xmalloc(n * Sort[st].stride)
-      zr_sort_merge(st, Sort[st].base, n, buffer)
-      if Sort[st].failed != SORT_REENTERED
-        zr_xfree(buffer)
+      bytes = n * Sort[st].stride
+      if zr_memory_made_p(bytes)
+        buffer = zr_xmalloc(bytes)
+        zr_sort_merge(st, Sort[st].base, n, buffer)
+        if Sort[st].failed != SORT_REENTERED
+          zr_xfree(buffer)
+        end
+      else
+        zr_no_memory()
+        Sort[st].failed = SORT_RAISED
       end
     end
     RBasic[owner].flags = RBasic[owner].flags & (0 - FL_FREEZE - 1)
@@ -342,7 +348,9 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_ary_sort(recv, argc, argv, cref, blk)
-    zr_ary_sort_copy(zr_ary_of(RArray[recv].len, RArray[recv].ptr), blk)
+    ary = zr_ary_copy(recv)
+    return ary if ary == QUNDEF
+    zr_ary_sort_copy(ary, blk)
   end
 
   # Copies the elements and the length of the sorted copy back to the
@@ -353,12 +361,16 @@ module Zr::Kern
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    tmp = zr_ary_sort_into(zr_ary_of(RArray[recv].len, RArray[recv].ptr), blk, recv)
+    tmp = zr_ary_copy(recv)
+    return tmp if tmp == QUNDEF
+    tmp = zr_ary_sort_into(tmp, blk, recv)
     return tmp if tmp == QUNDEF
     # rb_ary_modify: only an Integer or String comparison, which freezes
     # nothing, can come after a check.
     n = RArray[tmp].len
-    zr_ary_reserve(recv, n)
+    if !zr_ary_room_p(recv, n)
+      return zr_no_memory()
+    end
     zr_memcpy(RArray[recv].ptr, RArray[tmp].ptr, n * 8)
     zr_write_barrier_all(recv)
     RArray[recv].len = n
@@ -650,7 +662,8 @@ module Zr::Kern
         return Machine.value(QUNDEF)
       end
     end
-    out = zr_ary_new(n)
+    out = zr_ary_made(n)
+    return out if out == QUNDEF
     i = 0
     while i < n
       zr_ary_push(out, Pair[RArray[pairs].ptr + (i * Pair.size)].elem)

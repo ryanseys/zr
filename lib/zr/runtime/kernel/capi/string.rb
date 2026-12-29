@@ -11,6 +11,7 @@ module Zr::Kern
     if len < 0
       zr_c_result(zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative string size (or size too big)"), 38))
     end
+    zr_capi_memory(len)
     s = Machine.value(QNIL)
     if bytes == 0
       s = zr_str_new(Machine.bytes(""), 0)
@@ -96,6 +97,7 @@ module Zr::Kern
   def rb_str_buf_new(capa)
     Machine.gates_enter
     zr_c_entered()
+    zr_capi_memory(capa)
     s = zr_capi_str(Machine.bytes(""), 0, ENC_BINARY)
     zr_str_reserve(s, capa)
     s
@@ -120,12 +122,20 @@ module Zr::Kern
   def zr_capi_str_cat(str, bytes, len)
     zr_capi_str_modify(str)
     n = RString[str].len + len
-    zr_str_reserve(str, n)
+    zr_capi_str_room(str, n)
     zr_memcpy(RString[str].ptr + RString[str].len, bytes, len)
     RString[str].len = n
     Machine.store8(RString[str].ptr + n, 0, Machine.i8(0))
     zr_str_modified(str)
     str
+  end
+
+  # zr_str_reserve, with ruby's NoMemoryError in the C that asked.
+  #: (value, word) -> void
+  def zr_capi_str_room(str, n)
+    if !zr_str_room_p(str, n)
+      zr_c_result(zr_no_memory())
+    end
   end
 
   # rb_str_modify: raises FrozenError if `str` is frozen. C writes the
@@ -153,7 +163,7 @@ module Zr::Kern
     zr_c_entered()
     zr_capi_str_modify(str)
     if len > RString[str].len
-      zr_str_reserve(str, len)
+      zr_capi_str_room(str, len)
       Libc.memset(RString[str].ptr + RString[str].len, Machine.i32(0), len - RString[str].len)
     end
     RString[str].len = len
@@ -397,7 +407,7 @@ module Zr::Kern
   def rb_str_new_frozen(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_frozen_p(str) ? str : zr_str_new_frozen_m(str)
+    zr_frozen_p(str) ? str : zr_c_result(zr_str_new_frozen_m(str))
   end
 
   # rb_str_no_gvl_safe_acquire: a String whose bytes stay where they are
@@ -407,7 +417,7 @@ module Zr::Kern
   def rb_str_no_gvl_safe_acquire(orig)
     Machine.gates_enter
     zr_c_entered()
-    zr_frozen_p(orig) ? orig : zr_str_new_frozen_m(orig)
+    zr_frozen_p(orig) ? orig : zr_c_result(zr_str_new_frozen_m(orig))
   end
 
   #: (value, value) -> void
@@ -870,7 +880,7 @@ module Zr::Kern
       zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative expanding string size"), 30)
     end
     zr_capi_str_modify(str)
-    zr_str_reserve(str, RString[str].len + expand)
+    zr_capi_str_room(str, RString[str].len + expand)
   end
 
   # rb_str_tmp_new: a binary String of `len` bytes that C fills.

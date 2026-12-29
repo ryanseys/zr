@@ -284,6 +284,9 @@ can change the command line or the environment variables.
   noticed them only when the C returned. A signal stops the C of the main
   thread, as in ruby, and `Thread#raise` no longer misses C that is only on
   the way to its system call.
+- On macOS, a signal that comes just as one thread takes over from another
+  reaches the program within 100 ms. It waited until the main thread ran,
+  so a program whose main thread waits for the others could miss a Ctrl-C.
 - `rb_nogvl` follows its flags `RB_NOGVL_INTR_FAIL` and
   `RB_NOGVL_PENDING_INTR_FAIL`, and `rb_thread_call_without_gvl2` does not
   run its function while an interrupt waits.
@@ -361,6 +364,14 @@ can change the command line or the environment variables.
   runs `initialize`, and not a `new` that the class defines.
 - A core method that calls itself until the stack is full raises its
   SystemStackError in 0.1 s. An exception whose message is itself took 35 s.
+- A method that needs more memory than there is raises NoMemoryError, which
+  the program can rescue: `[1] * n`, `fill`, `first(n)`, `+`, `map`, `sort`,
+  `join`, `pack`, `unpack`, `format`, `gsub`, `inspect`, `Random.bytes`,
+  arithmetic on large Integers, StringIO, zlib, and the C API's
+  `rb_ary_new_capa`, `ruby_xmalloc` and `rb_str_new`. zr ended the program
+  for most of them. When many small objects fill the memory, the program
+  gets the error too, where ruby ends with "[FATAL] failed to allocate
+  memory".
 
 ## [0.1.0] - 2026-10-20
 

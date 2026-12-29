@@ -174,6 +174,24 @@ After the sweep, each size class grows to half free, or to a fifth
 free when the heap has reached its share of the machine. Finalizers run
 later, at a safe point, never inside the sweep.
 
+## When the memory is full
+
+CRuby raises NoMemoryError when `malloc` has no memory for a buffer. When
+it has none for an object, it can only write "[FATAL] failed to allocate
+memory" and end the program. zr raises the error for both where it can:
+
+- Code that makes a buffer of 4 MiB or more asks for the memory first
+  (`zr_memory_p` in `lib/zr/runtime/kernel/value.rb`). When there is
+  none, a major collection runs, the code asks again, and then it raises.
+- The kernel cannot unwind from inside any other allocation. So each
+  collection keeps 16 MiB back that no code uses (`zr_memory_keep` in
+  `lib/zr/runtime/kernel/heap.rb`). An allocation that finds nothing else
+  takes it, and the next safe point raises the error if a major
+  collection cannot replace it.
+
+If the program needs more than this before its next safe point, it ends
+as with CRuby.
+
 ## Making a missed root visible
 
 Under `ZR_GC_STRESS=1`, zr poisons a freed cell, and marking stops the

@@ -120,6 +120,8 @@ module Zr::Kern
     # A chunk takes at least (its bits - 1) bits off the number.
     chunks = (bits / (63 - BigBase[b].shift)) + 1
     width = chunks * per
+    # The digits twice, the number three times, and its powers.
+    return zr_no_memory() unless zr_memory_made_p((2 * width) + (n * 64))
     block = Machine.slot(BIG_TEXT_ROOM)
     text = width < BIG_TEXT_ROOM ? block : zr_xmalloc(width + 1)
     start = text + 1
@@ -283,6 +285,7 @@ module Zr::Kern
   def zr_big_to_s_bits(p, n, bits, base, neg)
     per = Machine.ctz(base)
     count = (bits + per - 1) / per
+    return zr_no_memory() unless zr_memory_made_p(2 * count)
     text = zr_xmalloc(count + 1)
     digits = Machine.bytes("0123456789abcdefghijklmnopqrstuvwxyz")
     stop = text + 1 + count
@@ -336,6 +339,9 @@ module Zr::Kern
     per = BigBase[b].per
     chunks = (count + per - 1) / per
     room = chunks + 1
+    # The number, four times its words for the powers, and the work of a
+    # product.
+    return zr_no_memory() unless zr_memory_made_p(chunks * 56)
     block = Machine.slot(BIG_ROOM * 8)
     o = zr_big_block(block, room)
     if chunks < BIG_TEXT_SPLIT
@@ -443,6 +449,7 @@ module Zr::Kern
   def zr_int_parse_bits(p, stop, base, count, neg)
     per = Machine.ctz(base)
     room = ((count * per) >> 6) + 1
+    return zr_no_memory() unless zr_memory_made_p(room * 8)
     block = Machine.slot(BIG_ROOM * 8)
     o = zr_big_block(block, room)
     n = 0

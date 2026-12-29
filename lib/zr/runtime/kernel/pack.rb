@@ -42,11 +42,9 @@ module Zr::Kern
   PACK_SIGNED = 2
   PACK_DOUBLE = 3
   PACK_SINGLE = 4
-  # A larger count counts as this one: both are past any memory, and past
-  # the end of any String.
-  PACK_COUNT_MAX = 1 << 40
-  # From this count on, memory for it is asked for before it is used.
-  PACK_COUNT_LARGE = 1 << 28
+  # A larger count counts as this one: both are past what a machine can
+  # address, and sums with this one stay in a word.
+  PACK_COUNT_MAX = 1 << 56
 
   # As pack.c's unpack_mode: all values, those that a block gets (no nil for
   # a number past the end), or the first one.
@@ -199,7 +197,7 @@ module Zr::Kern
       taken = zr_pack_step(d, items, at, out)
       if taken < 0
         zr_str_shorten(out, first)
-        return Machine.value(QFALSE)
+        return taken == PACK_NO_MEMORY ? zr_no_memory() : Machine.value(QFALSE)
       end
       at += taken
       step = zr_directive_next(d)
@@ -230,7 +228,7 @@ module Zr::Kern
     taken = zr_directive_next(d) == 1 ? zr_pack_step(d, items, zr_fix2long(at), out) : -1
     if taken < 0
       zr_str_shorten(out, len)
-      return Machine.value(QNIL)
+      return taken == PACK_NO_MEMORY ? zr_no_memory() : Machine.value(QNIL)
     end
     zr_str_shorten(out, RString[out].len)
     zr_fix(taken)
@@ -244,6 +242,10 @@ module Zr::Kern
     zr_str_modified(s)
   end
 
+  # What a directive gives, in place of a count or a position, when memory
+  # has no room for what it makes.
+  PACK_NO_MEMORY = 0 - (1 << 60)
+
   # Packs one directive with the elements from `at` on, and returns how many
   # it took, or -1 if core/pack.rb has to do it.
   #: (ptr, value, word, value) -> word
@@ -254,10 +256,13 @@ module Zr::Kern
     left = RArray[items].len - at
     if Directive[d].kind != PACK_TEXT
       n = star ? left : count
-      return n > left || !zr_pack_numbers(d, items, at, n, out) ? -1 : n
-    end
-    if !star && c != 109 && !zr_pack_memory_p(count)
-      return -1
+      if n > left
+        return -1
+      end
+      if !zr_str_room_p(out, RString[out].len + (n * Directive[d].width))
+        return PACK_NO_MEMORY
+      end
+      return zr_pack_numbers(d, items, at, n, out) ? n : -1
     end
     len = RString[out].len
     if c == 120 || c == 64 || c == 88
@@ -268,7 +273,9 @@ module Zr::Kern
         return -1
       end
       if to > len
-        zr_str_reserve(out, to)
+        if !zr_str_room_p(out, to)
+          return PACK_NO_MEMORY
+        end
         Libc.memset(RString[out].ptr + len, Machine.i32(0), to - len)
       end
       RString[out].len = to
@@ -294,23 +301,17 @@ module Zr::Kern
     end
     v = zr_ary_at(items, at)
     if v == QNIL && c != 109
-      zr_pack_text(d, Machine.ptr(0), 0, out)
+      made = zr_pack_text(d, Machine.ptr(0), 0, out)
     elsif zr_cell_p(v, T_STRING) && v != out
-      zr_pack_text(d, RString[v].ptr, RString[v].len, out)
+      made = zr_pack_text(d, RString[v].ptr, RString[v].len, out)
     else
       return -1
     end
-    1
+    made ? 1 : PACK_NO_MEMORY
   end
 
-  # Whether there is memory for `n` bytes: a large count that has none
-  # raises NoMemoryError in core/pack.rb, and does not end the process.
-  #: (word) -> bool
-  def zr_pack_memory_p(n)
-    n < PACK_COUNT_LARGE || zr_memory_for_p(zr_fix(n)) == QTRUE
-  end
-
-  # Appends the `n` numbers of `items` from `at`. False if one is no
+  # Appends the `n` numbers of `items` from `at`, in the room that zr_pack_step
+  # made. False if one is no
   # Integer, or no Float where the directive wants one.
   #: (ptr, value, word, word, value) -> bool
   def zr_pack_numbers(d, items, at, n, out)
@@ -318,7 +319,6 @@ module Zr::Kern
     width = Directive[d].width
     big = Directive[d].big == 1
     len = RString[out].len
-    zr_str_reserve(out, len + (n * width))
     p = RString[out].ptr + len
     i = 0
     while i < n
@@ -405,7 +405,9 @@ module Zr::Kern
       return false
     end
     len = RString[out].len
-    zr_str_reserve(out, len + 10)
+    if !zr_str_room_p(out, len + 10)
+      return false
+    end
     p = RString[out].ptr + len
     if n < 128
       Machine.store8(p, 0, Machine.i8(n))
@@ -436,27 +438,29 @@ module Zr::Kern
   end
 
   # Appends the text of `len` bytes at `from` in the form of the directive.
-  #: (ptr, ptr, word, value) -> void
+  # False when memory has no room.
+  #: (ptr, ptr, word, value) -> bool
   def zr_pack_text(d, from, len, out)
     c = Directive[d].code
     star = Directive[d].star == 1
     n = star ? len : Directive[d].count
     size = RString[out].len
     if c == 109
-      zr_pack_base64(from, len, star ? 1 : n, out)
-      return
+      return zr_pack_base64(from, len, star ? 1 : n, out)
     end
     if c == 97 || c == 65 || c == 90
       room = star && c == 90 ? n + 1 : n
       take = n < len ? n : len
-      zr_str_reserve(out, size + room)
+      if !zr_str_room_p(out, size + room)
+        return false
+      end
       p = RString[out].ptr + size
       zr_copy_bytes(p, from, take)
       if room > take
         Libc.memset(p + take, Machine.i32(c == 65 ? 32 : 0), room - take)
       end
       RString[out].len = size + room
-      return
+      return true
     end
     # Digits past the end of the text count as zeros, by ruby's own sums.
     hex = c == 72 || c == 104
@@ -467,11 +471,14 @@ module Zr::Kern
       n = len
     end
     bytes = (n + per - 1) / per
-    zr_str_reserve(out, size + bytes + extra)
+    if !zr_str_room_p(out, size + bytes + extra)
+      return false
+    end
     p = RString[out].ptr + size
     zr_pack_digits(p, from, n, hex, c == 72 || c == 66)
     Libc.memset(p + bytes, Machine.i32(0), extra)
     RString[out].len = size + bytes + extra
+    true
   end
 
   # Writes the `n` digits at `from` as bytes: 2 hexadecimal digits in each,
@@ -506,17 +513,19 @@ module Zr::Kern
 
   # Appends `len` bytes in base64, as `encodes` does: in lines of `count`
   # bytes rounded down to a multiple of 3, or 45 for a count up to 2, or for
-  # 0 with no line end.
-  #: (ptr, word, word, value) -> void
+  # 0 with no line end. False when memory has no room.
+  #: (ptr, word, word, value) -> bool
   def zr_pack_base64(from, len, count, out)
     line = count == 0 ? len : (count <= 2 ? 45 : count / 3 * 3)
     if len == 0
-      return
+      return true
     end
     size = RString[out].len
     lines = count == 0 ? 0 : (len + line - 1) / line
     room = count == 0 ? (len + 2) / 3 * 4 : ((len / line) * (line / 3 * 4)) + (((len % line) + 2) / 3 * 4) + lines
-    zr_str_reserve(out, size + room)
+    if !zr_str_room_p(out, size + room)
+      return false
+    end
     p = RString[out].ptr + size
     letters = Machine.bytes("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
     stop = from + len
@@ -549,6 +558,7 @@ module Zr::Kern
       end
     end
     RString[out].len = size + room
+    true
   end
 
   # --- unpack -----------------------------------------------------------------
@@ -576,7 +586,7 @@ module Zr::Kern
     while step == 1
       at = zr_unpack_step(d, s, at, out)
       if at < 0
-        return Machine.value(QFALSE)
+        return at == PACK_NO_MEMORY ? zr_no_memory() : Machine.value(QFALSE)
       end
       if Directive[d].found != QUNDEF
         return Directive[d].found
@@ -598,7 +608,8 @@ module Zr::Kern
     if zr_directive_next(d) != 1
       return zr_fix(-1 - zr_fix2long(at))
     end
-    zr_fix(zr_unpack_step(d, s, zr_fix2long(at), out))
+    stop = zr_unpack_step(d, s, zr_fix2long(at), out)
+    stop == PACK_NO_MEMORY ? zr_no_memory() : zr_fix(stop)
   end
 
   # Gives `v` to the Array `out`, or as the value of unpack1 if `out` is nil.
@@ -627,14 +638,13 @@ module Zr::Kern
       if Directive[d].mode == UNPACK_ONE && n > 1
         n = 1
       end
-      zr_unpack_numbers(d, RString[s].ptr + at, n, out)
       # A count past the end gives nil for each value that is not there.
-      if !star && Directive[d].mode == UNPACK_ARRAY && count > n
-        if !zr_pack_memory_p((count - n) * 8)
-          return -1 - (at + (n * width))
-        end
-        zr_ary_push_nils(out, count - n)
+      nils = !star && Directive[d].mode == UNPACK_ARRAY && count > n ? count - n : 0
+      if out != QNIL && !zr_ary_room_p(out, RArray[out].len + n + nils)
+        return PACK_NO_MEMORY
       end
+      zr_unpack_numbers(d, RString[s].ptr + at, n, out)
+      zr_ary_push_nils(out, nils)
       return at + (n * width)
     end
     if c == 120 || c == 88 || c == 64
@@ -657,6 +667,9 @@ module Zr::Kern
     end
     per = c == 72 || c == 104 ? 2 : 8
     n = star || count > left * per ? left * per : count
+    if !zr_memory_made_p(n)
+      return PACK_NO_MEMORY
+    end
     zr_unpack_put(d, out, zr_unpack_digits(RString[s].ptr + at, n, per == 2, c == 72 || c == 66))
     at + ((n + per - 1) / per)
   end
@@ -670,16 +683,13 @@ module Zr::Kern
     end
   end
 
-  # Gives the `n` numbers at `p` to `out`.
+  # Gives the `n` numbers at `p` to `out`, which has room for them.
   #: (ptr, ptr, word, value) -> void
   def zr_unpack_numbers(d, p, n, out)
     kind = Directive[d].kind
     width = Directive[d].width
     big = Directive[d].big == 1
     unused = 64 - (width * 8)
-    if out != QNIL
-      zr_ary_reserve(out, RArray[out].len + n)
-    end
     i = 0
     while i < n
       w = zr_get_bytes(p, width, big)
@@ -782,6 +792,9 @@ module Zr::Kern
           return at
         end
       end
+      if out != QNIL && !zr_ary_room_p(out, RArray[out].len + 1)
+        return PACK_NO_MEMORY
+      end
       zr_unpack_put(d, out, zr_fix(w))
       n -= 1
     end
@@ -809,6 +822,9 @@ module Zr::Kern
       if Directive[d].star == 1
         stop = at + size < RString[s].len ? at + size + 1 : at + size
       end
+    end
+    if !zr_memory_made_p(size)
+      return PACK_NO_MEMORY
     end
     zr_unpack_put(d, out, zr_str_new_at(from, size, ENC_BINARY))
     stop
@@ -864,7 +880,11 @@ module Zr::Kern
   def zr_unpack_base64(d, s, at, out)
     strict = Directive[d].star == 0 && Directive[d].count == 0
     len = RString[s].len
-    text = zr_str_room((len - at + 3) / 4 * 3)
+    size = (len - at + 3) / 4 * 3
+    if !zr_memory_made_p(size)
+      return PACK_NO_MEMORY
+    end
+    text = zr_str_room(size)
     p = RString[s].ptr
     to = RString[text].ptr
     group = 0

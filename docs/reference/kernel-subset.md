@@ -110,8 +110,8 @@ must have the same type. Thus an OS layer can define a function that
 its libc does not have.
 
 Lowering also copies a small def into its callers when the def cannot
-run the collector and has no `while` or `break`. `inline :name` is
-necessary only for a larger def.
+run the collector, has no `while` or `break`, and is not slow.
+`inline :name` is necessary only for a larger def.
 
 An arm of an `if` is a slow path when each way through it calls a slow
 def, there or in the statements after the `if`, or when it passes an

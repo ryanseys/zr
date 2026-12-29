@@ -11,8 +11,9 @@ module Zr::Kern
   #
   # The defs of this file take any two Integers. They compute into a block
   # of their own frame, or a malloc block for a long result, and make the
-  # cell at the end, when they know the length. The loops are in
-  # big_words.rb.
+  # cell at the end, when they know the length. Each first asks for the
+  # memory of all its blocks, and gives undef when there is none. The loops
+  # are in big_words.rb.
   class RBignum < Layout
     attr_reader :basic #: RBasic
     attr_accessor :len #: word
@@ -482,6 +483,7 @@ module Zr::Kern
       neg = neg != apart
     end
     room = n + 1
+    return zr_no_memory() unless zr_memory_made_p(room * 8)
     block = Machine.slot(BIG_ROOM * 8)
     o = zr_big_block(block, room)
     if apart
@@ -525,6 +527,7 @@ module Zr::Kern
       return zr_int_of_words(low, high, neg)
     end
     room = n + m
+    return zr_no_memory() unless zr_memory_made_p((room + zr_big_words_room(n)) * 8)
     block = Machine.slot(BIG_ROOM * 8)
     o = zr_big_block(block, room)
     zr_big_words_product(o, a, n, b, m)
@@ -567,7 +570,8 @@ module Zr::Kern
     apart = zr_int_neg_p(x) != zr_int_neg_p(y)
     if zr_big_cmp_size(x, y) < 0
       if apart && x != zr_fix(0)
-        return zr_big_divided(zr_fix(0 - 1), want == BIG_QUOTIENT ? y : zr_big_add(x, y), want)
+        rest = want == BIG_QUOTIENT ? y : zr_big_add(x, y)
+        return rest == QUNDEF ? rest : zr_big_divided(zr_fix(0 - 1), rest, want)
       end
       return zr_big_divided(zr_fix(0), x, want)
     end
@@ -578,12 +582,13 @@ module Zr::Kern
     # The quotient has at most n - m + 1 words, and one more takes the carry
     # of the floor.
     room = n - m + 2
-    qblock = Machine.slot(BIG_ROOM * 8)
-    q = zr_big_block(qblock, room)
     temp = n + 1 + m
     if m >= BIG_DIVIDE && room > BIG_DIVIDE
       temp += zr_big_words_divide_room(m)
     end
+    return zr_no_memory() unless zr_memory_made_p((room + temp + m) * 8)
+    qblock = Machine.slot(BIG_ROOM * 8)
+    q = zr_big_block(qblock, room)
     ublock = Machine.slot(BIG_DIVIDE_ROOM * 8)
     u = temp <= BIG_DIVIDE_ROOM ? ublock : zr_xmalloc(temp * 8)
     zr_big_words_divmod(q, u, a, n, b, m)
@@ -676,14 +681,14 @@ module Zr::Kern
 
   # --- shifts -----------------------------------------------------------------
 
-  # `x << count`, for a count that is not negative and a result that the
-  # memory holds.
+  # `x << count`, for a count that is not negative.
   #: (value, word) -> value
   def zr_big_shl(x, count)
     a = zr_int_words(x, Machine.slot(8))
     n = zr_int_size(x)
     words = count >> 6
     room = n + words + 1
+    return zr_no_memory() unless zr_memory_made_p(room * 8)
     block = Machine.slot(BIG_ROOM * 8)
     o = zr_big_block(block, room)
     zr_big_words_zero(o, words)
@@ -703,6 +708,7 @@ module Zr::Kern
       return zr_fix(neg ? 0 - 1 : 0)
     end
     room = n + 1
+    return zr_no_memory() unless zr_memory_made_p(room * 8)
     block = Machine.slot(BIG_ROOM * 8)
     o = zr_big_block(block, room)
     s = count & 63
@@ -721,8 +727,7 @@ module Zr::Kern
   # `x << count`, or `x >> count` when not `left`, for any count. To the
   # right, a count past the fixnums moves each bit out. To the left, CRuby's
   # big_shift2 and big_shift3 refuse a count of 2**67 or more and a result of
-  # LONG_MAX / 4 digits of 32 bits, and then allocate the digits. Only a
-  # result of 256 MB or more needs the allocator's answer first.
+  # LONG_MAX / 4 digits of 32 bits, and then allocate the digits.
   #: (value, value, bool) -> value
   def zr_big_shift(x, count, left)
     if x == zr_fix(0)
@@ -746,9 +751,7 @@ module Zr::Kern
       if size > 2 || high >= 8 || digits >= 0x1FFF_FFFF_FFFF_FFFF
         return zr_raise_msg(zr_core_class(Machine.id(:RangeError)), Machine.bytes("shift width too big"), 19)
       end
-      if digits >= 0x1000_0000_0000 || zr_memory_for_p(zr_fix((Machine.word(digits) + 1) * 4)) != QTRUE
-        return zr_no_memory()
-      end
+      return zr_no_memory() if digits >= 0x1000_0000_0000
     end
     zr_big_shl(x, Machine.word(by))
   end
@@ -786,6 +789,7 @@ module Zr::Kern
     elsif !aneg && !bneg
       room = n
     end
+    return zr_no_memory() unless zr_memory_made_p(room * 8)
     block = Machine.slot(BIG_ROOM * 8)
     o = zr_big_block(block, room)
     acarry = Machine.ptr(aneg ? 1 : 0)
@@ -813,6 +817,7 @@ module Zr::Kern
   def zr_big_complement(v)
     n = zr_big_size(v)
     room = n + 1
+    return zr_no_memory() unless zr_memory_made_p(room * 8)
     block = Machine.slot(BIG_ROOM * 8)
     o = zr_big_block(block, room)
     neg = zr_big_neg_p(v)
@@ -833,6 +838,8 @@ module Zr::Kern
     if zr_fixnum_p(v)
       return zr_int_from_word(0 - zr_fix2long(v))
     end
-    zr_int_copy(zr_big_words(v), zr_big_size(v), !zr_big_neg_p(v))
+    n = zr_big_size(v)
+    return zr_no_memory() unless zr_memory_made_p(n * 8)
+    zr_int_copy(zr_big_words(v), n, !zr_big_neg_p(v))
   end
 end

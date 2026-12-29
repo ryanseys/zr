@@ -4,7 +4,7 @@
 # the payload held and the count that runs the collector.
 before = GC.stat[:count]
 keep = nil
-100.times { keep = "x" * 4_000_000 }
+200.times { keep = "x" * 4_000_000 }
 p GC.stat[:count] - before > 5, keep.size
 before = GC.stat[:count]
 a = nil

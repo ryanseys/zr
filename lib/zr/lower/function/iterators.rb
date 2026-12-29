@@ -167,11 +167,8 @@ module Zr
           doubles = keep_doubles(block, slots)
           param = block.params.required.first
           @f.store(kind == :range ? @f.fetch("i64", ends, 0) : imm(1), @rec, index_at, mark: IR::Inst::PLAIN)
-          # `map` and `select` make an Array as their builtins do (the
-          # receiver's length, or 4), and push to it in the step.
           if %i[map select].include?(node.name)
             made_at = value_offset(base + block.locals.size + 1)
-            @f.store(kernel("zr_ary_new", node.name == :map ? array_len(recv) : imm(4)), @rec, made_at)
             step, (got,) = @f.block(["i64"]) #: [String, [String]]
           end
           head = @f.label
@@ -183,6 +180,9 @@ module Zr
           @loops << loop
           unlink = Regions::Region.new(@f.cold(@f.label), nil, nil, [@inline_scope, @line_rec])
           @regions << unlink
+          # `map` and `select` make an Array as their builtins do (the
+          # receiver's length, or 4), and push to it in the step.
+          @f.store(checked(kernel("zr_ary_made", node.name == :map ? array_len(recv) : imm(4))), @rec, made_at) if step
           @f.jump(head)
           switch(head)
           i = @f.fetch("i64", @rec, index_at)
@@ -258,6 +258,7 @@ module Zr
           index_at = value_offset(base + block.locals.size)
           made = @f.fetch("i64", @rec, value_offset(base + block.locals.size + 1))
           if node.name == :map
+            # It has room for the elements that the receiver had.
             kernel("zr_ary_push", made, got)
           else
             keep = @f.label
@@ -266,7 +267,7 @@ module Zr
             switch(keep)
             # The index slot already holds the next index, as a fixnum.
             at = @f.isub(@f.sshr(@f.fetch("i64", @rec, index_at), imm(1)), imm(1))
-            kernel("zr_ary_push", made, kernel("zr_ary_at", recv, at))
+            checked(kernel("zr_ary_pushed", made, kernel("zr_ary_at", recv, at)))
             @f.jump(onward)
             switch(onward)
           end

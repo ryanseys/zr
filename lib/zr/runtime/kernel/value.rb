@@ -5,9 +5,10 @@ module Zr::Kern
   # `id << 8 | 0x0c`. All other values are pointers to a cell whose header
   # is an RBasic. `undef` never gets to Ruby: it means a pending unwind.
 
-  # malloc that returns a block, or ends the program as CRuby does when no
-  # memory is available. The kernel cannot unwind from inside an
-  # allocation, so no NoMemoryError can get to Ruby from here. The
+  # malloc that returns a block. When no memory is available, it takes the
+  # block from the memory that the heap keeps back (zr_memory_give), and
+  # without that it ends the program, as CRuby does when it cannot raise:
+  # the kernel cannot unwind from inside an allocation. The
   # requested bytes count toward the malloc total that starts a collection
   # (lib/zr/runtime/kernel/heap.rb). zr_xfree subtracts the block's real size,
   # which can be larger than the request. Thus the total can be less than
@@ -16,7 +17,7 @@ module Zr::Kern
   def zr_xmalloc(n)
     p = Libc.malloc(n)
     if p == 0 && n != 0
-      zr_memory_exhausted()
+      p = zr_xrealloc_given(p, n)
     end
     h = zr_heap()
     Heap[h].malloced = Heap[h].malloced + n
@@ -64,7 +65,7 @@ module Zr::Kern
   def zr_sized_xrealloc(p, old, n)
     q = Libc.realloc(p, n)
     if q == 0
-      zr_memory_exhausted()
+      q = zr_xrealloc_given(p, n)
     end
     h = zr_heap()
     Heap[h].malloced = (old > Heap[h].malloced ? 0 : Heap[h].malloced - old) + n
@@ -74,22 +75,78 @@ module Zr::Kern
     q
   end
 
-  # Whether the machine can allocate a buffer of `n` bytes. CRuby finds
-  # this out when it allocates the buffer for a read. A read calls this
-  # first, so that a length too large for the allocator raises
-  # NoMemoryError in the program and does not end the process.
-  #: (value) -> value
-  def zr_memory_for_p(n)
-    size = zr_fix2long(n)
-    if size <= 0
-      return Machine.value(QFALSE)
+  # realloc(p, n), or malloc(n) when `p` is 0, after the allocator had no
+  # memory for it: with the memory that the heap kept back.
+  #: (ptr, word) -> ptr
+  def zr_xrealloc_given(p, n)
+    q = zr_memory_give() ? Libc.realloc(p, n) : Machine.ptr(0)
+    if q == 0
+      zr_memory_exhausted()
     end
-    room = Libc.malloc(Machine.word(size))
-    if Machine.word(room) == 0
-      return Machine.value(QFALSE)
+    q
+  end
+  slow :zr_xrealloc_given
+
+  # The size from which a request for a buffer first asks for the memory
+  # (zr_memory_p). For a smaller one, the memory that the heap keeps back
+  # is enough (MEMORY_KEPT).
+  MEMORY_ASKED = 1 << 22
+
+  # Whether the allocator has a buffer of `n` bytes. CRuby finds this out
+  # when it allocates, and raises NoMemoryError. zr_xmalloc cannot, so
+  # code that makes a buffer of a size that the program chose, or that
+  # doubles one, asks this first and returns zr_no_memory(). Only a large
+  # size is tried: to fill such a buffer costs far more than the question.
+  #: (word) -> bool
+  def zr_memory_p(n)
+    n < MEMORY_ASKED || zr_memory_tried_p(n)
+  end
+  inline :zr_memory_p
+
+  #: (word) -> bool
+  def zr_memory_tried_p(n)
+    # The system answers first. A large block that glibc frees makes its
+    # heap keep all blocks up to that size from then on.
+    room = zr_os_shared_map(n)
+    if room != 0
+      Libc.munmap(room, n)
+      return true
+    end
+    room = Libc.malloc(n)
+    if room == 0
+      return false
     end
     Libc.free(room)
-    Machine.value(QTRUE)
+    true
+  end
+  slow :zr_memory_tried_p
+
+  # zr_memory_p, but garbage gives its memory back before the answer is
+  # no, as CRuby collects before it raises. A caller here can collect.
+  #: (word) -> bool
+  def zr_memory_made_p(n)
+    return true if n < MEMORY_ASKED
+    zr_memory_freed_p(n)
+  end
+  inline :zr_memory_made_p
+
+  #: (word) -> bool
+  def zr_memory_freed_p(n)
+    if zr_memory_tried_p(n)
+      return true
+    end
+    if Heap[zr_heap()].disabled == 0
+      zr_gc_for_memory()
+    end
+    zr_memory_tried_p(n)
+  end
+  slow :zr_memory_freed_p
+
+  # The core library's question, for `n` bytes of at least 0. A bignum is
+  # more than any machine has.
+  #: (value) -> value
+  def zr_memory_for_p(n)
+    zr_bool(zr_fixnum_p(n) && zr_fix2long(n) >= 0 && zr_memory_made_p(zr_fix2long(n)))
   end
 
   # Writes CRuby's message and exits with CRuby's status when no memory is

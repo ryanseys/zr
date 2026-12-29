@@ -480,7 +480,7 @@ class Thread
           end
 
           @switching = true
-          Primitive.zr_nanosleep(nap)
+          Primitive.zr_idle_sleep(nap)
         elsif (to = next_sleeper(nap))
           break
         end
@@ -590,8 +590,6 @@ class Thread
     # queue. Whether any did.
     def came_back
       Primitive.attr! :hidden
-      return false if @regions.empty?
-
       roots = Primitive.zr_gvl_returned
       roots&.each do |root|
         thread = @regions.find { |t| Primitive.zr_hidden_get(t, :root).equal?(root) }
@@ -1504,11 +1502,10 @@ class Thread
   end
 
   # A signal came while another thread ran: the main thread runs its
-  # commands, so it wakes if it sleeps, and C that it runs without the GVL
-  # stops. Whether it woke.
+  # commands, so it wakes if it sleeps. Whether it woke. The timer thread
+  # stops C that it runs without the GVL (zr_gvl_tick).
   def signalled
     Primitive.attr! :hidden
-    Primitive.zr_region_unblock(@root) if Thread.send(:in_region?, self)
     return false unless @status == :sleep
 
     @signalled = true
