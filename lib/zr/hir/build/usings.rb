@@ -67,6 +67,11 @@ module Zr
         Assign.new(node.name, node.depth, activation, line)
       end
 
+      # Whether this file took an activation entry. Those of the files that
+      # it requires are theirs.
+      #: () -> bool
+      def activates? = @usings.positive?
+
       # The activation entry in force here, for a def or block that keeps it
       # (Def#using, Block#using). A `refine` block's list is its owner's,
       # which the runtime finds from the method's owner.

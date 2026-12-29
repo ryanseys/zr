@@ -62,20 +62,7 @@ module Zr
         def unit_key(unit, entry)
           return nil if unit.source.nil?
 
-          usings = unit.activates ? usings(unit.body) : [] #: Array[Integer | String]
-          key_of(unit.file, entry, *Unit.parts(unit) { |reached| @lower.unit_entry(reached) }, "usings", *usings)
-        end
-
-        # The activation numbers in `body`: each `using`'s entry, and the
-        # refinement scope of each call under one.
-        #: (untyped body, ?Array[Integer | String] out) -> Array[Integer | String]
-        def usings(body, out = [])
-          case body
-          when Hir::Using then out << body.id
-          when Hir::Send, Hir::Super, Hir::AttrOpAssign, Hir::IndexOpAssign then out << body.using.inspect
-          end
-          Hir.each_child(body) { |child| usings(child, out) }
-          out
+          key_of(unit.file, entry, *Unit.parts(unit) { |reached| @lower.unit_entry(reached) })
         end
       end
     end

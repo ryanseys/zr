@@ -126,6 +126,33 @@ class UnitCacheTest < Minitest::Test
     refute_equal key(unit(context: [0, 0, 0, 0]), %w[main b]), key(unit(context: [1, 0, 0, 0]), %w[main b])
   end
 
+  # A `using` takes a number of the program, and the calls under it hold it.
+  def test_the_numbers_of_the_usings_in_a_unit_are_in_the_key
+    first, second = [3, 4].map do |id|
+      unit.tap do |u|
+        u.activates = true
+        u.body = [Zr::Hir::Using.new(id, -1, nil, 1)]
+      end
+    end
+
+    assert_equal key(first, %w[main b]), key(first.dup, %w[main b])
+    refute_equal key(first, %w[main b]), key(second, %w[main b])
+  end
+
+  # A file that requires one with a `using` takes no entry itself.
+  def test_only_the_file_with_the_using_activates
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "refined.rb"), "using Module.new { refine(Integer) { def two = 2 } }\np 1.two\n")
+      main = "require_relative \"refined\"\np 1\n"
+      units = Zr::Hir.build(main, File.join(dir, "main.rb"), Zr::BuildOptions.new).units
+      assert_equal({ "refined.rb" => true }, units.to_h { |u| [File.basename(u.file), u.activates] })
+      outer = "require_relative \"middle\"\n"
+      File.write(File.join(dir, "middle.rb"), main)
+      units = Zr::Hir.build(outer, File.join(dir, "main.rb"), Zr::BuildOptions.new).units
+      assert_equal({ "middle.rb" => false, "refined.rb" => true }, units.to_h { |u| [File.basename(u.file), u.activates] })
+    end
+  end
+
   # Gems off or frozen string literals change the HIR of every file.
   def test_the_switches_that_shape_every_file_are_in_the_key
     off = Zr::Hir::Switches.new(gems: false).unit_key
