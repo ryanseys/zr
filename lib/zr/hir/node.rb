@@ -119,7 +119,7 @@ module Zr
     # `hidden` if the unit loads only for the runtime's own use, as the
     # eval support files do.
     # `source` is the bytes that the unit was built from. `activates`
-    # tells that the file took an activation entry for a `using`. The
+    # tells that the file itself took an activation entry for a `using`. The
     # unit cache uses both (lib/zr/cache/unit.rb). It keeps the bytes,
     # not a digest, because the loader also runs in a program with eval,
     # and there it must not require a library that it would then have to

@@ -9,6 +9,10 @@ can change the command line or the environment variables.
 
 ### Changed
 
+- A build keeps the code of each file that uses a refinement, and of
+  each file that requires one. zr compiled these files again in every
+  build. A program that loads the debug gem now compiles in 20 s in place
+  of 61 s, when an earlier build compiled its libraries.
 - The pinned ruby is 4.1.0, the release, in place of 4.1.0-preview1. A
   program that zr compiles gives the output of ruby 4.1.0, and the
   standard library that zr carries is the one of that release, with

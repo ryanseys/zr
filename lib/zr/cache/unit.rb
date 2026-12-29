@@ -18,9 +18,8 @@ module Zr
     # **The cache fails closed.** The key contains every input of a unit's
     # bytes. zr does not cache a program with numbers that the key cannot
     # contain: a program that measures coverage (a def site's entry comes
-    # from a counter that the whole program shares), and a file that
-    # activates a refinement (a `using` contains the entry it took). Both
-    # are rare, and both would give wrong code without an error.
+    # from a counter that the whole program shares). It is rare, and it
+    # would give wrong code without an error.
     #
     # The names of the other units are also an input. A `require` or an
     # `autoload` refers to the entry of the unit it runs
@@ -30,6 +29,10 @@ module Zr
     # contains the path and the entry of each unit that this unit's
     # requires and autoloads reach, and no other entry: a `require` added
     # to one file lowers only that file again, not every unit.
+    #
+    # A `using` takes the next activation entry of the program, and each
+    # call under it has that number. So the key of a file with a `using`
+    # contains the numbers that it took.
     #
     # So is the build around a file. The switches that apply to every
     # file (`Switches#unit_key`) and what the builder read of the program
@@ -72,7 +75,7 @@ module Zr
       # takes it once, then takes and keeps the unit by it.
       #: (Hir::Unit unit, String prefix) -> String?
       def key(unit, prefix)
-        return nil if unit.source.nil? || unit.activates
+        return nil if unit.source.nil?
 
         Store.key(@stamp, prefix, unit.file, *Unit.parts(unit) { |reached| entry(reached) })
       end
@@ -97,12 +100,23 @@ module Zr
       end
 
       # The inputs of a unit's bytes after its file: its flags, the facts
-      # of the build that shaped it (`context`), its source, and what
-      # `reached` gives. The block gives the entry of a unit.
+      # of the build that shaped it (`context`), its source, the activation
+      # entries that it took, and what `reached` gives. The block gives the
+      # entry of a unit.
       #: (Hir::Unit unit) { (Hir::entry) -> String } -> Array[Integer | String]
       def self.parts(unit, &)
         source = unit.source or raise ArgumentError, "#{unit.file}: a unit with no source"
-        [unit.internal ? 1 : 0, unit.hidden ? 1 : 0, *unit.context.to_a, "\0", source, *reached(unit.body, &)]
+        entries = unit.activates ? usings(unit.body) : [] #: Array[Integer]
+        [unit.internal ? 1 : 0, unit.hidden ? 1 : 0, *unit.context.to_a, "\0", source, *entries, *reached(unit.body, &)]
+      end
+
+      # The activation entry of each `using` in `body`, in the order of the
+      # tree. Each other number of an activation in it is one of these.
+      #: (untyped body, ?Array[Integer] out) -> Array[Integer]
+      def self.usings(body, out = [])
+        out << body.id if body.is_a?(Hir::Using)
+        Hir.each_child(body) { |child| usings(child, out) }
+        out
       end
 
       # The path and the entry of each unit that a require or an autoload

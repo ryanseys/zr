@@ -726,9 +726,6 @@ module Zr
           build = Build.new(file, self, source_encoding(result, source, !scopes.nil?), shadowed: shadowed(result.value), root: result.value,
                                                                          eval: !scopes.nil?)
           build.within_method(method, scopes) if scopes && method
-          # An activation entry belongs to the program, not the file, so
-          # the unit cache cannot keep a file that takes one.
-          rows = @activations
           body = build.seq(result.value.statements, hoist: true)
           # The entry in force where the toplevel ends: the next eval in
           # the Binding starts there.
@@ -747,7 +744,7 @@ module Zr
           # syntax_suggest's api reads whether the program is a report.
           context = [own?(file), gem_file?(file), computed, load_path_computed?, searches_report?(file)].map { |fact| fact ? 1 : 0 }
           Unit.new(file, result.value.locals + build.temps, body, warnings(result, file) + build.warnings,
-                   Library::Roots.internal_library?(file), spots, @hiding, source, @activations != rows, build.node_ids, context)
+                   Library::Roots.internal_library?(file), spots, @hiding, source, build.activates?, build.node_ids, context)
         end
 
         # An eval's outer scopes for prism. A method's anonymous `*`, `**`
