@@ -91,6 +91,8 @@ can change the command line or the environment variables.
   `format`. They take from a tenth to a half of the time.
 - The core library has the runtime's small functions in its own code, in
   place of a call. `block_given?` is a test of one word.
+- Small reads and writes of a file take less than half the time: what each
+  of them needs is in the cell of the `File` object.
 
 ### Fixed
 
