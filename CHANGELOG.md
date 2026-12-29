@@ -278,6 +278,9 @@ can change the command line or the environment variables.
   whole stack, so the program took more than 12 GB and ended. An error now
   shares the backtrace of the calls that go on since the last one. So a
   `raise` deep in nested calls takes as long as one at the top.
+- An endless recursion whose calls keep more and more memory (arguments
+  that grow, a longer and longer String) raises SystemStackError too. With
+  more than 1 GB in use, a stack ends at the depth that ruby's has room for.
 - `$DEBUG` with a `$stderr` whose `write` raises ends in a SystemStackError,
   as in ruby, and the report of a `raise` reads `$!` as ruby's does.
 - A Proc from a fiber or a thread that ended raises LocalJumpError at its

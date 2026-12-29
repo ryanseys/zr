@@ -174,6 +174,7 @@ module Zr::Kern
   def zr_task_init(t, stack_limit)
     Task[t].top = 0
     Task[t].stack_limit = stack_limit
+    Task[t].stack_low = stack_limit
     Task[t].pending = Machine.value(QNIL)
     Task[t].pending_kind = PENDING_RAISE
     Task[t].errinfo = Machine.value(QNIL)

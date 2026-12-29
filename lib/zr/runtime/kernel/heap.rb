@@ -1335,6 +1335,9 @@ module Zr::Kern
     attr_accessor :pending_site #: word
     attr_accessor :kw #: word
     attr_accessor :stack_limit #: ptr
+    # The limit that the task began with. `stack_limit` is above it for a
+    # time when the recursion takes too much memory (zr_stack_bound).
+    attr_accessor :stack_low #: ptr
     attr_accessor :guards #: value
     # `Thread.current[:__recursive_key__]` of the fiber (CRuby's
     # local_storage_recursive_hash): nil, or what the program set there,
@@ -2246,7 +2249,7 @@ module Zr::Kern
   def zr_collect(wanting)
     h = zr_heap()
     forced = Heap[h].stress == STRESS_FULL
-    major = forced || zr_major_due()
+    major = forced || zr_major_due() || zr_stack_bounded_p()
     # A collection that an allocation starts sweeps lazily in CRuby.
     by = (Heap[h].malloced > Heap[h].malloc_limit ? GC_INFO_MALLOC : 0) | GC_INFO_LAZY
     zr_collect_kind(wanting, major)
@@ -2278,6 +2281,47 @@ module Zr::Kern
   def zr_major_due
     h = zr_heap()
     Heap[h].live > Heap[h].old_limit || Heap[h].minors >= zr_major_every()
+  end
+
+  # The bytes of cells and malloc'd payload in use from which on no stack
+  # gets deeper than ruby's can.
+  #
+  # A stack here has room for many times the calls that ruby's has. An
+  # endless recursion whose calls all keep memory (arguments that grow, a
+  # longer and longer String) would take all that the machine has before
+  # it fills one, and the system would end the program, where ruby raises
+  # SystemStackError.
+  DEEP_MEMORY = 1 << 30
+  # The least that a call takes on ruby's VM stack: a control frame of
+  # seven words and an environment of three.
+  VM_FRAME_BYTES = 80
+
+  # Whether that much memory is in use, and the program has more calls on
+  # the stack than ruby's has room for.
+  #: () -> bool
+  def zr_stack_bounded_p
+    h = zr_heap()
+    if Heap[h].live + Heap[h].malloced <= DEEP_MEMORY
+      return false
+    end
+    room = zr_vm_stack_size() / VM_FRAME_BYTES
+    rec = Task[zr_task()].top
+    while rec != 0 && room >= 0
+      meta = Frame[rec].meta
+      if meta != 0 && FrameMeta[meta].file_len != 0 && FrameMeta[meta].hidden == 0
+        room -= 1
+      end
+      rec = Frame[rec].prev
+    end
+    room < 0
+  end
+
+  # Ends the stack here if so, and else where it always does. This runs
+  # after a major collection: only then no garbage counts as memory in use.
+  #: () -> void
+  def zr_stack_bound
+    t = zr_task()
+    Task[t].stack_limit = zr_stack_bounded_p() ? Machine.slot(8) : Task[t].stack_low
   end
 
   # Whether the cells are at their share of the machine.
@@ -2387,6 +2431,7 @@ module Zr::Kern
     live = zr_live_bytes()
     Heap[h].live = live
     if major
+      zr_stack_bound()
       zr_old_limit_update(h, live)
       Heap[h].reclaimed = was > live ? was - live : 0
     end

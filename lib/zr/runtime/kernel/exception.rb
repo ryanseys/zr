@@ -1629,6 +1629,8 @@ end
     e = zr_exc_new(zr_global(G_SYSTEM_STACK_ERROR), zr_str_new(Machine.bytes("stack level too deep"), 20))
     t = zr_task()
     zr_backtrace_capture(e, Task[t].top)
+    # An end that zr_stack_bound set is for this error alone.
+    Task[t].stack_limit = Task[t].stack_low
     zr_raise_quietly(e)
   end
 
