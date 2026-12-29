@@ -295,12 +295,18 @@ module Zr::Kern
       Libc.close(reader)
       return zr_fix(0 - failure)
     end
+    # A signal that arrives now ends neither call: without the errno, a
+    # child that could not start looks like one that ran and failed.
     word = Machine.slot(8)
     got = Libc.read(reader, word, 8)
+    while got < 0 && zr_errno() == EINTR
+      got = Libc.read(reader, word, 8)
+    end
     Libc.close(reader)
     if got == 8
       status = Machine.slot(8)
-      Libc.waitpid(Machine.i32(pid), status, Machine.i32(0))
+      while Libc.waitpid(Machine.i32(pid), status, Machine.i32(0)) < Machine.i32(0) && zr_errno() == EINTR
+      end
       return zr_fix(0 - Machine.load64(word, 0))
     end
     zr_fix(pid)
