@@ -344,6 +344,28 @@ jobs:
         run: ruby .github/scripts/reference_gems.rb
       - name: Fetch the CRuby and prism sources that the generators read
         run: .github/scripts/in_lane.sh ruby .github/scripts/fetch_sources.rb
+      # On Alpine the container's root owns the cache, as zr requires. The
+      # runner unpacks the files, so it owns the cache for that step.
+      - name: Lend the cache to the runner
+        if: matrix.shard == 1 && fromJSON(inputs.lane).container
+        run: sudo chown -R "$USER" tmp/cache
+      # The heavy programs are all in shard 1 (test/support/shard.rb), but
+      # on wasm, whose time goes into wasmtime's compile. The shard's
+      # compiled library files (rdoc, bundler, prism) stay for the next full
+      # run. Their key has the compiler and not the core, so they serve until
+      # the compiler changes.
+      - name: Restore the compiled library files
+        if: matrix.shard == 1 && fromJSON(inputs.lane).triple != 'wasm32-wasi'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tmp/cache/store/unit
+            tmp/cache/store/parse
+          key: units-${{ fromJSON(inputs.lane).triple }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: units-${{ fromJSON(inputs.lane).triple }}-
+      - name: Give the cache back to the container
+        if: matrix.shard == 1 && fromJSON(inputs.lane).container
+        run: sudo chown -R root:root tmp/cache
       - name: Programs, shard ${{ matrix.shard }} of ${{ fromJSON(inputs.lane).of }}
         run: .github/scripts/in_lane.sh bin/minitest test/programs_test.rb ${{ !fromJSON(inputs.lane).container && 'test/ext' || '' }}
       - if: failure()
@@ -352,9 +374,20 @@ jobs:
           name: log-${{ fromJSON(inputs.lane).triple }}-programs-${{ matrix.shard }}
           path: log/minitest
           retention-days: 7
+      - name: Clean the cache of what no run of the last day used
+        if: always() && matrix.shard == 1 && fromJSON(inputs.lane).triple != 'wasm32-wasi'
+        run: .github/scripts/in_lane.sh bin/zr cache clean --days 1 && .github/scripts/in_lane.sh bin/zr cache size
       - name: Give the cache back to the runner
         if: always() && fromJSON(inputs.lane).container
         run: sudo chown -R "$USER" tmp bundles log || true
+      - name: Keep the compiled library files
+        if: always() && matrix.shard == 1 && fromJSON(inputs.lane).triple != 'wasm32-wasi'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tmp/cache/store/unit
+            tmp/cache/store/parse
+          key: units-${{ fromJSON(inputs.lane).triple }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The compiler compiled by itself (`zr-dev stage 1`), with no refusal,
   # into a cache of its own that starts from the lane's runtime.

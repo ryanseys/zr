@@ -28,7 +28,7 @@ class GcTuningTest < Minitest::Test
   def test_heavy_work_starts_zr_again_with_the_limits
     tuning = GcTuning.new
     started = nil
-    with_env("RUBY_GC_MALLOC_LIMIT" => nil, "RUBY_GC_OLDMALLOC_LIMIT" => nil, GcTuning::ADDED => nil) do
+    with_env(GcTuning::GC_ENV.transform_values { nil }.merge(GcTuning::ADDED => nil)) do
       stub_method(tuning, :exec, ->(*args) { started = args }) do
         stub_method(tuning, :yjit, -> {}) do
           tuning.later("exe/zr", %w[run a.rb], env: { "FOO" => "1" })
@@ -46,7 +46,7 @@ class GcTuningTest < Minitest::Test
   # on: a start again would build the HIR twice, or leave the directory.
   def test_some_heavy_work_does_not_start_again
     tuning = GcTuning.new
-    with_env("RUBY_GC_MALLOC_LIMIT" => nil, "RUBY_GC_OLDMALLOC_LIMIT" => nil) do
+    with_env(GcTuning::GC_ENV.transform_values { nil }) do
       stub_method(tuning, :exec, ->(*) { flunk "started again" }) do
         stub_method(tuning, :yjit, -> {}) do
           tuning.later("exe/zr", [])
@@ -72,13 +72,26 @@ class GcTuningTest < Minitest::Test
     end
   end
 
+  # ruby 4.1.0 can abort while a heap is smaller than its initial size
+  # (GC_ENV), so one page of each heap has to reach that size.
+  def test_one_page_of_a_heap_reaches_the_initial_size
+    initial = Integer(GcTuning::GC_ENV.fetch("RUBY_GC_HEAP_INIT_BYTES"))
+    GC.stat_heap.each_value do |heap|
+      next if heap[:heap_eden_pages].zero?
+
+      slots = heap[:heap_eden_slots] / heap[:heap_eden_pages]
+      assert_operator slots, :>=, initial / heap[:slot_size], "a page of #{heap[:slot_size]}-byte slots"
+    end
+  end
+
   def test_the_program_does_not_see_the_limits_that_zr_set
     tuning = GcTuning.new
-    with_env(GcTuning::ADDED => "1", "RUBY_GC_MALLOC_LIMIT" => "64000000") do
+    with_env(GcTuning::GC_ENV.merge(GcTuning::ADDED => "1", "RUBY_GC_HEAP_INIT_BYTES" => "64000000")) do
       tuning.limits(nil, [], {})
       refute ENV.key?(GcTuning::ADDED), "the mark is gone"
       assert_equal({ "RUBY_GC_MALLOC_LIMIT" => nil, "RUBY_GC_MALLOC_LIMIT_MAX" => nil,
-                     "RUBY_GC_OLDMALLOC_LIMIT" => nil, "RUBY_GC_OLDMALLOC_LIMIT_MAX" => nil }, tuning.program_env)
+                     "RUBY_GC_OLDMALLOC_LIMIT" => nil, "RUBY_GC_OLDMALLOC_LIMIT_MAX" => nil }, tuning.program_env,
+                   "the user's own value stays")
     end
   end
 

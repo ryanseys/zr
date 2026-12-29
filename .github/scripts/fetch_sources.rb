@@ -30,5 +30,11 @@ abort "fetch_sources: vendor/vendor.lock has no `source prism` row with a commit
 
   puts "fetch_sources: fetching #{url} at #{commit[0, 12]} into #{dir}"
   system("git", "init", "-q", dir, exception: true)
-  system("git", "-C", dir, "fetch", "-q", "--depth", "1", url, commit, exception: true)
+  # A runner now and then fails to connect to GitHub, so try three times.
+  tries = 1
+  until system("git", "-C", dir, "fetch", "-q", "--depth", "1", url, commit)
+    abort "fetch_sources: could not fetch #{url} in #{tries} tries" if tries == 3
+    tries += 1
+    sleep 10
+  end
 end
