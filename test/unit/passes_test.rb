@@ -292,6 +292,14 @@ class PassesTest < Minitest::Test
     assert_equal [1, 0, 0], was
   end
 
+  # `x & 1` asks for one bit of `x`. Branches on `x` and on 1 would not.
+  def test_a_branch_on_a_bit_is_no_conjunction
+    f = function("odd", %w[i64], "i64") { |f, x| odd_or(f, x) { |v| f.ret(v) } }
+    Zr::IR::Passes.prepare(f, strict: true)
+
+    assert_equal [4, 2, 0], [3, 2, 0].map { |x| answer(f, [x]) }
+  end
+
   def test_disjunction_branch_tests_second_only_when_first_fails
     f = function("either", %w[i64 i64], "i64") do |f, x, y|
       a = f.icmp("slt", x, f.iconst("i64", 10))

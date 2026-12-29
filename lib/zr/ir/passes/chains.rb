@@ -11,6 +11,8 @@ module Zr
       # only that chain reads, all without effects. A load moves only when no
       # call or store follows it in the block. If the chain cannot move, or
       # `c` comes from a different block, `c` stays before both branches.
+      # Both operands must be truth values: `band v, 1` tests one bit, which
+      # the two branches on `v` and on 1 do not.
       # The pass splits both halves again, so `a || b || c` becomes three
       # branches. `Zr::Lower::Function` makes this shape at each gated
       # operator: the fixnum test and the gate test.
@@ -18,6 +20,7 @@ module Zr
         # @rbs @f: Function
         # @rbs @uses: Hash[String, Integer]
         # @rbs @after: Hash[Block, Array[Block]]
+        # @rbs @made: Hash[String, Inst | String]?
 
         MOVABLE = (%i[iconst stack_addr symbol_value func_addr gates icmp fcmp select ireduce uextend sextend bitcast
                       fcvt_from_sint fcvt_to_sint_sat] +
@@ -32,6 +35,7 @@ module Zr
         #: (Function f) -> void
         def initialize(f)
           @f = f
+          @made = nil
         end
 
         #: () -> Function
@@ -84,6 +88,8 @@ module Zr
           return unless (gate.op == :band || gate.op == :bor) && @uses.fetch(gate.results[0], 0) == 1
 
           first, second = gate.args
+          return unless truth?(first) && truth?(second)
+
           # If other instructions also read the second operand (`GVN` can merge
           # two equal values), it stays before both branches. Only an operand
           # that only the gate reads moves after the first test.
@@ -101,6 +107,32 @@ module Zr
           to_mid = [mid.name, []] #: [String, Array[String]]
           b.insts[-1] = Inst.new(:brif, args: [first], targets: gate.op == :band ? [to_mid, no] : [yes, to_mid])
           mid
+        end
+
+        # Whether `v` is 0 or 1 and nothing else, as a compare gives it.
+        #: (untyped v) -> bool
+        def truth?(v)
+          i = made[v]
+          return i == "i8" unless i.is_a?(Inst)
+
+          known = case i.op
+                  when :icmp, :fcmp then true
+                  when :band, :bor, :bxor then i.args.all? { |a| truth?(a) }
+                  when :iconst then [0, 1].include?(i.args[0])
+                  else false
+                  end
+          # The next question about it, from a test that contains it, is short.
+          made[v] = known ? "i8" : "i64"
+          known
+        end
+
+        # What makes each value: an instruction, or the type of a parameter.
+        #: () -> Hash[String, Inst | String]
+        def made
+          @made ||= @f.blocks.each_with_object({}) do |b, all| #$ Hash[String, Inst | String]
+            b.params.each { |v, type| all[v] = type }
+            b.insts.each { |i| all[i.results[0]] = i unless i.results.empty? }
+          end
         end
 
         # Returns, in order, the instructions of `b` before index `stop` that
