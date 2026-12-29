@@ -91,6 +91,10 @@ can change the command line or the environment variables.
 
 ### Fixed
 
+- `system` and `spawn` with an option that needs a fork (`uid:`, `gid:`,
+  `umask:`, a resource limit) give ruby's answer for a command that could
+  not start, also when a signal arrives at that moment. `system` could
+  give false in place of nil, and `spawn` a pid in place of an error.
 - A signal that arrives while the main thread runs with the signal's
   exception masked (`Thread.handle_interrupt`) is raised where the mask
   ends. The exception was lost until the thread's next wait, so a process
