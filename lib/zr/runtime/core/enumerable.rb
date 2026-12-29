@@ -286,7 +286,7 @@ module Enumerable
   def each_cons(given)
     n = Primitive.zr_index_operand_m(given)
     raise ArgumentError, +"invalid size" if n <= 0
-    return to_enum(:each_cons, given) { (total = enumerable_size) && [total - n + 1, 0].max } unless block_given?
+    return to_enum(:each_cons, given) { (total = enumerable_size) && [total + (1 - n), 0].max } unless block_given?
     # enum_size_over_p: a source that says it is shorter than a window
     # is not walked.
     total = enumerable_size
@@ -385,13 +385,7 @@ module Enumerable
     raise ArgumentError, +"too big size" if (((1 << 63) - 1) / 4 / (by ? 2 : 1)) < n
 
     # OPTIMIZED_CMP, or the block's return value, read as rb_cmpint reads it.
-    cmp = lambda do |a, b|
-      c = by || block.nil? ? (a <=> b) : block.call(a, b)
-      Primitive.zr_cmperr(a, b) if c.nil?
-      next c <=> 0 if c.is_a?(Integer)
-
-      c > 0 ? 1 : (c < 0 ? -1 : 0)
-    end
+    cmp = ->(a, b) { Primitive.zr_cmpint(by || block.nil? ? (a <=> b) : block.call(a, b), a, b) }
     bufmax = n * 4
     buf = []
     curlen = 0
@@ -506,9 +500,7 @@ module Enumerable
     best = nil
     Primitive.zr_enum_each(self, []) do |x|
       if found
-        c = x <=> best
-        Primitive.zr_cmperr(x, best) if c.nil?
-        best = x if Primitive.zr_cmpint(c, x, best) * sign > 0
+        best = x if Primitive.zr_cmpint(x <=> best, x, best) * sign > 0
       else
         found = true
         best = x
@@ -584,16 +576,11 @@ module Enumerable
     [low, high]
   end
 
-  # `a <=> b` through `block` when given, refused as CRuby refuses a
-  # result of nil.
+  # The sign of `a <=> b`, or of what `block` returns when given; nil
+  # fails as ruby's comparison does.
   def compared(a, b, block = nil)
     Primitive.attr! :hidden
-    c = block ? block.call(a, b) : (a <=> b)
-    Primitive.zr_cmperr(a, b) if c.nil?
-    return c if c.is_a?(Integer)
-
-    # rb_cmpint: anything else answers `> 0`, then `< 0`.
-    c > 0 ? 1 : (c < 0 ? -1 : 0)
+    Primitive.zr_cmpint(block ? block.call(a, b) : (a <=> b), a, b)
   end
 
   def one?(pattern = (bare = true; nil), &blk)
@@ -847,15 +834,9 @@ module Enumerable
 
     if given == 2 || (given == 1 && !block)
       op = init if given == 1
-      # The operator name goes through to_str (rb_check_id); two
-      # arguments leave the block unused.
-      unless op.is_a?(Symbol)
-        name = op.is_a?(String) ? op : String.try_convert(op)
-        raise TypeError, "#{op.inspect} is not a symbol nor a string" if name.nil?
-
-        op = name.to_sym
-      end
-      # rb_warning: only under a true $VERBOSE.
+      op = Symbol.named(op)
+      # Two arguments leave the block unused. rb_warning: only under a
+      # true $VERBOSE.
       Primitive.zr_warn_here_m("given block not used") if block && given == 2 && $VERBOSE
 
       acc = given == 2 ? init : nil
@@ -950,12 +931,19 @@ module Enumerable
     Primitive.zr_enum_each(self, nil) do |x|
       v = x
       v = yield(v) if block_given?
+      if acc.is_a?(Integer) && v.is_a?(Integer)
+        acc += v
+        next
+      end
       if mode == :exact && v.is_a?(Float) && (acc.is_a?(Integer) || acc.is_a?(Rational))
         acc = acc.to_f
         mode = :float
       end
       if mode != :float
-        acc += v
+        # sum_iter_some_value: any sum but one of two exact numbers goes by
+        # name.
+        exact = (acc.is_a?(Integer) || acc.is_a?(Rational)) && (v.is_a?(Integer) || v.is_a?(Rational))
+        acc = exact ? acc + v : acc.send(:+, v)
       elsif v.is_a?(Float) || v.is_a?(Integer) || v.is_a?(Rational)
         d = v.to_f
         if d.nan? || d.infinite? || acc.nan? || acc.infinite?
@@ -966,7 +954,7 @@ module Enumerable
           acc = t
         end
       else
-        acc += v
+        acc = acc.send(:+, v)
         mode = :plain
       end
       nil

@@ -188,7 +188,7 @@ module Zr::Kern
   def rb_ary_shift(ary)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(ary, Machine.id(:shift), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(ary, Machine.id(:shift), 0, Machine.ptr(0)))
   end
 
   # rb_ary_to_ary: `obj` as an Array: itself, what its `to_ary` gives, or
@@ -214,7 +214,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(zr_fix(beg)))
     Machine.store64(args, 8, Machine.word(zr_fix(len)))
-    zr_c_result(zr_send(ary, Machine.id(:[]), 2, args))
+    zr_c_result(zr_core_send(ary, Machine.id(:[]), 2, args))
   end
 
   # rb_ary_aref: `ary[*args]`.
@@ -222,7 +222,7 @@ module Zr::Kern
   def rb_ary_aref(argc, argv, ary)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(ary, Machine.id(:[]), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(ary, Machine.id(:[]), Machine.sword(argc), argv))
   end
 
   # rb_ary_dup: a new Array of the same elements.
@@ -267,14 +267,14 @@ module Zr::Kern
   def rb_ary_sort_bang(ary)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(ary, Machine.id(:sort!), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(ary, Machine.id(:sort!), 0, Machine.ptr(0)))
   end
 
   #: (value) -> value
   def rb_ary_to_s(ary)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(ary, Machine.id(:to_s), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(ary, Machine.id(:to_s), 0, Machine.ptr(0)))
   end
 
   # rb_ary_hidden_new and rb_ary_tmp_new: an Array that C uses for itself
@@ -333,14 +333,14 @@ module Zr::Kern
   def rb_ary_reverse(ary)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(ary, Machine.id(:reverse!), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(ary, Machine.id(:reverse!), 0, Machine.ptr(0)))
   end
 
   #: (value) -> value
   def rb_ary_freeze(ary)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(ary, Machine.id(:freeze), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(ary, Machine.id(:freeze), 0, Machine.ptr(0)))
   end
 
   # rb_enum_values_pack: the values that a yield gave, as one: nil for

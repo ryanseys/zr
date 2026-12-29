@@ -44,3 +44,12 @@ show(25) { require "set"; Class.new(Set).then { |c| [1].each.to_set(c).class.sup
 conv = Object.new; def conv.to_enum(*) = [9].each; def conv.each = raise("no")
 show(26) { [1].zip(conv) }
 show(27) { [1].each.zip(conv) }
+
+# An Array goes into itself, also where a shift left cells in front of
+# its first item, and `slice!` converts the ends of a Range once.
+def shifted = (1..40).to_a.tap { |a| a.shift(36) }
+show(35) { a = shifted; a[0, 0] = a; a }
+show(36) { a = shifted; a[1, 2] = a; a }
+show(37) { a = [1, 2, 3]; a[0..1] = Class.new { define_method(:to_ary) { a.clear; [5, 6, 7] } }.new; a }
+once = Object.new; def once.to_int = @n = @n.to_i + 1; def once.<=>(_) = 0
+show(38) { a = [1, 2, 3, 4]; [a.slice!(once..), a] }

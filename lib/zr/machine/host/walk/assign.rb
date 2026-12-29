@@ -170,6 +170,7 @@ module Zr
             args, splat = arguments(t.args, s)
             mode = t.recv && !t.recv.is_a?(Hir::SelfRef) ? 2 : 0
             mode |= Sends::SEND_CORE if core_send?(t.name, s)
+            mode |= Sends::SEND_INTERNAL if c_stand_in?(s)
             word = line_word(t, s)
             name = id(t.name)
             at = cell(t, :cc, k::CallCache.size * 4)

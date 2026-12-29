@@ -1508,7 +1508,7 @@ module Zr::Kern
     if Task[zr_task()].ractor != 0
       args = Machine.slot(8)
       Machine.store64(args, 0, Machine.word(Machine.value(QNIL)))
-      return zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
+      return zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
     end
     zr_ivtab_set(zr_gvar_aliases(), new_id, zr_fix(zr_gvar_resolve(old_id)))
     Machine.value(QNIL)
@@ -1518,15 +1518,15 @@ module Zr::Kern
   def zr_gvar_get(id)
     # `$?` is the current thread's own (core/process.rb, `status`).
     if zr_gvar_resolve(id) == Machine.id(:$?)
-      return zr_send(zr_core_class(Machine.id(:Process)), Machine.id(:status), 0, 0)
+      return zr_core_send(zr_core_class(Machine.id(:Process)), Machine.id(:status), 0, 0)
     end
     # `$FILENAME` is ARGF's current file (argf_filename_getter).
     if id == Machine.id(:$FILENAME)
-      return zr_send(zr_core_class(Machine.id(:ARGF)), Machine.id(:filename), 0, 0)
+      return zr_core_send(zr_core_class(Machine.id(:ARGF)), Machine.id(:filename), 0, 0)
     end
     # `$-i` is ARGF's edit in place (opt_i_get).
     if id == Machine.id(:$-i)
-      return zr_send(zr_core_class(Machine.id(:ARGF)), Machine.id(:inplace_mode), 0, 0)
+      return zr_core_send(zr_core_class(Machine.id(:ARGF)), Machine.id(:inplace_mode), 0, 0)
     end
     b = zr_box_current()
     # Kernel's output in a box goes to the box's own $stdout and $stderr,
@@ -1558,7 +1558,7 @@ module Zr::Kern
   # deprecated category and gives false.
   #: () -> value
   def zr_gvar_ignorecase
-    if zr_send(zr_global(G_KERNEL), Machine.id(:ignorecase_read), 0, 0) == QUNDEF
+    if zr_core_send(zr_global(G_KERNEL), Machine.id(:ignorecase_read), 0, 0) == QUNDEF
       return Machine.value(QUNDEF)
     end
     Machine.value(QFALSE)
@@ -1595,7 +1595,7 @@ module Zr::Kern
     end
     args = Machine.slot(8)
     Machine.store64(args, 0, Machine.word(zr_sym(id)))
-    zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
+    zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:gvar_isolation!), 1, args)
   end
 
   # The globals that CRuby keeps for each ractor (rb_gvar_ractor_local).
@@ -1689,7 +1689,7 @@ module Zr::Kern
     Machine.store64(argv, 0, Machine.word(zr_sym(shown)))
     Machine.store64(argv, 8, Machine.word(zr_sym(id)))
     Machine.store64(argv, 16, Machine.word(v))
-    stored = zr_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv)
+    stored = zr_core_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv)
     return stored if stored == QUNDEF
     zr_gvar_store(id, stored)
     v
@@ -1706,7 +1706,7 @@ module Zr::Kern
     argv = Machine.slot(16)
     Machine.store64(argv, 0, Machine.word(zr_sym(zr_gvar_resolve(id))))
     Machine.store64(argv, 8, Machine.word(v))
-    if zr_send(zr_global(G_KERNEL), Machine.id(:traced_assign), 2, argv) == QUNDEF
+    if zr_core_send(zr_global(G_KERNEL), Machine.id(:traced_assign), 2, argv) == QUNDEF
       return Machine.value(QUNDEF)
     end
     v

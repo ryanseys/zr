@@ -192,7 +192,7 @@ module Zr::Kern
     i = 0
     while i + 1 < argc
       args = argv + (i * 8)
-      zr_c_result(zr_send(hash, Machine.id(:[]=), 2, args))
+      zr_c_result(zr_core_send(hash, Machine.id(:[]=), 2, args))
       i += 2
     end
   end

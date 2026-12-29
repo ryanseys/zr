@@ -301,7 +301,7 @@ module Zr::Kern
   def zr_shareable_ivar_error(obj)
     args = Machine.slot(8)
     Machine.store64(args, 0, Machine.word(obj))
-    zr_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:isolation!), 1, args)
+    zr_core_send(zr_core_class(Machine.id(:Ractor)), Machine.id(:isolation!), 1, args)
   end
 
   # Marks `obj` shareable although it is not frozen (FL_SHAREABLE).
@@ -975,7 +975,7 @@ module Zr::Kern
     end
     o = zr_class_new_object(recv)
     return o if o == QUNDEF
-    r = zr_send_for_caller(o, Machine.id(:zr_init), argc, argv, blk)
+    r = zr_core_send_blk(o, Machine.id(:zr_init), argc, argv, blk)
     return r if r == QUNDEF
     o
   end
@@ -1088,14 +1088,27 @@ module Zr::Kern
     slot = Machine.slot(8)
     r = zr_name_id(Machine.value(Machine.load64(argv, 0)), slot)
     return r if r == QUNDEF
-    if blk == QNIL
-      return zr_send_blk(recv, Machine.load64(slot, 0), argc - 1, argv + 8, blk)
-    end
     # send is frameless: the frame on top is its caller's.
-    before = zr_unwarned_call_from(Task[zr_task()].top)
-    r = zr_send_blk(recv, Machine.load64(slot, 0), argc - 1, argv + 8, blk)
+    top = Task[zr_task()].top
+    if blk == QNIL
+      return zr_dispatch(0, recv, Machine.load64(slot, 0), argc - 1, argv + 8, zr_sender_mode(top), blk)
+    end
+    before = zr_unwarned_call_from(top)
+    r = zr_dispatch(0, recv, Machine.load64(slot, 0), argc - 1, argv + 8, zr_sender_mode(top), blk)
     zr_unwarned_call_end(before)
     r
+  end
+
+  # What the frame `rec` of the code that calls `send` or `public_send`
+  # adds to the mode: a name that the core library computes can be a
+  # helper's.
+  #: (ptr) -> word
+  def zr_sender_mode(rec)
+    if rec == 0 || Frame[rec].meta == 0
+      return 0
+    end
+    meta = Frame[rec].meta
+    FrameMeta[meta].hidden != 0 || zr_internal_meta_p(meta) ? SEND_INTERNAL : 0
   end
 
   # A call of `name` with no arguments that the core makes as CRuby's C
@@ -1141,7 +1154,7 @@ module Zr::Kern
     if blk != QNIL
       RProc[blk].passed = 1
     end
-    zr_dispatch(0, recv, Machine.load64(slot, 0), argc - 1, argv + 8, 3, blk)
+    zr_dispatch(0, recv, Machine.load64(slot, 0), argc - 1, argv + 8, 3 | zr_sender_mode(Frame[Task[zr_task()].top].prev), blk)
   end
 
   # rb_funcallv_public with one argument, for the core: the receiver's
@@ -1238,8 +1251,11 @@ module Zr::Kern
     return r if r == QUNDEF
     mid = Machine.load64(out, 0)
     all = argc == 2 && Machine.value(Machine.load64(argv, 8)) != QNIL && Machine.value(Machine.load64(argv, 8)) != QFALSE
-    e = zr_find_method(zr_box_view(zr_class_of(recv)), mid)
-    if e == 0 || zr_entry_hidden_p(e)
+    klass = zr_box_view(zr_class_of(recv))
+    e = zr_find_method(klass, mid)
+    if e == 0 || (zr_entry_hidden_p(e) && !zr_stand_in_p(mid))
+      # Eval support asks for a helper of an extension (Eval.covering).
+      return Machine.value(QTRUE) if all && zr_hidden_now() && zr_search_own_method(klass, mid) != 0
       return zr_respond_to_missing(recv, mid, zr_bool(all))
     end
     if MEntry[e].fn == Machine.addr(:zr_f_notimplement)
@@ -1311,7 +1327,8 @@ module Zr::Kern
 
   # rb_convert_type: `v` when it is a `klass`, else what its conversion
   # method `name` (a Symbol) gives, which must be a `klass`: nil too.
-  # Without the method it is "no implicit conversion".
+  # Without the method it is "no implicit conversion", and "can't convert"
+  # for to_f and to_r, which are explicit (conv_method_names).
   #: (value, value, value) -> value
   def zr_convert_type(v, klass, name)
     if zr_is_a(v, klass)
@@ -1340,7 +1357,11 @@ module Zr::Kern
       zr_buf_cname(b, got)
       zr_buf_push(b, Machine.bytes(")"), 1)
     else
-      zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
+      if mid == Machine.id(:to_f) || mid == Machine.id(:to_r)
+        zr_buf_push(b, Machine.bytes("can't convert "), 14)
+      else
+        zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
+      end
       zr_buf_cname(b, v)
       zr_buf_push(b, Machine.bytes(" into "), 6)
       zr_buf_str(b, zr_class_path(klass))
@@ -1446,7 +1467,7 @@ module Zr::Kern
     if zr_str_encoding_index(s) == zr_inspect_index() || zr_str_ascii_bytes_p(s)
       return s
     end
-    zr_send(s, Machine.id(:escape), 0, 0)
+    zr_core_send(s, Machine.id(:escape), 0, 0)
   end
 
   # `#<Name:0x... @a=1, @b=2>`. As in rb_obj_inspect, an object of any
@@ -1569,11 +1590,11 @@ module Zr::Kern
     zr_str_set_index(name, zr_symbol_encoding_index(id))
     target = zr_str_new(Machine.bytes(""), 0)
     zr_str_set_index(target, index)
-    to = zr_send(target, Machine.id(:encoding), 0, 0)
+    to = zr_core_send(target, Machine.id(:encoding), 0, 0)
     return to if to == QUNDEF
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(to))
-    zr_send(name, Machine.id(:encode), 1, slot)
+    zr_core_send(name, Machine.id(:encode), 1, slot)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -1694,10 +1715,10 @@ module Zr::Kern
     # back here for a name that needs no escape.
     if !zr_bytes_ascii_only_p(zr_symbol_name_ptr(id), zr_symbol_name_len(id))
       if zr_symbol_tag(id) == 0
-        return zr_send(recv, Machine.id(:utf8_inspect), 0, 0)
+        return zr_core_send(recv, Machine.id(:utf8_inspect), 0, 0)
       end
       if zr_enc_mb_p(zr_symbol_encoding_index(id)) && zr_enc_ascii_compat_p(zr_symbol_encoding_index(id))
-        return zr_send(recv, Machine.id(:mb_inspect), 0, 0)
+        return zr_core_send(recv, Machine.id(:mb_inspect), 0, 0)
       end
     end
     zr_sym_inspect_bytes(recv)
@@ -1916,17 +1937,17 @@ module Zr::Kern
     # bytes. That code is in Ruby.
     index = zr_str_encoding_index(recv)
     if !zr_enc_ascii_compat_p(index)
-      return zr_send(recv, Machine.id(:unit_inspect), 0, 0)
+      return zr_core_send(recv, Machine.id(:unit_inspect), 0, 0)
     end
     # A multibyte encoding's characters are not Unicode code points, so
     # each one prints as the number of its own bytes. That code is in Ruby.
     if zr_enc_mb_p(index)
-      return zr_send(recv, Machine.id(:mb_inspect), 0, 0)
+      return zr_core_send(recv, Machine.id(:mb_inspect), 0, 0)
     end
     # A non-ASCII character is shown or escaped by its category, and the
     # table of those categories is in Ruby.
     if zr_str_wide_p(recv) && !zr_str_ascii_only(recv)
-      return zr_send(recv, Machine.id(:utf8_inspect), 0, 0)
+      return zr_core_send(recv, Machine.id(:utf8_inspect), 0, 0)
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
@@ -2322,7 +2343,7 @@ module Zr::Kern
     if argc == 2
       flag = Machine.value(Machine.load64(argv, 8))
       if flag == QTRUE || flag == QFALSE
-        if zr_send(zr_global(G_KERNEL), Machine.id(:obsolete_attr_flag), 0, 0) == QUNDEF
+        if zr_core_send(zr_global(G_KERNEL), Machine.id(:obsolete_attr_flag), 0, 0) == QUNDEF
           return Machine.value(QUNDEF)
         end
         return zr_attr(recv, 1, argv, flag == QTRUE ? 3 : 1)
@@ -2373,7 +2394,7 @@ module Zr::Kern
       n = zr_fix2long(x)
       return zr_bool(n >= zr_fix2long(low) && n <= zr_fix2long(high))
     end
-    zr_send(x, Machine.id(:between?), 2, argv)
+    zr_core_send(x, Machine.id(:between?), 2, argv)
   end
 
   # Whether one of the core library's own tables (an Array) holds `x`, as

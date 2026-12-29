@@ -123,7 +123,7 @@ module Zr
       def shareable_constant(node, line)
         built = expr(node.write)
         write = written_constant(built) #: untyped
-        ractor = ConstRead.new(nil, :Ractor, line)
+        ractor = Core.new(:Ractor, line)
         write.value =
           if node.literal?
             literally_shareable(node.write.value, write.value, constant_written(node.write), line)
@@ -158,7 +158,7 @@ module Zr
         node, value = unparenthesized(node, value)
         return frozen_literal(node, value, line) if shareable_literal?(node)
 
-        ractor = ConstRead.new(nil, :Ractor, line)
+        ractor = Core.new(:Ractor, line)
         whole = ->(built) { top ? Send.of(ractor, :make_shareable, [built], line) : built }
         if node.is_a?(Prism::ArrayNode) && node.elements.none? { |e| e.is_a?(Prism::SplatNode) || e.is_a?(Prism::KeywordHashNode) }
           value.elements = node.elements.zip(value.elements).map { |e, v| literally_shareable(e, v, name, line, top: false) }
@@ -390,7 +390,7 @@ module Zr
         end
         fragments = ArrayLit.new(parts.map { |part| Interp.new([part], line) }, line)
         args = [fragments, Literal.new(regexp_options(node), line), Literal.new(pinned && ::Encoding.list.index(pinned), line)]
-        made = Send.of(ConstRead.new(nil, :Regexp, line), :interpolated, args, line)
+        made = Send.of(Core.new(:Regexp, line), :interpolated, args, line)
         return made unless node.once?
 
         # CRuby compiles the interpolation of a `/o` regexp as a block of

@@ -115,6 +115,10 @@ module Process
       Primitive.zr_class_allocate(self).tap { |status| status.send(:initialize, 0, 0) }
     end
 
+    class << self
+      undef_method :new
+    end
+
     attr_reader :pid, :to_i
 
     def initialize(pid, raw)
@@ -133,20 +137,12 @@ module Process
       self
     end
 
-    # rb_process_status_for: the frozen status that C makes.
+    # The status that C makes: frozen, and so shareable.
     def self.made(pid, raw)
       Primitive.attr! :hidden
       allocate.tap { |status| status.send(:initialize, pid, raw) }.freeze
     end
     private_class_method :made
-
-    # A status that a wait makes is frozen, and so shareable, as ruby
-    # freezes it once it is filled in.
-    def self.reaped(pid, raw)
-      Primitive.attr! :hidden
-      new(pid, raw).freeze
-    end
-    private_class_method :reaped
 
     # Process.wait's status and not its pid, leaving `$?` alone: nil
     # while a WNOHANG child still runs, and pid -1 when there is none to
@@ -158,10 +154,10 @@ module Process
       return answer unless answer.equal?(UNSCHEDULED)
 
       result = Process.send(:reap, pid, flags)
-      return reaped(-1, 0) if result.is_a?(Integer)
+      return made(-1, 0) if result.is_a?(Integer)
 
       child, raw = result
-      child.zero? ? nil : reaped(child, raw)
+      child.zero? ? nil : made(child, raw)
     end
 
     def exited? = (@to_i & 0x7F) == 0
@@ -480,7 +476,7 @@ module Process
     child, raw = result
     return nil if child == 0
 
-    Process.send(:status!, Status.send(:reaped, child, raw))
+    Process.send(:status!, Status.send(:made, child, raw))
     child
   end
 
@@ -505,7 +501,7 @@ module Process
 
         raise SystemCallError.new(nil, -result)
       end
-      Process.send(:status!, Status.send(:reaped, *result))
+      Process.send(:status!, Status.send(:made, *result))
       children << [result[0], $?]
     end
     children
@@ -895,6 +891,7 @@ module Process
   # environment. A value with to_hash counts as a Hash, unless it is a
   # String or an Array, so env and options with no command raise.
   def self.exec_args(args, options)
+    Primitive.attr! :hidden
     args = args.dup
     last = hash_argument(args.last) unless args.empty?
     args.pop if last
@@ -921,6 +918,7 @@ module Process
   # `chdir:` directory when the child could not enter it, else the
   # command.
   def self.start_error(args, options, pid)
+    Primitive.attr! :hidden
     _, args, options = exec_args(args, options)
     SystemCallError.new(unenterable(options) || command_words(args).first, -pid)
   end
@@ -933,6 +931,7 @@ module Process
   end
 
   def self.spawn_command(args, options)
+    Primitive.attr! :hidden
     env, args, options = exec_args(args, options)
     words, argv0 = command_line(args)
     IO.send(:flush_std)
@@ -951,7 +950,7 @@ module Process
     # Ruby's child that could not start exits 127, and ruby waits for
     # it. When the system reaps children itself, that wait finds none
     # and `$?` does not change.
-    Process.send(:status!, Status.send(:reaped, 0, 127 << 8)) if pid.negative? && !Signal.send(:reaps_children?)
+    Process.send(:status!, Status.send(:made, 0, 127 << 8)) if pid.negative? && !Signal.send(:reaps_children?)
     pid
   end
 
@@ -993,11 +992,15 @@ module Process
 
   # The program and its arguments. One string goes through the shell
   # when it contains shell syntax; a list is the argument vector itself.
-  def self.command_words(args) = command_line(args).first
+  def self.command_words(args)
+    Primitive.attr! :hidden
+    command_line(args).first
+  end
 
   # The words of the command, and the argv[0] that a [program, argv0]
   # pair gives, else nil.
   def self.command_line(args)
+    Primitive.attr! :hidden
     raise ArgumentError, +"wrong number of arguments (given 0, expected 1+)" if args.empty?
 
     # rb_exec_getargs: a first argument with to_ary is [program, argv0],
@@ -1067,6 +1070,7 @@ module Process
   end
 
   def self.shell_words(command)
+    Primitive.attr! :hidden
     command = script_text(command)
     # rb_exec_fillarg gives the shell its own name as argv[0], which is
     # the name that a shell puts in front of its own error messages, and
@@ -1083,6 +1087,7 @@ module Process
   # The child's whole environment as "KEY=value" strings, or nil to
   # inherit the parent's.
   def self.environment(env, options)
+    Primitive.attr! :hidden
     return nil if env.nil? && !options[:unsetenv_others]
 
     table = options[:unsetenv_others] ? {} : ENV.to_h
@@ -1236,7 +1241,7 @@ module Process
     def c_waitpid(pid, flags)
       Primitive.attr! :hidden
       result = reap(pid, flags) || [0, 0]
-      status!(Status.send(:reaped, *result)) if result.is_a?(Array) && !result[0].zero?
+      status!(Status.send(:made, *result)) if result.is_a?(Array) && !result[0].zero?
       result
     end
 

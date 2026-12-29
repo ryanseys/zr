@@ -323,6 +323,7 @@ module GC
 
       # A non-negative count argument (NUM2LONG), or nil.
       def count_of(value, name)
+        Primitive.attr! :hidden
         return nil if value.nil?
 
         value = Primitive.zr_index_operand_m(value)
@@ -337,6 +338,7 @@ module GC
       # its wall time is its pause and its stop-the-world time; nothing
       # waits to stop other threads, and nothing is compacted.
       def rows
+        Primitive.attr! :hidden
         weak = Primitive.zr_gc_info[2]
         Primitive.zr_gc_profile_rows.map do |row|
           started, took, live, total, slots, flags, mark, sweep, sequence = row

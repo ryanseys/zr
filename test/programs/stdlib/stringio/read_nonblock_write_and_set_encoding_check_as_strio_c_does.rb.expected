@@ -15,3 +15,5 @@ true
 true
 #<Encoding:BINARY (ASCII-8BIT)>
 #<Encoding:BINARY (ASCII-8BIT)>
+#<TypeError: can't convert Object into String (Object#to_str gives Integer)>
+#<Encoding:BINARY (ASCII-8BIT)>

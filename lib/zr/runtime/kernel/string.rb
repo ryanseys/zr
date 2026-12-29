@@ -594,7 +594,7 @@ module Zr::Kern
   def zr_str_bad_bytes(s)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(s))
-    zr_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:invalid_bytes), 1, slot)
+    zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:invalid_bytes), 1, slot)
   end
 
   # Whether an ASCII byte is an ASCII character in the encoding `index`.
@@ -838,7 +838,7 @@ module Zr::Kern
     slot = Machine.slot(16)
     Machine.store64(slot, 0, Machine.word(a))
     Machine.store64(slot, 8, Machine.word(b))
-    zr_send(klass, Machine.id(:incompatible), 2, slot)
+    zr_core_send(klass, Machine.id(:incompatible), 2, slot)
   end
 
   # Whether each byte of `s` is below 0x80. It scans once and keeps the
@@ -965,7 +965,7 @@ module Zr::Kern
       # code units and their byte order.
       arg = Machine.slot(8)
       Machine.store64(arg, 0, Machine.word(zr_fix(c)))
-      return zr_send(recv, Machine.id(:append_unit_point), 1, arg)
+      return zr_core_send(recv, Machine.id(:append_unit_point), 1, arg)
     end
     # A multibyte encoding encodes a code point in Ruby code, which has its
     # tables. So does UTF-8 under a different name, which an error message
@@ -973,7 +973,7 @@ module Zr::Kern
     if zr_enc_mb_p(zr_str_encoding_index(recv)) || zr_enc_utf8_like_p(zr_str_encoding_index(recv))
       arg = Machine.slot(8)
       Machine.store64(arg, 0, Machine.word(zr_fix(c)))
-      return zr_send(recv, Machine.id(:append_mb_point), 1, arg)
+      return zr_core_send(recv, Machine.id(:append_mb_point), 1, arg)
     end
     # rb_str_concat: a binary or US-ASCII String takes a byte, and any
     # other single-byte encoding has no code past one, which Integer#chr
@@ -982,7 +982,7 @@ module Zr::Kern
     if !zr_str_wide_p(recv) && c > 255 && index != ENC_BINARY && index != ENC_USASCII
       arg = Machine.slot(8)
       Machine.store64(arg, 0, Machine.word(zr_fix(c)))
-      return zr_send(recv, Machine.id(:append_mb_point), 1, arg)
+      return zr_core_send(recv, Machine.id(:append_mb_point), 1, arg)
     end
     limit = zr_str_wide_p(recv) ? 1114111 : 255
     if zr_str_wide_p(recv) && c >= 55296 && c <= 57343
@@ -1165,7 +1165,7 @@ module Zr::Kern
           pair = Machine.slot(16)
           Machine.store64(pair, 0, Machine.word(zr_fix((v >> 32) & 4294967295)))
           Machine.store64(pair, 8, Machine.word(zr_fix(v & 4294967295)))
-          zr_ary_push(out, zr_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair))
+          zr_ary_push(out, zr_core_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair))
         end
       end
       i += 1
@@ -2112,6 +2112,9 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_obj_freeze(recv, argc, argv, cref, blk)
+    if zr_stood_in_p(recv, Machine.id(:freeze))
+      return zr_core_send(recv, Machine.id(:freeze), 0, Machine.ptr(0))
+    end
     # rb_mod_freeze: only a class's ractor freezes it; a frozen one stays
     # a no-op for every ractor.
     if !zr_special_p(recv) && (zr_type(recv) == T_CLASS || zr_type(recv) == T_MODULE) && !zr_frozen_p(recv)
@@ -2124,20 +2127,24 @@ module Zr::Kern
         return zr_frozen_error(recv) if (RBasic[recv].flags & FL_LOCKED) != 0
         zr_str_freeze_trim(recv)
       end
-      RBasic[recv].flags = (RBasic[recv].flags | FL_FREEZE) & (zr_type(recv) == T_STRING ? FL_CHILLED_CLEAR : 0 - 1)
-      # The singleton class freezes with its object, and its own
-      # singleton class with it, up the chain, as CRuby's
-      # rb_freeze_singleton_class does. A hidden object (a C extension's
-      # TypedData of class 0) has no class.
-      attached = recv
-      k = RBasic[attached].klass
-      while k != 0 && zr_singleton_p(k) && !zr_frozen_p(k) && RClass[k].attached == attached
-        RBasic[k].flags = RBasic[k].flags | FL_FREEZE
-        attached = k
-        k = RBasic[attached].klass
-      end
+      zr_freeze_cell(recv)
     end
     recv
+  end
+
+  # rb_obj_freeze_inline: marks a heap object frozen, with no check. Its
+  # singleton class freezes with it, and that one's own singleton class, up
+  # the chain (rb_freeze_singleton_class). A hidden object (a C extension's
+  # TypedData of class 0) has no class.
+  #: (value) -> void
+  def zr_freeze_cell(v)
+    RBasic[v].flags = (RBasic[v].flags | FL_FREEZE) & (zr_type(v) == T_STRING ? FL_CHILLED_CLEAR : 0 - 1)
+    k = RBasic[v].klass
+    while k != 0 && zr_singleton_p(k) && !zr_frozen_p(k) && RClass[k].attached == v
+      RBasic[k].flags = RBasic[k].flags | FL_FREEZE
+      v = k
+      k = RBasic[v].klass
+    end
   end
 
   # Freezes an Array or Hash literal that a
@@ -2152,6 +2159,9 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_obj_frozen_p(recv, argc, argv, cref, blk)
+    if zr_stood_in_p(recv, Machine.id(:frozen?))
+      return zr_core_send(recv, Machine.id(:frozen?), 0, Machine.ptr(0))
+    end
     zr_bool(zr_frozen_p(recv))
   end
 
@@ -2416,7 +2426,7 @@ module Zr::Kern
     end
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
-    r = zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
+    r = zr_core_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
     # The check that called this returns true or false, so a warning that
     # raises is dropped here.
     if r == QUNDEF

@@ -986,6 +986,7 @@ class String
   def subbed(pattern, replacement, bang, none, &block)
     Primitive.attr! :hidden
     replacement = Hash.try_convert(replacement) || Primitive.zr_str_operand(replacement) unless none || replacement.is_a?(String)
+    pattern = String.send(:quoted_pattern, pattern)
     match = first_match(pattern, 0)
     Primitive.zr_backref_set(match)
     # sub! answers by its own match, whatever `$~` a block left.
@@ -1024,6 +1025,7 @@ class String
     Primitive.attr! :hidden
     # A replacement that was given converts, nil too, as in sub.
     replacement = Hash.try_convert(replacement) || Primitive.zr_str_operand(replacement) unless none || replacement.is_a?(String)
+    pattern = String.send(:quoted_pattern, pattern)
     regexp = pattern.is_a?(Regexp) ? pattern : nil
     # str_gsub: the text between matches and each replacement join onto a
     # buffer in the receiver's encoding, as rb_enc_str_buf_cat joins them.
@@ -1737,17 +1739,17 @@ class String
       end
       return self
     end
-    order = self <=> last
+    current = copied
+    order = current <=> last
     return self if order > 0 || (exclusive && order == 0)
 
-    after = last.succ
-    current = copied
+    after = last.send(:succ)
     until current == after
-      following = exclusive || current != last ? current.succ : nil
+      following = exclusive || current != last ? current.send(:succ) : nil
       yield current
       break if following.nil?
 
-      current = following
+      current = Primitive.zr_str_operand(following)
       break if exclusive && current == last
       break if current.bytesize > last.bytesize || current.empty?
     end
@@ -1771,7 +1773,7 @@ class String
     end
     current = copied
     while true
-      following = current.succ
+      following = current.send(:succ)
       yield current
       current = Primitive.zr_str_operand(following)
       break if Primitive.zr_str_bytesize(current) == 0
@@ -1864,8 +1866,7 @@ class String
   # `$~` keeps.
   def scan(pattern)
     # get_pat_quoted: the pattern converts once, before the walk.
-    pattern = Primitive.zr_str_operand(pattern) unless pattern.is_a?(Regexp) || pattern.is_a?(String) || !pattern.respond_to?(:to_str)
-    raise TypeError, "wrong argument type #{conversion_name(pattern)} (expected Regexp)" unless pattern.is_a?(Regexp) || pattern.is_a?(String)
+    pattern = String.send(:quoted_pattern, pattern)
     # get_pat_quoted refuses a broken String pattern with its Regexp's
     # error; then mustnot_broken refuses a broken receiver.
     Regexp.new(pattern) if pattern.is_a?(String) && !Primitive.zr_str_valid_p(pattern)
@@ -3371,7 +3372,15 @@ class String
 
   def digits?
     Primitive.attr! :hidden
-    !(Primitive.zr_str_bytesize(self) == 0) && OWN[:each_byte].bind_call(self).all? { |b| b >= 48 && b <= 57 }
+    size = Primitive.zr_str_bytesize(self)
+    i = 0
+    while i < size
+      byte = Primitive.zr_str_byte_at(self, i)
+      return false if byte < 48 || byte > 57
+
+      i += 1
+    end
+    size > 0
   end
 
   # The bytes that ISSPACE takes as space.
@@ -3707,11 +3716,7 @@ class String
   def match_offsets(pattern, start)
     Primitive.attr! :hidden
     return Primitive.zr_regexp_search(pattern, pattern.send(:program_for, self), self, start, false) if pattern.is_a?(Regexp)
-    unless pattern.is_a?(String)
-      raise TypeError, "wrong argument type #{conversion_name(pattern)} (expected Regexp)" unless pattern.respond_to?(:to_str)
 
-      pattern = Primitive.zr_str_operand(pattern)
-    end
     # get_pat_quoted refuses a String that is not valid in its encoding,
     # with the error of the Regexp that it would make.
     Regexp.new(pattern) unless Primitive.zr_str_valid_p(pattern)
@@ -3731,7 +3736,7 @@ class String
     return Primitive.zr_obj_as_string(yield(whole)) if block && replacement.nil?
     return Primitive.zr_obj_as_string(replacement[whole]) if replacement.is_a?(Hash)
 
-    regsub(replacement.to_str, match, regexp)
+    regsub(replacement, match, regexp)
   end
 
   # rb_reg_regsub: `repl` with each `\1`, `\k<name>`, `\0`, `\&`,

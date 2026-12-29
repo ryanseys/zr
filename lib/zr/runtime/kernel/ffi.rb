@@ -494,7 +494,7 @@ module Zr::Kern
     Machine.store64(argv, 0, Machine.word(zr_fix(Machine.word(user))))
     Machine.store64(argv, 8, Machine.word(zr_ffi_addr(ret)))
     Machine.store64(argv, 16, Machine.word(zr_ffi_addr(args)))
-    r = zr_send(zr_global(G_FFI_CALLBACK), Machine.id(:call), 3, argv)
+    r = zr_core_send(zr_global(G_FFI_CALLBACK), Machine.id(:call), 3, argv)
     if r == QUNDEF
       zr_ffi_park()
     end
@@ -704,7 +704,7 @@ module Zr::Kern
     zr_ary_push(words, zr_int_from_word(e))
     zr_ary_push(words, zr_int_from_word(f))
     zr_ary_push(words, zr_int_from_word(g))
-    r = zr_send(zr_global(G_C_CALLBACK), Machine.id(:call), 2, argv)
+    r = zr_core_send(zr_global(G_C_CALLBACK), Machine.id(:call), 2, argv)
     if r == QUNDEF
       zr_ffi_park()
       return 0

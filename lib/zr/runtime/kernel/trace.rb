@@ -717,7 +717,7 @@ module Zr::Kern
     if (Machine.load64(Machine.static(:trace_events, 8), 0) & TRACE_FIBER_SWITCH) == 0
       return Machine.value(QNIL)
     end
-    this = zr_send(zr_core_class(Machine.id(:Thread)), Machine.id(:current), 0, 0)
+    this = zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:current), 0, 0)
     return this if this == QUNDEF
 
     rec = zr_frame_with_file(Task[zr_task()].top)

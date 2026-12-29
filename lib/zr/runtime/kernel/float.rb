@@ -97,7 +97,7 @@ module Zr::Kern
     end
     if zr_big_p(v)
       # Arithmetic with a bignum uses its nearest double.
-      f = zr_send(v, Machine.id(:to_f), 0, 0)
+      f = zr_core_send(v, Machine.id(:to_f), 0, 0)
       return f if f == QUNDEF
       Machine.store64(out, 0, Machine.bits(zr_float_value(f)))
       return Machine.value(QNIL)
@@ -222,7 +222,7 @@ module Zr::Kern
       Machine.store64(pair, 0, Machine.word(zr_float_new(abs * zr_os_cospi(ang))))
       Machine.store64(pair, 8, Machine.word(zr_float_new(abs * zr_os_sinpi(ang))))
     end
-    zr_send(zr_core_class(Machine.id(:Complex)), Machine.id(:rectangular), 2, pair)
+    zr_core_send(zr_core_class(Machine.id(:Complex)), Machine.id(:rectangular), 2, pair)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -312,7 +312,7 @@ module Zr::Kern
     if zr_big_p(other)
       slot = Machine.slot(8)
       Machine.store64(slot, 0, Machine.word(recv))
-      r = zr_send(other, Machine.id(:<=>), 1, slot)
+      r = zr_core_send(other, Machine.id(:<=>), 1, slot)
       if r == QUNDEF || r == QNIL
         return 2
       end
@@ -389,7 +389,7 @@ module Zr::Kern
     if Machine.fabs(t) >= Machine.f64(4886405595696988160)
       slot = Machine.slot(8)
       Machine.store64(slot, 0, Machine.word(zr_float_new(t)))
-      return zr_send(zr_global(G_INTEGER), Machine.id(:big_from_float), 1, slot)
+      return zr_core_send(zr_global(G_INTEGER), Machine.id(:big_from_float), 1, slot)
     end
     zr_fix(Machine.to_int(t))
   end
@@ -537,7 +537,7 @@ module Zr::Kern
       return n if n == QUNDEF
       slot = Machine.slot(8)
       Machine.store64(slot, 0, Machine.word(zr_fix(digits)))
-      return zr_send(n, Machine.id(:round), 1, slot)
+      return zr_core_send(n, Machine.id(:round), 1, slot)
     end
     zr_float_to_int(zr_round_half_up(d, Machine.f64(4607182418800017408)))
   end

@@ -443,7 +443,7 @@ end
       if RException[exc].rows == 0 && RException[exc].bt == QNIL && cause != QUNDEF
         return zr_raise_as_is(exc, top)
       end
-      exc = zr_send(exc, Machine.id(:dup), 0, 0)
+      exc = zr_core_send(exc, Machine.id(:dup), 0, 0)
       return exc if exc == QUNDEF
     end
     if cause != QNIL && cause != QUNDEF && cause != exc
@@ -466,7 +466,6 @@ end
     if RException[exc].rows == 0 && RException[exc].bt == QNIL && (custom == QUNDEF || custom == QNIL)
       zr_backtrace_capture(exc, top)
       hooked = zr_exc_set_backtrace_hook(exc)
-      return hooked if hooked == QUNDEF
     end
     if hooked != QTRUE && RException[exc].bt != QNIL && RException[exc].rows != 0
       zr_xfree(RException[exc].rows)
@@ -517,8 +516,9 @@ end
   # set_backtrace of the program's own, as Strings. The exception keeps
   # its locations (idBt_locations) whatever that method stores, and
   # `backtrace` gives what it stored: nil when it stored nothing. Under a
-  # raise inside the call, the call is not made again. True when the call
-  # was made.
+  # raise inside the call, the call is not made again. An error in the
+  # call is dropped, as setup_exception's own tag drops it. True when the
+  # call was made.
   #: (value) -> value
   def zr_exc_set_backtrace_hook(exc)
     if !zr_exc_set_backtrace_own_p(exc)
@@ -536,7 +536,10 @@ end
     Machine.store64(setting, 0, Machine.word(t))
     r = zr_send(exc, Machine.id(:set_backtrace), 1, arg)
     Machine.store64(setting, 0, was)
-    return r if r == QUNDEF
+    if r == QUNDEF
+      Task[t].pending_kind = PENDING_RAISE
+      Task[t].pending = Machine.value(QNIL)
+    end
     if RException[exc].bt == strs
       RException[exc].bt = Machine.value(QNIL)
       RException[exc].strs = strs
@@ -561,7 +564,7 @@ end
       zr_backtrace_capture(at, top)
       arg = Machine.slot(8)
       Machine.store64(arg, 0, Machine.word(at))
-      r = zr_send(exc, Machine.id(:debug_report), 1, arg)
+      r = zr_core_send(exc, Machine.id(:debug_report), 1, arg)
       return r if r == QUNDEF
     end
     fired = zr_trace_raise(exc, top)
@@ -929,7 +932,7 @@ end
     # The third argument goes to a set_backtrace of the program's own, as
     # rb_make_exception calls it, else the core's.
     if argc == 3
-      r = zr_send(e, zr_exc_set_backtrace_own_p(e) ? Machine.id(:set_backtrace) : Machine.id(:assign_backtrace), 1, argv + 16)
+      r = zr_exc_set_backtrace_own_p(e) ? zr_send(e, Machine.id(:set_backtrace), 1, argv + 16) : zr_core_send(e, Machine.id(:assign_backtrace), 1, argv + 16)
       return r if r == QUNDEF
     end
     e
@@ -964,7 +967,7 @@ end
       return r if r == QUNDEF
     end
     if zr_frozen_p(e)
-      e = zr_send(e, Machine.id(:dup), 0, 0)
+      e = zr_core_send(e, Machine.id(:dup), 0, 0)
       return e if e == QUNDEF
     end
     RException[e].cause = cause == e ? Machine.value(QNIL) : cause
@@ -1350,7 +1353,7 @@ end
     # below are for a runtime that cannot run it yet.
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(stop == QUNDEF ? Machine.value(QNIL) : stop))
-    text = zr_send(exc, Machine.id(:uncaught_report), 1, arg)
+    text = zr_core_send(exc, Machine.id(:uncaught_report), 1, arg)
     if text != QUNDEF && !zr_special_p(text) && zr_type(text) == T_STRING
       zr_write_stderr(text)
       return
@@ -1673,30 +1676,33 @@ end
       Machine.store64(level, 0, Machine.word(zr_fix(0)))
       all = zr_kernel_caller(recv, 1, level, cref, blk)
       return all if all == QUNDEF
-      return zr_send(all, Machine.id(:[]), 1, argv)
+      return zr_core_send(all, Machine.id(:[]), 1, argv)
     end
     start = 1
     limit = 0 - 1
     # The level and the size are C longs (NUM2LONG): a Float is cut, and
-    # any other value converts with to_int.
+    # any other value converts with to_int. Both convert before the checks.
     n = Machine.slot(8)
     if argc > 0
       r = zr_index_operand(Machine.value(Machine.load64(argv, 0)), n)
       return r if r == QUNDEF
       start = Machine.load64(n, 0)
-      if start < 0
-        b = Machine.slot(Buf.size)
-        zr_buf_init(b)
-        zr_buf_push(b, Machine.bytes("negative level ("), 16)
-        zr_buf_long(b, start)
-        zr_buf_byte(b, 41)
-        return zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
-      end
     end
-    if argc > 1 && Machine.value(Machine.load64(argv, 8)) != QNIL
+    sized = argc > 1 && Machine.value(Machine.load64(argv, 8)) != QNIL
+    if sized
       r = zr_index_operand(Machine.value(Machine.load64(argv, 8)), n)
       return r if r == QUNDEF
       limit = Machine.load64(n, 0)
+    end
+    if start < 0
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      zr_buf_push(b, Machine.bytes("negative level ("), 16)
+      zr_buf_long(b, start)
+      zr_buf_byte(b, 41)
+      return zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
+    end
+    if sized
       if limit < 0
         b = Machine.slot(Buf.size)
         zr_buf_init(b)

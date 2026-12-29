@@ -141,16 +141,6 @@ class Enumerator
 
   # `to_enum(:method, *args, **kwargs)`, with a size or a proc that
   # returns it.
-  # enumerator_init reads the method name as rb_check_id does: a Symbol,
-  # a String, or what to_str gives.
-  def self.method_name(method)
-    Primitive.attr! :hidden
-    return if method.is_a?(Symbol) || method.is_a?(String) || String.try_convert(method)
-
-    raise TypeError, "#{method.inspect} is not a symbol nor a string"
-  end
-  private_class_method :method_name
-
   def self.for(receiver, method, args, kwargs, size)
     Primitive.attr! :hidden
     e = allocate
@@ -174,19 +164,10 @@ class Enumerator
     # enumerator_block_call: the method by name with the arguments and
     # keywords kept, as rb_block_call_kw calls it, which TracePoint hears.
     args = extra.empty? ? @args : @args + extra
-    name = Enumerator.send(:method_symbol, @method)
-    return Primitive.zr_funcall_args_m(@receiver, name, args, false, block) if @kwargs.empty?
+    return Primitive.zr_funcall_args_m(@receiver, @method, args, false, block) if @kwargs.empty?
 
-    Primitive.zr_funcall_args_m(@receiver, name, [*args, @kwargs.dup], true, block)
+    Primitive.zr_funcall_args_m(@receiver, @method, [*args, @kwargs.dup], true, block)
   end
-
-  # The Symbol of a method name that to_enum took: a Symbol, or what
-  # to_str gives.
-  def self.method_symbol(method)
-    Primitive.attr! :hidden
-    method.is_a?(Symbol) ? method : String.try_convert(method).to_sym
-  end
-  private_class_method :method_symbol
 
   # A size that responds to call is called, a Proc or not.
   # enumerator_size: rb_check_funcall of `call`, of any visibility,
@@ -377,7 +358,7 @@ class Enumerator
   # frame that CRuby's next_i pushes does.
   def self.external(enum)
     Primitive.attr! :hidden
-    result = enum.each { |*values| enum.send(:pause_with, values) }
+    result = enum.send(:each) { |*values| enum.send(:pause_with, values) }
     enum.send(:stop_with, result)
   end
   private_class_method :external
@@ -431,16 +412,14 @@ end
 
 module Kernel
   def to_enum(method = :each, *args, **kwargs, &size)
-    Enumerator.send(:method_name, method)
-    Enumerator.for(self, method, args, kwargs, size)
+    Enumerator.for(self, Symbol.named(method), args, kwargs, size)
   end
 
   # A definition of its own, as CRuby defines both names: a TracePoint
   # names the one that the program called (core/aliases.rb joins them
   # for `==`).
   def enum_for(method = :each, *args, **kwargs, &size)
-    Enumerator.send(:method_name, method)
-    Enumerator.for(self, method, args, kwargs, size)
+    Enumerator.for(self, Symbol.named(method), args, kwargs, size)
   end
 
   # What a builtin iterator returns without a block: its count comes
@@ -740,7 +719,7 @@ end
 class Enumerator::Lazy < Enumerator
   def self.from(receiver)
     Primitive.attr! :hidden
-    allocate.send(:chain, receiver, false, :run_each) { receiver.respond_to?(:size) ? receiver.size : nil }
+    allocate.send(:chain, receiver, false, :run_each) { Primitive.zr_check_call(receiver, :size) }
   end
 
   def initialize(receiver, size = nil, &block)
@@ -763,11 +742,8 @@ class Enumerator::Lazy < Enumerator
   # no block gives one that sends `with_index` with a block, which makes
   # another lazy and yields nothing.
   def to_enum(method = :each, *args, **kwargs, &size)
-    Enumerator.send(:method_name, method)
-    unless Primitive.zr_caller_core_p
-      name = method.is_a?(Symbol) ? method : String.try_convert(method).to_sym
-      method = EAGER.fetch(name, name)
-    end
+    method = Symbol.named(method)
+    method = EAGER.fetch(method, method) unless Primitive.zr_caller_core_p
     Enumerator::Lazy.allocate.send(:chain, self, method, :run_send, args:, kwargs:) { size&.call }
   end
 
@@ -996,10 +972,9 @@ class Enumerator::Lazy < Enumerator
     # The block's value goes back to the method, as enumerator_block_call
     # passes it: `lazy.to_enum(:chunk).each { ... }` chunks by it.
     def run_send(_packing, &block)
-      name = Enumerator.send(:method_symbol, @method)
-      return Primitive.zr_funcall_args_m(@receiver, name, @args, false, block) if @kwargs.empty?
+      return Primitive.zr_funcall_args_m(@receiver, @method, @args, false, block) if @kwargs.empty?
 
-      Primitive.zr_funcall_args_m(@receiver, name, [*@args, @kwargs.dup], true, block)
+      Primitive.zr_funcall_args_m(@receiver, @method, [*@args, @kwargs.dup], true, block)
     end
 
     # The four stages that keep no state go through the kernel's
@@ -1249,7 +1224,7 @@ class Enumerator::Chain < Enumerator
   def size
     total = 0
     @enums.each do |e|
-      n = e.respond_to?(:size) ? e.size : nil
+      n = Primitive.zr_check_call(e, :size)
       return nil if n.nil?
       return n if n.is_a?(Float) && n.infinite?
 
@@ -1320,7 +1295,7 @@ class Enumerator::Product < Enumerator
   # enum_product_total_size: an empty enumerable makes the product
   # empty, before any size that is unknown or endless counts.
   def size
-    sizes = @enums.map { |e| e.respond_to?(:size) ? e.size : nil }
+    sizes = @enums.map { |e| Primitive.zr_check_call(e, :size) }
     return 0 if sizes.any? { |n| n.is_a?(Integer) && n.zero? }
 
     sizes.reduce(1) do |total, n|
@@ -1366,7 +1341,7 @@ class Enumerator::Product < Enumerator
     Primitive.attr! :hidden
     return yield(picked.dup) if depth == @enums.size
 
-    @enums[depth].each_entry do |x|
+    @enums[depth].send(:each_entry) do |x|
       picked << x
       walk(depth + 1, picked, &block)
       picked.pop

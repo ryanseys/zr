@@ -279,7 +279,7 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("invalid codepoint 0x"), 20)
       zr_buf_str(b, zr_c_result(zr_capi_call1(zr_int_from_word(c), Machine.id(:to_s), zr_fix(16))))
       zr_buf_push(b, Machine.bytes(" in "), 4)
-      zr_buf_str(b, zr_c_result(zr_send(zr_capi_encoding_object(zr_capi_enc_index(enc)), Machine.id(:name), 0, Machine.ptr(0))))
+      zr_buf_str(b, zr_c_result(zr_core_send(zr_capi_encoding_object(zr_capi_enc_index(enc)), Machine.id(:name), 0, Machine.ptr(0))))
       zr_c_result(zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b))
     end
     Machine.i32(n)

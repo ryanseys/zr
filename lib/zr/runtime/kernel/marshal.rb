@@ -349,7 +349,7 @@ module Zr::Kern
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(payload))
     encoding = zr_core_class(Machine.id(:Encoding))
-    v = klass == encoding ? zr_send(klass, Machine.id(:find), 1, slot) : zr_send(klass, Machine.id(:_load), 1, slot)
+    v = klass == encoding ? zr_core_send(klass, Machine.id(:find), 1, slot) : zr_send(klass, Machine.id(:_load), 1, slot)
     if v == QUNDEF
       return v
     end

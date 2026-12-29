@@ -69,6 +69,7 @@ module Marshal
 
   # Whether CRuby keeps the objects of `klass` as T_DATA.
   def self.data_kind?(klass)
+    Primitive.attr! :hidden
     klass.ancestors.any? do |kind|
       Primitive.zr_hidden_get(kind, :__data_kind__) || Primitive.zr_table_member_p(DATA_KINDS, MODULE_NAME.bind_call(kind))
     end
@@ -99,6 +100,7 @@ module Marshal
   # and the bytes of the number, least significant first. A `_dump` that
   # writes a count of its own uses the same spelling.
   def self.long_bytes(n)
+    Primitive.attr! :hidden
     return 0.chr if n == 0
     return (n + 5).chr if n > 0 && n < 123
     return ((n - 5) & 0xff).chr if n < 0 && n > -124
@@ -116,6 +118,7 @@ module Marshal
 
   # The same, read back: the number and the bytes after it.
   def self.read_long_bytes(text)
+    Primitive.attr! :hidden
     head = text.getbyte(0) or return [0, text]
 
     head -= 256 if head > 127
@@ -135,9 +138,13 @@ module Marshal
   # What a `_dump` payload contains next to its bytes: the names that the
   # C API sets on the payload itself, with no `@` in front, which only the
   # `_load` of that class reads. Time writes its zone and offset this way.
-  def self.extras_of(text) = Primitive.zr_hidden_get(text, :__extras__) || []
+  def self.extras_of(text)
+    Primitive.attr! :hidden
+    Primitive.zr_hidden_get(text, :__extras__) || []
+  end
 
   def self.extra_set(text, name, value)
+    Primitive.attr! :hidden
     Primitive.zr_hidden_set(text, :__extras__, extras_of(text) + [[name, value]])
     value
   end
@@ -262,7 +269,7 @@ module Marshal
     # bounds as they are (RANGE_EXCL), so a Range before its initialize
     # writes a nil excl, and no method that a subclass defines is called.
     def range_parts(range)
-      low, high, excl = Range.instance_method(:bounds).bind_call(range)
+      low, high, excl = range.send(:bounds)
       [[:excl, excl], [:begin, low], [:end, high]]
     end
 
@@ -1080,19 +1087,24 @@ module Marshal
       built
     end
 
-    # A name without an `@` is one of the parts ruby keeps of its own.
+    # A name without an `@` is one of the parts ruby keeps of its own. The
+    # data can give one to an object of a class that has no such part.
     def set_part(built, name, value)
-      case name
-      when :mesg then Primitive.zr_exc_set_message(built, value)
-      when :bt then built.set_backtrace(value) unless value.nil?
-      when :errno then Primitive.zr_hidden_set(built, :__errno__, value)
-      when :status then Primitive.zr_hidden_set(built, :to_i, value) if built.is_a?(Process::Status)
-      when :pid then Primitive.zr_hidden_set(built, :pid, value) if built.is_a?(Process::Status)
-      when :bt_locations then nil
-      when :cause then cause!(built, value)
-      else
-        if SYMBOL_NAME.bind_call(name).getbyte(0) == 0x40 then built.instance_variable_set(name, value)
-        elsif built.is_a?(Exception) then built.send(:marshal_part_set, name, value)
+      if SYMBOL_NAME.bind_call(name).getbyte(0) == 0x40
+        built.instance_variable_set(name, value)
+      elsif Exception === built
+        case name
+        when :mesg then Primitive.zr_exc_set_message(built, value)
+        when :bt then built.set_backtrace(value) unless value.nil?
+        when :errno then Primitive.zr_hidden_set(built, :__errno__, value)
+        when :bt_locations then nil
+        when :cause then cause!(built, value)
+        else built.send(:marshal_part_set, name, value)
+        end
+      elsif Process::Status === built
+        case name
+        when :status then Primitive.zr_hidden_set(built, :to_i, value)
+        when :pid then Primitive.zr_hidden_set(built, :pid, value)
         end
       end
     end

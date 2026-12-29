@@ -543,7 +543,7 @@ module Zr::Kern
   #: (ptr, ptr, ptr, ptr, ptr) -> bool
   def zr_region_run(fn, data, ubf, ubf_data, out)
     thread = zr_core_class(Machine.id(:Thread))
-    if zr_send(thread, Machine.id(:blocking_point), 0, Machine.ptr(0)) == QUNDEF
+    if zr_core_send(thread, Machine.id(:blocking_point), 0, Machine.ptr(0)) == QUNDEF
       return false
     end
     cur = zr_fiber_current()
@@ -568,7 +568,7 @@ module Zr::Kern
   # hand it to.
   #: () -> ptr
   def zr_region_plan
-    to = zr_send(zr_core_class(Machine.id(:Thread)), Machine.id(:region_enter), 0, Machine.ptr(0))
+    to = zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:region_enter), 0, Machine.ptr(0))
     if to == QNIL || to == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
       return Machine.ptr(0)
@@ -655,7 +655,7 @@ module Zr::Kern
     Machine.store64(argv, 0, Machine.word(RFiber[cur].home))
     Machine.store64(argv, 8, Machine.word(zr_bool(took)))
     Machine.store64(argv, 16, Machine.word(zr_bool(check)))
-    zr_send(zr_core_class(Machine.id(:Thread)), Machine.id(:region_leave), 3, argv)
+    zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:region_leave), 3, argv)
   end
 
   # Takes the GVL while it is free, or joins the threads that came back

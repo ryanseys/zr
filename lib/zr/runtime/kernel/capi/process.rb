@@ -15,7 +15,7 @@ module Zr::Kern
   def rb_f_kill(argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_capi_process(), Machine.id(:kill), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(zr_capi_process(), Machine.id(:kill), Machine.sword(argc), argv))
   end
 
   # ruby_signal_name: the name of `signo` without SIG ("INT"), or NULL
@@ -76,7 +76,7 @@ module Zr::Kern
     argv = Machine.slot(16)
     Machine.store64(argv, 0, Machine.word(zr_fix(Machine.sword(status))))
     Machine.store64(argv, 8, Machine.word(message))
-    exc = zr_c_result(zr_send(zr_core_class(Machine.id(:SystemExit)), Machine.id(:new), 2, argv))
+    exc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:SystemExit)), Machine.id(:new), 2, argv))
     zr_c_result(zr_raise(exc))
   end
 
@@ -85,14 +85,14 @@ module Zr::Kern
   def rb_f_exit(argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:exit), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:exit), Machine.sword(argc), argv))
   end
 
   #: (i32, ptr) -> value
   def rb_f_abort(argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:abort), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:abort), Machine.sword(argc), argv))
   end
 
   # rb_exc_fatal: ends the program with `exc` as rb_fatal does.
@@ -127,7 +127,7 @@ module Zr::Kern
     argv = Machine.slot(16)
     Machine.store64(argv, 0, Machine.word(zr_fix(Machine.sword(status))))
     Machine.store64(argv, 8, Machine.word(zr_fix(Machine.sword(pid))))
-    zr_c_result(zr_send(zr_capi_process(), Machine.id(:last_status_set), 2, argv))
+    zr_c_result(zr_core_send(zr_capi_process(), Machine.id(:last_status_set), 2, argv))
   end
 
   # rb_last_status_get: `$?`, or nil.
@@ -163,7 +163,7 @@ module Zr::Kern
     argv = Machine.slot(16)
     Machine.store64(argv, 0, Machine.word(zr_fix(Machine.sword(pid))))
     Machine.store64(argv, 8, Machine.word(zr_fix(Machine.sword(flags))))
-    r = zr_c_result(zr_send(zr_capi_process(), Machine.id(:c_waitpid), 2, argv))
+    r = zr_c_result(zr_core_send(zr_capi_process(), Machine.id(:c_waitpid), 2, argv))
     if zr_fixnum_p(r)
       if st != 0
         Machine.store32(st, 0, Machine.i32(0))
@@ -240,7 +240,7 @@ module Zr::Kern
   def rb_f_exec(argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_capi_process(), Machine.id(:exec), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(zr_capi_process(), Machine.id(:exec), Machine.sword(argc), argv))
   end
 
   # rb_proc_exec: the process becomes `/bin/sh -c cmd`. Only a failure
@@ -305,6 +305,6 @@ module Zr::Kern
     argv = Machine.slot(64)
     Machine.store64(argv, 0, Machine.word(zr_fix(Machine.sword(pid))))
     Machine.store64(argv, 8, Machine.word(zr_fix(Machine.sword(status))))
-    zr_c_result(zr_send(status_class, Machine.id(:made), 2, argv))
+    zr_c_result(zr_core_send(status_class, Machine.id(:made), 2, argv))
   end
 end

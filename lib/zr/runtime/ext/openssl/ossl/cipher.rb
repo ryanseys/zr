@@ -318,6 +318,9 @@ module OpenSSL
     def ccm_data_len=(data_len)
       length = Ossl.int(data_len)
       ctx = Ossl::CIPHER.fetch(self)
+      # Any other cipher reads the data at once, and here there is none
+      # (CRuby's own openssl crashes).
+      raise Ossl.error(CipherError, "AEAD not supported by this cipher") unless Ossl.aead?(ctx)
       raise Ossl.error(CipherError) if Lib.EVP_CipherUpdate(ctx, nil, Lib.buffer(4), nil, length) != 1
 
       data_len

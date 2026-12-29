@@ -130,14 +130,14 @@ module Zr::Kern
     # First the main thread's fiber scheduler runs its fibers to their
     # end. Then the EXIT trap runs, because rb_vm_trap_exit runs before
     # the at_exit handlers.
-    status = zr_program_end_hook(zr_send(zr_global(G_FIBER), Machine.id(:finalize_scheduler), 0, 0), status, exc)
+    status = zr_program_end_hook(zr_core_send(zr_global(G_FIBER), Machine.id(:finalize_scheduler), 0, 0), status, exc)
     # An error in the trap is the program's error from then on: it is
     # printed after the handlers, as errinfo is at the end of
     # rb_ec_cleanup. The handlers run with `$!` nil meanwhile, as
     # rb_ec_teardown clears errinfo.
     trapped = 0
     signal = zr_core_class(Machine.id(:Signal))
-    if zr_send(signal, Machine.id(:exit_trap), 0, 0) == QUNDEF
+    if zr_core_send(signal, Machine.id(:exit_trap), 0, 0) == QUNDEF
       exc = Task[zr_task()].pending
       Task[zr_task()].pending = Machine.value(QNIL)
       status = zr_system_exit_p(exc) ? zr_exit_status(exc) : 1
@@ -150,7 +150,7 @@ module Zr::Kern
         blk = zr_ary_pop(hooks, 0, 0, Machine.value(QNIL), Machine.value(QNIL))
         # A signal that waited is handled as the handler starts, and the
         # error of its default handler stops the handler.
-        r = zr_send(signal, Machine.id(:deliver), 0, 0)
+        r = zr_core_send(signal, Machine.id(:deliver), 0, 0)
         if r != QUNDEF
           # A C extension's end proc (rb_set_end_proc) is the pair [fn, data].
           r = zr_type(blk) == T_ARRAY ? zr_c_end_proc(blk) : zr_yield(blk, 0, 0)
@@ -164,7 +164,7 @@ module Zr::Kern
     last = zr_errinfo()
     # The other threads end after the exit handlers, as ruby_cleanup ends
     # them.
-    if zr_send(zr_core_class(Machine.id(:Thread)), Machine.id(:terminate_all), 0, 0) == QUNDEF
+    if zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:terminate_all), 0, 0) == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
     end
     signo = 0
@@ -179,14 +179,14 @@ module Zr::Kern
     end
     # Flush all stream buffers, as CRuby's teardown does. `exit!` skips
     # all of this.
-    if zr_send(zr_core_class(Machine.id(:IO)), Machine.id(:flush_pending), 0, 0) == QUNDEF
+    if zr_core_send(zr_core_class(Machine.id(:IO)), Machine.id(:flush_pending), 0, 0) == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
     end
     zr_finalizers_at_exit()
     zr_data_free_all()
     zr_c_vm_at_exit()
     # A finalizer's output also goes to a buffer, so flush again.
-    if zr_send(zr_core_class(Machine.id(:IO)), Machine.id(:flush_pending), 0, 0) == QUNDEF
+    if zr_core_send(zr_core_class(Machine.id(:IO)), Machine.id(:flush_pending), 0, 0) == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
     end
     if signo != 0
@@ -214,7 +214,7 @@ module Zr::Kern
     end
     signo = zr_signal_of(raised)
     if zr_is_a(raised, zr_core_class(Machine.id(:LocalJumpError)))
-      text = zr_send(raised, Machine.id(:exit_report), 0, 0)
+      text = zr_core_send(raised, Machine.id(:exit_report), 0, 0)
       if text != QUNDEF && !zr_special_p(text) && zr_type(text) == T_STRING
         zr_write_stderr(text)
         return 1
@@ -256,7 +256,7 @@ module Zr::Kern
     if !zr_is_a(exc, zr_core_class(Machine.id(:SignalException)))
       return 0
     end
-    n = zr_send(exc, Machine.id(:signo), 0, 0)
+    n = zr_core_send(exc, Machine.id(:signo), 0, 0)
     if !zr_fixnum_p(n)
       Task[zr_task()].pending = Machine.value(QNIL)
       return 0
@@ -275,7 +275,7 @@ module Zr::Kern
 
   #: (value) -> word
   def zr_exit_status(exc)
-    zr_fix2long(zr_send(exc, Machine.id(:status), 0, 0))
+    zr_fix2long(zr_core_send(exc, Machine.id(:status), 0, 0))
   end
 
   #: (value) -> bool
@@ -582,7 +582,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(path))
     Machine.store64(args, 8, Machine.word(zr_bool(owner == zr_fix(Machine.word(zr_task())))))
-    zr_send(zr_global(G_KERNEL), Machine.id(:feature_busy), 2, args)
+    zr_core_send(zr_global(G_KERNEL), Machine.id(:feature_busy), 2, args)
   end
 
   # Whether a file whose real path is `real` is loaded: a pair has it,
@@ -742,7 +742,9 @@ module Zr::Kern
   end
 
   # Whether the file that is loading now is the Ruby part of a native
-  # extension, in the runtime's directory for them.
+  # extension, in the runtime's directory for them: under the build's name
+  # of that directory, or for a file that the program does not carry,
+  # under its path on this machine (Kernel.compile).
   #: () -> bool
   def zr_loading_internal
     loading = Machine.load64(zr_loading(), 0)
@@ -752,7 +754,11 @@ module Zr::Kern
     path = Machine.value(loading)
     t = zr_load_table()
     n = LoadTable[t].ext_len
-    RString[path].len > n && zr_bytes_eq(RString[path].ptr, n, LoadTable[t].ext, n)
+    if RString[path].len > n && zr_bytes_eq(RString[path].ptr, n, LoadTable[t].ext, n)
+      return true
+    end
+    dir = zr_hidden_get(zr_global(G_KERNEL), zr_sym(Machine.id(:ext_dir)))
+    dir != QNIL && RString[path].len > RString[dir].len && zr_bytes_eq(RString[path].ptr, RString[dir].len, RString[dir].ptr, RString[dir].len)
   end
 
   # Returns the index of the record for `path` in the hidden files, or -1.
@@ -960,7 +966,7 @@ module Zr::Kern
   def zr_gem_activating(path)
     args = Machine.slot(8)
     Machine.store64(args, 0, Machine.word(path))
-    zr_send(zr_global(G_KERNEL), Machine.id(:activating), 1, args)
+    zr_core_send(zr_global(G_KERNEL), Machine.id(:activating), 1, args)
   end
 
   # The same, for a require with a name that the program computed.
@@ -1143,7 +1149,7 @@ module Zr::Kern
     end
     args = Machine.slot(8)
     Machine.store64(args, 0, Machine.word(path))
-    r = zr_send(zr_global(G_KERNEL), Machine.id(:port_feature), 1, args)
+    r = zr_core_send(zr_global(G_KERNEL), Machine.id(:port_feature), 1, args)
     r == QNIL ? path : r
   end
 

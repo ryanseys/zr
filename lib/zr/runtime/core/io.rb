@@ -674,9 +674,6 @@ class IO
     [POLL_IN, POLL_OUT, POLL_PRI].map { |event| chosen.filter_map { |(io, _, wanted), _| io if wanted == event } }
   end
 
-  # What a `select` list entry represents: a stream, or the value that
-  # its `to_io` returns. An object with no `to_io` is not a stream, and
-  # ruby gives its name in the error.
   # Adds a row for each stream of `list` to `rows`. Each list is an Array
   # or nil, as select_internal's Check_Type wants: a bare IO is an error,
   # not a list of its own lines. One list's entries are checked before
@@ -695,6 +692,7 @@ class IO
     end
   end
 
+  # rb_io_get_io: a stream, or the one that the object's `to_io` returns.
   def self.select_stream(entry)
     Primitive.attr! :hidden
     return entry if entry.is_a?(IO)
@@ -1191,6 +1189,7 @@ class IO
   # `dup` and `clone` open a fresh descriptor onto the same file, so a
   # close or a reopen of one leaves the other where it was.
   def initialize_copy(other)
+    other = IO.send(:select_stream, other)
     @fd = fd = cloexec_dup(other.fileno)
     @born = BIRTHS[0] += 1
     # rb_io_init_copy: a duplex handle's write end is copied too.
@@ -1499,7 +1498,7 @@ class IO
   def close_read
     # rb_io_close_read: a closed stream has nothing left to close.
     return nil if closed?
-    raise IOError, +"closing non-duplex IO for reading" if @mode.start_with?("w", "a") && !@mode.include?("+")
+    raise IOError, +"closing non-duplex IO for reading" if @writable && !@twin && !@pid
     return close unless @twin
 
     # A duplex handle's write end takes the stream's place, with the
@@ -3903,7 +3902,10 @@ class SystemCallError
     # `rb_const_get`, which reaches Object too: on SystemCallError
     # itself the name finds the top-level Errno module, and a module
     # equals no errno, so a duck never matches the bare class.
-    const_defined?(:Errno) && other.errno == const_get(:Errno)
+    # The number that the error holds, else what the duck answers.
+    number = other.errno if other.is_a?(SystemCallError)
+    number = other.send(:errno) if number.nil?
+    const_defined?(:Errno) && number == const_get(:Errno)
   end
 end
 

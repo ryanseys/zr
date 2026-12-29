@@ -1,3 +1,6 @@
+[IOError, "closing non-duplex IO for reading"]
+[IOError, "closing non-duplex IO for writing"]
+[TypeError, "no implicit conversion of Integer into IO"]
 [TypeError, "no implicit conversion of String into Integer"]
 [TypeError, "no implicit conversion of String into Integer"]
 [TypeError, "no implicit conversion of String into Integer"]
@@ -7,6 +10,9 @@
 nil
 nil
 [IOError, "closed stream"]
+[TypeError, "no implicit conversion of String into Integer"]
+[TypeError, "no implicit conversion of nil into Integer"]
+[RangeError, "bignum too big to convert into 'long'"]
 [IOError, "closed directory"]
 [IOError, "closed directory"]
 [IOError, "closed directory"]

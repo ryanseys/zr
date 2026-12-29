@@ -11,8 +11,7 @@ class Data
 
     def define(*members, &body)
       members = members.map do |m|
-        name = m.is_a?(String) ? m.to_sym : m
-        raise TypeError, "#{m.inspect} is not a symbol nor a string" unless name.is_a?(Symbol)
+        name = Symbol.named(m)
         # rb_is_attrset_sym: a setter's name (`x=`), not an operator (`==`).
         raise ArgumentError, "invalid data member: #{name}" if name.end_with?("=") && Struct.send(:plain_member?, name.name.delete_suffix("="))
 
@@ -57,12 +56,8 @@ class Data
     # does, and so does a key that converts with to_str; any other key is
     # a TypeError. Missing members raise before unknown keys.
     kwargs.each do |key, value|
-      name = case key
-             when Symbol then key
-             when String then key.to_sym
-             else (key = String.try_convert(key) || raise(TypeError, "#{key.inspect} is not a symbol nor a string")).to_sym
-             end
-      i = members.index(name)
+      key = String.try_convert(key) || key unless key.is_a?(Symbol)
+      i = members.index(Symbol.named(key))
       if i
         named += 1 unless seen[i]
         values[i] = value
@@ -111,9 +106,18 @@ class Data
   end
   private :values_store
 
+  # rb_struct_to_h without a block, which a member named to_h does not
+  # reach.
+  def fields_hash
+    Primitive.attr! :hidden
+    member_names.zip(values_store).to_h
+  end
+  private :fields_hash
+
   def to_h(&block)
+    return fields_hash unless block
+
     pairs = member_names.zip(values_store)
-    return pairs.to_h unless block
 
     # rb_hash_set_pair names a bad pair without its index.
     out = {}
@@ -128,7 +132,7 @@ class Data
   end
 
   def deconstruct_keys(keys)
-    return to_h if keys.nil?
+    return fields_hash if keys.nil?
     raise TypeError, "wrong argument type #{keys.class} (expected Array or nil)" unless keys.is_a?(Array)
     names = member_names
     return {} if keys.size > names.size
@@ -155,7 +159,7 @@ class Data
     # rb_data_with: a new object of the class gets `initialize`, and the
     # class's own `new` is not called.
     copy = Primitive.zr_class_allocate(Primitive.zr_real_class(self))
-    copy.send(:initialize, **to_h.merge(kwargs))
+    copy.send(:initialize, **fields_hash.merge(kwargs))
     copy
   end
 

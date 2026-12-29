@@ -95,7 +95,7 @@ module Zr::Kern
   def zr_capi_st_objcmp(a, b)
     Machine.gates_enter
     zr_c_entered()
-    same = a == b || zr_capi_call1(Machine.value(a), Machine.id(:eql?), Machine.value(b)) == QTRUE
+    same = a == b || zr_capi_funcall1_p(Machine.value(a), Machine.id(:eql?), Machine.value(b))
     same ? Machine.i32(0) : Machine.i32(1)
   end
 

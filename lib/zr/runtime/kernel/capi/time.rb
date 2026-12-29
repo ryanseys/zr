@@ -99,8 +99,8 @@ module Zr::Kern
       end
       t = zr_capi_call1(zr_core_class(Machine.id(:Time)), Machine.id(:at), time)
     end
-    sec = zr_c_result(zr_send(t, Machine.id(:to_i), 0, Machine.ptr(0)))
-    nsec = zr_c_result(zr_send(t, Machine.id(:nsec), 0, Machine.ptr(0)))
+    sec = zr_c_result(zr_core_send(t, Machine.id(:to_i), 0, Machine.ptr(0)))
+    nsec = zr_c_result(zr_core_send(t, Machine.id(:nsec), 0, Machine.ptr(0)))
     Machine.store64(out, 0, zr_capi_long(sec))
     Machine.store64(out, 8, zr_capi_long(nsec) / per)
   end
@@ -113,7 +113,7 @@ module Zr::Kern
     Machine.store64(args, 8, Machine.word(zr_fix(sub)))
     Machine.store64(args, 16, Machine.word(zr_sym(unit)))
     if zone == QNIL
-      return zr_c_result(zr_send(zr_core_class(Machine.id(:Time)), Machine.id(:at), 3, args))
+      return zr_c_result(zr_core_send(zr_core_class(Machine.id(:Time)), Machine.id(:at), 3, args))
     end
     kw = zr_hash_new()
     zr_hash_store(kw, zr_sym(Machine.id(:in)), zone)
@@ -126,6 +126,6 @@ module Zr::Kern
   def rb_time_utc_offset(time)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(time, Machine.id(:utc_offset), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(time, Machine.id(:utc_offset), 0, Machine.ptr(0)))
   end
 end

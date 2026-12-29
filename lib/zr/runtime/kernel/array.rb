@@ -510,7 +510,7 @@ module Zr::Kern
         d = zr_float_value(v)
         t = Machine.trunc(d)
         if zr_nan_p(d) || zr_inf_p(d) || Machine.fabs(t) >= Machine.f64(4890909195324358656)
-          return zr_send(v, Machine.id(:index_range_error), 0, 0)
+          return zr_core_send(v, Machine.id(:index_range_error), 0, 0)
         end
         Machine.store64(out, 0, Machine.to_int(t))
         return Machine.value(QNIL)
@@ -616,9 +616,26 @@ module Zr::Kern
     Machine.value(QTRUE)
   end
 
+  # zr_range_beg_len for the core: the start and the length, or nil when
+  # the start is out of range.
+  #: (value, value) -> value
+  def zr_range_beg_len_m(range, n)
+    out = Machine.slot(16)
+    r = zr_range_beg_len(range, zr_fix2long(n), out)
+    return r if r == QUNDEF
+    return Machine.value(QNIL) if r == QFALSE
+    a = zr_ary_new(2)
+    zr_ary_push(a, zr_int_from_word(Machine.load64(out, 0)))
+    zr_ary_push(a, zr_int_from_word(Machine.load64(out, 8)))
+    a
+  end
+
   # `a[i]`, `a[beg, len]` and `a[range]`.
   #: (value, word, ptr, value, value) -> value
   def zr_ary_aref(recv, argc, argv, cref, blk)
+    if argc == 0
+      return zr_wrong_arity_range(0, 1, 2)
+    end
     first = Machine.value(Machine.load64(argv, 0))
     if argc == 1 && zr_fixnum_p(first)
       return zr_ary_at(recv, zr_fix2long(first))
@@ -655,7 +672,7 @@ module Zr::Kern
     # An ArithmeticSequence slices with its stride.
     if !zr_special_p(first) && !zr_float_p(first)
       if zr_is_a(first, zr_core_const(zr_core_class(Machine.id(:Enumerator)), Machine.id(:ArithmeticSequence)))
-        return zr_send(recv, Machine.id(:stride_slice), 1, argv)
+        return zr_core_send(recv, Machine.id(:stride_slice), 1, argv)
       end
     end
     # Any object that answers begin, end and exclude_end? slices as a
@@ -1155,9 +1172,11 @@ module Zr::Kern
       return a
     end
     if beg == 0 && (m - len) <= (RArray[a].ptr - RArray[a].base) / 8
+      # `vals` can be `a` itself, so this reads its place before `ptr` moves.
+      from = RArray[vals].ptr
       RArray[a].ptr = RArray[a].ptr - ((m - len) * 8)
       RArray[a].capa = RArray[a].capa + (m - len)
-      zr_memcpy(RArray[a].ptr, RArray[vals].ptr, m * 8)
+      zr_memmove(RArray[a].ptr, from, m * 8)
       RArray[a].len = n - len + m
       zr_write_barrier_all(a)
       return a
@@ -1168,7 +1187,7 @@ module Zr::Kern
     if m != len
       zr_memmove(p + ((beg + m) * 8), p + ((beg + len) * 8), tail * 8)
     end
-    zr_memcpy(p + (beg * 8), RArray[vals].ptr, m * 8)
+    zr_memmove(p + (beg * 8), RArray[vals].ptr, m * 8)
     RArray[a].len = n - len + m
     zr_write_barrier_all(a)
     a

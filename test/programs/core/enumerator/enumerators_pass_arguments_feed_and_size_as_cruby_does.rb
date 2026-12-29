@@ -40,3 +40,6 @@ show(18) { Enumerator::ArithmeticSequence.new }
 show(19) { Enumerator::ArithmeticSequence.allocate }
 show(20) { Enumerator::Lazy.new([1], -> { 200 }) { }.size }
 show(21) { 1.step(10, 3).size }
+# next runs the program's own each, as next_i sends it by name.
+own = Class.new(Enumerator) { def each(&) = [9].each(&) }
+show(22) { own.new { |y| y << 1 }.next }

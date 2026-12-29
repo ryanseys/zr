@@ -48,6 +48,6 @@ module Zr::Kern
     zr_str_set_binary(text)
     Machine.store64(args, 0, Machine.word(text))
     Machine.store64(args, 8, Machine.word(zr_fix(Machine.word(list))))
-    zr_send(zr_core_const(zr_global(G_KERNEL), Machine.id(:CFormatter)), Machine.id(:render), 2, args)
+    zr_core_send(zr_core_const(zr_global(G_KERNEL), Machine.id(:CFormatter)), Machine.id(:render), 2, args)
   end
 end

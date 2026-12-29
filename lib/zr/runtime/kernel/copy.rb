@@ -149,7 +149,7 @@ module Zr::Kern
   def zr_ary_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
     if zr_special_p(other) || zr_type(other) != T_ARRAY
-      return zr_send(recv, Machine.id(:replace), 1, argv)
+      return zr_core_send(recv, Machine.id(:replace), 1, argv)
     end
     if other == recv
       return zr_frozen_p(recv) ? zr_frozen_error(recv) : recv
@@ -164,7 +164,7 @@ module Zr::Kern
   def zr_str_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
     if zr_special_p(other) || zr_type(other) != T_STRING
-      return zr_send(recv, Machine.id(:replace), 1, argv)
+      return zr_core_send(recv, Machine.id(:replace), 1, argv)
     end
     r = zr_str_replace(recv, other)
     return r if r == QUNDEF
@@ -179,7 +179,7 @@ module Zr::Kern
   def zr_hash_initialize_copy(recv, argc, argv, cref, blk)
     other = Machine.value(Machine.load64(argv, 0))
     if zr_special_p(other) || zr_type(other) != T_HASH || other == recv || RHash[recv].iter != 0 || zr_frozen_p(recv)
-      return zr_send(recv, Machine.id(:replace), 1, argv)
+      return zr_core_send(recv, Machine.id(:replace), 1, argv)
     end
     zr_hash_copy_from(recv, other)
   end

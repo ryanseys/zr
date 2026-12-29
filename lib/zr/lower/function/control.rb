@@ -212,7 +212,7 @@ module Zr
         # own method, also for a String, Regexp or Range literal. A value
         # that the core was given is sent as any. In
         # eval's compiler every `when` is the core's, as ruby's compiler is C.
-        #: (Hir::node value) -> Integer
+        #: (Hir::node? value) -> Integer
         def eqq_mode(value)
           return Sends::SEND_CORE if @l.support?
 

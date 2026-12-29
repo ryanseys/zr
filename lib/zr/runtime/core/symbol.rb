@@ -10,6 +10,18 @@ class Symbol
   NAMES = Hash.new { |cache, symbol| cache[symbol] = Primitive.zr_sym_name_m(symbol) }
   private_constant :NAMES
 
+  # rb_to_id and rb_check_id: the Symbol of a method's, a variable's or a
+  # member's name, which is a Symbol, a String or what to_str gives.
+  def self.named(name)
+    Primitive.attr! :hidden
+    return name if name.is_a?(Symbol)
+
+    text = String.try_convert(name)
+    raise TypeError, "#{name.inspect} is not a symbol nor a string" if text.nil?
+
+    text.to_sym
+  end
+
   # The name as the core reads it, as rb_sym2str gives it: a `to_s` that
   # the program writes changes interpolation, not Symbol's own methods.
   def own_text

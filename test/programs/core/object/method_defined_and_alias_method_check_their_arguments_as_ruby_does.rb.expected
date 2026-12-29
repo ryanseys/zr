@@ -30,6 +30,23 @@ protected_method_defined?(:to_s, false): false
 protected_method_defined?(:to_s, true): false
 protected_method_defined?(1, 2, 3): ArgumentError: wrong number of arguments (given 3, expected 1..2)
 protected_method_defined?(1): TypeError: 1 is not a symbol nor a string
+instance_methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+public_instance_methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+private_instance_methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+protected_instance_methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+constants(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+class_variables(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+singleton_methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+public_methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+private_methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+protected_methods(1, 2): ArgumentError: wrong number of arguments (given 2, expected 0..1)
+autoload?(): ArgumentError: wrong number of arguments (given 0, expected 1..2)
+autoload?(:X, true, 3): ArgumentError: wrong number of arguments (given 3, expected 1..2)
+autoload?(1): TypeError: 1 is not a symbol nor a string
+autoload?(:X): nil
+ruby2_keywords(): ArgumentError: wrong number of arguments (given 0, expected 1+)
+main's ruby2_keywords: NameError: undefined method 'none' for class 'Object'
 alias_method(1, 2): TypeError: 2 is not a symbol nor a string
 alias_method(1, :pub): TypeError: 1 is not a symbol nor a string
 alias_method(:x, 2): TypeError: 2 is not a symbol nor a string

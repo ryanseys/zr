@@ -177,10 +177,10 @@ module Zr
         preludes << switched if switched
         # The collector's RUBY_GC_* variables, read after the switches
         # (-w) as rb_gc_impl_set_params reads them after ruby's options.
-        preludes << Send.of(Core.new(:GC, 0), :__send__, [Literal.new(:read_tuning, 0)], 0) if program
+        preludes << Send.of(Core.new(:GC, 0), :read_tuning, [], 0) if program
         # Ruby::Box's start, after the switches: the load path that a box
         # copies, and the experimental notice under the switches' warnings.
-        preludes << Send.of(Send.of(Core.new(:Ruby, 0), :const_get, [Literal.new(:Box, 0)], 0), :__send__, [Literal.new(:boot, 0)], 0) if program
+        preludes << Send.of(Core.new(:Ruby, 0), :boot, [], 0) if program
         loader.native_gems.each do |gem|
           # A gem whose C extension the build links has its C part.
           next if loader.extension_in?(gem.roots)
@@ -497,7 +497,7 @@ module Zr
           return If.new(GvarRead.new(flag, line), expr(aliased), GvarRead.new(gvar_name(name), line), line)
         end
         return expr(aliased) if aliased
-        return Send.of(Core.new(:Exception, line), :__send__, [Literal.new(:errat, line), GvarRead.new(:$!, line)], line) if name == :$@
+        return Send.of(Core.new(:Exception, line), :errat, [GvarRead.new(:$!, line)], line) if name == :$@
         return Send.of(Core.new(:Kernel, line), :warning_level, [], line) if name == :$-W
 
         GvarRead.new(gvar_name(name), line)
@@ -757,7 +757,7 @@ module Zr
         when :source_file_node then source_file(node, line)
         when :source_line_node then Literal.new(line, line)
         when :source_encoding_node
-          Send.of(ConstRead.new(nil, :Encoding, line), :find, [Literal.new(@encoding.name, line)], line)
+          Send.of(Core.new(:Encoding, line), :find, [Literal.new(@encoding.name, line)], line)
         when :interpolated_symbol_node then Send.of(interpolation(node, line), :to_sym, [], line)
         # A static command is a frozen String, as CRuby passes it to `.
         when :x_string_node then Send.of(nil, :`, [frozen_literal_string(node.unescaped, line)], line)

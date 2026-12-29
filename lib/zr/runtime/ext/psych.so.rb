@@ -75,11 +75,14 @@ module Psych
       private
 
       # An exception of `klass` that no initialize ran for, holding
-      # `message`.
+      # `message`. A document can name a class of another kind, and an
+      # object of it shows no message.
       def build_exception(klass, message)
-        exception = klass.allocate
-        Primitive.zr_exc_set_message(exception, message)
-        exception
+        raise TypeError, "wrong argument type Module (expected Class)" unless Class === klass
+
+        object = klass.allocate
+        Primitive.zr_exc_set_message(object, message) if ::Exception === object
+        object
       end
     end
   end

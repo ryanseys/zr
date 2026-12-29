@@ -232,6 +232,7 @@ class IO
     # scheduler hook: locked while the hook has it, and freed when the
     # hook returns.
     def self.lent(bytes, readonly: false)
+      Primitive.attr! :hidden
       buffer = Primitive.zr_class_build(Storage).send(:borrowed, bytes, readonly ? READONLY : 0)
       yield buffer
     ensure
@@ -880,7 +881,11 @@ class IO
       width, signed, host, float = Buffer.send(:row, type)
       writable
       fits(offset, width)
-      value = float ? [value.to_f].pack(width == 4 ? "g" : "G").unpack1(width == 4 ? "N" : "Q>") : integer_value(value.to_int, width, signed)
+      value = if float
+                [implicit_float(value)].pack(width == 4 ? "g" : "G").unpack1(width == 4 ? "N" : "Q>")
+              else
+                integer_value(implicit_integer(value), width, signed)
+              end
       target = writable
       fits(offset, width)
       bytes = Array.new(width) { |i| (value >> ((host ? i : width - 1 - i) * 8)) & 0xff }

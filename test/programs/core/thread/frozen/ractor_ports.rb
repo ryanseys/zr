@@ -67,7 +67,7 @@ Ractor[:k] = 1
 p Ractor[:k]
 p Ractor.current[:k]
 Ractor.current[:k] = 2
-p Ractor[:k]
+p Ractor[:k], Ractor["k"], (Ractor[nil] rescue $!)
 begin
   r6[:k]
 rescue RuntimeError => e
@@ -88,3 +88,12 @@ p r8.inspect.sub(/#\d+/, "#N").sub(/ \S+\.rb:\d+/, " LOC")
 # ---- shareable_proc enforces self-shareability.
 pr = Ractor.shareable_proc { 5 }
 p [pr.call, pr.frozen?]
+
+# ---- ractor.rb is Ruby, so `value` and `<<` call the program's own methods.
+class Worker < Ractor
+  def join = super.tap { puts "join" }
+  def default_port = super.tap { puts "default_port" }
+end
+w = Worker.new { Ractor.receive }
+w << 7
+p w.value

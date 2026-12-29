@@ -9,7 +9,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     body = zr_capi_cblock_new(fn, obj)
-    zr_c_result(zr_send_blk(zr_capi_fiber_class(), Machine.id(:new), 0, Machine.ptr(0), body))
+    zr_c_result(zr_core_send_blk(zr_capi_fiber_class(), Machine.id(:new), 0, Machine.ptr(0), body))
   end
 
   # rb_fiber_current: Fiber.current.
@@ -17,7 +17,7 @@ module Zr::Kern
   def rb_fiber_current
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_capi_fiber_class(), Machine.id(:current), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_capi_fiber_class(), Machine.id(:current), 0, Machine.ptr(0)))
   end
 
   # rb_fiber_alive_p: Fiber#alive?.
@@ -25,7 +25,7 @@ module Zr::Kern
   def rb_fiber_alive_p(fiber)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(fiber, Machine.id(:alive?), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(fiber, Machine.id(:alive?), 0, Machine.ptr(0)))
   end
 
   # rb_obj_is_fiber: whether `obj` is a Fiber.
@@ -42,28 +42,32 @@ module Zr::Kern
   def rb_fiber_resume(fiber, argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(fiber, Machine.id(:resume), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(fiber, Machine.id(:resume), Machine.sword(argc), argv))
   end
 
   #: (value, i32, ptr, i32) -> value
   def rb_fiber_resume_kw(fiber, argc, argv, kw_splat)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_capi_send_maybe_kw(fiber, Machine.id(:resume), Machine.sword(argc), argv, kw_splat))
+    n = Machine.sword(argc)
+    if Machine.sword(kw_splat) != 0 && n > 0
+      n = zr_kw_argc(n, argv)
+    end
+    zr_c_result(zr_core_send(fiber, Machine.id(:resume), n, argv))
   end
 
   #: (value, i32, ptr) -> value
   def rb_fiber_transfer(fiber, argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(fiber, Machine.id(:transfer), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(fiber, Machine.id(:transfer), Machine.sword(argc), argv))
   end
 
   #: (value, i32, ptr) -> value
   def rb_fiber_raise(fiber, argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(fiber, Machine.id(:raise), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(fiber, Machine.id(:raise), Machine.sword(argc), argv))
   end
 
   # rb_fiber_yield: Fiber.yield with the `argc` values at `argv`.
@@ -71,7 +75,7 @@ module Zr::Kern
   def rb_fiber_yield(argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_capi_fiber_class(), Machine.id(:yield), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(zr_capi_fiber_class(), Machine.id(:yield), Machine.sword(argc), argv))
   end
 
   # rb_fiber_scheduler_get and rb_fiber_scheduler_current: the thread's
@@ -81,14 +85,14 @@ module Zr::Kern
   def rb_fiber_scheduler_get
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_capi_fiber_class(), Machine.id(:scheduler), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_capi_fiber_class(), Machine.id(:scheduler), 0, Machine.ptr(0)))
   end
 
   #: () -> value
   def rb_fiber_scheduler_current
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_capi_fiber_class(), Machine.id(:current_scheduler), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_capi_fiber_class(), Machine.id(:current_scheduler), 0, Machine.ptr(0)))
   end
 
   # rb_fiber_scheduler_block and rb_fiber_scheduler_unblock: the
@@ -175,6 +179,6 @@ module Zr::Kern
   def rb_fiber_scheduler_kernel_sleep(scheduler, duration)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_call1(scheduler, Machine.id(:kernel_sleep), duration)
+    zr_capi_funcall1(scheduler, Machine.id(:kernel_sleep), duration)
   end
 end

@@ -599,11 +599,15 @@ module Zr::Kern
   # a protected method (the public call of rb_sym_proc_call). The block
   # function reads the Symbol from the self of the Proc. A Proc made where refinements are active keeps their list in
   # its cref. Its send looks up the name under them wherever the Proc is
-  # called, as ruby's refined Symbol#to_proc does.
+  # called, as ruby's refined Symbol#to_proc does. A Proc that the core
+  # library wrote keeps the mode of the core's send there.
   #: (value, word, ptr, value) -> value
   def zr_symbol_block(p, argc, argv, blk)
     if argc == 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("no receiver given"), 17)
+    end
+    if zr_fixnum_p(RProc[p].cref)
+      return zr_dispatch(0, Machine.value(Machine.load64(argv, 0)), zr_sym2id(RProc[p].self), argc - 1, argv + 8, zr_fix2long(RProc[p].cref), blk)
     end
     if RProc[p].cref != QNIL
       t = zr_task()
@@ -632,28 +636,42 @@ module Zr::Kern
     p
   end
 
+  # One lambda for each Symbol for the life of the program, as ruby's
+  # rb_sym_to_proc returns.
   #: (value) -> value
   def zr_sym_to_proc(sym)
-    # One lambda for each Symbol for the life of the program, as ruby's
-    # rb_sym_to_proc returns. A table that the collector roots keeps them.
+    zr_kept_sym_proc(sym, sym, Machine.value(QNIL))
+  end
+
+  # `&:name` in the code of the core library or of eval support: `x.name`
+  # as that code sends it, with `mode` (the lowering's `send_mode`).
+  #: (value, word) -> value
+  def zr_core_sym_to_proc(sym, mode)
+    zr_kept_sym_proc(zr_fix((zr_sym2id(sym) * 1024) + mode), sym, zr_fix(mode))
+  end
+
+  # A table that the collector roots keeps these Procs.
+  #: (value, value, value) -> value
+  def zr_kept_sym_proc(key, sym, cref)
     table = zr_global(G_SYM_PROCS)
     if zr_special_p(table)
       table = zr_hash_new()
       zr_set_global(G_SYM_PROCS, table)
     end
-    found = zr_hash_lookup(table, sym)
+    found = zr_hash_lookup(table, key)
     if found != QUNDEF
       return found
     end
     p = zr_native_proc(Machine.addr(:zr_symbol_block), sym)
-    zr_hash_store(table, sym, p)
+    RProc[p].cref = cref
+    zr_hash_store(table, key, p)
     p
   end
 
   G_SYM_PROCS = 61
 
-  # How the core sends a name that ruby's C sends by name too: 0, or
-  # SEND_CORE when eval support asked the core method that sends it. CRuby's
+  # How the core sends a name that ruby's C sends by name too: 0, or as
+  # eval support sends when it asked the core method that sends it. CRuby's
   # compiler is C, which walks its own Arrays and Hashes directly. zr's is
   # Ruby: its Enumerable methods send `each`, an Enumerator its method, and
   # `&:name` the name. What the program did to a class of the core must not
@@ -664,7 +682,7 @@ module Zr::Kern
       return 0
     end
     rec = zr_asking_frame()
-    rec != 0 && FrameMeta[Frame[rec].meta].hidden != 0 ? SEND_CORE : 0
+    rec != 0 && FrameMeta[Frame[rec].meta].hidden != 0 ? SEND_CORE | SEND_REOPENED : 0
   end
 
   # Calls `each` on `recv` and gives `blk` one value for each element: the
@@ -1739,7 +1757,7 @@ module Zr::Kern
     if zr_big_p(other)
       # A Bignum bound is past every fixnum: the loop runs to the end of the
       # fixnum range, or not at all.
-      beyond = zr_send(other, Machine.id(:negative?), 0, 0)
+      beyond = zr_core_send(other, Machine.id(:negative?), 0, 0)
       return beyond if beyond == QUNDEF
       toward = beyond == QTRUE ? 0 - 1 : 1
       if toward == dir
@@ -1767,13 +1785,13 @@ module Zr::Kern
     if zr_big_p(other)
       slot = Machine.slot(8)
       Machine.store64(slot, 0, Machine.word(dir > 0 ? recv : other))
-      span = zr_send(dir > 0 ? other : recv, Machine.id(:-), 1, slot)
+      span = zr_core_send(dir > 0 ? other : recv, Machine.id(:-), 1, slot)
       return span if span == QUNDEF
-      if zr_send(span, Machine.id(:negative?), 0, 0) == QTRUE
+      if zr_core_send(span, Machine.id(:negative?), 0, 0) == QTRUE
         return zr_fix(0)
       end
       Machine.store64(slot, 0, Machine.word(zr_fix(1)))
-      return zr_send(span, Machine.id(:+), 1, slot)
+      return zr_core_send(span, Machine.id(:+), 1, slot)
     end
     if !zr_fixnum_p(other) && !zr_float_p(other)
       return Machine.value(QNIL)
@@ -1816,7 +1834,7 @@ module Zr::Kern
         slot = Machine.slot(16)
         Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:upto))))
         Machine.store64(slot, 8, Machine.load64(argv, 0))
-        return zr_send(recv, Machine.id(:interval_enum), 2, slot)
+        return zr_core_send(recv, Machine.id(:interval_enum), 2, slot)
       end
       return zr_enum_for(recv, Machine.id(:upto), argc, argv, zr_int_step_size(recv, argc, argv, 1))
     end
@@ -1825,7 +1843,7 @@ module Zr::Kern
       slot = Machine.slot(16)
       Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:upto))))
       Machine.store64(slot, 8, Machine.load64(argv, 0))
-      return zr_send_blk(recv, Machine.id(:interval_each), 2, slot, blk)
+      return zr_core_send_blk(recv, Machine.id(:interval_each), 2, slot, blk)
     end
     out = Machine.slot(8)
     r = zr_int_bound(recv, argv, out, 1)
@@ -1877,7 +1895,7 @@ module Zr::Kern
         slot = Machine.slot(16)
         Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:downto))))
         Machine.store64(slot, 8, Machine.load64(argv, 0))
-        return zr_send(recv, Machine.id(:interval_enum), 2, slot)
+        return zr_core_send(recv, Machine.id(:interval_enum), 2, slot)
       end
       return zr_enum_for(recv, Machine.id(:downto), argc, argv, zr_int_step_size(recv, argc, argv, 0 - 1))
     end
@@ -1886,7 +1904,7 @@ module Zr::Kern
       slot = Machine.slot(16)
       Machine.store64(slot, 0, Machine.word(zr_sym(Machine.id(:downto))))
       Machine.store64(slot, 8, Machine.load64(argv, 0))
-      return zr_send_blk(recv, Machine.id(:interval_each), 2, slot, blk)
+      return zr_core_send_blk(recv, Machine.id(:interval_each), 2, slot, blk)
     end
     out = Machine.slot(8)
     r = zr_int_bound(recv, argv, out, 0 - 1)
@@ -1923,7 +1941,7 @@ module Zr::Kern
       i += 1
     end
     zr_ary_push(args, size)
-    zr_send(recv, Machine.id(:enum_with_size), RArray[args].len, RArray[args].ptr)
+    zr_core_send(recv, Machine.id(:enum_with_size), RArray[args].len, RArray[args].ptr)
   end
 
   # The loop reads the length of the Array again at each step, because the

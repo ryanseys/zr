@@ -220,20 +220,9 @@ class Thread
     # number that no conversion reads.
     def seconds(limit)
       Primitive.attr! :hidden
-      # rb_num2dbl: a special constant that is no number, or a String.
-      raise TypeError, no_implicit_conversion(limit, "Float") if limit.nil? || limit.is_a?(String) || limit.is_a?(Symbol) || true.equal?(limit) || false.equal?(limit)
-
-      # rb_num2dbl: an object that is no Numeric converts with to_f.
-      unless limit.is_a?(Numeric)
-        converted = Primitive.zr_check_call(limit, :to_f)
-        raise TypeError, cant_convert(limit, "Float") if converted.nil?
-        raise TypeError, cant_convert_gives(limit, "Float", :to_f, converted) unless converted.is_a?(Float)
-
-        limit = converted
-      end
+      limit = implicit_float(limit)
       # A NaN limit waits for nothing, as Queue#pop and Thread#join take it,
       # and so does a limit of minus infinity.
-      limit = limit.to_f
       limit.nan? || limit == -Float::INFINITY ? 0.0 : limit
     end
 
@@ -252,11 +241,11 @@ class Thread
           break if woken >= count
           next unless waiter.send(:sleeping?)
 
-          if waiter.respond_to?(:claim)
+          if waiter.is_a?(Thread)
+            waiter.wakeup
+          else
             waiter.claim
             (fibers ||= []) << waiter
-          else
-            waiter.wakeup
           end
           woken += 1
         end
@@ -336,6 +325,7 @@ class Thread
     end
 
     def boot
+      Primitive.attr! :hidden
       @main = Primitive.zr_class_build(self)
       @main.send(:main!)
       @current = @main
@@ -356,6 +346,7 @@ class Thread
     # past these checks, since one may wait for another thread; one that
     # finds a check failing waits for the timer's next tick.
     def preempt
+      Primitive.attr! :hidden
       return nil if @switching || @atomic || Primitive.zr_hidden_get(@current, :status) != :run
 
       came_back
@@ -375,6 +366,7 @@ class Thread
     # `switch` reaches a sleeper only when the run queue empties, which
     # a thread that only computes never lets happen.
     def wake_due
+      Primitive.attr! :hidden
       return nil if @sleepers.empty?
 
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
@@ -551,6 +543,7 @@ class Thread
     # signal cut the wait short, since its handler may have woken
     # another thread.
     def next_sleeper
+      Primitive.attr! :hidden
       @sleepers.sort! { |a, b| a[0] <=> b[0] }
       deadline, thread = @sleepers.first
       left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
@@ -634,6 +627,7 @@ class Thread
     end
 
     def deadlock
+      Primitive.attr! :hidden
       error = Primitive.zr_fatal_class.new(+"No live threads left. Deadlock?" << deadlock_report)
       raise error if @current.equal?(@main)
 
@@ -664,7 +658,10 @@ class Thread
       out
     end
 
-    def address(thread) = Primitive.zr_obj_head(thread)[/0x\h+/]
+    def address(thread)
+      Primitive.attr! :hidden
+      Primitive.zr_obj_head(thread)[/0x\h+/]
+    end
 
     # Whether a thread other than the current one waits for its turn.
     def others_ready?
@@ -673,6 +670,7 @@ class Thread
     end
 
     def enqueue(thread)
+      Primitive.attr! :hidden
       atomically do
         unless @queue.include?(thread)
           @queue << thread
@@ -682,19 +680,23 @@ class Thread
     end
 
     def dequeue(thread)
+      Primitive.attr! :hidden
       atomically { @queue.delete(thread) }
     end
 
     def sleep_until(thread, deadline)
+      Primitive.attr! :hidden
       @sleepers << [deadline, thread]
     end
 
     def awake(thread)
+      Primitive.attr! :hidden
       atomically { @sleepers.reject! { |_, sleeper| sleeper.equal?(thread) } }
     end
 
     # A thread that ends leaves every list that could wake it.
     def forget(thread)
+      Primitive.attr! :hidden
       atomically { @threads.delete(thread) }
       awake(thread)
       unwatch(thread)
@@ -704,6 +706,7 @@ class Thread
     # thread of the ractor is killed, and its ensure clauses run, before
     # the ractor's end is known. No error of theirs is raised here.
     def terminate_others
+      Primitive.attr! :hidden
       others = list.reject { |thread| thread.equal?(@current) }
       others.each(&:kill)
       others.each do |thread|
@@ -764,18 +767,23 @@ class Thread
   end
   attr_reader :name
 
-  # rb_thread_setname: StringValueCStr allows no NUL character, then the
-  # name must be ASCII compatible.
   def name=(name)
-    unless name.nil?
-      text = Primitive.zr_str_operand(name)
-      compatible = text.encoding.ascii_compatible?
-      Kernel.raise ArgumentError, +"string contains null byte" if compatible ? text.include?("\0") : text.codepoints.include?(0)
-      Kernel.raise ArgumentError, "ASCII incompatible encoding (#{text.encoding})" unless compatible
-    end
-    @name = name.nil? ? nil : text
+    @name = name.nil? ? nil : Thread.send(:name_text, name)
     name
   end
+
+  # The name of a thread or a ractor: StringValueCStr allows no NUL
+  # character, then the name must be ASCII compatible.
+  def self.name_text(name)
+    Primitive.attr! :hidden
+    text = Primitive.zr_str_operand(name)
+    compatible = text.encoding.ascii_compatible?
+    raise ArgumentError, +"string contains null byte" if compatible ? text.include?("\0") : text.codepoints.include?(0)
+    raise ArgumentError, "ASCII incompatible encoding (#{text.encoding})" unless compatible
+
+    text
+  end
+  private_class_method :name_text
 
   # The main thread that has ended its program reads as dead, though it
   # still waits for the other threads to end (`terminate_all`).
@@ -917,7 +925,7 @@ class Thread
   # The current fiber's `:__recursive_key__` is the recursion guards'
   # Hash (threadptr_local_aref), which keys and key? do not list.
   def [](key)
-    key = local_key(key)
+    key = Symbol.named(key)
     return Primitive.zr_recursive_hash if key == :__recursive_key__ && local_fiber.equal?(Fiber.current)
 
     @locals[local_fiber]&.[](key)
@@ -925,7 +933,7 @@ class Thread
 
   # A nil value removes the key, as rb_thread_local_aset does.
   def []=(key, value)
-    key = local_key(key)
+    key = Symbol.named(key)
     Kernel.raise FrozenError.new("can't modify frozen thread locals", receiver: self) if frozen?
     return Primitive.zr_recursive_hash_set(value) if key == :__recursive_key__ && local_fiber.equal?(Fiber.current)
     return @locals[local_fiber]&.delete(key) && nil if value.nil?
@@ -934,7 +942,7 @@ class Thread
   end
 
   def key?(key)
-    key = local_key(key)
+    key = Symbol.named(key)
     locals = @locals[local_fiber]
     locals ? locals.key?(key) : false
   end
@@ -946,7 +954,7 @@ class Thread
   def fetch(*args)
     raise ArgumentError, wrong_arity(args.size, 1..2) unless args.size.between?(1, 2)
 
-    key = local_key(args.first)
+    key = Symbol.named(args.first)
     default = args.drop(1)
     locals = @locals[local_fiber] || {}
     # rb_thread_fetch: the KeyError's receiver is the thread.
@@ -957,14 +965,14 @@ class Thread
     locals.fetch(key) { |k| yield k }
   end
 
-  def thread_variable_get(key) = @variables[local_key(key)]
+  def thread_variable_get(key) = @variables[Symbol.named(key)]
 
   # rb_thread_variable_set: the frozen check comes before the key's. A nil
   # value deletes the key, so thread_variables no longer lists it.
   def thread_variable_set(key, value)
     Kernel.raise FrozenError.new("can't modify frozen thread locals", receiver: self) if frozen?
 
-    key = local_key(key)
+    key = Symbol.named(key)
     if value.nil?
       @variables.delete(key)
       return nil
@@ -974,20 +982,7 @@ class Thread
   end
 
   # True for a key whose value is not nil.
-  def thread_variable?(key) = !@variables[local_key(key)].nil?
-
-  # rb_check_id: a Symbol, a String or what to_str gives, as its Symbol;
-  # any other key is a TypeError.
-  def local_key(key)
-    Primitive.attr! :hidden
-    return key if key.is_a?(Symbol)
-
-    text = key.is_a?(String) ? key : String.try_convert(key)
-    Kernel.raise TypeError, "#{key.inspect} is not a symbol nor a string" if text.nil?
-
-    text.to_sym
-  end
-  private :local_key
+  def thread_variable?(key) = !@variables[Symbol.named(key)].nil?
 
   # Whether initialize set the thread up (Thread.new checks).
   def initialized?
@@ -1057,10 +1052,8 @@ class Thread
   # do. A Range selects from all of them.
   def backtrace(start = 0, length = nil)
     return length.nil? ? caller(start) : caller(start, length) if equal?(Thread.current)
-    return nil unless alive?
-    return Primitive.zr_fiber_backtrace_m(local_fiber, 0, -1)&.[](start) if Range === start
 
-    Primitive.zr_fiber_backtrace_m(local_fiber, start, length.nil? ? -1 : length)
+    Thread::Backtrace::Location.send(:of_fiber, local_fiber, start, length, true) if alive?
   end
 
   def set_trace_func(hook) = TracePoint.send(:trace_func, hook, self, false, caller_locations(1, 1).first)
@@ -1074,10 +1067,7 @@ class Thread
   def backtrace_locations(start = 0, length = nil)
     return length.nil? ? caller_locations(start) : caller_locations(start, length) if equal?(Thread.current)
 
-    return nil unless alive?
-    return Thread::Backtrace::Location.send(:of_fiber, local_fiber, 0, -1)&.[](start) if Range === start
-
-    Thread::Backtrace::Location.send(:of_fiber, local_fiber, start, length.nil? ? -1 : length)
+    Thread::Backtrace::Location.send(:of_fiber, local_fiber, start, length, false) if alive?
   end
 
   # The id of the thread's OS thread for as long as the thread lives.
@@ -1777,13 +1767,13 @@ class Fiber
 
     # A read makes no storage.
     def [](key)
-      key = storage_key(key)
+      key = Symbol.named(key)
       Primitive.zr_hidden_get(current, :__storage__)&.[](key)
     end
 
     # A nil value removes the key, as fiber_storage_set does.
     def []=(key, value)
-      key = storage_key(key)
+      key = Symbol.named(key)
       return Primitive.zr_hidden_get(current, :__storage__)&.delete(key) && nil if value.nil?
 
       current.send(:storage_table)[key] = value
@@ -1825,16 +1815,6 @@ class Fiber
     def finalize_scheduler
       Primitive.attr! :hidden
       Thread.main.send(:close_scheduler)
-    end
-
-    def storage_key(key)
-      return key.to_sym if key.is_a?(String)
-      # rb_check_id: what to_str gives.
-      text = String.try_convert(key) unless key.is_a?(Symbol)
-      return text.to_sym if text
-      raise TypeError, "#{key.inspect} is not a symbol nor a string" unless key.is_a?(Symbol)
-
-      key
     end
 
     # Back in the current fiber after it yielded or transferred away:
@@ -1897,19 +1877,15 @@ class Fiber
   # The frame records where the fiber is: none before it starts or after
   # it ends.
   def backtrace(start = 0, length = nil)
-    return caller(start, length) if equal?(Fiber.current)
-    return [] if !alive? || Primitive.zr_fiber_unborn_p(self)
-    return Primitive.zr_fiber_backtrace_m(self, 0, -1)&.[](start) if Range === start
+    return length.nil? ? caller(start) : caller(start, length) if equal?(Fiber.current)
 
-    Primitive.zr_fiber_backtrace_m(self, start, length.nil? ? -1 : length)
+    Thread::Backtrace::Location.send(:of_fiber, self, start, length, true)
   end
 
   def backtrace_locations(start = 0, length = nil)
     return caller_locations(start, length) if equal?(Fiber.current)
-    return [] if !alive? || Primitive.zr_fiber_unborn_p(self)
-    return Thread::Backtrace::Location.send(:of_fiber, self, 0, -1)&.[](start) if Range === start
 
-    Thread::Backtrace::Location.send(:of_fiber, self, start, length.nil? ? -1 : length)
+    Thread::Backtrace::Location.send(:of_fiber, self, start, length, false)
   end
 
   def inspect = Primitive.zr_fiber_inspect_m(self, Primitive.zr_hidden_get(self, :__block__))
@@ -2282,7 +2258,7 @@ class Thread::Queue
   # neither: ruby refuses to freeze one at all. A SizedQueue is a queue,
   # and the refusal names whichever class it is.
   def freeze
-    raise TypeError, "cannot freeze #{Primitive.zr_any_to_s(self)}"
+    raise TypeError, "cannot freeze #{self}"
   end
 
   private
@@ -2308,14 +2284,14 @@ class Thread::Queue
   # A queue's waiters belong to the queue, so ruby takes copying away.
   undef_method :initialize_copy
 
-  def marshal_dump = raise(TypeError, "can't dump #{self.class}")
+  def marshal_dump = raise(TypeError, "can't dump #{send(:class)}")
 end
 
 class Thread::ConditionVariable
   # Its waiters belong to it too, so ruby takes copying away.
   undef_method :initialize_copy
 
-  def marshal_dump = raise(TypeError, "can't dump #{self.class}")
+  def marshal_dump = raise(TypeError, "can't dump #{send(:class)}")
 end
 
 class Thread::SizedQueue < Thread::Queue

@@ -316,7 +316,7 @@ module Zr::Kern
       # lets the scheduler wake it.
       tick = Machine.slot(8)
       Machine.store64(tick, 0, Machine.word(zr_float_new(Machine.f64(ONCE_WAIT_BITS))))
-      r = zr_send(zr_fiber_current(), Machine.id(:sleep), 1, tick)
+      r = zr_core_send(zr_fiber_current(), Machine.id(:sleep), 1, tick)
       return r if r == QUNDEF
     end
     top = Task[zr_task()].top
@@ -634,7 +634,7 @@ module Zr::Kern
     Machine.store64(argv, 0, Machine.word(zr_sym(Machine.id(:$~))))
     Machine.store64(argv, 8, Machine.word(zr_sym(Machine.id(:$~))))
     Machine.store64(argv, 16, Machine.word(v))
-    if zr_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv) == QUNDEF
+    if zr_core_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv) == QUNDEF
       return Machine.value(QUNDEF)
     end
     zr_backref_set(v)

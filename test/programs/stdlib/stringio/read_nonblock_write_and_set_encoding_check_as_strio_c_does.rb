@@ -35,3 +35,5 @@ plain = +"x"
 io = StringIO.new(plain)
 io.set_encoding(Encoding::BINARY)
 p plain.encoding
+bad = Object.new; def bad.to_str = 1
+p((io.set_encoding(bad) rescue $!), io.external_encoding)

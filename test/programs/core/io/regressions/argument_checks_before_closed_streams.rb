@@ -12,6 +12,13 @@ Dir.mktmpdir do |dir|
   path = File.join(dir, "f.txt")
   File.write(path, "abcdef")
 
+  # A file open for both is no duplex stream.
+  both = File.open(path, "r+")
+  t { both.close_read }
+  t { both.close_write }
+  t { both.send(:initialize_copy, 1) }
+  both.close
+
   f = File.open(path)
   f.read(1)
   t { f.sysseek("1") }
@@ -26,6 +33,9 @@ Dir.mktmpdir do |dir|
   t { f.read(1) }
 
   d = Dir.new(dir)
+  t { d.seek("1") }
+  t { d.pos = nil }
+  t { d.pos = 2**70 }
   d.close
   %i[rewind tell pos read fileno].each { |name| t { d.public_send(name) } }
   t { d.seek(0) }

@@ -186,7 +186,7 @@ module Zr::Kern
     # When the program redefines a method, a core send's entry is different
     # from the ancestor list's entry. The verifier reads the ancestor list,
     # so it leaves such a cache entry empty and does not report it as wrong.
-    if Machine.load64(Machine.static(:mcache_mode, 8), 0) == MCACHE_VERIFY && (mode & SEND_CORE) != 0 && e != zr_fresh_method(klass, mid)
+    if Machine.load64(Machine.static(:mcache_mode, 8), 0) == MCACHE_VERIFY && (mode & (SEND_CORE | SEND_INTERNAL)) != 0 && e != zr_fresh_method(klass, mid)
       return
     end
     CallCache[cc].klass = klass
@@ -764,12 +764,13 @@ module Zr::Kern
     o = zr_class_new_object(recv)
     return o if o == QUNDEF
     # `initialize` is private, so this is an implicit send. A `new` from
-    # the core library keeps SEND_CORE, so it finds the core's own method
-    # entry when the program redefines it (`Array.new` in the core is
-    # rb_ary_new, which runs no program's initialize). The refinements in
-    # use at the site do not apply to it (VM_CALL_IGNORE_REFINEMENTS).
+    # the core library keeps SEND_CORE for a core class, so it finds the
+    # core's own method entry when the program redefines it (`Array.new` in
+    # the core is rb_ary_new, which runs no program's initialize). The
+    # refinements in use at the site do not apply to it
+    # (VM_CALL_IGNORE_REFINEMENTS).
     Task[zr_task()].refine = Machine.value(QNIL)
-    r = zr_send_cached(cc + (CallCache.size * CALL_WAYS), o, Machine.id(:initialize), argc, argv, blk, mode & SEND_CORE)
+    r = zr_send_cached(cc + (CallCache.size * CALL_WAYS), o, Machine.id(:initialize), argc, argv, blk, core ? SEND_CORE | SEND_REOPENED : 0)
     return r if r == QUNDEF
     o
   end

@@ -388,10 +388,11 @@ module Zr::Kern
     c >= 48 && c <= 57
   end
 
-  # A send whose last argument is the keywords Hash, as `recv.mid(*a, **h)`.
+  # A call of the core's own method (zr_core_send) whose last argument is
+  # the keywords Hash, as `recv.mid(*a, **h)`.
   #: (value, word, word, ptr) -> value
   def zr_capi_send_kw(recv, mid, argc, argv)
-    zr_send(recv, mid, zr_kw_argc(argc, argv), argv)
+    zr_core_send(recv, mid, zr_kw_argc(argc, argv), argv)
   end
 
   # rb_call_super: calls the next method of the C method that runs, with
@@ -626,12 +627,14 @@ module Zr::Kern
       zr_ary_push(args, Machine.value(Machine.load64(argv + (i * 8), 0)))
       i += 1
     end
+    name = Machine.slot(8)
+    zr_c_result(zr_name_id(meth, name))
     parts = Machine.slot(40)
     Machine.store64(parts, 0, Machine.word(obj))
-    Machine.store64(parts, 8, Machine.word(meth))
+    Machine.store64(parts, 8, Machine.word(zr_sym(Machine.load64(name, 0))))
     Machine.store64(parts, 16, Machine.word(args))
     Machine.store64(parts, 24, Machine.word(kwargs))
     Machine.store64(parts, 32, QNIL)
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Enumerator)), Machine.id(:for), 5, parts))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Enumerator)), Machine.id(:for), 5, parts))
   end
 end

@@ -147,12 +147,15 @@ module Zr::Kern
   # those of its ancestors when `inherit` is not false.
   #: (value, word, ptr, value, value) -> value
   def zr_mod_class_variables(recv, argc, argv, cref, blk)
-    inherit = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
+    inherit = zr_flag_operand(argc, argv)
+    if inherit < 0
+      return Machine.value(QUNDEF)
+    end
     out = zr_ary_new(4)
     k = recv
     while k != QNIL
       zr_ivtab_names(Machine.ptr(ClassExt[RClass[k].ext].cv), out, 64)
-      if inherit
+      if inherit == 1
         k = k == recv ? zr_cvar_front(recv) : RClass[k].superclass
       else
         k = Machine.value(QNIL)
@@ -287,8 +290,8 @@ module Zr::Kern
   # (rb_obj_singleton_methods).
   #: (value, word, ptr, value, value) -> value
   def zr_obj_singleton_methods(recv, argc, argv, cref, blk)
-    all = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_singleton_names(recv, all, all)
+    all = zr_flag_operand(argc, argv)
+    all < 0 ? Machine.value(QUNDEF) : zr_singleton_names(recv, all == 1, all == 1)
   end
 
   # The names that `singleton_method` finds: the singleton class's own,
@@ -339,28 +342,26 @@ module Zr::Kern
   # is the same as `singleton_methods(false)`.
   #: (value, word, ptr, value, value) -> value
   def zr_obj_methods(recv, argc, argv, cref, blk)
-    if argc == 1 && (Machine.value(Machine.load64(argv, 0)) == QFALSE || Machine.value(Machine.load64(argv, 0)) == QNIL)
-      return zr_obj_singleton_methods(recv, argc, argv, cref, blk)
+    all = zr_flag_operand(argc, argv)
+    if all == 0
+      return zr_singleton_names(recv, false, false)
     end
-    zr_method_names(zr_class_of(recv), 1, 0 - 1, true)
+    all < 0 ? Machine.value(QUNDEF) : zr_method_names(zr_class_of(recv), 1, 0 - 1, true)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_obj_public_methods(recv, argc, argv, cref, blk)
-    all = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_method_names(zr_class_of(recv), all ? 1 : 0, VIS_PUBLIC, true)
+    zr_method_names_asked(zr_class_of(recv), argc, argv, VIS_PUBLIC, true)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_obj_private_methods(recv, argc, argv, cref, blk)
-    all = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_method_names(zr_class_of(recv), all ? 1 : 0, VIS_PRIVATE, true)
+    zr_method_names_asked(zr_class_of(recv), argc, argv, VIS_PRIVATE, true)
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_obj_protected_methods(recv, argc, argv, cref, blk)
-    all = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_method_names(zr_class_of(recv), all ? 1 : 0, VIS_PROTECTED, true)
+    zr_method_names_asked(zr_class_of(recv), argc, argv, VIS_PROTECTED, true)
   end
 
   # `method_defined?` and the three forms for each visibility: whether the
@@ -378,8 +379,10 @@ module Zr::Kern
     return r if r == QUNDEF
     inherit = argc < 2 || (Machine.value(Machine.load64(argv, 8)) != QFALSE && Machine.value(Machine.load64(argv, 8)) != QNIL)
     # A class with a prepended module keeps its own methods in its origin.
-    e = inherit ? zr_search_method(recv, Machine.load64(slot, 0)) : zr_find_method_at(zr_origin(recv), Machine.load64(slot, 0))
-    if e == 0 || MEntry[e].kind == KIND_UNDEF || zr_entry_hidden_p(e) || MEntry[e].fn == Machine.addr(:zr_f_notimplement)
+    mid = Machine.load64(slot, 0)
+    e = inherit ? zr_search_method(recv, mid) : zr_find_method_at(zr_origin(recv), mid)
+    if e == 0 || MEntry[e].kind == KIND_UNDEF || MEntry[e].fn == Machine.addr(:zr_f_notimplement) ||
+       (zr_entry_hidden_p(e) && !(inherit && zr_stand_in_p(mid)))
       return Machine.value(QFALSE)
     end
     zr_bool(vis == 0 - 2 || (vis < 0 ? MEntry[e].vis != VIS_PRIVATE : MEntry[e].vis == vis))
@@ -618,7 +621,7 @@ module Zr::Kern
   def zr_proc_source_location(recv, argc, argv, cref, blk)
     # The location of a Method's Proc is the location of the method.
     if RProc[recv].fn == Machine.addr(:zr_method_block)
-      return zr_send(RProc[recv].self, Machine.id(:source_location), 0, 0)
+      return zr_core_send(RProc[recv].self, Machine.id(:source_location), 0, 0)
     end
     walked = zr_walked(recv)
     if walked != QNIL
@@ -685,14 +688,14 @@ module Zr::Kern
     end
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(recv))
-    zr_send(zr_core_class(Machine.id(:TracePoint)), Machine.id(:builtin_range), 1, arg)
+    zr_core_send(zr_core_class(Machine.id(:TracePoint)), Machine.id(:builtin_range), 1, arg)
   end
 
   # The singleton methods of the main object: `include`, `public` and
   # `private` operate on Object.
   #: (value, word, ptr, value, value) -> value
   def zr_main_include(recv, argc, argv, cref, blk)
-    zr_send(zr_global(G_OBJECT), Machine.id(:include), argc, argv)
+    zr_core_send(zr_global(G_OBJECT), Machine.id(:include), argc, argv)
   end
 
   #: (value, word, ptr, value, value) -> value

@@ -199,7 +199,7 @@ module Zr::Kern
     end
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(zr_str_new(bytes, n)))
-    big = zr_send(zr_global(G_INTEGER), Machine.id(:big_parse), 1, slot)
+    big = zr_core_send(zr_global(G_INTEGER), Machine.id(:big_parse), 1, slot)
     return big if big == QUNDEF
     zr_site_literal_set(G_BIG_LITERALS, index, big)
     big
@@ -211,7 +211,7 @@ module Zr::Kern
     args = zr_xmalloc((argc + 1) * 8)
     Machine.store64(args, 0, Machine.word(zr_sym(mid)))
     zr_memcpy(args + 8, argv, argc * 8)
-    r = zr_send_blk(recv, Machine.id(:big_op), argc + 1, args, blk)
+    r = zr_core_send_blk(recv, Machine.id(:big_op), argc + 1, args, blk)
     zr_xfree(args)
     r
   end
@@ -232,7 +232,7 @@ module Zr::Kern
     pair = Machine.slot(16)
     Machine.store64(pair, 0, Machine.word(zr_fix(n >> 32)))
     Machine.store64(pair, 8, Machine.word(zr_fix(n & 4294967295)))
-    zr_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair)
+    zr_core_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair)
   end
 
   # Converts a machine word that holds an unsigned 64-bit value, as
@@ -246,7 +246,7 @@ module Zr::Kern
     pair = Machine.slot(16)
     Machine.store64(pair, 0, Machine.word(zr_fix((n >> 32) & 4294967295)))
     Machine.store64(pair, 8, Machine.word(zr_fix(n & 4294967295)))
-    zr_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair)
+    zr_core_send(zr_global(G_INTEGER), Machine.id(:big_from_word), 2, pair)
   end
 
   # Writes a shift count into `out`. A bignum goes to the core. Any other
@@ -468,9 +468,9 @@ module Zr::Kern
       # big_modulo: a Float divisor goes to Float#% as rb_funcall sends
       # it, so its frame shows under this one.
       if zr_float_p(Machine.value(Machine.load64(argv, 0)))
-        f = zr_send(recv, Machine.id(:to_f), 0, 0)
+        f = zr_core_send(recv, Machine.id(:to_f), 0, 0)
         return f if f == QUNDEF
-        return zr_send(f, Machine.id(:%), 1, argv)
+        return zr_core_send(f, Machine.id(:%), 1, argv)
       end
       return zr_big_route(recv, Machine.id(:%), argc, argv)
     end

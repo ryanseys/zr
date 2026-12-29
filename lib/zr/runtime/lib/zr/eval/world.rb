@@ -77,7 +77,9 @@ module Zr
       # one with a receiver, so a protected method sees the walked self. A
       # bare identifier (`vcall`) that finds no method raises NameError,
       # with the locals of the walked scope.
-      # `new` is true for a `new` that ruby compiles to opt_new.
+      # `new` is true for a `new` that ruby compiles to opt_new, and `core`
+      # for a send that the build made, which the core's own method answers
+      # (the kernel's SEND_CORE and SEND_INTERNAL).
       # @rbs ctx: untyped
       # @rbs line: Integer
       # @rbs recv: untyped
@@ -87,10 +89,12 @@ module Zr
       # @rbs blk: Proc?
       # @rbs private: bool
       # @rbs vcall: bool
+      # @rbs core: bool
       # @rbs new: bool
       # @rbs return: untyped
-      def walk_send(ctx, line, recv, name, args, kwargs:, blk:, private:, vcall: false, new: false)
-        mode = if vcall then 1
+      def walk_send(ctx, line, recv, name, args, kwargs:, blk:, private:, vcall: false, core: false, new: false)
+        mode = if core then 8 + 64
+               elsif vcall then 1
                elsif private then 0
                else 2
                end

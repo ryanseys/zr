@@ -90,6 +90,8 @@ module Coverage
   class << self
     private
 
+    Primitive.attr! :hidden
+
     # The targets that `setup` takes: none for the compatible mode, which
     # returns only each file's lines.
     def mode_of(args)

@@ -304,11 +304,12 @@ class Array
         start = float_init ? acc.to_f + init : acc.to_f
         return float_sum(start, x, i + 1) { |j| block_given? ? yield(Primitive.zr_ary_aref1_m(self, j)) : Primitive.zr_ary_aref1_m(self, j) }
       end
-      acc += x
+      acc = acc.send(:+, x)
       i += 1
     end
     while i < Primitive.zr_ary_len_m(self)
-      acc += block_given? ? yield(Primitive.zr_ary_aref1_m(self, i)) : Primitive.zr_ary_aref1_m(self, i)
+      x = block_given? ? yield(Primitive.zr_ary_aref1_m(self, i)) : Primitive.zr_ary_aref1_m(self, i)
+      acc = acc.send(:+, x)
       i += 1
     end
     acc
@@ -392,16 +393,11 @@ class Array
     items.include?(target)
   end
 
-  # `a <=> b`, or the block's return value, as an Integer; nil fails as
+  # The sign of `a <=> b`, or of the block's return value; nil fails as
   # ruby's comparison does.
   def compared(a, b, block = nil)
     Primitive.attr! :hidden
-    c = block ? block.call(a, b) : (a <=> b)
-    Primitive.zr_cmperr(a, b) if c.nil?
-    return c if c.is_a?(Integer)
-
-    # rb_cmpint: anything else answers `> 0`, then `< 0`.
-    c > 0 ? 1 : (c < 0 ? -1 : 0)
+    Primitive.zr_cmpint(block ? block.call(a, b) : (a <=> b), a, b)
   end
 
   def rotate!(n = 1)
@@ -451,10 +447,8 @@ class Array
       when false, nil
         low = mid + 1
       when Numeric
-        return mid if answer == 0
-
-        sign = answer <=> 0
-        Primitive.zr_cmperr(answer, 0) if sign.nil?
+        sign = Primitive.zr_cmpint(answer <=> 0, answer, 0)
+        return mid if sign == 0
 
         sign < 0 ? high = mid : low = mid + 1
       else
@@ -908,7 +902,7 @@ class Array
         len = Primitive.zr_ary_len_m(self)
       end
     end
-    items = value.is_a?(Array) ? value : (value.respond_to?(:to_ary) ? value.to_ary : [value])
+    items = Primitive.zr_masgn_ary(value)
     # rb_ary_splice: a start past the end that leaves no room to grow.
     raise IndexError, "index #{start} too big" if start > Primitive.zr_ary_len_m(self) && start >= Primitive.zr_ary_max_size - items.size
     Primitive.zr_ary_splice(self, start, len, items)
@@ -921,20 +915,14 @@ class Array
       # rb_range_values: an object that answers begin, end and
       # exclude_end? removes as a Range.
       start = Primitive.zr_range_duck_m(start) || start unless start.is_a?(Integer) || start.is_a?(Range)
-      if start.is_a?(Range)
-        part = Primitive.zr_ary_aref1_m(self, start)
-        return nil if part.nil?
+      return deleted_at(Primitive.zr_index_operand_m(start)) unless start.is_a?(Range)
 
-        # rb_range_beg_len: the ends convert with to_int.
-        from = start.begin.nil? ? 0 : Primitive.zr_index_operand_m(start.begin)
-        from += Primitive.zr_ary_len_m(self) if from < 0
-        Primitive.zr_ary_splice(self, from, part.size, [])
-        return part
-      end
-      return deleted_at(Primitive.zr_index_operand_m(start))
+      start, len = Primitive.zr_range_beg_len_m(start, Primitive.zr_ary_len_m(self))
+      return nil if start.nil?
+    else
+      start = Primitive.zr_index_operand_m(start)
+      len = Primitive.zr_index_operand_m(len)
     end
-    start = Primitive.zr_index_operand_m(start)
-    len = Primitive.zr_index_operand_m(len)
     part = Primitive.zr_ary_aref2_m(self, start, len)
     return nil if part.nil?
 
@@ -1140,7 +1128,7 @@ class Array
   # bounds. CRuby writes it in Ruby, so it sends `fetch`.
   def fetch_values(*indexes, &block)
     Primitive.attr! :ruby
-    indexes.map! { |i| fetch(i, &block) }
+    indexes.map! { |i| send(:fetch, i, &block) }
     indexes
   end
 
@@ -1453,15 +1441,15 @@ class Array
     self
   end
 
-  # rb_ary_sort_by_bang: Enumerable#sort_by, which sends `each`, only for
-  # two elements or more.
+  # rb_ary_sort_by_bang: a call of `sort_by`, which a subclass may define,
+  # only for two elements or more. rb_ary_replace converts its result.
   def sort_by!
     return to_enum(:sort_by!) { Primitive.zr_ary_len_m(self) } unless block_given?
 
     Primitive.zr_frozen_error(self) if frozen?
     return self if Primitive.zr_ary_len_m(self) <= 1
 
-    replaced(sort_by { |x| yield(x) })
+    replace(send(:sort_by) { |x| yield(x) })
   end
 
   def find_index(v = (omitted = true; nil), **options)

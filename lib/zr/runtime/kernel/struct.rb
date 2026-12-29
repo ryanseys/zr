@@ -17,13 +17,8 @@ module Zr::Kern
     i = 0
     while i < RArray[members].len
       mid = zr_sym2id(zr_ary_at(members, i))
-      # A member named object_id warns as any new method over it does.
-      problem = zr_program_started_p() ? zr_problem_text(klass, mid) : Machine.value(QNIL)
       r = zr_define_method_as(klass, mid, Machine.ptr(i), 0, KIND_STRUCT_AREF, 0, Machine.value(QNIL), VIS_PUBLIC)
       return r if r == QUNDEF
-      if problem != QNIL && zr_warn_here_m(problem) == QUNDEF
-        return Machine.value(QUNDEF)
-      end
       i += 1
     end
     Machine.value(QNIL)
@@ -254,6 +249,9 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_struct_initialize(recv, argc, argv, cref, blk)
     kw = zr_kw_take()
+    if zr_frozen_p(recv)
+      return zr_frozen_error(recv)
+    end
     k = zr_real_class(recv)
     e = zr_struct_row(k)
     if kw == 0 && e != 0
@@ -272,7 +270,7 @@ module Zr::Kern
       end
     end
     Task[zr_task()].kw = kw
-    zr_send(recv, Machine.id(:initialize_members), argc, argv)
+    zr_core_send(recv, Machine.id(:initialize_members), argc, argv)
   end
 
   # The `keyword_init:` of a struct class: the `__keyword_init__` of the
@@ -318,7 +316,7 @@ module Zr::Kern
         return r == QUNDEF ? r : recv
       end
     end
-    zr_send(recv, Machine.id(:initialize_copy_members), 1, argv)
+    zr_core_send(recv, Machine.id(:initialize_copy_members), 1, argv)
   end
 
   # Defines the kernel's entries of Struct on `klass`, which is Struct.

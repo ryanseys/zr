@@ -1,4 +1,7 @@
-require "pty"
+# No literal require names pty, so zr compiles it when the program runs. Its
+# helpers stay out of sight then too.
+require ["pty"].first
+p PTY.singleton_methods.sort, PTY.singleton_class.private_instance_methods(false), PTY.respond_to?(:login_shell, true)
 
 # Each descriptor that PTY gives the program closes across an exec, the
 # writer of a spawn too, which pty.c makes with rb_cloexec_dup.

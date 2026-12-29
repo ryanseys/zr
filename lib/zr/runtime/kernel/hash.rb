@@ -81,8 +81,9 @@ module Zr::Kern
 
   # Whether two keys are the same key. It uses `eql?` for the builtin types
   # here, the object's own `eql?` for an object with an ivar table (Struct,
-  # Data and the program's classes), and identity for all others. An
-  # `eql?` that raises gives KEY_RAISED, with the exception pending.
+  # Data and the program's classes) and for any key whose class has one,
+  # and identity for all others. An `eql?` that raises gives KEY_RAISED,
+  # with the exception pending.
   #: (value, value) -> word
   def zr_key_eql(a, b)
     if a == b
@@ -98,12 +99,45 @@ module Zr::Kern
     if zr_special_p(a)
       return KEY_DIFFERENT
     end
+    # rb_any_cmp: a plain String never sends it.
+    if RBasic[a].klass == zr_global(G_STRING)
+      return zr_key_eql_str(a, b)
+    end
     t = zr_type(a)
-    if (t == T_STRING || t == T_ARRAY || t == T_REGEXP) && (zr_special_p(b) || t != zr_type(b))
+    if (t == T_STRING || t == T_ARRAY || t == T_REGEXP) && zr_basic_method_p(a, Machine.id(:eql?))
+      return zr_key_eql_type(a, b, t)
+    end
+    # Kernel#eql? is identity, which the first check already did. Any
+    # other eql? belongs to the key, for all types of object.
+    if zr_key_builtin_p(a, Machine.id(:eql?), Machine.addr(:zr_obj_eql_p))
       return KEY_DIFFERENT
     end
+    slot = Machine.slot(8)
+    Machine.store64(slot, 0, Machine.word(b))
+    r = zr_send(a, Machine.id(:eql?), 1, slot)
+    if r == QUNDEF
+      return KEY_RAISED
+    end
+    r != QNIL && r != QFALSE ? KEY_SAME : KEY_DIFFERENT
+  end
+
+  # The builtin eql? of the String `a`.
+  #: (value, value) -> word
+  def zr_key_eql_str(a, b)
+    if zr_special_p(b) || zr_type(b) != T_STRING
+      return KEY_DIFFERENT
+    end
+    zr_bytes_eq(RString[a].ptr, RString[a].len, RString[b].ptr, RString[b].len) && zr_str_comparable(a, b) ? KEY_SAME : KEY_DIFFERENT
+  end
+
+  # The builtin eql? of the String, Array or Regexp `a`, of type `t`.
+  #: (value, value, word) -> word
+  def zr_key_eql_type(a, b, t)
     if t == T_STRING
-      return zr_bytes_eq(RString[a].ptr, RString[a].len, RString[b].ptr, RString[b].len) && zr_str_comparable(a, b) ? KEY_SAME : KEY_DIFFERENT
+      return zr_key_eql_str(a, b)
+    end
+    if zr_special_p(b) || t != zr_type(b)
+      return KEY_DIFFERENT
     end
     if t == T_ARRAY
       if RArray[a].len != RArray[b].len
@@ -118,21 +152,7 @@ module Zr::Kern
       zr_guard_leave(a, Machine.id(:eql?))
       return same
     end
-    if t == T_REGEXP
-      return RRegexp[a].options == RRegexp[b].options ? zr_key_eql(RRegexp[a].source, RRegexp[b].source) : KEY_DIFFERENT
-    end
-    # Kernel#eql? is identity, which the first check already did. Any
-    # other eql? belongs to the key, for all types of object.
-    if zr_key_builtin_p(a, Machine.id(:eql?), Machine.addr(:zr_obj_eql_p))
-      return KEY_DIFFERENT
-    end
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(b))
-    r = zr_send(a, Machine.id(:eql?), 1, slot)
-    if r == QUNDEF
-      return KEY_RAISED
-    end
-    r != QNIL && r != QFALSE ? KEY_SAME : KEY_DIFFERENT
+    RRegexp[a].options == RRegexp[b].options ? zr_key_eql(RRegexp[a].source, RRegexp[b].source) : KEY_DIFFERENT
   end
 
   # Whether two Arrays of the same length contain the same keys, element
@@ -173,8 +193,9 @@ module Zr::Kern
     if (RBasic[h].flags & FL_IDENTITY) != 0 || zr_special_p(key)
       return true
     end
+    # any_hash: a String hashes with no send, whatever its class.
     t = zr_type(key)
-    if t == T_STRING || t == T_REGEXP
+    if t == T_STRING || (t == T_REGEXP && zr_basic_method_p(key, Machine.id(:hash)))
       return true
     end
     # Kernel#hash returns the code of the object's id, or a bignum's own
@@ -997,7 +1018,7 @@ module Zr::Kern
         # A name outside ASCII is plain only in inspect's encoding, by its
         # characters; that check is in Ruby.
         if zr_symbol_p(key) && !zr_bytes_ascii_only_p(zr_symbol_name_ptr(id), zr_symbol_name_len(id))
-          s = zr_send(key, Machine.id(:key_inspect), 0, 0)
+          s = zr_core_send(key, Machine.id(:key_inspect), 0, 0)
           if s == QUNDEF
             zr_buf_free(b)
             zr_guard_leave(recv, Machine.id(:inspect))

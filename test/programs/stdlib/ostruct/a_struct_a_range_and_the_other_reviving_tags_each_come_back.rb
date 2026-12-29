@@ -62,6 +62,8 @@ show("exception") { YAML.unsafe_load("--- !ruby/exception:ArgumentError\nmessage
 show("exception message") do
   YAML.unsafe_load("--- !ruby/exception:ArgumentError\nmessage: bad\n").message
 end
+show("no exception") { YAML.unsafe_load("--- !ruby/exception:String\nmessage: bad\nbacktrace: []\n") }
+show("no class") { YAML.unsafe_load("--- !ruby/exception:Comparable\nmessage: bad\n") }
 show("class") { YAML.unsafe_load("--- !ruby/class 'String'\n") }
 show("module") { YAML.unsafe_load("--- !ruby/module 'Comparable'\n") }
 show("regexp") { YAML.unsafe_load("--- !ruby/regexp /ab+c/im\n") }

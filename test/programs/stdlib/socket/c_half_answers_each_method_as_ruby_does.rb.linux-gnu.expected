@@ -51,6 +51,7 @@ getsockopt: #<Socket::Option: INET SOCKET TYPE SOCK_STREAM>
 setsockopt: true
 recv_nonblock: :wait_readable
 recv_nonblock raise: IO::EAGAINWaitReadable: Resource temporarily unavailable - recvfrom(2) would block
+write_nonblock: "#<Object:"
 read eof: ""
 shutdown bad: SocketError: unknown shutdown argument: NOPE
 refused: "Connection refused - connect(2) for \"127.0.0.1\" port N"

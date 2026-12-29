@@ -116,7 +116,7 @@ module Zr::Kern
   def rb_proc_call(proc, args)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(proc, Machine.id(:call), RArray[args].len, RArray[args].ptr))
+    zr_c_result(zr_core_send(proc, Machine.id(:call), RArray[args].len, RArray[args].ptr))
   end
 
   # rb_proc_arity: Proc#arity.
@@ -124,7 +124,7 @@ module Zr::Kern
   def rb_proc_arity(proc)
     Machine.gates_enter
     zr_c_entered()
-    Machine.i32(zr_fix2long(zr_c_result(zr_send(proc, Machine.id(:arity), 0, Machine.ptr(0)))))
+    Machine.i32(zr_fix2long(zr_c_result(zr_core_send(proc, Machine.id(:arity), 0, Machine.ptr(0)))))
   end
 
   # rb_proc_lambda_p: Proc#lambda?.
@@ -132,7 +132,7 @@ module Zr::Kern
   def rb_proc_lambda_p(proc)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(proc, Machine.id(:lambda?), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(proc, Machine.id(:lambda?), 0, Machine.ptr(0)))
   end
 
   # rb_method_call: `method.call(*argv)`.
@@ -140,7 +140,7 @@ module Zr::Kern
   def rb_method_call(argc, argv, method)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(method, Machine.id(:call), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(method, Machine.id(:call), Machine.sword(argc), argv))
   end
 
   # rb_exec_recursive: calls `fn(obj, arg, recursive)`, where `recursive`

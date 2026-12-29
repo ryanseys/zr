@@ -10,3 +10,13 @@ def c
   p Thread.current.backtrace(1, 1)
 end
 a
+
+# What is no count is refused, and nil is no level.
+thread = Thread.current
+[[-1], [0, -1], ["1"], [0, "1"], [nil], [0..1, 1], [2**64]].each do |args|
+  [method(:caller), thread.method(:backtrace), thread.method(:backtrace_locations)].each do |m|
+    p m.call(*args)&.size
+  rescue => e
+    puts "#{m.name} #{args}: #{e.class}: #{e.message}"
+  end
+end

@@ -26,3 +26,7 @@ core/array/arrays_and_enumerables_check_as_cruby_does.rb:26: warning: given bloc
 25: ArgumentError: wrong number of arguments (given 1, expected 0)
 26: RuntimeError: no
 27: [[1, 9]]
+35: [37, 38, 39, 40, 37, 38, 39, 40]
+36: [37, 37, 38, 39, 40, 40]
+37: [5, 6, 7]
+38: [[2, 3, 4], [1]]

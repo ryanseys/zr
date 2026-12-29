@@ -16,7 +16,7 @@ module Zr::Kern
     end
     members = zr_struct_members(recv)
     if members == QNIL
-      members = zr_send(recv, Machine.id(:members), 0, 0)
+      members = zr_core_send(recv, Machine.id(:members), 0, 0)
       return members if members == QUNDEF
     end
     if argc > 0
@@ -84,10 +84,11 @@ module Zr::Kern
   # Sets the values of `o` and freezes both, as rb_data_initialize_m does.
   #: (value, value) -> value
   def zr_data_fill(o, values)
-    zr_obj_freeze(values, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
+    zr_freeze_cell(values)
     r = zr_ivar_set(o, Machine.id(:__values__), values)
     return r if r == QUNDEF
-    zr_obj_freeze(o, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
+    zr_freeze_cell(o)
+    o
   end
 
   # The values that the keywords Hash `h` gives, in the order of
@@ -124,6 +125,9 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_data_initialize(recv, argc, argv, cref, blk)
     kw = zr_kw_take()
+    if zr_frozen_p(recv)
+      return zr_frozen_error(recv)
+    end
     members = zr_struct_members(zr_real_class(recv))
     if members != QNIL && argc == kw && (argc == 1 || RArray[members].len == 0)
       values = argc == 0 ? zr_ary_new(0) : zr_data_values_from(members, Machine.value(Machine.load64(argv, 0)))
@@ -134,7 +138,7 @@ module Zr::Kern
       end
     end
     Task[zr_task()].kw = kw
-    zr_send(recv, Machine.id(:initialize_members), argc, argv)
+    zr_core_send(recv, Machine.id(:initialize_members), argc, argv)
   end
 
   # Defines the two constructors on the singleton class of `klass`.

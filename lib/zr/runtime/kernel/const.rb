@@ -264,11 +264,7 @@ module Zr::Kern
   # it, and now the program required that file itself.
   #: (word) -> void
   def zr_const_reveal(id)
-    e = zr_const_row_kept(zr_global(G_OBJECT), id)
-    if e != 0 && CEntry[e].concealed != 0
-      CEntry[e].concealed = 0
-      zr_consts_changed()
-    end
+    zr_const_reveal_in(zr_global(G_OBJECT), id)
   end
 
   # Makes the constant `id` of `klass` visible. A hidden file set it in a
@@ -278,9 +274,23 @@ module Zr::Kern
   def zr_const_reveal_in(klass, id)
     e = zr_const_row_kept(klass, id)
     if e != 0 && CEntry[e].concealed != 0
-      CEntry[e].concealed = 0
-      zr_consts_changed()
+      zr_const_row_reveal(e)
     end
+  end
+
+  # Makes the hidden constant entry `e` visible, and with it the class or
+  # module that it holds: a hidden file made that one, so ObjectSpace and
+  # Class#subclasses pass it by (zr_class_alloc).
+  #: (ptr) -> void
+  def zr_const_row_reveal(e)
+    CEntry[e].concealed = 0
+    v = CEntry[e].value
+    while !zr_special_p(v) && zr_module_p(v)
+      RBasic[v].flags = RBasic[v].flags & (0 - (FL_CONCEALED + 1))
+      meta = RBasic[v].klass
+      v = zr_singleton_p(meta) && RClass[meta].attached == v ? meta : Machine.value(QNIL)
+    end
+    zr_consts_changed()
   end
 
   # Returns the constant entry that a `class` or `module` body opens. A
@@ -294,8 +304,7 @@ module Zr::Kern
       if zr_hidden_now()
         zr_hidden_defined_in(scope, id)
       else
-        CEntry[e].concealed = 0
-        zr_consts_changed()
+        zr_const_row_reveal(e)
       end
     end
     e
@@ -738,7 +747,7 @@ module Zr::Kern
       if zr_program_method_p(scope, Machine.id(:name)) || zr_program_method_p(scope, Machine.id(:inspect))
         slot = Machine.slot(8)
         Machine.store64(slot, 0, Machine.word(scope))
-        shown = zr_send(zr_global(G_MODULE), Machine.id(:const_scope_shown), 1, slot)
+        shown = zr_core_send(zr_global(G_MODULE), Machine.id(:const_scope_shown), 1, slot)
         return shown if shown == QUNDEF
         zr_buf_str(b, shown)
       else
@@ -933,7 +942,7 @@ module Zr::Kern
     zr_buf_push(b, Machine.bytes(" is deprecated"), 14)
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(zr_buf_take(b)))
-    zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
+    zr_core_send(zr_core_class(Machine.id(:Warning)), Machine.id(:deprecated), 1, slot)
   end
 
   # `private_constant(*names)`, `public_constant(*names)` and
@@ -1371,7 +1380,7 @@ module Zr::Kern
     zr_str_set_index(name, zr_symbol_encoding_index(id))
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(name))
-    zr_send(zr_global(G_MODULE), Machine.id(:const_name?), 1, slot) == QTRUE
+    zr_core_send(zr_global(G_MODULE), Machine.id(:const_name?), 1, slot) == QTRUE
   end
 
   # Returns the constant entry for one segment of a `const_get` path. The
@@ -1639,9 +1648,12 @@ module Zr::Kern
   # `inherit` is false.
   #: (value, word, ptr, value, value) -> value
   def zr_mod_constants(recv, argc, argv, cref, blk)
+    inherit = zr_flag_operand(argc, argv)
+    if inherit < 0
+      return Machine.value(QUNDEF)
+    end
     out = zr_ary_new(8)
-    inherit = argc == 0 || (Machine.value(Machine.load64(argv, 0)) != QFALSE && Machine.value(Machine.load64(argv, 0)) != QNIL)
-    zr_const_names_of(recv, out, inherit)
+    zr_const_names_of(recv, out, inherit == 1)
     out
   end
 
@@ -1881,7 +1893,7 @@ module Zr::Kern
     Machine.store64(slot, 0, Machine.word(feature))
     box = zr_global(G_BOX)
     if !zr_special_p(box)
-      return zr_send(box, Machine.id(:__autoload_require__), 1, slot)
+      return zr_core_send(box, Machine.id(:__autoload_require__), 1, slot)
     end
     zr_send(zr_global(G_MAIN), Machine.id(:require), 1, slot)
   end
@@ -2101,7 +2113,7 @@ module Zr::Kern
       Machine.store64(args, 0, Machine.word(Machine.value(QNIL)))
       Machine.store64(args, 8, Machine.word(Machine.value(QFALSE)))
       while zr_autoload_busy(mod, id)
-        waited = zr_send(zr_global(G_KERNEL), Machine.id(:feature_busy), 2, args)
+        waited = zr_core_send(zr_global(G_KERNEL), Machine.id(:feature_busy), 2, args)
         return waited if waited == QUNDEF
       end
       e = zr_const_row(mod, id)
@@ -2286,6 +2298,9 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_mod_autoload_p(recv, argc, argv, cref, blk)
+    if argc < 1 || argc > 2
+      return zr_wrong_arity_range(argc, 1, 2)
+    end
     slot = Machine.slot(8)
     r = zr_const_name_id(recv, Machine.value(Machine.load64(argv, 0)), slot)
     return r if r == QUNDEF

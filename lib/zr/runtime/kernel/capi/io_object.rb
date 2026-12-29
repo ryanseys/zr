@@ -38,7 +38,7 @@ module Zr::Kern
   #: (ptr) -> void
   def zr_capi_fptr_fill(fptr)
     io = zr_capi_fptr_io(fptr)
-    fields = zr_c_result(zr_send(io, Machine.id(:struct_fields), 0, Machine.ptr(0)))
+    fields = zr_c_result(zr_core_send(io, Machine.id(:struct_fields), 0, Machine.ptr(0)))
     Machine.store32(fptr, RB_IO_FD, Machine.i32(zr_fix2long(zr_ary_at(fields, 0))))
     Machine.store32(fptr, RB_IO_MODE, Machine.i32(zr_fix2long(zr_ary_at(fields, 1))))
   end
@@ -106,12 +106,24 @@ module Zr::Kern
     zr_capi_call1(zr_capi_fptr_io(fptr), Machine.id(:sync=), Machine.value(QTRUE))
   end
 
-  # rb_io_descriptor: the descriptor of `io`, by its `fileno`.
+  # rb_io_descriptor: the descriptor of the IO `io`, or what the `fileno`
+  # of another object gives.
   #: (value) -> i32
   def rb_io_descriptor(io)
     Machine.gates_enter
     zr_c_entered()
-    Machine.i32(zr_fix2long(zr_c_result(zr_send(io, Machine.id(:fileno), 0, Machine.ptr(0)))))
+    if zr_capi_builtin_type(io) == T_FILE
+      return Machine.i32(zr_fix2long(zr_c_result(zr_core_send(io, Machine.id(:fileno), 0, Machine.ptr(0)))))
+    end
+    if zr_c_result(zr_check_funcall(io, Machine.id(:fileno))) != QTRUE
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      zr_buf_push(b, Machine.bytes("expected IO or #fileno, "), 24)
+      zr_buf_class(b, zr_real_class(io))
+      zr_buf_push(b, Machine.bytes(" given"), 6)
+      zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
+    end
+    Machine.i32(zr_capi_check_int(zr_capi_long(zr_c_result(zr_send(io, Machine.id(:fileno), 0, Machine.ptr(0))))))
   end
 
   # rb_io_mode: the FMODE_* bits of the open stream `io`.
@@ -119,7 +131,7 @@ module Zr::Kern
   def rb_io_mode(io)
     Machine.gates_enter
     zr_c_entered()
-    fields = zr_c_result(zr_send(io, Machine.id(:struct_fields), 0, Machine.ptr(0)))
+    fields = zr_c_result(zr_core_send(io, Machine.id(:struct_fields), 0, Machine.ptr(0)))
     Machine.i32(zr_fix2long(zr_ary_at(fields, 1)))
   end
 
@@ -247,7 +259,7 @@ module Zr::Kern
     zr_c_entered()
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(opt))
-    r = zr_c_result(zr_send(zr_core_class(Machine.id(:IO)), Machine.id(:c_encoding_option), 1, arg))
+    r = zr_c_result(zr_core_send(zr_core_class(Machine.id(:IO)), Machine.id(:c_encoding_option), 1, arg))
     if r == QNIL
       return Machine.i32(0)
     end
@@ -258,7 +270,7 @@ module Zr::Kern
 
   #: (value, word) -> value
   def zr_capi_io_send(io, mid)
-    zr_c_result(zr_send(io, mid, 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(io, mid, 0, Machine.ptr(0)))
   end
 
   # rb_io_wait: waits up to `timeout` (nil: on) for the RUBY_IO_* events
@@ -271,7 +283,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(events))
     Machine.store64(args, 8, Machine.word(timeout))
-    ready = zr_c_result(zr_send(io, Machine.id(:wait), 2, args))
+    ready = zr_c_result(zr_core_send(io, Machine.id(:wait), 2, args))
     ready == QNIL ? Machine.value(QFALSE) : ready
   end
 
@@ -333,7 +345,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(path))
     Machine.store64(args, 8, Machine.word(flags))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:File)), Machine.id(:open), 2, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:File)), Machine.id(:open), 2, args))
   end
 
   # rb_io_bufwrite: `io.write` of the `size` bytes at `buf`; the bytes it
@@ -367,7 +379,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.load64(vmode_p, 0))
     Machine.store64(args, 8, Machine.word(opthash))
-    r = zr_c_result(zr_send(zr_core_class(Machine.id(:IO)), Machine.id(:c_modeenc), 2, args))
+    r = zr_c_result(zr_core_send(zr_core_class(Machine.id(:IO)), Machine.id(:c_modeenc), 2, args))
     Machine.store64(vmode_p, 0, Machine.word(zr_ary_at(r, 0)))
     Machine.store32(oflags_p, 0, Machine.i32(zr_fix2long(zr_ary_at(r, 1))))
     Machine.store32(fmode_p, 0, Machine.i32(zr_fix2long(zr_ary_at(r, 2))))
@@ -442,7 +454,7 @@ module Zr::Kern
     Machine.store64(args, 32, Machine.word(timeout))
     Machine.store64(args, 40, Machine.word(external))
     Machine.store64(args, 48, Machine.word(internal))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:IO)), Machine.id(:c_open_descriptor), 7, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:IO)), Machine.id(:c_open_descriptor), 7, args))
   end
 
   # The Encoding of an rb_encoding, or nil for NULL.
@@ -457,6 +469,6 @@ module Zr::Kern
     if encoding == QNIL
       return Machine.ptr(0)
     end
-    zr_capi_encoding(zr_fix2long(zr_c_result(zr_send(encoding, Machine.id(:index), 0, Machine.ptr(0)))))
+    zr_capi_encoding(zr_fix2long(zr_c_result(zr_core_send(encoding, Machine.id(:index), 0, Machine.ptr(0)))))
   end
 end

@@ -492,8 +492,9 @@ class StringIO
     enc = if ext_enc.nil?
             Encoding.default_external
           else
+            ext_enc = ext_enc.is_a?(Encoding) ? ext_enc.name : Primitive.zr_str_operand(ext_enc)
             begin
-              Encoding.find(ext_enc.is_a?(Encoding) ? ext_enc.name : ext_enc.to_str)
+              Encoding.find(ext_enc)
             rescue ArgumentError
               # A name that only a mode reads ("bom|utf-8"): the C takes the
               # mode's second encoding (convconfig.enc2), nil unless the mode

@@ -272,7 +272,7 @@ module Zr::Kern
     end
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(v))
-    zr_send(b, Machine.id(:__shadow__), 1, slot)
+    zr_core_send(b, Machine.id(:__shadow__), 1, slot)
   end
 
   # A shadow returns the name of the shared class that it is in place of.

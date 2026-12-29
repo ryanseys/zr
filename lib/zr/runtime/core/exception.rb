@@ -356,11 +356,7 @@ class Exception
     Primitive.attr! :hidden
     return false if value.nil?
 
-    # rb_check_id: a Symbol, a String, or the String that to_str gives.
-    name = value.is_a?(Symbol) ? value : String.try_convert(value)
-    raise TypeError, "#{value.inspect} is not a symbol nor a string" if name.nil?
-
-    name = name.to_sym
+    name = Symbol.named(value)
     return true if name == :bottom
     return false if name == :top
 
@@ -401,7 +397,7 @@ class LoadError < ScriptError
   # that step until rubygems loads the real one. With gems off it goes
   # at boot (core/env.rb).
   def message
-    path&.tr("/", "-")
+    send(:path)&.tr("/", "-")
     super
   end
 end
@@ -448,6 +444,7 @@ class UncaughtThrowError < ArgumentError
     super(*message)
     @tag = tag
     @value = value
+    self
   end
 
   def to_s = format(Primitive.zr_exc_raw_message(self), tag)
@@ -776,14 +773,31 @@ class Thread
       end
       private_class_method :made
 
-      # The locations of `fiber`'s frames, which runs on a stack of its
-      # own, as Thread#backtrace_locations takes them for another thread;
-      # nil when it has no stack.
-      def self.of_fiber(fiber, start, limit)
+      # The frames of `fiber`, which runs on a stack of its own, as
+      # Thread#backtrace_locations takes them for another thread, or as
+      # Thread#backtrace does when `text` is true; nil when it has no such
+      # level. A fiber that has not started or has ended has no frames.
+      # ec_backtrace_to_ary reads the level and the size: one Range, or C
+      # longs.
+      def self.of_fiber(fiber, level, size, text)
         Primitive.attr! :hidden
-        rows = Primitive.zr_fiber_backtrace_m(fiber, start, limit) or return nil
-        places = Primitive.zr_fiber_places_m(fiber, start, limit) || []
-        Array.new(rows.size) { |i| made(rows[i], places[i * 2] || 0, places[(i * 2) + 1]) }
+        range = level.is_a?(Range) ? level : Primitive.zr_range_duck_m(level) if size.nil? && !level.is_a?(Integer)
+        level = range ? 0 : Primitive.zr_index_operand_m(level)
+        size = Primitive.zr_index_operand_m(size) unless size.nil?
+        raise ArgumentError, "negative level (#{level})" if level < 0
+        raise ArgumentError, "negative size (#{size})" if size && size < 0
+        return [] if size == 0 || !fiber.alive? || Primitive.zr_fiber_unborn_p(fiber)
+
+        # No stack has as many frames as a value past the fixnum range.
+        return nil unless Primitive.zr_fixnum_p_m(level)
+
+        size = -1 unless size && Primitive.zr_fixnum_p_m(size)
+        rows = Primitive.zr_fiber_backtrace_m(fiber, level, size) or return nil
+        unless text
+          places = Primitive.zr_fiber_places_m(fiber, level, size) || []
+          rows = Array.new(rows.size) { |i| made(rows[i], places[i * 2] || 0, places[(i * 2) + 1]) }
+        end
+        range ? rows[range] : rows
       end
       private_class_method :of_fiber
 
@@ -989,15 +1003,15 @@ module Kernel
     # rb_range_values: an object that answers begin, end and exclude_end?
     # selects as a Range.
     start = Primitive.zr_range_duck_m(start) || start if length.nil? && !(start.is_a?(Integer) || Range === start)
-    if Range === start
+    if length.nil? && Range === start
       all = caller_locations(0).drop(1)
       return all[start]
     end
 
     # The level and the size are C longs, as caller's are.
     start = Primitive.zr_index_operand_m(start)
-    raise ArgumentError, "negative level (#{start})" if start.negative?
     length = Primitive.zr_index_operand_m(length) unless length.nil?
+    raise ArgumentError, "negative level (#{start})" if start.negative?
     rows = caller(start + 1, length) or return nil
 
     # Pairs of [node, line], one per row.

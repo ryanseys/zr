@@ -223,7 +223,8 @@ module Zr::Kern
     Machine.store64(slot, 0, Machine.word(zr_ary_at(row, 0)))
     i = 1
     while i < RArray[row].len
-      r = zr_send(zr_ary_at(row, i), Machine.id(:call), 1, slot)
+      # The `call` of a finalizer that the core made is a helper.
+      r = zr_dispatch(0, zr_ary_at(row, i), Machine.id(:call), 1, slot, SEND_INTERNAL, Machine.value(QNIL))
       if r == QUNDEF
         raised = Task[zr_task()].pending
         Task[zr_task()].pending = Machine.value(QNIL)

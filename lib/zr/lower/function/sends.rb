@@ -105,12 +105,12 @@ module Zr
         # own classes, so a method that a program defines is called: the
         # conversions, equality, hashing and ordering, iteration, the object
         # protocol and its hooks, and error reporting. Any other send by the
-        # core library to an instance of a runtime class goes to the core
-        # library's own method, as a C call goes to a C function
+        # core library goes to the core library's own method where the object
+        # has one, as a C call goes to a C function
         # (lib/zr/runtime/kernel/send.rb, SEND_CORE).
         PROTOCOL = %i[
           initialize initialize_copy initialize_dup initialize_clone
-          to_s inspect to_str to_sym to_proc to_ary to_a to_hash to_h to_int to_i to_f to_r to_c to_path to_io to_regexp
+          to_s inspect to_str to_proc to_ary to_a to_hash to_h to_int to_i to_f to_r to_c to_path to_io to_regexp
           == != eql? hash <=> === =~ ! coerce
           call write warn default
           respond_to? respond_to_missing? method_missing
@@ -127,6 +127,9 @@ module Zr
         # The flag bit of any send from the core library's stand-ins for C
         # (SEND_INTERNAL).
         SEND_INTERNAL = 64
+        # The flag bit of a send from eval support, whose own classes
+        # answer it (SEND_REOPENED).
+        SEND_REOPENED = 128
         # The number of cells of a send site (lib/zr/runtime/kernel/cache.rb, CALL_WAYS).
         CALL_WAYS = 4
         # The names that numeric code sends to a Float. Their sites find a
@@ -398,9 +401,8 @@ module Zr
         # In the runtime's own Ruby, `recv.send(:name, ...)` is rb_funcall
         # in CRuby's C: a direct call of `name`, private permitted, and
         # never a class's own `send` (BasicSocket has one). The call uses
-        # its own cell, with no send frame and no lookup by name. For all
-        # names except PROTOCOL, the core's own method entry is used, as
-        # for every other call that the core makes.
+        # its own cell, with no send frame. The program's own method answers
+        # it, whatever the name (`send_mode`).
         # This gives the name that the kernel send calls, or nil.
         #: (Hir::Send node) -> Symbol?
         def kernel_send(node)
@@ -691,6 +693,8 @@ module Zr
         # applies).
         #: (Hir::Send node) -> Integer
         def send_mode(node)
+          return SEND_CORE | SEND_INTERNAL if built_send?(node)
+
           mode = if node.vcall then 1
                  elsif explicit?(node) && !@funcalls&.key?(node) then 2
                  else 0
@@ -699,8 +703,17 @@ module Zr
           # method answers it, as any send from CRuby's C does.
           mode |= SEND_CORE if (core_send?(node.name) || type_test?(node)) && !@funcalls&.key?(node)
           mode |= SEND_INTERNAL if c_stand_in?
+          mode |= SEND_REOPENED if @l.support?
           node.using ? mode | SEND_USING : mode
         end
+
+        # Whether the build made the send, for what ruby's compiler does with
+        # no send or with one of its own (`$@`, `END { }`, `3r`, the raise of
+        # a `case/in`). So the core's own method answers it, a private one
+        # too, whatever the program defined. The `new` of
+        # NoMatchingPatternKeyError is a send in ruby too.
+        #: (Hir::Send node) -> bool
+        def built_send?(node) = node.recv.is_a?(Hir::Core) && node.name != :new
 
         # Whether a send of `name` finds the core's own method: in eval's
         # compiler for every name, as ruby's compiler is C that sends
@@ -1115,6 +1128,19 @@ module Zr
           switch(generic)
         end
 
+        # The Proc of a `&value`. A `&:name` in the code of the core or of
+        # eval support is its own `x.name`, which finds the core's method.
+        #: (Hir::BlockPass node, String value) -> String
+        def passed_block(node, value)
+          name = node.value.value if node.value.is_a?(Hir::Literal)
+          return checked(kernel("zr_block_pass", value)) unless name.is_a?(Symbol) && core_send?(name)
+
+          mode = 2 | SEND_CORE
+          mode |= SEND_INTERNAL if c_stand_in?
+          mode |= SEND_REOPENED if @l.support?
+          checked(kernel("zr_core_sym_to_proc", value, imm(mode)))
+        end
+
         # The send with a block: a descriptor for a block literal (the
         # site catches its own `break` on return), or the `&value`.
         #: (Hir::Send node, String recv, String argv, String argc) -> String
@@ -1125,7 +1151,7 @@ module Zr
             value = expr(node.block.value)
             at_node(node)
             activate(node)
-            proc = checked(kernel("zr_block_pass", value))
+            proc = passed_block(node.block, value)
             # A `to_proc` that ran took what the task held for the next
             # call, so the keywords and the refinements of this one go there
             # after it.
@@ -1297,7 +1323,7 @@ module Zr
                 when Hir::BlockPass
                   value = expr(node.block.value)
                   at_node(node)
-                  checked(kernel("zr_block_pass", value))
+                  passed_block(node.block, value)
                 else
                   site, block = make_block(node.block)
                   block

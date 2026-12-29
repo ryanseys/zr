@@ -86,8 +86,8 @@ class Range
     end
     return given == 1 ? first(n) : first(n, extra) unless given == 0
 
-    c = @end.nil? ? -1 : (@begin <=> @end)
-    c.nil? || c > 0 || (c == 0 && @excl) ? nil : @begin
+    c = @end.nil? ? -1 : Primitive.zr_cmpint(@begin <=> @end, @begin, @end)
+    c > 0 || (c == 0 && @excl) ? nil : @begin
   end
 
   # range_max: a block, or an exclusive end that is not a Number, goes to
@@ -112,7 +112,7 @@ class Range
       # The first n of reverse_each, as range_max takes them: a count of
       # zero still starts the walk.
       top = []
-      reverse_each do |v|
+      send(:reverse_each) do |v|
         break if top.size >= n
 
         top << v
@@ -120,8 +120,8 @@ class Range
       return top
     end
 
-    c = @begin.nil? ? -1 : (@begin <=> @end)
-    return nil if c.nil? || c > 0
+    c = @begin.nil? ? -1 : Primitive.zr_cmpint(@begin <=> @end, @begin, @end)
+    return nil if c > 0
     if @excl
       raise TypeError, +"cannot exclude non Integer end value" unless @end.is_a?(Integer)
       return nil if c == 0
@@ -238,7 +238,8 @@ class Range
   def minmax(&block)
     return super if block
 
-    [min, max]
+    # range_minmax sends both names, which a subclass may define.
+    [send(:min), send(:max)]
   end
 
   def exclude_end? = @excl ? true : false
@@ -275,20 +276,20 @@ class Range
       if @end.nil?
         while true
           yield v
-          v = v.succ
+          v = v.send(:succ)
         end
       end
       if @excl
         while r_less(v, @end) < 0
           yield v
-          v = v.succ
+          v = v.send(:succ)
         end
       else
         while (c = r_less(v, @end)) <= 0
           yield v
           break if c == 0
 
-          v = v.succ
+          v = v.send(:succ)
         end
       end
     end
@@ -601,7 +602,7 @@ class Range
     if !@begin.nil? && !other_begin.nil?
       c = @begin <=> other_begin
       return false if c.nil?
-      return true if c.is_a?(Integer) ? c.zero? : !(c > 0) && !(c < 0)
+      return true if Primitive.zr_cmpint(c, @begin, other_begin) == 0
     elsif @begin.nil? && !@end.nil? && other_begin.nil? && !other_end.nil?
       return !(@end <=> other_end).nil?
     end
@@ -691,7 +692,7 @@ class Range
     return true if cmp_end >= 0
 
     v_max = begin
-      v.max
+      v.send(:max)
     rescue TypeError
       nil
     end

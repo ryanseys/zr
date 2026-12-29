@@ -189,6 +189,8 @@ module ObjectSpace
   class << self
     private
 
+    Primitive.attr! :hidden
+
     # Whether `obj` is a `klass`, by the core's Module#===.
     def a?(obj, klass) = TYPE_OF.bind_call(klass, obj)
 

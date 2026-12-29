@@ -42,7 +42,7 @@ module Zr::Kern
   def zr_capi_eval(text)
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(zr_str_new(text, zr_cstr_len(text))))
-    zr_send(zr_global(G_MAIN), Machine.id(:eval), 1, arg)
+    zr_core_send(zr_global(G_MAIN), Machine.id(:eval), 1, arg)
   end
 
   #: (value, i32) -> value
@@ -50,7 +50,7 @@ module Zr::Kern
     args = Machine.slot(16)
     Machine.store64(args, 0, Machine.word(path))
     Machine.store64(args, 8, Machine.word(zr_bool(Machine.sword(wrap) != 0)))
-    zr_send(zr_global(G_MAIN), Machine.id(:load), 2, args)
+    zr_core_send(zr_global(G_MAIN), Machine.id(:load), 2, args)
   end
 
   # ruby_script: `$0 = name`.
@@ -67,7 +67,7 @@ module Zr::Kern
   def rb_backtrace
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:c_backtrace), 0, Machine.ptr(0)))
+    zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:c_backtrace), 0, Machine.ptr(0)))
   end
 
   # rb_binding_new: the Binding of the nearest frame written in Ruby, the

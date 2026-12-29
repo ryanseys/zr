@@ -80,9 +80,11 @@ class Thread::Monitor
     end
   end
 
-  # Written in Ruby in ruby too, so a program sees its instance variables.
+  # Written in Ruby in ruby too, so a program sees its instance variables,
+  # and a method of the program's own takes each send.
   class ConditionVariable
     Primitive.attr! :ivars
+    Primitive.attr! :sends_all
 
     def wait(timeout = nil)
       @monitor.mon_check_owner

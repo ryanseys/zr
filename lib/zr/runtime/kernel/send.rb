@@ -690,9 +690,9 @@ module Zr::Kern
   end
 
   # A send from the core library, to a name outside the protocol that
-  # CRuby's C code sends by name. It finds the core library's own method on
-  # a class that the runtime made, also when the program redefines the
-  # method (zr_find_core_method).
+  # CRuby's C code sends by name. It finds the core library's own method,
+  # whatever a program defines under that name in a reopened core class,
+  # in a class of its own or in a module (zr_core_answer).
   SEND_CORE = 8
   SEND_MODE = 7
   # A send written under `using`. The site sets its own active
@@ -712,6 +712,11 @@ module Zr::Kern
   # reach any object, as the C that it stands in for asks them with no
   # send (zr_object_question_p).
   SEND_INTERNAL = 64
+  # With SEND_CORE: the send passes by only what the program did to a core
+  # class, and a class of its own answers with its own method. So does a
+  # send from eval support, which has classes of its own, and the
+  # `initialize` of a `new`, which C sends by name (rb_obj_call_init).
+  SEND_REOPENED = 128
 
   # Whether `mid` is a question that CRuby's C answers for any object
   # with no send (zr_dispatch): rb_obj_is_kind_of, NIL_P, CLASS_OF, and
@@ -721,6 +726,74 @@ module Zr::Kern
   def zr_object_question_p(mid)
     mid == Machine.id(:is_a?) || mid == Machine.id(:kind_of?) || mid == Machine.id(:instance_of?) || mid == Machine.id(:nil?) ||
       mid == Machine.id(:frozen?) || mid == Machine.id(:equal?) || mid == Machine.id(:class) || mid == Machine.id(:respond_to?)
+  end
+
+  # The entry of the core library's own method that a send from the core
+  # library finds whatever the program defined, or 0 when the send finds
+  # what any send finds. CRuby's C calls its functions directly, so no
+  # method of a program's class, or of its subclass of a core class, runs
+  # in their place. The names that C sends are in the lowering's PROTOCOL,
+  # or a literal `send` in the core, or an operation of the program's own
+  # number (zr_operation_sent_p). And a helper that only the core library
+  # sees is no method in CRuby, whatever the send.
+  #: (value, value, word, word) -> ptr
+  def zr_core_answer(klass, recv, mid, mode)
+    if !zr_program_started_p()
+      return 0
+    end
+    question = (mode & SEND_CORE) != 0 && zr_object_question_p(mid)
+    if (mode & SEND_REOPENED) != 0 && !zr_core_class_p(klass)
+      e = (mode & SEND_INTERNAL) != 0 ? zr_find_own_method(klass, mid) : Machine.ptr(0)
+      if e != 0 && (zr_core_helper_p(e) || (question && zr_support_method_p(e)))
+        return e
+      end
+      if !question
+        return 0
+      end
+    end
+    e = zr_find_core_method(klass, mid)
+    # A BasicObject's chain has no Kernel.
+    if e == 0 && question
+      e = zr_find_core_method(zr_global(G_KERNEL), mid)
+    end
+    if e == 0 || zr_core_helper_p(e)
+      return e
+    end
+    (mode & SEND_CORE) != 0 && !zr_operation_sent_p(klass, recv, e) ? e : 0
+  end
+
+  # Whether a file of eval support defines the method of entry `e`: a
+  # Prism node's own `frozen?` answers eval support.
+  #: (ptr) -> bool
+  def zr_support_method_p(e)
+    MEntry[e].meta != 0 && FrameMeta[MEntry[e].meta].hidden != 0
+  end
+
+  # What a send of the core library or of eval support finds where a
+  # program's send finds no method: a helper that eval support has on a
+  # class of its own, or the answer to a question that CRuby's C asks of
+  # any object with no send (rb_obj_is_kind_of, NIL_P, CLASS_OF, ...), so
+  # of a BasicObject, whose chain has no Kernel.
+  #: (value, word) -> ptr
+  def zr_internal_answer(klass, mid)
+    e = zr_find_own_method(klass, mid)
+    if e == 0 && zr_object_question_p(mid)
+      e = zr_find_core_method(zr_global(G_KERNEL), mid)
+    end
+    e
+  end
+
+  # Whether the core's method of entry `e` is an operation that CRuby's C
+  # sends by name to `recv`: it can read a number of its own classes, but
+  # not one of a program's Numeric or Comparable (num_funcall1, f_add,
+  # cmpint).
+  #: (value, value, ptr) -> bool
+  def zr_operation_sent_p(klass, recv, e)
+    if zr_type(recv) != T_OBJECT || zr_core_class_p(klass)
+      return false
+    end
+    owner = FrameMeta[MEntry[e].meta].owner
+    owner == zr_global(G_NUMERIC) || owner == zr_core_class(Machine.id(:Comparable))
   end
 
   # `argv` points at `argc` Values that the caller keeps rooted. `mode` is
@@ -739,17 +812,14 @@ module Zr::Kern
       e = zr_imported_refined_method(recv, mid)
     end
     refined = zr_using_toplevel_refine()
-    if e == 0 && (mode & SEND_CORE) != 0 && zr_core_class_p(klass) && ClassExt[RClass[klass].ext].boxed == QNIL
-      e = zr_find_core_method(klass, mid)
+    if e == 0 && (mode & (SEND_CORE | SEND_INTERNAL)) != 0
+      e = zr_core_answer(klass, recv, mid, mode)
     end
     if e == 0
       e = zr_find_method(klass, mid)
     end
-    # CRuby's C asks these of any object with no send (rb_obj_is_kind_of,
-    # NIL_P, CLASS_OF, ...), so a BasicObject, whose chain has no Kernel,
-    # gets the core's own answer too.
-    if e == 0 && (mode & SEND_INTERNAL) != 0 && zr_object_question_p(mid)
-      e = zr_find_core_method(zr_global(G_KERNEL), mid)
+    if e == 0 && (mode & SEND_INTERNAL) != 0
+      e = zr_internal_answer(klass, mid)
     end
     # A box's own Object methods reach every object of the box; the site
     # keeps no entry of one, which the other boxes must not see.
@@ -857,7 +927,9 @@ module Zr::Kern
       e = zr_refined_super_search(h, k, mid, skip)
       refined = true
     elsif k != QNIL
-      e = zr_find_method(RClass[k].superclass, mid)
+      # A helper's `super` finds a helper too.
+      above = RClass[k].superclass
+      e = FrameMeta[skip].kind == KIND_HIDDEN ? zr_search_own_method(above, mid) : zr_find_method(above, mid)
     end
     # vm_call_super: with no method above, the receiver's method_missing
     # gets the call (MISSING_SUPER).
@@ -913,7 +985,7 @@ module Zr::Kern
     end
     if zr_type(node) == T_ICLASS
       e = zr_find_method_at(node, mid)
-      if e != 0
+      if e != 0 && !zr_passed_by_p(e)
         if MEntry[e].kind == KIND_UNDEF
           return 0
         end
@@ -929,7 +1001,7 @@ module Zr::Kern
     k = refined
     while k != QNIL
       e = zr_find_method_at(k, mid)
-      if e != 0
+      if e != 0 && !zr_passed_by_p(e)
         if MEntry[e].kind == KIND_UNDEF
           return 0
         end
@@ -1404,6 +1476,20 @@ module Zr::Kern
     zr_dispatch(0, recv, mid, argc, argv, 0, Machine.value(QNIL))
   end
 
+  # A send of the kernel where CRuby's C calls its own function, or of a
+  # helper (zr_core_helper_p): the core library's own method answers,
+  # whatever the program defined.
+  #: (value, word, word, ptr) -> value
+  def zr_core_send(recv, mid, argc, argv)
+    zr_dispatch(0, recv, mid, argc, argv, SEND_CORE, Machine.value(QNIL))
+  end
+
+  # The same with the block `blk`.
+  #: (value, word, word, ptr, value) -> value
+  def zr_core_send_blk(recv, mid, argc, argv, blk)
+    zr_dispatch(0, recv, mid, argc, argv, SEND_CORE, blk)
+  end
+
   # A core def marked `Primitive.attr! :more_args` that got more arguments
   # than it declares: its receiver's private `more_args` gets the name
   # that the call used (an alias's, as `__callee__` reads it from the
@@ -1418,7 +1504,7 @@ module Zr::Kern
     args = zr_xmalloc((argc + 1) * 8)
     Machine.store64(args, 0, Machine.word(name))
     zr_memcpy(args + 8, argv, argc * 8)
-    r = zr_send_blk(recv, Machine.id(:more_args), argc + 1, args, blk)
+    r = zr_core_send_blk(recv, Machine.id(:more_args), argc + 1, args, blk)
     zr_xfree(args)
     r
   end
@@ -1573,7 +1659,7 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     Machine.store64(busy, 0, t)
-    r = zr_send(Machine.value(Machine.load64(Machine.static(:preempt_to, 8), 0)), mid, 0, Machine.ptr(0))
+    r = zr_core_send(Machine.value(Machine.load64(Machine.static(:preempt_to, 8), 0)), mid, 0, Machine.ptr(0))
     Machine.store64(busy, 0, 0)
     r
   end
@@ -1592,7 +1678,7 @@ module Zr::Kern
       argv = Machine.slot(16)
       Machine.store64(argv, 0, Machine.word(v))
       Machine.store64(argv, 8, Machine.word(zr_sym(mid)))
-      r = zr_send(zr_global(G_KERNEL), Machine.id(:respond_to_asked), 2, argv)
+      r = zr_core_send(zr_global(G_KERNEL), Machine.id(:respond_to_asked), 2, argv)
       return r if r == QUNDEF
       if r == QNIL || r == QFALSE
         return Machine.value(QFALSE)
@@ -1624,8 +1710,12 @@ module Zr::Kern
   def zr_convert_call(v, mid, out)
     klass = zr_class_of(v)
     found = zr_find_method(klass, mid) != 0
+    asks = zr_find_method(klass, Machine.id(:respond_to?))
+    if found && asks != 0 && MEntry[asks].core == 0
+      responds = zr_check_funcall(v, mid)
+      return responds if responds != QTRUE
+    end
     unless found
-      asks = zr_find_method(klass, Machine.id(:respond_to?))
       missing = zr_find_method(klass, Machine.id(:method_missing))
       # The core's own methods alone: nothing to ask, as before.
       if (asks == 0 || MEntry[asks].core != 0) && (missing == 0 || MEntry[missing].core != 0)

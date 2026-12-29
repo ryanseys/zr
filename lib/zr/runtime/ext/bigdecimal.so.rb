@@ -978,7 +978,7 @@ end
   def shortened(digits, mode)
     raise FloatDomainError, BigDecimal.send(:refused, self) if !finite? && digits.nil?
     return self unless finite?
-    return round_to(digits.to_int, mode) if digits
+    return round_to(Integer.send(:int_operand, digits), mode) if digits
 
     round_to(0, mode).whole_part
   end

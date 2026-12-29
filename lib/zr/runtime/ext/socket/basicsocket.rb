@@ -182,7 +182,7 @@ class BasicSocket < IO
   # rsock_write_nonblock: socket.rb's write_nonblock on Linux, a send(2)
   # with MSG_DONTWAIT after what the buffer holds.
   def __write_nonblock(str, exception)
-    str = str.to_s unless str.is_a?(String)
+    str = Primitive.zr_obj_as_string(str)
     check_writable
     write_pending
     sent = Primitive.zr_sock_send(@twin || @fd, str, Socket::MSG_DONTWAIT, nil)

@@ -41,6 +41,7 @@ class Regexp
   # The option bits an `options` argument names, as CRuby's
   # reg_extract_args reads it.
   def self.option_bits(options)
+    Primitive.attr! :hidden
     case options
     when nil, false then 0
     when true then IGNORECASE
@@ -76,6 +77,7 @@ class Regexp
   # that gives an encoding pins the pattern to it. The compiler printed
   # the pattern's warnings when the file started, as ruby's parser does.
   def self.literal(source, bits, pinned)
+    Primitive.attr! :hidden
     compile_source(pinned_source(source, pinned), bits, warns: false)
   end
   private_class_method :literal
@@ -131,6 +133,7 @@ class Regexp
   # rb_reg_initialize freezes it.
   def self.seat(re, source, bits, warns: true)
     Primitive.attr! :hidden
+    source = source.send(:plain)
     source = source.dup.freeze unless source.frozen?
     encoding, bits, program, names, warnings = compiled(source, bits)
     # reg_set_source: the source reads in the pattern's encoding.
@@ -189,7 +192,10 @@ class Regexp
 
   # A Regexp of this class over `source`: the husk and its pattern in
   # one step, which the literal table and the copies use.
-  def self.compile_source(source, bits, warns: true) = seat(allocate, source, bits, warns: warns)
+  def self.compile_source(source, bits, warns: true)
+    Primitive.attr! :hidden
+    seat(allocate, source, bits, warns: warns)
+  end
   private_class_method :compile_source
 
   # The named groups of a compile, [[name, [group numbers]], ...] in
@@ -604,6 +610,7 @@ class Regexp
   # class `\1` is an octal escape and `\k` is a literal k, so a class
   # contains none of them.
   def self.backref?(source, captures)
+    Primitive.attr! :hidden
     in_class = false
     groups = []
     i = 0
@@ -636,6 +643,7 @@ class Regexp
   # What the group that opens at `i` is: a lookahead, a capture (plain or
   # named), or any other group.
   def self.group_kind(source, i)
+    Primitive.attr! :hidden
     return :capture unless source[i + 1] == +"?"
     return :ahead if source[i + 2] == +"=" || source[i + 2] == +"!"
     return :capture if source[i + 2] == +"'" || (source[i + 2] == +"<" && source[i + 3] != +"=" && source[i + 3] != +"!")
@@ -648,6 +656,7 @@ class Regexp
   # group of the pattern. A run past the last group, or one that starts
   # with a zero, is an octal escape.
   def self.backref_escape?(source, i, captures)
+    Primitive.attr! :hidden
     c = source[i]
     return (source[i + 1] == +"<" || source[i + 1] == +"'") if c == +"k" || c == +"g"
     return false unless c && c >= +"1" && c <= +"9"
@@ -737,6 +746,7 @@ class MatchData
   # A MatchData a match makes, as CRuby's match_alloc does: no
   # `allocate`, which is taken away below, and no UnboundMethod a match.
   def self.for(regexp, text, offsets)
+    Primitive.attr! :hidden
     m = Primitive.zr_class_build(self)
     m.send(:matched, regexp, text, offsets)
     m
@@ -755,6 +765,7 @@ class MatchData
   private_constant :SNAPSHOTS
 
   def self.snapshot(text)
+    Primitive.attr! :hidden
     return text if text.frozen?
 
     if Primitive.zr_str_snapshot_p(text)

@@ -10,7 +10,7 @@ module Zr::Kern
     Machine.store64(args, 0, Machine.word(beg))
     Machine.store64(args, 8, Machine.word(en))
     Machine.store64(args, 16, Machine.word(zr_bool(Machine.sword(exclude_end) != 0)))
-    zr_c_result(zr_send(zr_core_class(Machine.id(:Range)), Machine.id(:new), 3, args))
+    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Range)), Machine.id(:new), 3, args))
   end
 
   # rb_range_values: the begin, the end and whether the end is excluded
@@ -37,9 +37,9 @@ module Zr::Kern
         return false
       end
     end
-    Machine.store64(begp, 0, Machine.word(zr_c_result(zr_send(range, Machine.id(:begin), 0, Machine.ptr(0)))))
-    Machine.store64(endp, 0, Machine.word(zr_c_result(zr_send(range, Machine.id(:end), 0, Machine.ptr(0)))))
-    excl = zr_c_result(zr_send(range, Machine.id(:exclude_end?), 0, Machine.ptr(0)))
+    Machine.store64(begp, 0, Machine.word(zr_c_result(zr_core_send(range, Machine.id(:begin), 0, Machine.ptr(0)))))
+    Machine.store64(endp, 0, Machine.word(zr_c_result(zr_core_send(range, Machine.id(:end), 0, Machine.ptr(0)))))
+    excl = zr_c_result(zr_core_send(range, Machine.id(:exclude_end?), 0, Machine.ptr(0)))
     Machine.store32(exclp, 0, Machine.i32(excl != QNIL && excl != QFALSE ? 1 : 0))
     true
   end
@@ -61,10 +61,10 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     if zr_is_a(obj, zr_capi_arith_seq_class())
-      ArithSeqComponents[out].begin = zr_c_result(zr_send(obj, Machine.id(:begin), 0, Machine.ptr(0)))
-      ArithSeqComponents[out].end = zr_c_result(zr_send(obj, Machine.id(:end), 0, Machine.ptr(0)))
-      ArithSeqComponents[out].step = zr_c_result(zr_send(obj, Machine.id(:step), 0, Machine.ptr(0)))
-      excl = zr_c_result(zr_send(obj, Machine.id(:exclude_end?), 0, Machine.ptr(0)))
+      ArithSeqComponents[out].begin = zr_c_result(zr_core_send(obj, Machine.id(:begin), 0, Machine.ptr(0)))
+      ArithSeqComponents[out].end = zr_c_result(zr_core_send(obj, Machine.id(:end), 0, Machine.ptr(0)))
+      ArithSeqComponents[out].step = zr_c_result(zr_core_send(obj, Machine.id(:step), 0, Machine.ptr(0)))
+      excl = zr_c_result(zr_core_send(obj, Machine.id(:exclude_end?), 0, Machine.ptr(0)))
       Machine.store32(out + 24, 0, Machine.i32(excl == QTRUE ? 1 : 0))
       return Machine.i32(1)
     end

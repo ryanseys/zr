@@ -48,7 +48,8 @@ class Hash
     # pairs, each converted the same way.
     if args.size == 1 && (list = Array.try_convert(args[0]))
       out = allocate
-      list.each_with_index do |item, i|
+      list.size.times do |i|
+        item = list[i]
         pair = Array.try_convert(item)
         raise ArgumentError, "wrong element type #{item.nil? || item == true || item == false ? item.inspect : item.class} at #{i} (expected array)" unless pair
         raise ArgumentError, "invalid number of elements (#{pair.size} for 1..2)" unless pair.size.between?(1, 2)
@@ -337,11 +338,13 @@ class Hash
 
   def default_proc=(pr)
     Primitive.zr_frozen_error(self) if frozen?
-    pr = pr.to_proc if !pr.nil? && !pr.is_a?(Proc) && pr.respond_to?(:to_proc)
     unless pr.nil? || pr.is_a?(Proc)
-      raise TypeError, "wrong default_proc type #{pr.class} (expected Proc)"
-    end
+      made = Primitive.zr_check_call(pr, :to_proc)
+      raise TypeError, "wrong default_proc type #{Primitive.zr_class_name_of(pr)} (expected Proc)" if made.nil?
+      raise TypeError, cant_convert_gives(pr, "Proc", :to_proc, made) unless made.is_a?(Proc)
 
+      pr = made
+    end
     Primitive.zr_hash_set_default_proc(self, pr)
   end
 
@@ -440,7 +443,7 @@ class Hash
   end
 
   def rassoc(value)
-    Primitive.zr_hash_foreach(self) { |k, v| return [k, v] if Primitive.zr_rb_equal(v, value) }
+    Primitive.zr_hash_foreach(self) { |k, v| return [k, v] if Primitive.zr_rb_equal(value, v) }
     nil
   end
 

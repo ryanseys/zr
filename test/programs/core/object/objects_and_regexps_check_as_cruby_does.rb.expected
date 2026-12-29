@@ -22,5 +22,10 @@ core/object/objects_and_regexps_check_as_cruby_does.rb:27: warning: flags ignore
 21: ArgumentError: comparison of String with 0 failed: comparator returned nil
 22: TypeError: can't copy the root class
 23: 5
+23: #<Random:0xADDR>
+23: TypeError: no implicit conversion of String into Integer
+23: TypeError: no implicit conversion of nil into Integer
+23: ArgumentError: wrong value
+23: ArgumentError: wrong dump data
 24: NoMethodError
 25: [ThreadError]

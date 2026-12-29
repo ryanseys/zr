@@ -39,7 +39,7 @@ module Zr::Kern
     k = klass
     while k != QNIL
       e = zr_find_method_at(k, mid)
-      if e != 0
+      if e != 0 && !zr_core_helper_p(e)
         if MEntry[e].kind == KIND_UNDEF
           return Machine.value(QNIL)
         end
@@ -808,7 +808,7 @@ module Zr::Kern
       # A method of the core: the def of the ones that CRuby writes in Ruby.
       arg = Machine.slot(8)
       Machine.store64(arg, 0, Machine.word(recv))
-      return zr_send(zr_core_class(Machine.id(:TracePoint)), Machine.id(:builtin_source), 1, arg)
+      return zr_core_send(zr_core_class(Machine.id(:TracePoint)), Machine.id(:builtin_source), 1, arg)
     end
     out = zr_ary_new(2)
     zr_ary_push(out, zr_meta_path(meta))
@@ -1051,11 +1051,11 @@ module Zr::Kern
       # A core method, or one that the tree walk defined: the list that
       # `parameters` gives, which knows the ones CRuby writes in Ruby and
       # the def that the walk ran.
-      params = zr_send(m, Machine.id(:parameters), 0, 0)
+      params = zr_core_send(m, Machine.id(:parameters), 0, 0)
       if params != QUNDEF
         arg = Machine.slot(8)
         Machine.store64(arg, 0, Machine.word(params))
-        shown = zr_send(zr_core_class(Machine.id(:Method)), Machine.id(:params_shown), 1, arg)
+        shown = zr_core_send(zr_core_class(Machine.id(:Method)), Machine.id(:params_shown), 1, arg)
         if shown != QUNDEF
           zr_buf_str(b, shown)
           return

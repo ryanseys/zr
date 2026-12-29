@@ -691,7 +691,7 @@ module Zr
           args = elements(node.args, node.line, ctx)
           kwargs = keywords(node, ctx)
           with_block(node.block, node.line, ctx) do |block|
-            call(ctx, node.line, recv, node.name, args, kwargs, block, private: private_call?(node), vcall: node.vcall)
+            call(ctx, node.line, recv, node.name, args, kwargs, block, private: private_call?(node), vcall: node.vcall, core: built_send?(node))
           end
         end
 
@@ -708,6 +708,10 @@ module Zr
         # A call can reach a private method when it has no receiver or its
         # receiver is the literal `self`, as in ruby.
         def private_call?(node) = node.recv.nil? || node.recv.is_a?(Hir::SelfRef)
+
+        # Whether the build made the send, so the core's own method answers
+        # it (Lower's `built_send?`).
+        def built_send?(node) = node.recv.is_a?(Hir::Core) && node.name != :new
 
         def block_for(node, line, ctx)
           case node
@@ -730,7 +734,8 @@ module Zr
         end
 
         # One send. `vcall` marks a bare identifier: if no method is found,
-        # the error is a NameError, not a NoMethodError.
+        # the error is a NameError, not a NoMethodError. `core` marks one
+        # that the build made.
         # @rbs ctx: Ctx
         # @rbs line: Integer
         # @rbs recv: value
@@ -740,9 +745,10 @@ module Zr
         # @rbs block: Proc?
         # @rbs private: bool
         # @rbs vcall: bool
+        # @rbs core: bool
         # @rbs return: value
-        def call(ctx, line, recv, name, args, kwargs = nil, block = nil, private: false, vcall: false)
-          World.walk_send(ctx, line, recv, name, args, kwargs: kwargs, blk: block, private: private, vcall: vcall, new: name == :new && !@plain_new)
+        def call(ctx, line, recv, name, args, kwargs = nil, block = nil, private: false, vcall: false, core: false)
+          World.walk_send(ctx, line, recv, name, args, kwargs: kwargs, blk: block, private: private, vcall: vcall, core: core, new: name == :new && !@plain_new)
         end
 
         # Blocks. A block is a Proc whose body the interpreter walks. `site`

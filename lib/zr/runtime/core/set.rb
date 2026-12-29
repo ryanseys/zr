@@ -301,7 +301,7 @@ class Set
       small.send(:walk) { |item| return true if large.send(:table).key?(item) }
       false
     elsif other.is_a?(Enumerable)
-      other.any?(self)
+      other.send(:any?, self)
     else
       raise ArgumentError, +"value must be enumerable"
     end
@@ -413,15 +413,19 @@ class Set
   # ruby keeps this subclass, which takes no compatibility layer.
   class CoreSet < Set
   end
+end
 
+class Set
   # zr port: follows lib/set/subclass_compatible.rb of ruby at RUBY_REVISION (sha256 afee88af1044fce7c797799feb12e8dfe1c97301c774fcfe724e7b6297ba820a)
   #
   # lib/set/subclass_compatible.rb: the layer a direct subclass takes,
   # which keeps a subclass written for the pure-Ruby Set of Ruby 3 at
   # home. set.c loads it when the first subclass is made, so until then
-  # the constant is not there. It is Ruby in CRuby, so the defs whose
-  # `each` can reach a core Array or Hash send it by name (`:sends_each`).
+  # the constant is not there. It is Ruby in CRuby, so every send goes by
+  # name.
   compatible = Module.new do
+    Primitive.attr! :sends_all
+
     const_set(:ClassMethods, Module.new do
       def [](*ary)
         new(ary)
@@ -439,7 +443,6 @@ class Set
     end
 
     def do_with_enum(enum, &block) # :nodoc:
-      Primitive.attr! :sends_each
       if enum.respond_to?(:each_entry)
         enum.each_entry(&block) if block
       elsif enum.respond_to?(:each)
@@ -466,7 +469,6 @@ class Set
     end
 
     def flatten_merge(set, seen = {}) # :nodoc:
-      Primitive.attr! :sends_each
       set.each { |e|
         if e.is_a?(Set)
           case seen[e_id = e.object_id]
@@ -618,7 +620,6 @@ class Set
     alias filter! select!
 
     def merge(*enums, **nil)
-      Primitive.attr! :sends_each
       enums.each do |enum|
         if enum.instance_of?(self.class)
           super(enum)
@@ -647,7 +648,6 @@ class Set
     alias difference -
 
     def &(enum)
-      Primitive.attr! :sends_each
       n = self.class.new
       if enum.is_a?(Set)
         if enum.size > size
@@ -704,7 +704,7 @@ class Set
     const_set(:InspectKey, :__inspect_key__)         # :nodoc:
 
     def inspect
-      ids = (Thread.current[Set.send(:compatible)::InspectKey] ||= [])
+      ids = (Thread.current[:__inspect_key__] ||= [])
 
       if ids.include?(object_id)
         return sprintf('#<%s: {...}>', self.class.name)
@@ -736,7 +736,9 @@ class Set
     end
   end
   Primitive.zr_state_set(self, :__compatible__, compatible)
+end
 
+class Set
   class << self
     private
 

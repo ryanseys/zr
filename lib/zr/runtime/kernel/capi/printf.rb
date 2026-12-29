@@ -21,7 +21,7 @@ module Zr::Kern
   def rb_f_sprintf(argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_send(zr_global(G_KERNEL), Machine.id(:format), Machine.sword(argc), argv))
+    zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:format), Machine.sword(argc), argv))
   end
 
   # rb_vsprintf: the same, with C's va_list.
@@ -144,7 +144,7 @@ module Zr::Kern
     end
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(zr_sym(name)))
-    on = zr_c_result(zr_send(zr_core_class(Machine.id(:Warning)), Machine.id(:[]), 1, arg))
+    on = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Warning)), Machine.id(:[]), 1, arg))
     on != QFALSE && on != QNIL
   end
 

@@ -37,6 +37,7 @@ show(21) { cmp.new == cmp.new }
 show(22) { BasicObject.dup }
 sd = Object.new; def sd.to_int = 5
 show(23) { Random.new(sd).seed }
+[[sd, 1, sd], ["1"], [1, 2, nil], [1, 625], []].each { |state| show(23) { Random.new(1).send(:marshal_load, state) } }
 pr = Class.new { protected def pro = 1 }
 show(24) { :pro.to_proc.call(pr.new) rescue $!.class }
 show(25) { [(Mutex.new.sleep(0.001) rescue $!)].map(&:class) }
