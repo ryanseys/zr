@@ -110,6 +110,37 @@ can change the command line or the environment variables.
   it ends in ruby, and no `rescue` sees it. Backtraces, `caller`, `super`,
   `block_given?`, `$~`, `parameters`, `arity` and `source_location` are
   those of the string's code.
+- A program's class can have a method with the name of a core one, such as
+  a subclass of Array with a `size` or an object with its own `is_a?`. The
+  core library calls its own methods, as ruby's C does, and calls the
+  program's only where C sends the name: `to_s`, `==`, `<=>`, an
+  Enumerable's `each` and their like. Such a class changed the result of
+  other core methods, or crashed them.
+- A program no longer meets the helper methods of zr's core library:
+  `respond_to?`, `methods`, `method` and `send` find none of them, and
+  `method_missing` gets the call.
+- These gave a crash, and now give ruby's error: `Array#[]=` with a
+  `to_ary` that returns no Array, a negative or a Float level for the
+  `backtrace` of a fiber or a thread, `Module#autoload?` with no argument,
+  `Etc.getpwnam` and `Etc.getgrnam` with a `to_str` that returns no String,
+  `write_nonblock` with a `to_s` that returns none, `YAML.unsafe_load` of
+  an exception whose class is not one, and `Marshal.load` of a record that
+  does not fit its class. `OpenSSL::Cipher#ccm_data_len=` raises for a
+  cipher that is not CCM, where ruby crashes.
+- `methods`, `instance_methods`, `constants`, `class_variables` and their
+  like take one argument at most. `Dir#seek`, `Random#marshal_load`,
+  `IO#initialize_copy`, `IO#close_read` of a file that is open for both, and
+  `initialize` of a frozen Struct or Data make ruby's checks.
+- A Hash finds a key by the key's own `eql?` also when its class is a
+  subclass of String, Array or Regexp, and hashes the last two by their own
+  `hash`. An object whose own `respond_to?` denies `to_str`, `to_ary` or
+  another conversion is not converted.
+- C API: `rb_num_coerce_relop` and `rb_num_coerce_cmp` crashed when `coerce`
+  returned no pair, and so did a call of `Array#[]` with no argument.
+  `rb_respond_to`, `rb_eql`, `rb_cmpint`, `NUM2DBL`, `rb_enc_get_index` and
+  `rb_io_descriptor` send an object what ruby's send it.
+- A core method that calls itself until the stack is full raises its
+  SystemStackError in 0.1 s. An exception whose message is itself took 35 s.
 
 ## [0.1.0] - 2026-10-20
 
