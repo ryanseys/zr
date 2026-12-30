@@ -12,7 +12,7 @@ module Zr
     class Host
       # The whole kernel on CRuby, booted (`zr_boot`): the portable files
       # and the OS layer of this machine, with the host's arch layer in
-      # place of the one in lib/zr/runtime/kernel/arch. It gives the
+      # place of the `context.rb` in lib/zr/runtime/kernel/arch. It gives the
       # kernel the tables that a link gives a binary (`LoadTables`,
       # `SymbolNumbering.names_table`): the kernel's symbol names and empty
       # load tables.
@@ -119,7 +119,7 @@ module Zr
 
         #: (?Target target) -> void
         def initialize(target = Target.default)
-          files = RuntimeSources.for(target).kernel_files.reject { |path| path.include?("/kernel/arch/") }
+          files = RuntimeSources.for(target).kernel_files.reject { |path| path.match?(%r{/kernel/arch/\w+/context\.rb\z}) }
           @symbols = Symbols.new
           files.each { |path| File.read(path).scan(/Machine\.id\(:"?([^)"]+)"?\)/) { @symbols.id(Regexp.last_match(1)) } }
           @host = Host.new(files, symbols: @symbols, constants: { "CONTEXT_BYTES" => CONTEXT_BYTES }, externs: externs)

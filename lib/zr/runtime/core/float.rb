@@ -192,9 +192,9 @@ module Math
     Primitive.zr_math_call(25, x, 0.0)
   end
 
-  # rb_math_log, as clang builds it on arm64: the doublings of a wide
-  # Bignum join through a fused multiply-add, and a base divides the
-  # base-2 logarithms, each with its doublings.
+  # rb_math_log: the doublings of a wide Bignum join as the C of this
+  # machine adds a product, and a base divides the base-2 logarithms,
+  # each with its doublings.
   def log(x, base = (plain = true; nil))
     x, bits = split(x)
     x = check(x)
@@ -203,7 +203,7 @@ module Math
     if plain
       return -Float::INFINITY if x == 0.0
 
-      return Primitive.zr_math_fma(Primitive.zr_int_float(bits), 0.6931471805599453, Primitive.zr_math_call(12, x, 0.0))
+      return Primitive.zr_math_muladd(Primitive.zr_int_float(bits), 0.6931471805599453, Primitive.zr_math_call(12, x, 0.0))
     end
 
     base, base_bits = split(base)

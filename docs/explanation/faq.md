@@ -43,7 +43,7 @@ binary of an empty program in the newest measurement.
 Over the benchmark programs that run long enough to measure, a binary
 takes less time than ruby and than ruby with YJIT (the geometric mean),
 and an empty program starts faster than ruby. Some programs are slower
-than ruby, for example arithmetic on large bignums.
+than ruby, for example those that spend their time in a Regexp.
 [Performance](performance.md) has the numbers for each program; a
 tool writes that page from the last benchmark run.
 

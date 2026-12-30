@@ -1263,12 +1263,12 @@ module Zr::Kern
     out
   end
 
-  # x * y + z with one rounding, as C compilers contract `a * b + c` on
-  # arm64 (math.c's `d += numbits * M_LN2`, ruby_float_step's
+  # x * y + z as ruby's C has it on this machine: rounded once on arm64,
+  # twice elsewhere (math.c's `d += numbits * M_LN2`, ruby_float_step's
   # `i * unit + beg`).
   #: (value, value, value) -> value
-  def zr_math_fma(x, y, z)
-    zr_float_new(Libc.fma(zr_float_value(x), zr_float_value(y), zr_float_value(z)))
+  def zr_math_muladd(x, y, z)
+    zr_float_new(zr_arch_muladd(zr_float_value(x), zr_float_value(y), zr_float_value(z)))
   end
 
   # `[log|gamma|, sign]` of lgamma.
