@@ -141,8 +141,9 @@ class CExtRuntimeFunctionsTest < Minitest::Test
     static VALUE counts(ID id, VALUE *data) { return LIST(2, INT2FIX(reads), INT2FIX(writes)); }
     static void forget(VALUE v, ID id, VALUE *data) {}
     static VALUE globals(void) {
-      plain = rb_str_new_cstr("in C"); kept = LIST(1, INT2FIX(1)); hooked = INT2FIX(5);
-      rb_define_variable("$rt_plain", &plain); rb_define_variable("rt_kept", &kept); rb_define_readonly_variable("$rt_readonly", &plain);
+      plain = rb_str_new_cstr("in C"); rb_define_variable("$rt_plain", &plain); rb_define_readonly_variable("$rt_readonly", &plain);
+      kept = LIST(1, INT2FIX(1)); rb_define_variable("rt_kept", &kept);
+      hooked = INT2FIX(5);
       rb_define_hooked_variable("$rt_hooked", &hooked, get_hook, set_hook); rb_define_hooked_variable("$rt_default", &hooked, 0, 0);
       rb_define_virtual_variable("$rt_virtual", counts, forget); rb_define_virtual_variable("$rt_none", 0, 0);
       rb_define_hooked_variable("$rt_text", &plain, 0, rb_str_setter);
