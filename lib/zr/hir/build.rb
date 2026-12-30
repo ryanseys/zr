@@ -1675,7 +1675,7 @@ module Zr
 
       # `*value`, or a bare `*`: the anonymous rest parameter that the
       # method forwards, anywhere a splat can be.
-      #: (Prism::SplatNode node, Integer line) -> Splat
+      #: (Prism::SplatNode node, Integer _line) -> Splat
       def splat(node, _line)
         # The splat's own line: its conversion reports it (splatarray).
         line = node.location.start_line

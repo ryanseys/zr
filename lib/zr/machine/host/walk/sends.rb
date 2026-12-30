@@ -456,7 +456,8 @@ module Zr
             when Hir::BlockPass
               value = code(block.value, s)
               using = site&.using
-              name = block.value.value if block.value.is_a?(Hir::Literal)
+              literal = block.value
+              name = literal.value if literal.is_a?(Hir::Literal)
               # The core's own `&:name` (`Sends#passed_block`).
               core = 2 | SEND_CORE | SEND_INTERNAL if name.is_a?(Symbol) && core_send?(name, s)
               lambda do |f|

@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   # prism finds the line of a byte offset with a binary search over the

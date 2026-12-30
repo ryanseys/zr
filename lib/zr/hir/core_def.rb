@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "node"
 
@@ -86,7 +85,8 @@ module Zr
         when RegexpLit, BackRef then found = :own
         when GvarRead then return :caller if %i[$~ $_].include?(node.name)
         when Send
-          return :caller if node.recv.is_a?(ConstRead) && node.recv.name == :Primitive && BACKREF_PRIMITIVES.include?(node.name)
+          recv = node.recv
+          return :caller if recv.is_a?(ConstRead) && recv.name == :Primitive && BACKREF_PRIMITIVES.include?(node.name)
 
           found = :own if extension && MATCH_SENDS.include?(node.name)
         end

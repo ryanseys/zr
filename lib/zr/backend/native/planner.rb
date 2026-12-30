@@ -511,7 +511,7 @@ module Zr
         #: (untyped v, String type) -> Integer?
         def constant(v, type)
           k = @const[v]
-          k && k & WIDTH_MASK.fetch(type, 0xFFFF_FFFF_FFFF_FFFF)
+          k & WIDTH_MASK.fetch(type, 0xFFFF_FFFF_FFFF_FFFF) if k
         end
 
         # A frame home for each value with no register and no plan, and for

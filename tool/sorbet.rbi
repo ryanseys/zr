@@ -27,6 +27,12 @@ class Array
   #: (Range[untyped]) -> Array[Elem]
   #: (Integer, Integer) -> Array[Elem]
   def [](index, count = T.unsafe(nil)); end
+
+  #: (*untyped) ?{ (Elem) -> untyped } -> Integer
+  def index(*value, &block); end
+
+  #: (*untyped) ?{ (untyped, untyped) -> untyped } -> untyped
+  def max(*count, &block); end
 end
 
 class Hash
@@ -51,11 +57,28 @@ class String
 
   #: (String, ?offset: Integer) -> untyped
   def unpack1(format, offset: 0); end
+
+  #: (Integer) -> Integer
+  def getbyte(index); end
 end
 
 class MatchData
-  #: (untyped, ?Integer) -> String
+  #: (untyped) -> String
+  #: (Integer, Integer) -> Array[String]
   def [](index, count = T.unsafe(nil)); end
+end
+
+class Time
+  #: () -> Integer
+  def tv_sec; end
+
+  #: () -> Integer
+  def tv_nsec; end
+end
+
+module Kernel
+  #: (untyped, ?untyped) -> bool
+  def self.load(path, wrap = T.unsafe(nil)); end
 end
 
 class SyntaxError
@@ -68,12 +91,36 @@ class IO
   def self.popen(*command, **options, &block); end
 end
 
+class File
+  #: (untyped) -> bool
+  def self.absolute_path?(path); end
+end
+
 class Dir
   #: (Integer) ?{ () -> untyped } -> untyped
   def self.fchdir(descriptor, &block); end
 end
 
+class Fiber
+  #: (?blocking: bool, ?storage: untyped) { (?) -> untyped } -> void
+  def initialize(blocking: false, storage: nil, &block); end
+end
+
 class IO::Buffer
+  PAGE_SIZE = T.let(0, Integer)
+
+  #: (?Integer, ?Integer) -> String
+  def get_string(offset = 0, length = 0); end
+
+  #: (String, ?Integer) -> Integer
+  def set_string(bytes, offset = 0); end
+
+  #: (*untyped) -> untyped
+  def copy(*args); end
+
+  #: (*untyped) -> untyped
+  def clear(*args); end
+
   #: (untyped, Integer) -> untyped
   def get_value(type, offset); end
 
@@ -81,7 +128,30 @@ class IO::Buffer
   def set_value(type, offset, value); end
 end
 
+class Class
+  #: () -> String
+  def name; end
+end
+
+class Module
+  #: () -> String
+  def name; end
+end
+
+module GC
+  #: (**untyped) -> Hash[Symbol, untyped]
+  def self.config(**options); end
+end
+
+module Marshal
+  #: (untyped, ?untyped, ?freeze: bool) -> untyped
+  def self.load(source, proc = T.unsafe(nil), freeze: false); end
+end
+
 module Process
+  #: (*Integer) -> [Integer, Process::Status]
+  def self.wait2(*options); end
+
   #: (Integer, ?Symbol) -> untyped
   def self.clock_gettime(clock, unit = T.unsafe(nil)); end
 end
@@ -91,8 +161,12 @@ class Ractor
   def self.main?; end
 end
 
+module RBS; end
+
 module RBS::Unnamed
   class ENVClass
+    #: (String) -> String?
+    def [](name); end
   end
 end
 

@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../hir"
 require_relative "literals"
@@ -142,7 +141,8 @@ module Zr
           top = base + 1 + prepared(node.target)
           # A literal list whose value is not used stays in its slots
           # while the targets (and nested targets) read it.
-          spread = node.value.is_a?(Hir::ArrayLit) && !spread?(node.value.elements) ? node.value.elements.size : 0
+          value = node.value
+          spread = value.is_a?(Hir::ArrayLit) && !spread?(value.elements) ? value.elements.size : 0
           inner = staged_in(node.target).map { |t| staging(t.is_a?(Hir::ConstWrite) ? t.scope : t, top) }
           [staging(node.value, top), top + spread + targets(node.target), *inner].max
         when Hir::Break, Hir::Next, Hir::Return then staging(node.value, base + 1)
@@ -159,7 +159,8 @@ module Zr
         when Hir::Rescue
           # A `rescue => a.b` or `=> h[k]` target keeps its receiver,
           # arguments and value in slots below the clause's own two.
-          held = node.target.is_a?(Hir::Send) ? 2 + node.target.args.size : 0
+          target = node.target
+          held = target.is_a?(Hir::Send) ? 2 + target.args.size : 0
           [staging(node.target, base), staging(node.body, base + held + 2), *node.classes.map { |c| staging(c, base) }].max
         when Hir::ClassDef then [staging(node.scope, base), staging(node.superclass, base)].max
         when Hir::SingletonClassDef then staging(node.target, base)

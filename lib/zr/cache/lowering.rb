@@ -113,8 +113,9 @@ module Zr
       # comes from the code cache.
       #: (Piece piece) -> [Hash[Symbol, untyped], Hash[String, String]?]?
       def current(piece)
-        record = piece.key && Store.read(:lowering, piece.key)
-        reason = if piece.key.nil? then "no key"
+        key = piece.key
+        record = Store.read(:lowering, key) if key
+        reason = if key.nil? then "no key"
                  elsif record.nil? then "no entry"
                  else stale(record)
                  end
@@ -190,9 +191,10 @@ module Zr
         return if SourceGuard.changed_file
 
         pieces.zip(records) do |piece, (record, blobs)|
-          Store.write(:lowering, piece.key, record) if blobs && piece.key
+          key = piece.key
+          Store.write(:lowering, key, record) if blobs && key
         end
-        Store.root("#{@target.triple}-#{@kind}", pieces.filter_map { |piece| piece.key && Store.path(:lowering, piece.key) })
+        Store.root("#{@target.triple}-#{@kind}", pieces.filter_map(&:key).map { |key| Store.path(:lowering, key) })
         code.keep(known.values) if made
       rescue SystemCallError
         nil

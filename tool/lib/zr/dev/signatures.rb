@@ -24,8 +24,8 @@ module Zr
       Types = RBS::Types
       UNTYPED = Types::Bases::Any.new(location: nil)
       BOOL = Types::Bases::Bool.new(location: nil)
-      # A module whose methods run in another class says so on its first lines.
-      OWNER = /@type instance: (\S+)/
+      # A module whose methods run in another class says so just above or below its first line.
+      OWNER = /@(?:type instance|rbs module-self): (\S+)/
       # The names that a parameter cannot have.
       RESERVED = %w[begin class def do else end ensure for if in module next self then unless when while].freeze
       private_constant :AST, :Types, :UNTYPED, :BOOL, :OWNER, :RESERVED
@@ -75,7 +75,7 @@ module Zr
         when AST::Ruby::Declarations::ClassDecl
           open("class #{member.class_name}", member.class_name) { member.members.each { |inner| declare_inline(inner) } }
         when AST::Ruby::Declarations::ModuleDecl
-          owner = @lines[member.node.location.start_line, 4].join[OWNER, 1]
+          owner = @lines[[member.node.location.start_line - 2, 0].max, 6].join[OWNER, 1]
           @out << "# @requires_ancestor: #{owner}\n" if owner
           open("module #{member.module_name}", member.module_name) do
             # Every object that a module goes into has the methods of Kernel.

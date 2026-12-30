@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   class Lower
@@ -98,7 +97,8 @@ module Zr
           switch(out)
           @f.jump(done, [@qnil])
           switch(body)
-          unused(node.body) if node.body
+          inner = node.body
+          unused(inner) if inner
           @loops.pop
           unless @f.terminated?
             # A thread that only computes yields to the scheduler at the

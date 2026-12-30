@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "ext"
 
@@ -54,7 +53,6 @@ module Zr
       Native::Build.object(functions, data, out, export: true, target: target)
     end
 
-    #: (String out) -> String?
     #: (String out, ?split: String?) -> String?
     def write_wasm(out, split: nil) = Native::Build.wasm_program(self, out, split: split)
 
@@ -262,7 +260,8 @@ module Zr
     def self.run_time_require?(node)
       case node
       when Hir::Send
-        kernel = node.recv.nil? || (node.recv.is_a?(Hir::ConstRead) && node.recv.name == :Kernel && node.recv.scope.nil?)
+        recv = node.recv
+        kernel = recv.nil? || (recv.is_a?(Hir::ConstRead) && recv.name == :Kernel && recv.scope.nil?)
         return true if node.name == :autoload || node.name == :autoload_relative || (kernel && REQUIRES.include?(node.name))
       when Array then return node.any? { |child| run_time_require?(child) }
       when Hir::Node then nil

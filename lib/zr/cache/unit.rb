@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../paths"
 require_relative "store"
@@ -128,7 +127,7 @@ module Zr
       def self.reached(body, out = [], &)
         case body
         when Hir::Require, Hir::Autoload
-          out << Paths.shown(body.path.to_s) << (body.unit.nil? ? "-" : yield(body.unit))
+          out << Paths.shown(body.path.to_s) << body.unit.then { |unit| unit.nil? ? "-" : yield(unit) }
         end
         Hir.each_child(body) { |child| reached(child, out, &) }
         out
