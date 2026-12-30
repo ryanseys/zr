@@ -157,6 +157,26 @@ jobs:
           path: log/minitest
           retention-days: 7
 
+  # Each generated file is what its generator writes from the committed
+  # inputs. Not the ones that depend on the OS of the ruby that writes
+  # them: lane.yml checks macOS's two, and the linux tables.
+  generated:
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          wasmtime: "false"
+      - name: Fetch the CRuby and prism sources that the generators read
+        run: ruby .github/scripts/fetch_sources.rb
+      - name: The generated files are current
+        run: ruby tool/zr-dev.rb gen all --check --except tables,encodings
+
   # One lane for each target (.github/workflows/lane.yml): its runtime,
   # then its unit files and programs, each lane on its own.
   lane:
@@ -246,7 +266,7 @@ jobs:
   # the same bytes, and so must the gem that each builds.
   ci-ok:
     if: always()
-    needs: [plan, checks, units, lane, smoke]
+    needs: [plan, checks, units, generated, lane, smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -290,10 +310,10 @@ jobs:
   # publishes the same files to rubygems.org.
   release:
     name: "release: prerelease of this commit"
-    needs: [plan, checks, units, lane, smoke]
+    needs: [plan, checks, units, generated, lane, smoke]
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.checks.result == 'success' && needs.plan.outputs.code == 'true' &&
-      needs.units.result == 'success' && github.event_name != 'pull_request' &&
+      needs.units.result == 'success' && needs.generated.result == 'success' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20

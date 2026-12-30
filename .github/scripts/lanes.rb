@@ -64,16 +64,21 @@ module Lanes
   #   keep its cache and its log. A runner that is lost keeps neither:
   #   darwin's runner was lost after 67 to 74 minutes of a build, where a
   #   cold build takes 10 to 20.
-  # - slice: the programs of a push, when they are not SLICE (or
-  #   WASM_SLICE). darwin's leaves out lang/methods: its lane runs them
-  #   with the method cache verified (lane.yml), which runs each hit too.
+  # - slice: the programs of a push past the cli tier, when they are not
+  #   SLICE (or WASM_SLICE).
+  # - verified: the programs of a push that run with each hit of the
+  #   method cache checked. They include lang/methods, so darwin's slice
+  #   leaves it out. A pull request runs those of the cache itself
+  #   (VERIFIED_BEFORE_MERGE): the others took 85 s of the longest lane,
+  #   and x86_64 Linux's slice has lang/methods.
   # - tier: what the lane's failure stops (docs/how-to/release.md). A
   #   release takes each lane whose tests passed; a tier 1 lane that did
   #   not pass stops it. A tier 2 lane (the default) or a tier 3 one that
   #   did not pass is left out of it.
   RUNNERS = {
-    "aarch64-apple-darwin" => { os: "macos-26", verify: "0", timeout: 150, build_timeout: 45, jobs: "2", slice: "core/string", shards: 6,
-                                stage1: true, tier: 1, workers: "2" },
+    "aarch64-apple-darwin" => { os: "macos-26", verify: "0", timeout: 150, build_timeout: 45, jobs: "3", slice: "core/string", shards: 6,
+                                verified: "compiler/cache,compiler/fusion,lang/methods,lang/singleton,lang/refinements",
+                                stage1: true, tier: 1, workers: "3" },
     "aarch64-linux-gnu" => { os: "ubuntu-24.04-arm", shards: 4, seconds: "180" },
     "aarch64-linux-musl" => { os: "ubuntu-24.04-arm", container: true, vendor: true, shards: 4, seconds: "180" },
     "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1, workers: "3" },
@@ -99,6 +104,8 @@ module Lanes
   SLICE = "lang/methods,core/string"
   WASM_SLICE = "lang/methods,core/array,core/hash"
 
+  VERIFIED_BEFORE_MERGE = "compiler/cache,compiler/fusion"
+
   module_function
 
   # Each lane, for a matrix of lane.yml; with `pull_request`, the lanes of
@@ -114,7 +121,8 @@ module Lanes
         container: runner.fetch(:container, false), jobs: runner.fetch(:jobs, ""), workers: runner.fetch(:workers, "4"),
         verify: runner.fetch(:verify, "1"),
         timeout: runner.fetch(:timeout, 90), build_timeout: runner.fetch(:build_timeout, 60), builds: [target.triple, *runner[:host]],
-        slice: runner[:slice] || (target.object_format == :wasm ? WASM_SLICE : SLICE), shards: (1..shards).to_a, of: shards,
+        programs: "cli,#{runner[:slice] || (target.object_format == :wasm ? WASM_SLICE : SLICE)}",
+        verified: (pull_request && runner[:verified] ? VERIFIED_BEFORE_MERGE : runner.fetch(:verified, "")), shards: (1..shards).to_a, of: shards,
         test_seconds: runner.fetch(:seconds, "60"), test_timeout: runner.fetch(:test_timeout, "900"),
         vendor: runner.fetch(:vendor, false), stage1: runner.fetch(:stage1, false),
         glibc: target.libc == :glibc, tier: tier, gem_platform: target.gem_platform }

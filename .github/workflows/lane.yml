@@ -213,22 +213,25 @@ jobs:
         run: .github/scripts/in_lane.sh ruby .github/scripts/fetch_sources.rb
       - name: Units (${{ fromJSON(inputs.lane).triple }})
         run: .github/scripts/in_lane.sh ruby .github/scripts/lanes.rb units "$ZR_TARGET" --run
-      - name: "Programs: cli"
+      # The cli tier, and a slice where a libc, an ISA or a link
+      # difference would show.
+      - name: Programs
         env:
-          ZR_PROGRAMS: cli
-        run: .github/scripts/in_lane.sh bin/minitest test/programs_test.rb
-      # Where a libc, an ISA or a link difference would show.
-      - name: "Programs: slice"
-        env:
-          ZR_PROGRAMS: ${{ fromJSON(inputs.lane).slice }}
+          ZR_PROGRAMS: ${{ fromJSON(inputs.lane).programs }}
         run: .github/scripts/in_lane.sh bin/minitest test/programs_test.rb
       # Every hit of the method cache checked against a fresh lookup.
       - name: "Programs: dispatch, with the method cache verified"
-        if: fromJSON(inputs.lane).triple == 'aarch64-apple-darwin'
+        if: fromJSON(inputs.lane).verified
         env:
           ZR_MCACHE: verify
-          ZR_PROGRAMS: compiler/cache,compiler/fusion,lang/methods,lang/singleton,lang/refinements
+          ZR_PROGRAMS: ${{ fromJSON(inputs.lane).verified }}
         run: bin/minitest test/programs_test.rb
+      # The two generators whose answers are this OS's: libsystem reads
+      # macOS's libSystem, and the constants of Encoding are in the order
+      # of macOS's ruby. ci.yml's `generated` runs the others on Linux.
+      - name: The files that macOS generates are current
+        if: runner.os == 'macOS'
+        run: for name in encodings libsystem; do ruby tool/zr-dev.rb gen "$name" --check || exit 1; done
       # The gem is the same bytes on macOS as on Linux (ci-ok compares).
       - name: Build the gem on macOS
         if: fromJSON(inputs.lane).triple == 'aarch64-apple-darwin'
@@ -269,32 +272,6 @@ jobs:
       - name: Give the cache back to the runner
         if: always() && fromJSON(inputs.lane).container
         run: sudo chown -R "$USER" tmp bundles log || true
-
-  # Each generated file is what its generator writes from the committed
-  # inputs, on darwin's lane only: the darwin generators read this
-  # runner's macOS and ruby, outside bundler, as a user's ruby has its
-  # default gems. A job of its own, beside the runtime and the tests: it
-  # needs neither, and took 189 s at the end of the test job. Not the
-  # darwin tables: `gen tables` reads them from the host ruby, and so
-  # from the SDK that built it. setup-ruby's ruby on macos-26 has an older
-  # SDK than a maintainer's Mac, with fewer errno and socket names. The
-  # linux lanes check their own tables.
-  generated:
-    if: fromJSON(inputs.lane).triple == 'aarch64-apple-darwin'
-    runs-on: ${{ fromJSON(inputs.lane).os }}
-    timeout-minutes: 20
-    continue-on-error: ${{ fromJSON(inputs.lane).experimental }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          wasmtime: "false"
-      - name: Fetch the CRuby and prism sources that the generators read
-        run: ruby .github/scripts/fetch_sources.rb
-      - name: The generated files are current
-        run: ruby tool/zr-dev.rb gen all --check --except tables
 
   # Every program of the target, in shards (ZR_TEST_SHARD,
   # test/support/shard.rb), each IR function checked; on a lane outside a
