@@ -3,7 +3,7 @@
 # `zr-dev vendor --check` checks vendor/ against it.
 #
 # A source: kind name version sha256-of-its-.gem url
-inputs 2676a287587beb29da7e0ceb7292f21ed145b4ce750e2151650342db9a2a0bae
+inputs cea9729d871d828ceb9d206833342e26fe03a15b10cc92bcdb009e320a84f380
 
 ruby ruby 4.1.0 - https://github.com/ruby/ruby@149c31e378308005379fb8ccaf649426ebb7a5e1
 source prism 2.3.0 - https://github.com/ruby/prism@7ff20e7095fc78a5aaec89b007885295c77c1f7e
