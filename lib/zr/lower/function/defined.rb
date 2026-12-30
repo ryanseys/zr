@@ -4,8 +4,8 @@ module Zr
   class Lower
     class Function
       # `defined?`: the description String, or nil.
+      # @rbs module-self: Function
       module Defined
-        # @type instance: Function
         # @rbs @blk: String
         # @rbs @cref: String
         # @rbs @f: IR::Function

@@ -15,7 +15,6 @@ module Zr
       class Assembler
         # @rbs @insns: Array[word]
 
-        # @rbs skip -- in sig/zr/backend/aarch64/registers.rbs
         include Registers
 
         class Refused < StandardError
@@ -111,13 +110,11 @@ module Zr
           (width == 64 ? BITMASK64 : BITMASK32)[value]
         end
 
-        # Steep types the key of a `Hash.new` block as `Hash::_Key`, not
-        # the key type of the constant.
         BITMASK64 = Hash.new do |memo, value|
-          memo[value] = encode_bitmask(value, 64) # steep:ignore ArgumentTypeMismatch
+          memo[value] = encode_bitmask(value, 64)
         end #: Hash[Integer, [Integer, Integer, Integer]?]
         BITMASK32 = Hash.new do |memo, value|
-          memo[value] = encode_bitmask(value, 32) # steep:ignore ArgumentTypeMismatch
+          memo[value] = encode_bitmask(value, 32)
         end #: Hash[Integer, [Integer, Integer, Integer]?]
 
         #: (Integer value, Integer width) -> [Integer, Integer, Integer]?

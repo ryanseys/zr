@@ -143,7 +143,6 @@ module Zr
       #: (Block node) -> Array[[Symbol, Integer, bool]]
       def captures(node)
         found = {} #: Hash[Symbol, [Symbol, Integer, bool]]
-        # @type var scan: ^(untyped, Integer) -> void
         scan = lambda do |n, nest|
           case n
           when Local, Assign
@@ -171,7 +170,6 @@ module Zr
       # Ractor refuses to isolate any of them.
       #: (Block node) -> bool
       def yields?(node)
-        # @type var scan: ^(untyped) -> bool
         scan = lambda do |n|
           case n
           when Yield then true

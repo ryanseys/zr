@@ -57,8 +57,8 @@ module Zr
         # Binding and a backtrace see the frames as they see a binary's. A
         # Value that the code holds between kernel calls is pinned
         # (`Host#pin`) until the statement that made it ends.
+        # @rbs module-self: Walk
         module Frames
-          # @type instance: Walk
           # The ivars of Walk that this module reads (walk.rb):
           # @rbs @host: Host
           # @rbs @kern: untyped

@@ -147,9 +147,7 @@ module Zr
         i.callee or raise Refused, "#{@f.name}: #{i.op} has no callee"
       end
 
-      # Each entry by its key. The first entry wins, as with `find`. The
-      # types are `untyped` because the key type of a Hash is bounded
-      # and Steep does not take that bound from a generic method.
+      # Each entry by its key. The first entry wins, as with `find`.
       #: (Array[untyped] rows) { (untyped row) -> untyped } -> Hash[untyped, untyped]
       def first_by(rows)
         index = {} #: Hash[untyped, untyped]

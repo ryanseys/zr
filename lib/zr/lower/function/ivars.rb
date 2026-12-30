@@ -20,8 +20,8 @@ module Zr
       # own (`IvarStore`), with the header that the object had before them
       # and what they add to it. One comparison of the header proves that
       # the object is young, not frozen, and has room for the values.
+      # @rbs module-self: Function
       module Ivars
-        # @type instance: Function
         # @rbs @body: Hir::node?
         # @rbs @def: Hir::owner?
         # @rbs @f: IR::Function

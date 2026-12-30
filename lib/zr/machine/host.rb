@@ -92,7 +92,6 @@ module Zr
       # An Integer, a Bool as 1 or 0, or the address of a view.
       #: (Integer | bool | View | nil value) -> Integer
       def self.bits(value)
-        # @type var value: untyped
         case value
         when true then 1
         when false, nil then 0
@@ -121,7 +120,6 @@ module Zr
         # and a view for each read was most of what the host allocated.
         #: (Integer | bool | View | nil address) -> instance
         def self.[](address)
-          # @type ivar @last: View?
           at = address.is_a?(Integer) ? address : Host.bits(address)
           last = @last
           return last if last && last.at == at
@@ -134,7 +132,7 @@ module Zr
         #: (Symbol name, ^(Integer at) -> untyped read) -> void
         def self.reader(name, read)
           define_method(name) do
-            # @type self: View
+            #: self as View
             read.call(@at)
           end
         end
@@ -290,11 +288,11 @@ module Zr
           value = type_name == "Value"
           # RBS types a method body as a proc of `self: top`, and these are
           # bodies of a View (`Memory.field_reader`).
-          klass.define_method(name, Memory.field_reader(type, at, pin: value ? host : nil)) # steep:ignore ArgumentTypeMismatch
+          klass.define_method(name, Memory.field_reader(type, at, pin: value ? host : nil))
           next unless writer
 
           barrier = cell && value ? host : nil
-          klass.define_method(:"#{name}=", Memory.field_writer(type, at, barrier: barrier)) # steep:ignore ArgumentTypeMismatch
+          klass.define_method(:"#{name}=", Memory.field_writer(type, at, barrier: barrier))
         end
       end
 

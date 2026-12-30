@@ -8,8 +8,8 @@ module Zr
         # parameters, as `Lower::Function::Params` emits it: the keywords
         # out of the argument vector, the arity check, what the call gave,
         # and then the defaults and the patterns.
+        # @rbs module-self: Walk
         module Arguments
-          # @type instance: Walk
           # The ivars of Walk that this module reads (walk.rb):
           # @rbs @kern: untyped
           # @rbs @qnil: Integer

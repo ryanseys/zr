@@ -30,9 +30,8 @@ module Zr
       module Lines
         # @rbs @lines: Array[String]
 
-        # Steep cannot see the `super` of a module that a class prepends.
         #: () -> Array[String]
-        def lines = @lines ||= super # steep:ignore UnexpectedSuper
+        def lines = @lines ||= super
       end
       Prism::Source.prepend(Lines)
 
@@ -177,7 +176,6 @@ module Zr
         return unless node.type == :constant_path_node
 
         found = [] #: Array[untyped]
-        # @type var part: Prism::node?
         part = node.parent
         while part.is_a?(Prism::ConstantPathNode)
           found << part
@@ -236,7 +234,6 @@ module Zr
         case node.type
         when :constant_path_node
           chain = [] #: Array[Symbol?]
-          # @type var part: Prism::node?
           part = node
           while part.is_a?(Prism::ConstantPathNode)
             chain << part.name

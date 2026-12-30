@@ -1,7 +1,6 @@
 # The forms of IO that zr calls and RBS's core signatures do not have.
 
-# `IO.select` as lib/zr/server.rb calls it. Steep cannot solve RBS's
-# `Array[X & io]` for an Array of IO.
+# `IO.select` as lib/zr/server.rb calls it.
 #
 # `IO.popen` as lib/zr/native/toolchain.rb calls it. RBS's
 # `redirect_fd` has `[:child, int]`, not `[:child, :out]`.

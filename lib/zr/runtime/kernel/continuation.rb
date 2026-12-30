@@ -265,7 +265,6 @@ module Zr::Kern
   # CRuby's C.
   #: (value) -> void
   def zr_cont_roots(roots)
-    # @type var i: word
     t = zr_task()
     rec = Task[t].top
     while rec != 0

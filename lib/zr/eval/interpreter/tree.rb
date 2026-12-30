@@ -223,9 +223,9 @@ module Zr
           # Tables of the walk, with addresses of the kernel's in them: the
           # program does not find them in ObjectSpace.
           Runtime.backstage do
-            @sites = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
-            @jumps = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
-            @layouts = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
+            @sites = {}.compare_by_identity
+            @jumps = {}.compare_by_identity
+            @layouts = {}.compare_by_identity
           end
         end
 
@@ -454,7 +454,7 @@ module Zr
         # the whole process: each walk makes a new Tree, and two evals of one
         # InstructionSequence walk the same nodes, so they give one String,
         # as the compiled site does.
-        FROZEN_SITES = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
+        FROZEN_SITES = {}.compare_by_identity
 
         #: () -> Hash[Hir::FrozenString, String]
         def frozen_sites = FROZEN_SITES
@@ -652,8 +652,7 @@ module Zr
             # Hir::ConstRead#nil_lexical: a nil scope reads lexically.
             return World.const_get_at(ctx, node.line, scope, node.name) unless nil.equal?(scope) && node.nil_lexical
           end
-          # Steep finds Module's method of a name on World before World's own.
-          World.const_get(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
+          World.const_get(ctx, node.line, node.name)
         end
 
         # The scope runs before the value.
@@ -663,7 +662,7 @@ module Zr
         end
 
         def const_store(node, base, value, ctx)
-          World.const_set(ctx, node.line, base, node.name, value) # steep:ignore UnexpectedPositionalArgument
+          World.const_set(ctx, node.line, base, node.name, value)
           value
         end
 
@@ -671,9 +670,9 @@ module Zr
         def const_or_write(node, ctx)
           scoped = !node.scope.nil?
           base = const_base(node, ctx) if scoped
-          set = scoped ? World.const_defined_at?(ctx, node.line, base, node.name) : World.const_defined?(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
+          set = scoped ? World.const_defined_at?(ctx, node.line, base, node.name) : World.const_defined?(ctx, node.line, node.name)
           if truthy?(set)
-            current = scoped ? World.const_get_at(ctx, node.line, base, node.name) : World.const_get(ctx, node.line, node.name) # steep:ignore UnexpectedPositionalArgument
+            current = scoped ? World.const_get_at(ctx, node.line, base, node.name) : World.const_get(ctx, node.line, node.name)
             return current if truthy?(current)
           end
           const_store(node, scoped ? base : const_base(node, ctx), walk(node.value, ctx), ctx)
@@ -796,12 +795,11 @@ module Zr
           home = World.cref
           meta = scope_meta(node, :block, nil, nil, ctx.meta)
           # Only the literal makes a lambda: `Kernel#lambda` refuses a Proc
-          # that is not its literal block. The program gives the arguments,
-          # so Steep cannot type them.
+          # that is not its literal block.
           made = if lambda
-                   ->(*args, **kwargs, &blk) { tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: true, site: nil, home: home, here: World.cref, self_: self) } # steep:ignore FallbackAny
+                   ->(*args, **kwargs, &blk) { tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: true, site: nil, home: home, here: World.cref, self_: self) }
                  else
-                   proc { |*args, **kwargs, &blk| tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: World.lambda?, site: site, home: home, here: World.cref, self_: self) } # steep:ignore FallbackAny
+                   proc { |*args, **kwargs, &blk| tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: World.lambda?, site: site, home: home, here: World.cref, self_: self) }
                  end
           World.walk_proc(made, ctx.self_, Walked.new(self, node, ctx, meta))
         end
@@ -823,9 +821,6 @@ module Zr
         # @rbs return: value
         def run_block(node, ctx, meta, args, kwargs, blk, lambda:, site:, home:, here:, self_:)
           # The ensure reads these, so they have their types there too.
-          # @type var outer: untyped
-          # @type var inner: Ctx
-          # @type var value: value
           outer = World.walk_enter(@box)
           self_ = ctx.self_ if World.same?(self_, self)
           if !World.same?(here, home)
@@ -874,9 +869,8 @@ module Zr
           tree = self
           cref = ctx.cref
           meta = scope_meta(node, :def, node.name, owner, nil)
-          # The program gives the arguments, so Steep cannot type them.
           body = proc do |*args, **kwargs, &blk|
-            tree.__send__(:run_method, node, self, cref, meta, args, kwargs, blk) # steep:ignore FallbackAny
+            tree.__send__(:run_method, node, self, cref, meta, args, kwargs, blk)
           end
           World.walk_proc(body, self, Walked.new(self, node, nil, meta))
           World.method_define(ctx, node.line, owner, node.name, body, !node.receiver.nil?, node.cover)
@@ -890,9 +884,6 @@ module Zr
         # (`World.walk_enter`): a constant that it defines on Object and a
         # file that it requires are the program's, not hidden.
         def run_method(node, self_, cref, meta, args, kwargs, blk)
-          # @type var outer: untyped
-          # @type var ctx: Ctx
-          # @type var value: value
           outer = World.walk_enter(@box)
           scope = open_scope(node)
           ctx = Ctx.new(self_: self_, cref: cref, chain: [scope], block: blk, svars: [nil, nil], meta: meta,
@@ -1212,7 +1203,7 @@ module Zr
 
         # `A::B` tests `A` first, so an undefined `A` is not read.
         def const_defined?(node, ctx)
-          return truthy?(World.const_defined?(ctx, node.line, node.name)) if node.scope.nil? # steep:ignore UnexpectedPositionalArgument
+          return truthy?(World.const_defined?(ctx, node.line, node.name)) if node.scope.nil?
           return truthy?(World.const_defined_at?(ctx, node.line, ::Object, node.name)) if node.scope == :top
 
           part_defined?(node.scope, ctx) && truthy?(World.const_defined_at?(ctx, node.line, walk(node.scope, ctx), node.name))
@@ -1233,7 +1224,7 @@ module Zr
             held = [send_to(recv, inner.first, ctx)]
           elsif part_defined?(recv, ctx) then held = [walk(recv, ctx)]
           end
-          held if held && truthy?(World.method_defined?(ctx, node.line, held.first, node.name, !recv.nil?)) # steep:ignore
+          held if held && truthy?(World.method_defined?(ctx, node.line, held.first, node.name, !recv.nil?))
         end
 
         # `recv[args] op= value` and `recv.name op= value`: the receiver

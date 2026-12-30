@@ -69,20 +69,14 @@ module, a file contains only:
 
 The types are RBS: `sig/zr/kern.rbs` declares each name, the `Layout`
 class and each intrinsic, and `bool` and `void` are RBS's own. So RBS
-reads each `#:` comment of the kernel (`test/unit/kern_rbs_test.rb`),
-and `bin/steep check` checks the kernel at the strict level (the
-Steepfile's `kernel` target): each call, field, import, signature and
-intrinsic. It checks this host's layers; `ZR_KERNEL_OS=linux` or `wasi`
-with `--group=kernel` checks another target's.
-
-Steep does not keep the type of a local that a loop assigns when an
-earlier loop assigned it too. A `# @type var name: type` line at the
-start of the def gives Steep that type; the lowering does not read it.
+reads each `#:` comment of the kernel (`test/unit/kern_rbs_test.rb`).
+No type checker reads the bodies of the kernel's defs. The lowering
+refuses a call or a store whose types do not fit
+(`lib/zr/machine/function.rb`).
 
 A `word` and a `ptr` fit each other. A `value` fits only a `value`, and
 only a comparison reads it as it is: `Machine.word(v)` gives its bits
-for arithmetic, and `Machine.value(w)` makes one. In RBS `value` is the
-class `Value`, so Steep has the same rule. A view fits only a view of
+for arithmetic, and `Machine.value(w)` makes one. A view fits only a view of
 the same layout. A local gets its type from its first assignment, and
 keeps it.
 

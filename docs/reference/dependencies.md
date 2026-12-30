@@ -43,8 +43,8 @@ Tools does not use its `ld` with an SDK that it cannot read. zr keeps a
 | `fiddle` gem ~> 1.1 | loads code into the test process | `lib/zr/obj/jit/fiddle.rb`, `Harness::KernelJIT` |
 | `benchmark` gem ~> 0.5 | the clock of `zr-dev bench` and `zr-dev compile` | `tool/lib/zr/dev/bench.rb`, `tool/compile.rb` |
 | `rubocop` gem ~> 1.89, with `rubocop-performance`, `rubocop-minitest` and `rubocop-thread_safety` | `rake lint` | `.rubocop.yml` |
-| `steep` gem ~> 2.1, `rbs` gem ~> 4.2 | the type check of the compiler | `bin/steep check`, `Steepfile`, `sig/` |
-| `sorbet-static` gem 0.6.13820 | the fast type check of the compiler | `bin/sorbet`, which installs it |
+| `rbs` gem ~> 4.2 | reads the types of the compiler and of the kernel | `bin/sorbet`, `test/unit/kern_rbs_test.rb`, `sig/` |
+| `sorbet-static` gem 0.6.13820 | the type check of the compiler | `bin/sorbet`, which installs it |
 | `simplecov` gem ~> 1.3 | line and branch coverage with `COVERAGE=1` | `test/support/coverage_run.rb` |
 | `debug_inspector` gem ~> 1.2 | the frames of the kernel when it runs on ruby | `lib/zr/machine/host.rb` |
 | `irb` gem | `bin/console` | by hand |

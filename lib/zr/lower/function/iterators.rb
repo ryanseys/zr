@@ -25,8 +25,8 @@ module Zr
       # Only a block that passes `Scope.iterator_template?` runs this way:
       # at most one parameter, no inner block (its locals would need an
       # Env), no binding, no super, no def.
+      # @rbs module-self: Function
       module Iterators
-        # @type instance: Function
         # @rbs @doubles: Hash[Integer, Integer]
         # @rbs @f: IR::Function
         # @rbs @inline_scope: Iterators::InlineScope?
@@ -151,8 +151,6 @@ module Zr
         def loop_in_place(node, recv, kind, bounds = nil)
           # `bounds` is set for a :range loop, and `made_at` and `got` for
           # a `map` or `select`; each is read only then:
-          # @type var made_at: Integer
-          # @type var got: String
           ends = bounds #: String
           block = node.block #: Hir::Block
           frame = @l.layout("Frame")

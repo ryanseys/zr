@@ -49,10 +49,7 @@ module Zr
       SIZE = ->(f) { f.blocks.sum { |b| b.insts.size } } #: ^(IR::Function) -> Integer
 
       # A function's name in the timing report of `Parallel.map`.
-      # (Steep types a lambda, not a Symbol's proc.)
-      # rubocop:disable Style/SymbolProc
-      NAME = ->(f) { f.name } #: ^(IR::Function) -> String
-      # rubocop:enable Style/SymbolProc
+      NAME = :name.to_proc #: ^(IR::Function) -> String
 
       # The number of workers for a large unit: `ZR_JOBS`, else one per
       # core, at most six. More than six workers compete for memory. Time

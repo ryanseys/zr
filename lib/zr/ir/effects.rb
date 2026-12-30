@@ -91,8 +91,8 @@ module Zr
       end
 
       # A nil `region` raises KeyError. The type takes nil, because a
-      # caller passes `Inst#region` or `static_region` after a check that
-      # Steep cannot follow.
+      # caller passes `Inst#region` or `static_region` after a check of its
+      # own.
       #: (region? region) -> Integer
       def bit(region) = BITS.fetch(region)
 
@@ -105,8 +105,7 @@ module Zr
         name = symbol.delete_prefix(PREFIX)
         return :volatile if name == "current_task" && offset >= 8
 
-        # The block form lets Steep check the default against `region`.
-        STATICS.fetch(name) { :statics }
+        STATICS.fetch(name, :statics)
       end
 
       # The region of the word at `offset` of any `symbol`: a static of the

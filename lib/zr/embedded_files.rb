@@ -59,7 +59,6 @@ module Zr
     def scan(text, path)
       found = [] #: Array[String]
       locals = {} #: Hash[Symbol, String]
-      # @type var walk: ^(Prism::Node) -> void
       walk = lambda do |node|
         case node
         when Prism::LocalVariableWriteNode

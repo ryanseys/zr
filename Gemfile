@@ -50,6 +50,6 @@ group :development do
   # between threads: the server, the test workers and the host machine
   # run threads.
   gem "rubocop-thread_safety", "~> 0.8", require: false
+  # Reads the inline types for `bin/sorbet` (tool/lib/zr/dev/signatures.rb).
   gem "rbs", "~> 4.2", require: false
-  gem "steep", "~> 2.1", require: false
 end

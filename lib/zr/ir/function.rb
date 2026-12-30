@@ -298,7 +298,7 @@ module Zr
       # A store of `value` to `addr` (+`offset`), with no trap and aligned.
       # `region` is the `IR::Effects` region of the word, when the lowering
       # knows it. `region` is a Symbol, because `Machine::Lower` selects it
-      # in a local that Steep types as a Symbol. `mark` is what the store
+      # in a local. `mark` is what the store
       # tells of the function's record (`Inst::CLEAR`, `PLAIN`, `LINK`,
       # `UNLINK`).
       #: (String value, String addr, ?Integer offset, ?region: Symbol?, ?mark: String) -> nil

@@ -41,8 +41,7 @@ module Zr
         #
         # These modules run as methods of the kernel module, a Module that
         # `Host#kernel_module` makes; `const_set` gives it `BOOT`, and its
-        # other methods are the kernel's defs. Steep cannot see either.
-        # steep:ignore:start
+        # other methods are the kernel's defs.
         module Arch
           #: (Integer ctx, Integer entry, Integer top) -> nil
           def zr_arch_context_start(ctx, entry, top)
@@ -100,7 +99,7 @@ module Zr
         # fork(2) as ruby forks, so ruby's own state in the child is right.
         # The child runs the program (`restart`).
         module Fork
-          def zr_proc_fork = zr_fix(self::BOOT.fork_process)
+          def zr_proc_fork = zr_fix(self::BOOT.fork_process) # sorbet:ignore
         end
 
         # A Regexp's compile, which CRuby makes here (`Walk::Regexps`). The
@@ -112,7 +111,6 @@ module Zr
             walk ? walk.regexp_compile(source, bits) : super
           end
         end
-        # steep:ignore:end
 
         attr_reader :host #: Host
 
@@ -225,7 +223,6 @@ module Zr
         # until then.
         #: (Integer from, Integer to) -> nil
         def leave(from, to)
-          # @type ivar @fibers: Array[Fiber]
           index = @indices[Fiber.current] ||= @fibers.push(Fiber.current).size - 1
           Memory.write(from, [index].pack("Q<"))
           Memory.write(from + 24, [@host.slot_top].pack("Q<"))

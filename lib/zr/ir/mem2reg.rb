@@ -44,9 +44,7 @@ module Zr
         return {} if @slot_of.empty?
 
         type = @slot_of.transform_values { nil } #: Hash[String, String?]
-        # Untyped: `type.except(*refused)` splats a Set, and Steep types a
-        # splat only of an Array.
-        refused = Set.new #: untyped
+        refused = Set.new #: Set[String]
         @f.blocks.each do |b|
           b.insts.each do |i|
             case i.op

@@ -1,6 +1,7 @@
 # The types of lib/zr/hir/node.rb. `Node.new` makes each node class, and
 # the class is assigned to a constant, which inline RBS cannot type. So
-# this file types the whole of node.rb (the Steepfile's RBS_TYPED).
+# this file types the whole of node.rb, which bin/sorbet does not read
+# (UNREAD).
 module Zr
   module Hir
     IT: Symbol

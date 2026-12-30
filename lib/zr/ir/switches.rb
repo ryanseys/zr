@@ -93,7 +93,6 @@ module Zr
       end
 
       # Makes the table of the tree `nodes` under `b`, if it pays.
-      # No annotation: Steep 2.1 cannot type the destructured parameter.
       def tabled?(b, (value, *), nodes)
         return false if nodes.size < FEWEST
 

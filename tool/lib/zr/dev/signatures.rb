@@ -8,8 +8,8 @@ module Zr
     # `bin/sorbet`.
     #
     # Sorbet reads the inline RBS of a method, but no .rbs file, no type
-    # behind an attribute (`attr_reader :name #: String`) and no Steep note
-    # about the class that a module goes into. Each RBS declaration becomes
+    # behind an attribute (`attr_reader :name #: String`) and no `@rbs
+    # module-self`, the class that a module goes into. Each RBS declaration becomes
     # a Ruby one with its type in a `#:` comment, which Sorbet reads:
     #
     #   def self.new: (String name) -> instance
@@ -18,14 +18,14 @@ module Zr
     #   def self.new(name); end
     #
     # What Sorbet has no word for, such as an interface, becomes `untyped`,
-    # and a literal type its class. Steep checks both.
+    # and a literal type its class.
     class Signatures
       AST = RBS::AST
       Types = RBS::Types
       UNTYPED = Types::Bases::Any.new(location: nil)
       BOOL = Types::Bases::Bool.new(location: nil)
-      # A module whose methods run in another class says so just above or below its first line.
-      OWNER = /@(?:type instance|rbs module-self): (\S+)/
+      # A module whose methods run in another class says so just above its first line.
+      OWNER = /\A\s*# @rbs module-self: (\S+)/
       # The names that a parameter cannot have.
       RESERVED = %w[begin class def do else end ensure for if in module next self then unless when while].freeze
       private_constant :AST, :Types, :UNTYPED, :BOOL, :OWNER, :RESERVED
@@ -76,7 +76,7 @@ module Zr
         when AST::Ruby::Declarations::ClassDecl
           open("class #{member.class_name}", member.class_name) { member.members.each { |inner| declare_inline(inner) } }
         when AST::Ruby::Declarations::ModuleDecl
-          owner = @lines[[member.node.location.start_line - 2, 0].max, 6].join[OWNER, 1]&.then { |name| ruby_name(name) }
+          owner = @lines[[member.node.location.start_line - 2, 0].max][OWNER, 1]&.then { |name| ruby_name(name) }
           @out << "# @requires_ancestor: #{owner}\n" if owner
           open("module #{member.module_name}", member.module_name) do
             # Every object that a module goes into has the methods of Kernel.

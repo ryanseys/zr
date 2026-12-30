@@ -174,8 +174,6 @@ module Zr
       # compile.c reads through the parentheses of `X = (1..2)`.
       #: (Prism::node node, untyped value) -> [Prism::node, untyped]
       def unparenthesized(node, value)
-        # @type var inner: Prism::node
-        # @type var built: untyped
         inner = node
         built = value
         while inner.is_a?(Prism::ParenthesesNode) && (body = inner.body).is_a?(Prism::StatementsNode) && body.body.size == 1 &&
@@ -284,7 +282,6 @@ module Zr
       #: (Prism::ConstantPathNode target) -> String
       def constant_path_written(target)
         parts = [target.name.to_s]
-        # @type var current: Prism::node?
         current = target.parent
         while current.is_a?(Prism::ConstantPathNode)
           parts.unshift(current.name.to_s)
@@ -492,7 +489,7 @@ module Zr
         begin
           # Ruby takes any object with a `write` as $stderr, but RBS types
           # it as an IO.
-          $stderr = written # steep:ignore IncompatibleAssignment
+          $stderr = written
           $VERBOSE = false
           Regexp.new(held, options)
           written.scan(/warning: (.*)$/).map { |(message)| [false, message.to_s] } #: Array[[bool, String]]
@@ -654,7 +651,6 @@ module Zr
       def embedded(part, value)
         return noted(Embedded.new(value, part.location.start_line), part) unless text?(value)
 
-        # @type var text: node
         text = shared_text(value) #: node
         if part.is_a?(Prism::EmbeddedStatementsNode) && part.literal_content?
           text = text.stmts.last while text.is_a?(Seq)

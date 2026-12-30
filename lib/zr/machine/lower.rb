@@ -31,7 +31,6 @@ module Zr
       # message, so a message alone is also accepted.
       #: (Prism::node? | String node, ?String? message, ?String? file) -> void
       def initialize(node, message = nil, file = nil)
-        # @type var node: untyped
         if message
           @line = node.location.start_line # sorbet:ignore
           super("#{file ? "#{file}:" : "line "}#{@line}: #{message}")
@@ -123,7 +122,6 @@ module Zr
 
       #: () -> [Array[IR::Function], Array[Obj::Datum], Array[String]]
       def run
-        # @type ivar @collects: Set[String | Symbol]
         declare_all
         calls = @defs.transform_values { |d| calls_in(d.node.body) }
         @collects = collecting_defs(calls)
@@ -225,7 +223,7 @@ module Zr
       # Returns `{ value => [root, offset] }` for each value of `f` that is
       # the address of a slot (root `:slot`) or of a symbol, or that
       # address plus a constant. A root is a symbol name or `:slot`; the
-      # callers test it for `:slot` with `!=`, which Steep does not follow.
+      # callers test it for `:slot` with `!=`.
       #: (IR::Function f) -> Hash[String, [untyped, Integer]]
       def placements(f)
         symbol_of = f.globals.to_h { |g| [g.gv, g.symbol] }
@@ -324,7 +322,6 @@ module Zr
       # through a pointer.
       #: (String | Symbol name) -> bool
       def collects?(name)
-        # @type ivar @collects: Set[String | Symbol]
         @collects.include?(name)
       end
 

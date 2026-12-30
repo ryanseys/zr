@@ -177,10 +177,6 @@ module Zr::Kern
   # negative time waits with no limit.
   #: (value, value, value) -> value
   def zr_os_wait_fds(fds, events, milliseconds)
-    # @type var n: word
-    # @type var bit: word
-    # @type var want: word
-    # @type var at: word
     count = RArray[fds].len
     top = 0
     i = 0

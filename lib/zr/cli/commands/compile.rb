@@ -265,7 +265,6 @@ module Zr
           trace = Options.trace?(opts)
           gate = gate(opts)
           # The run cache's entry for a runtime of `digest`.
-          # @type var entry: ^(String) -> Zr::Cache::Run
           entry = lambda do |digest|
             Zr::Cache::Run.new(input, source: source, switches: switches, target: target, digest: digest, link: link, gems: gems, gate: gate,
                                       trace: trace)
@@ -283,7 +282,6 @@ module Zr
           options = BuildOptions.new(target: target, gem_set: gems, gate: gate, trace: trace, switches: switches)
           program = lower(input, options, source: source, assemble: emit.nil?)
           status = Paths.tmpdir("zr-build-") do |work|
-            # @type var write: ^(String) -> Object?
             write = lambda do |out|
               case emit
               when "obj" then object(program, out)

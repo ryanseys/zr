@@ -451,16 +451,14 @@ $ SLOW=1 bin/zr-dev test --suite unit
 
 ```console
 $ rake lint
-$ bin/steep check
 $ bin/sorbet
 ```
 
 `rake lint` runs RuboCop: the Lint cops and the cops that `.rubocop.yml`
-adds, each with its reason. `bin/steep check` runs Steep on the compiler
-and on the kernel. Annotate methods with inline RBS
+adds, each with its reason. `bin/sorbet` checks the types of the compiler,
+in a few seconds. Annotate methods with inline RBS
 (`#: (Integer) -> String`). A declaration that inline RBS cannot type
-has `# @rbs skip` above it and its types in `sig/zr/`. `bin/sorbet` checks
-the compiler, in a few seconds.
+has `# @rbs skip` above it and its types in `sig/zr/`.
 
 `COVERAGE=1 bin/minitest <paths>` measures the line and branch coverage
 of `lib/` and writes `tmp/coverage/index.html`. It gates nothing.

@@ -78,9 +78,7 @@ module Zr
         # @rbs @frequency: IR::Frequency
         # @rbs @frame: Integer
 
-        # @rbs skip -- in sig/zr/backend/x86_64/registers.rbs
         include Registers
-        # @rbs skip -- in sig/zr/backend/x86_64/registers.rbs
         include Native::Planner
         include Native::Moves
 

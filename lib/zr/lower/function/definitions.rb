@@ -4,8 +4,8 @@ module Zr
   class Lower
     class Function
       # Methods, classes, modules and constants: what a scope defines.
+      # @rbs module-self: Function
       module Definitions
-        # @type instance: Function
         # @rbs @cref: String
         # @rbs @f: IR::Function
         # @rbs @inline_scope: Iterators::InlineScope?

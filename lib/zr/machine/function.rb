@@ -85,7 +85,6 @@ module Zr
       # slot count and the zero fill after the body has made all slots.
       #: () -> void
       def enter_roots
-        # @type ivar @roots: Roots
         slot = @f.slot(16)
         @roots = Roots.new(slot: slot, addr: @f.stack_addr(slot), n: 0, zero: @f.iconst("i64", 0), given: {})
         @head = @f.symbol_value(@f.symbol("zr_static_#{Lower::ROOTS}"))
@@ -99,7 +98,6 @@ module Zr
 
       #: () -> void
       def leave_roots
-        # @type ivar @roots: Roots
         n = @roots.n
         # The low bit of the word is 0 for a count and 1 for a mask
         # (`IR::Passes::Records`).
@@ -124,7 +122,6 @@ module Zr
       # The offset of a new root slot.
       #: () -> Integer
       def root_slot
-        # @type ivar @roots: Roots
         at = 16 + (8 * @roots.n)
         @roots.n += 1
         at
@@ -135,7 +132,6 @@ module Zr
       # put a new object that then stays alive.
       #: (Prism::node node, Integer n) -> String
       def root_slots(node, n)
-        # @type ivar @roots: Roots
         refuse(node, "#{@d.name} has no root frame for Machine.roots") unless @roots
 
         at = 16 + (8 * @roots.n)
@@ -149,7 +145,6 @@ module Zr
       # because a `ret` there would return from the caller.
       #: (untyped value) -> void
       def ret(value)
-        # @type ivar @roots: Roots
         return @f.jump(inline_exit, [value].compact) if @exit
 
         @f.store(@roots.prev, @head, 0, mark: IR::Inst::UNLINK) if @roots
@@ -160,7 +155,6 @@ module Zr
       # parameter is the returned value.
       #: () -> String
       def inline_exit
-        # @type ivar @exit: Exit
         @exit.block ||= begin
           block, params = @exit.type == "Void" ? @f.block : @f.block([ir_type(@exit.type)])
           @exit.value = params.first
@@ -197,7 +191,6 @@ module Zr
       # local, where a collection in a later call would not see it.
       #: (String type) -> String
       def local_addr(type)
-        # @type ivar @roots: Roots
         if type == "Value" && @unit.any_thread?(@d.name)
           refuse(@d.node, "#{@d.name} is any_thread, so it has no root frame to keep a Value local in")
         end
@@ -214,7 +207,7 @@ module Zr
       # an address.
       #: (String type) -> String
       def ir_type(type)
-        return TYPES.fetch(type) if TYPES.key?(type) # steep:ignore ReturnTypeMismatch
+        return TYPES.fetch(type) if TYPES.key?(type)
         return "i64" if @unit.struct_for(type)
 
         refuse(@d.node, "#{type} is not a kernel type or a layout")
@@ -817,8 +810,7 @@ module Zr
       COMPARISONS = %i[== != < <= > >=].freeze #: Array[Symbol]
 
       # A Word and a Ptr are each an address or a number, and fit one
-      # another here; Steep does not tell them apart either. A view fits
-      # only a view of its layout: `Machine.ptr(view)` is its address.
+      # another here. A view fits only a view of its layout: `Machine.ptr(view)` is its address.
       #: (String want, String got) -> bool
       def fits?(want, got)
         want == got || (PLAIN.include?(want) && PLAIN.include?(got))
@@ -906,7 +898,6 @@ module Zr
       # their own, as in a call, and `leave` is where its results go.
       #: [T] (Def d, Array[untyped] values, Exit leave) { (Prism::StatementsNode?) -> T } -> T
       def within(d, values, leave)
-        # @type ivar @exit: Exit
         outer = [@locals, @d, @roots, @exit, @fails] #: [Hash[String, { type: String, addr: String }], Def, Roots?, Exit, bool]
         begin
           @locals = {}
@@ -931,7 +922,6 @@ module Zr
       # code in a later argument can free the object it refers to.
       #: (Prism::node? node, untyped value, String type) -> untyped
       def rooted(node, value, type)
-        # @type ivar @roots: Roots
         return value unless @roots && type == "Value" && node.is_a?(Prism::CallNode)
 
         @f.store(value, @roots.addr, root_slot)
@@ -1015,8 +1005,6 @@ module Zr
       # `[value, type]` of an expression that a branch can test: a Bool.
       # CRuby takes every Integer as true, 0 too, so a test of an integer
       # would mean another thing on the host; it compares instead.
-      # (Its pair is spelled out: `truth(*condition_value(x))` splats it,
-      # and steep does not splat an alias.)
       #: (Prism::node? node) -> [untyped, String]
       def condition_value(node)
         value, type = expr(node)
@@ -1032,8 +1020,6 @@ module Zr
       # when only such arms come to it.
       #: (Prism::IfNode | Prism::UnlessNode node, String? want, Prism::StatementsNode? then_stmts, Prism::node? else_part) -> typed
       def branch(node, want, then_stmts, else_part)
-        # @type var tv: untyped
-        # @type var ev: untyped
         then_b = @f.label
         else_b = @f.label
         then_slow = @unit.slow_paths.arm?(node.predicate, then_stmts, after: @fails)

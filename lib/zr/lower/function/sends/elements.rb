@@ -6,8 +6,8 @@
 module Zr
   class Lower
     class Function
+      # @rbs module-self: Function
       module Sends
-        # @type instance: Function
 
         # The calls of OPT_ENTRIES that a site does itself, and the class
         # that it does them for. `<<` has a second common class, String,

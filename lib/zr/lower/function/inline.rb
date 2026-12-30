@@ -27,8 +27,8 @@ module Zr
       # Visible effects: the inlined def has no frame, so it raises no
       # SystemStackError and polls one time less at entry. No backtrace
       # is taken inside the copy, because nothing in it raises.
+      # @rbs module-self: Function
       module Inline
-        # @type instance: Function
         # @rbs @f: IR::Function
         # @rbs @l: Lower
         # @rbs @name: String

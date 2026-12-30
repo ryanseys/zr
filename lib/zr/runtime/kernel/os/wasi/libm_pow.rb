@@ -6,10 +6,6 @@ module Zr::Kern
   # fmod(3): x - n*y for the integer n that truncates x/y, exact.
   #: (f64, f64) -> f64
   def fmod(x, y)
-    # @type var ex: word
-    # @type var ey: word
-    # @type var i: ptr
-    # @type var uxi: ptr
     uxi = zr_libm_bits(x)
     uyi = zr_libm_bits(y)
     ex = Machine.word((uxi >> 52) & 0x7FF)

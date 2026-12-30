@@ -8,8 +8,8 @@ module Zr
       # not leave the function. A rescue landing tests each clause against
       # the pending exception. An ensure landing saves the pending unwind,
       # runs the ensure body, then continues the unwind.
+      # @rbs module-self: Function
       module Regions
-        # @type instance: Function
         # @rbs @f: IR::Function
         # @rbs @inline_scope: Iterators::InlineScope?
         # @rbs @l: Lower

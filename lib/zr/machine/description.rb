@@ -150,7 +150,6 @@ module Zr
       # tables always agree, whatever other names the program interned.
       #: (_ToS name) -> Integer
       def id(name)
-        # @type ivar @intern: Method
         name = name.to_s
         @ids.fetch(name) do
           fresh = @intern ? @intern.call(name) : @names.size #: Integer
@@ -297,7 +296,6 @@ module Zr
 
       #: [T] (Symbol kind, String name, T found) -> T
       def read(kind, name, found)
-        # @type ivar @reads: Hash[[Symbol, String], String?]
         @reads[[kind, name]] ||= row(kind, name) if @reads
         found
       end

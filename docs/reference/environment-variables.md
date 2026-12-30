@@ -173,8 +173,6 @@ The `zr-dev` commands read these. See [Tools](tools.md#zr-dev).
 | `CHECK` | `rake gen` | unset | Any value: compare each generated file, and write nothing (`zr-dev gen all --check`). |
 | `ZR_GEM_CORPUS` | `zr-dev gems` | unset | A directory of unpacked gems, `<dir>/<name>`, that `zr-dev gems` looks in first, by name. It never lists the directory. The `--corpus` option has priority. |
 | `HOMEBREW_PREFIX` | `zr-dev gems sweep --c-scan` | `/opt/homebrew` | Where Homebrew keeps the headers of the libraries that a gem's C extension includes. |
-| `ZR_KERNEL_OS` | `bin/steep check --group=kernel` | this host's (`darwin` or `linux`) | The OS layer of the kernel that the type check reads with the portable files: `darwin`, `linux` or `wasi` (`Steepfile`). |
-| `STEEP_LEVEL` | `bin/steep check` | each file's own level | `default` or `strict`: checks every file at that level of diagnostics (`Steepfile`). |
 
 `zr-dev rubyspec` sets `MSPEC_RUNNER` and `SPEC_SKIP_HANGS` in the
 runs that it starts; they are not for a person to set.

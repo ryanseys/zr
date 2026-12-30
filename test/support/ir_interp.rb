@@ -316,7 +316,6 @@ module Zr
 
       #: (Function f, Frame frame, Types t) -> Integer
       def walk(f, frame, t)
-        # @type var block: Block?
         block = f.entry_block
         while block
           block, answer, done = run_block(block, frame, t)
@@ -487,8 +486,7 @@ module Zr
       # The two-operand integer instructions. Division by zero gives zero,
       # as `udiv` and `sdiv` do. A shift uses its amount modulo the width, as
       # the register forms do.
-      # The return is untyped: the `case` has no `else`, so Steep adds
-      # `false` (`nil & mask`), but `step` sends only these opcodes.
+      # The return is untyped: the `case` has no `else`, but `step` sends only these opcodes.
       #: (Frame frame, Inst i) -> untyped
       def binop(frame, i)
         bits = width_of(frame, i.args[0])

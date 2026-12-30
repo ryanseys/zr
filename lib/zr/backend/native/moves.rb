@@ -9,8 +9,7 @@ module Zr
       # in), `load_value`, `store_value`, `store_param` and `value_in`,
       # and an assembler `mov` between two registers. The backend's
       # registers and its assembler have its own types, which a shared
-      # module cannot name: they are untyped here, and a line that names
-      # `self.class::SCRATCH` or `GATES` has `steep:ignore`.
+      # module cannot name: they are untyped here.
       # @rbs module-self: _Moving
       module Moves
         # @rbs @home: Hash[String, Integer]
@@ -53,9 +52,9 @@ module Zr
             start = pending.keys.first
             v, src = pending.delete(start) #: [String?, String | Native::register]
             if src.is_a?(String)
-              load_value(src, self.class::SCRATCH[1]) # steep:ignore UnknownConstant
+              load_value(src, self.class::SCRATCH[1])
             else
-              @asm.mov(self.class::SCRATCH[1], src) # steep:ignore UnknownConstant
+              @asm.mov(self.class::SCRATCH[1], src)
             end
             at = place_of(src)
             while at != start && pending.key?(at)
@@ -66,9 +65,9 @@ module Zr
             if v.nil?
               # A destination with no value is a register.
               reg = start #: Native::register
-              @asm.mov(reg, self.class::SCRATCH[1]) # steep:ignore UnknownConstant
+              @asm.mov(reg, self.class::SCRATCH[1])
             else
-              store_value(v, self.class::SCRATCH[1]) # steep:ignore UnknownConstant
+              store_value(v, self.class::SCRATCH[1])
             end
           end
         end
@@ -81,7 +80,7 @@ module Zr
             reg = to #: Native::register
             src.is_a?(String) ? load_value(src, reg) : @asm.mov(reg, src)
           elsif src.is_a?(String)
-            store_value(v, value_in(src, self.class::SCRATCH[0])) # steep:ignore UnknownConstant
+            store_value(v, value_in(src, self.class::SCRATCH[0]))
           else
             store_param(v, src)
           end
@@ -112,7 +111,7 @@ module Zr
         #: (String v) -> (Native::register | String)
         def unhomed(v)
           return v if @remade.include?(v)
-          return self.class::GATES if @pinned.include?(v) # steep:ignore UnknownConstant
+          return self.class::GATES if @pinned.include?(v)
 
           raise KeyError, v
         end
@@ -188,14 +187,14 @@ module Zr
         def break_cycle(pending)
           start = pending.keys.first
           held, source = pending.delete(start) #: [String, String]
-          load_value(source, self.class::SCRATCH[1]) # steep:ignore UnknownConstant
+          load_value(source, self.class::SCRATCH[1])
           at = place(source)
           while at != start
             d, s = pending.delete(at) #: [String, String]
             copy(d, s)
             at = place(s)
           end
-          store_value(held, self.class::SCRATCH[1]) # steep:ignore UnknownConstant
+          store_value(held, self.class::SCRATCH[1])
         end
 
         # Copies one value to the place of another. A source with a register
@@ -206,7 +205,7 @@ module Zr
           home = @reg[dest]
           return load_value(source, home) if home
 
-          store_value(dest, value_in(source, self.class::SCRATCH[0])) # steep:ignore UnknownConstant
+          store_value(dest, value_in(source, self.class::SCRATCH[0]))
         end
       end
     end

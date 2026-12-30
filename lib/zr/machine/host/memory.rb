@@ -281,17 +281,17 @@ module Zr
           format = type.packing #: String
           if type.name == "Bool"
             proc do
-              # @type self: View
+              #: self as View
               (off = @at + delta) >= 0 && off < limit ? buffer.get_value(:U8, off) != 0 : P.read(@at + offset, 1).getbyte(0) != 0
             end
           elsif pin
             proc do
-              # @type self: View
+              #: self as View
               pin.pin((off = @at + delta) >= 0 && off < limit ? buffer.get_value(kind, off) : P.read(@at + offset, size).unpack1(format))
             end
           else
             proc do
-              # @type self: View
+              #: self as View
               (off = @at + delta) >= 0 && off < limit ? buffer.get_value(kind, off) : P.read(@at + offset, size).unpack1(format)
             end
           end
@@ -304,7 +304,7 @@ module Zr
           if %w[Bool I8 I32].include?(type.name)
             store = writer(type, offset)
             return proc do |value|
-              # @type self: View
+              #: self as View
               store.call(@at, value)
             end
           end
@@ -316,14 +316,14 @@ module Zr
           format = type.packing #: String
           if barrier
             proc do |value|
-              # @type self: View
+              #: self as View
               at = @at
               (off = at + delta) >= 0 && off < limit ? buffer.set_value(kind, off, value) : P.write(at + offset, [value].pack(format))
               barrier.barrier(at, value)
             end
           else
             proc do |value|
-              # @type self: View
+              #: self as View
               (off = @at + delta) >= 0 && off < limit ? buffer.set_value(kind, off, value) : P.write(@at + offset, [value].pack(format))
             end
           end

@@ -288,7 +288,6 @@ module Zr
 
       #: () -> IR::Function
       def lower
-        # @type ivar @body_label: String
         @l.nested_scopes << Lower::Nested.new([], []) if lines_kept?
         enter
         bind_params
@@ -374,7 +373,6 @@ module Zr
       #: (Integer depth) -> (Function | Iterators::InlineScope | Outer)
       def scope_at(depth)
         # Read only after the test that it is set:
-        # @type ivar @inline_scope: Iterators::InlineScope
         fn = self #: Function | Outer
         # A block body that runs inline (`Iterators`): its own scope is
         # first, and this one is a level out.
@@ -600,7 +598,6 @@ module Zr
       # where the record starts.
       #: () -> void
       def write_meta
-        # @type ivar @line: Integer
         d = @def
         line = d ? d.line : 1
         # A traced build gives a file's code its last line, where a debugger
@@ -808,7 +805,6 @@ module Zr
       #: () -> void
       def land
         # `lower` calls this only when the landing block exists:
-        # @type ivar @landing: String
         switch(@landing, open: true)
         clear(@base)
         # A block's frame catches one when the block is a lambda, a file's

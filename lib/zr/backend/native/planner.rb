@@ -41,7 +41,7 @@ module Zr
       # fixed register and that have no code at their definition. The
       # backend's registers and its `Refused` have its own types, which a
       # shared module cannot name: the registers are untyped here, and a
-      # line that names `self.class::Refused` has `steep:ignore`.
+      # line that raises `self.class::Refused` has `sorbet:ignore`.
       # @rbs module-self: _Layout
       module Planner
         # @rbs @f: IR::Function
@@ -190,7 +190,7 @@ module Zr
           @types = IR::Types.new(@f)
           @types.all
         rescue IR::Types::Refused => e
-          raise self.class::Refused, e.message, cause: e # steep:ignore UnknownConstant
+          raise self.class::Refused, e.message, cause: e # sorbet:ignore
         end
 
         # Every value that the backend reads has a type.
@@ -198,7 +198,7 @@ module Zr
         def type_of(v)
           @types.of(v) #: String
         rescue IR::Types::Refused => e
-          raise self.class::Refused, e.message, cause: e # steep:ignore UnknownConstant
+          raise self.class::Refused, e.message, cause: e # sorbet:ignore
         end
 
         # The first instruction after `n` of `insts` that is not neutral to

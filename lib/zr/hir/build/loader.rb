@@ -1189,7 +1189,6 @@ module Zr
         #: (Prism::node node, String file) -> Array[[bool, Array[String]]]
         def load_path_roots(node, file)
           roots = [] #: Array[[bool, Array[String]]]
-          # @type var walk: ^(Prism::node) -> void
           walk = lambda do |n|
             if n.is_a?(Prism::CallNode) && (receiver = n.receiver).is_a?(Prism::GlobalVariableReadNode) &&
                %i[$LOAD_PATH $:].include?(receiver.name) && %i[unshift push <<].include?(n.name) && (arguments = n.arguments)

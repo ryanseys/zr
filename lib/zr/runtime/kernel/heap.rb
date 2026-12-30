@@ -2345,8 +2345,6 @@ module Zr::Kern
   # reserved arena.
   #: () -> void
   def zr_sweep
-    # @type var sc: ptr
-    # @type var a: ptr
     n = Heap[zr_heap()].arenas
     c = 0
     while c < SIZE_CLASSES
@@ -2826,7 +2824,6 @@ module Zr::Kern
   # clears it.
   #: () -> void
   def zr_verify_minor
-    # @type var a: ptr
     n = Heap[zr_heap()].arenas
     i = 0
     while i < n

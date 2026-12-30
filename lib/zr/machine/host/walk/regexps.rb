@@ -13,8 +13,8 @@ module Zr
         # asks for each compile through `zr_regexp_host_compile`
         # (`Regexp.compiled`); a binary's kernel answers nil, and the core
         # compiles the pattern itself.
+        # @rbs module-self: Walk
         module Regexps
-          # @type instance: Walk
           # The ivar of Walk that this module reads (walk.rb):
           # @rbs @qnil: Integer
 

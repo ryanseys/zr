@@ -804,7 +804,6 @@ module Zr::Kern
   # String#freeze, which then runs; 2 the same for String#-@.
   #: (value, value) -> value
   def zr_walk_frozen_m(text, kind)
-    # @type var mid: word
     k = zr_fix2long(kind)
     mid = 0
     if k == 1 && (Machine.gates & GATE_FREEZE) != 0

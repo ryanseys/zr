@@ -39,7 +39,7 @@ module Zr
       # The root of the gem that holds the file `path`, as given or as its
       # real path, or nil: a require finds a file through a symlinked
       # directory by the real path (`Loader#real_root`).
-      def root_of(path) # steep:ignore UndeclaredMethodDefinition
+      def root_of(path)
         roots.each do |root|
           real = File.directory?(root) ? File.realpath(root).force_encoding(root.encoding) : root
           [root, real].each { |dir| return dir if path.start_with?("#{dir}/") }
@@ -49,13 +49,13 @@ module Zr
 
       # Whether rubygems installed the gem on its path, as opposed to a
       # Gemfile's lock naming it.
-      def installed? # steep:ignore UndeclaredMethodDefinition
-        # @type self: Entry
+      def installed?
+        #: self as Entry
         source == INSTALLED
       end
 
-      def holds?(path) # steep:ignore UndeclaredMethodDefinition
-        # @type self: Entry
+      def holds?(path)
+        #: self as Entry
         !root_of(path).nil?
       end
     end

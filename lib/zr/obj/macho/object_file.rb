@@ -376,8 +376,7 @@ module Zr
           s.b.ljust(16, "\0")
         end
 
-        # Steep 2.1 cannot type a destructured parameter, so this has no
-        # annotation: `(Array[Integer]) -> Integer`.
+        # `10.15.4` as Mach-O packs it, from its three numbers.
         def version((x, y, z))
           (x << 16) | (y << 8) | z
         end

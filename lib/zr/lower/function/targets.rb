@@ -13,8 +13,8 @@ module Zr
       # elements go into slots and each target gets its own, as CRuby's
       # compiler does for a popped `masgn`. A rest target still gets an
       # Array of the remaining elements.
+      # @rbs module-self: Function
       module Targets
-        # @type instance: Function
         # @rbs @cref: String
         # @rbs @f: IR::Function
         # @rbs @key_slots: Hash[Hir::node?, Integer]?
