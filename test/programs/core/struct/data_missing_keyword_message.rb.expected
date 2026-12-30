@@ -1,2 +1,20 @@
 "missing keyword: :x"
 "missing keyword: :x"
+#<data Pair x=1, y=2>
+#<data Pair x=1, y=2>
+#<data Pair x=1, y=2>
+#<ArgumentError: missing keyword: :y>
+#<ArgumentError: unknown keyword: :z>
+#<ArgumentError: missing keywords: :x, :y>
+#<ArgumentError: wrong number of arguments (given 1, expected 0)>
+#<ArgumentError: wrong number of arguments (given 1, expected 0)>
+#<ArgumentError: missing keywords: :x, :y>
+#<ArgumentError: wrong number of arguments (given 2, expected 0)>
+#<ArgumentError: wrong number of arguments (given 2, expected 0)>
+#<data Placed x=1, y=5>
+#<data Merged x=7, y=1>
+#<data Listed x=1, y=2>
+#<data Empty>
+#<data Empty>
+#<ArgumentError: unknown keyword: :x>
+#<FrozenError: can't modify frozen Pair: #<data Pair x=1, y=2>>

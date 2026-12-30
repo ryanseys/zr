@@ -123,24 +123,26 @@ class Array
     other = Array.try_convert(other) unless other.is_a?(Array)
     return nil if other.nil?
     return 0 if equal?(other)
-    return 0 if Primitive.zr_recursive_enter(self, :<=>)
 
-    begin
-      # recursive_cmp: each pair's `<=>` until one is not the fixnum 0,
-      # then the lengths, compared natively.
-      i = 0
-      while i < Primitive.zr_ary_len_m(self) && i < Primitive.zr_ary_len_m(other)
-        c = Primitive.zr_ary_aref1_m(self, i) <=> Primitive.zr_ary_aref1_m(other, i)
-        return c unless c.equal?(0)
+    # recursive_cmp: each pair's `<=>` until one is not the fixnum 0. The
+    # same two Arrays met again, inside themselves, compare by their
+    # lengths, as two with no such pair do.
+    unless Primitive.zr_recursive_enter_paired(self, other, :<=>)
+      begin
+        i = 0
+        while i < Primitive.zr_ary_len_m(self) && i < Primitive.zr_ary_len_m(other)
+          c = Primitive.zr_ary_aref1_m(self, i) <=> Primitive.zr_ary_aref1_m(other, i)
+          return c unless c.equal?(0)
 
-        i += 1
+          i += 1
+        end
+      ensure
+        Primitive.zr_recursive_leave(self, :<=>)
       end
-      mine = Primitive.zr_ary_len_m(self)
-      theirs = Primitive.zr_ary_len_m(other)
-      mine < theirs ? -1 : (mine > theirs ? 1 : 0)
-    ensure
-      Primitive.zr_recursive_leave(self, :<=>)
     end
+    mine = Primitive.zr_ary_len_m(self)
+    theirs = Primitive.zr_ary_len_m(other)
+    mine < theirs ? -1 : (mine > theirs ? 1 : 0)
   end
 
   def +(other) = Primitive.zr_ary_plus(self, Primitive.zr_convert_type(other, Array, :to_ary))
@@ -725,13 +727,10 @@ class Array
   end
 
   def delete(v)
-    found = nil
-    i = 0
-    while (i = Primitive.zr_ary_find_equal(self, v, i))
-      found = Primitive.zr_ary_aref1_m(self, i)
-      Primitive.zr_ary_splice(self, i, 1, [])
-    end
-    found.nil? && block_given? ? yield(v) : found
+    at = Primitive.zr_ary_find_equal(self, v, 0)
+    return Primitive.zr_ary_delete_from(self, v, at) unless at.nil?
+
+    yield(v) if block_given?
   end
 
   def delete_if
@@ -1062,17 +1061,24 @@ class Array
   def &(other) = Primitive.zr_ary_and_m(self, other)
   def |(other) = Primitive.zr_ary_or_m(self, other)
 
-  def zip(*others)
+  def zip(*others, &block)
     columns = []
     columns << zip_column(others[columns.size], Primitive.zr_ary_len_m(self)) while columns.size < others.size
+    # A block of two parameters or more gets the values of a row apart. A
+    # plain one takes a row of several apart itself.
+    apart = block && block.arity > 1 && (block.lambda? || others.empty?)
     out = []
     i = 0
     while i < Primitive.zr_ary_len_m(self)
       row = Primitive.zr_ary_zip_row(self, columns, i)
-      block_given? ? yield(row) : out << row
+      if apart
+        yield(*row)
+      else
+        block ? yield(row) : out << row
+      end
       i += 1
     end
-    block_given? ? nil : out
+    block ? nil : out
   end
 
   # rb_ary_product: the combinations in order, the last array turning
@@ -1276,11 +1282,13 @@ class Array
     nil
   end
 
-  def to_h
+  def to_h(&block)
     h = Primitive.zr_hash_new_for_m(Hash, Primitive.zr_ary_len_m(self))
-    i = block_given? ? 0 : Primitive.zr_hash_set_pairs_m(h, self)
+    i = block ? 0 : Primitive.zr_hash_set_pairs_m(h, self)
+    lambda = block && block.lambda?
     while i < Primitive.zr_ary_len_m(self)
-      pair = block_given? ? yield(Primitive.zr_ary_aref1_m(self, i)) : Primitive.zr_ary_aref1_m(self, i)
+      pair = Primitive.zr_ary_aref1_m(self, i)
+      pair = lambda ? Primitive.zr_yield_as_block(block, pair) : yield(pair) if block
       pair = Array.try_convert(pair) || pair unless pair.is_a?(Array)
       raise TypeError, "wrong element type #{pair.class} at #{i} (expected array)" unless pair.is_a?(Array)
       raise ArgumentError, "wrong array length at #{i} (expected 2, was #{pair.size})" unless pair.size == 2

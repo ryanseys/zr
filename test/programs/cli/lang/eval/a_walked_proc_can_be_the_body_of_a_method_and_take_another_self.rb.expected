@@ -61,3 +61,12 @@ true
 3
 true
 [Sub, 1, [[:opt, :a]], 1]
+[:splat, [[1], {k: 2}], [[1], {}], [[1, {k: 2}], {}]]
+[:more, [[0, 1, {k: 2}, 9], {}], [[0, 1, 9], {}], [[0, 1, {k: 2}, 9], {}]]
+[:plain, [[{k: 2}, Hash], {}], [[1, Integer], {}], [[{k: 2}, Hash], {}]]
+[:block, [[1], {k: 2}], [[1], {}], [[1, {k: 2}], {}]]
+[:unmarked, [[1, {k: 2}], {}], [[1], {}], [[1, {k: 2}], {}]]
+[[1], {k: 2}]
+[1, 2]
+[[1], {k: 2}]
+"wrong number of arguments (given 1, expected 0; required keyword: k)"

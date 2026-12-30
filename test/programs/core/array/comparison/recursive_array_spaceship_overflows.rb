@@ -43,3 +43,10 @@ p([1, 2] <=> [1, 3])
 p([1, 2] <=> [1, 2, 3])
 p([[1], [2]] <=> [[1], [2]])
 p(([1] <=> ["a"]).inspect)
+
+# A ring and an Array that is none: the walk goes on into a ring that it
+# has met, as long as its partner is another one.
+p(a <=> [1, [2]])
+p(a <=> [1, [1, [3]]])
+p([1, [2]] <=> a)
+p(a <=> [1, a])

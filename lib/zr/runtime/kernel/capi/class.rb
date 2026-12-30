@@ -345,18 +345,37 @@ module Zr::Kern
     zr_capi_call1(mod, Machine.id(:prepend_features), klass)
   end
 
-  # rb_define_attr: a reader and a writer of `@name`, as `read` and
-  # `write` ask.
+  # rb_define_attr and rb_attr: a public reader and a public writer of
+  # `@name`, as `read` and `write` ask. With `scoped`, the second one gives
+  # them the visibility that the Ruby code around the call defines with.
   #: (value, ptr, i32, i32) -> void
   def rb_define_attr(klass, name, read, write)
     Machine.gates_enter
     zr_c_entered()
-    sym = zr_sym(zr_intern(name, zr_cstr_len(name)))
-    if Machine.sword(read) != 0
-      zr_capi_call1(klass, Machine.id(:attr_reader), sym)
+    zr_capi_attr(klass, zr_capi_id(zr_capi_name(name)), read, write, Machine.value(QNIL))
+  end
+
+  #: (value, word, i32, i32, i32) -> void
+  def rb_attr(klass, id, read, write, scoped)
+    Machine.gates_enter
+    zr_c_entered()
+    rec = zr_capi_ruby_frame()
+    cref = Machine.sword(scoped) != 0 && rec != 0 ? zr_cref_in_context(rec, klass) : Machine.value(QNIL)
+    zr_c_result(zr_attr_scope_warning(cref))
+    zr_capi_attr(klass, id, read, write, cref)
+  end
+
+  # The reader stands before the name of the writer is looked at.
+  #: (value, word, i32, i32, value) -> void
+  def zr_capi_attr(klass, id, read, write, cref)
+    rec = zr_capi_ruby_frame()
+    if rec == 0
+      rec = Task[zr_task()].top
     end
+    defined = zr_ary_new(2)
+    zr_c_result(zr_attr_define(klass, zr_capi_mid(id), Machine.sword(read) != 0, 0, rec, cref, false, defined))
     if Machine.sword(write) != 0
-      zr_capi_call1(klass, Machine.id(:attr_writer), sym)
+      zr_c_result(zr_attr_define(klass, zr_capi_mid(id), false, zr_capi_mid(rb_id_attrset(id)), rec, cref, false, defined))
     end
   end
 
@@ -367,22 +386,29 @@ module Zr::Kern
   def rb_const_defined(klass, mid)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_const_defined(klass, mid, true)
+    zr_capi_const_defined(klass, mid, true, false)
   end
 
   #: (value, word) -> i32
   def rb_const_defined_at(klass, mid)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_const_defined(klass, mid, false)
+    zr_capi_const_defined(klass, mid, false, false)
   end
 
-  #: (value, word, bool) -> i32
-  def zr_capi_const_defined(klass, mid, inherit)
-    args = Machine.slot(16)
-    Machine.store64(args, 0, Machine.word(zr_sym(zr_capi_mid(mid))))
-    Machine.store64(args, 8, Machine.word(zr_bool(inherit)))
-    Machine.i32(zr_c_result(zr_core_send(klass, Machine.id(:const_defined?), 2, args)) == QTRUE ? QTRUE : 0)
+  # rb_const_defined_from: the same through the ancestors, but for a
+  # constant that a class has from Object alone.
+  #: (value, word) -> i32
+  def rb_const_defined_from(klass, mid)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_const_defined(klass, mid, true, true)
+  end
+
+  #: (value, word, bool, bool) -> i32
+  def zr_capi_const_defined(klass, mid, inherit, later)
+    zr_c_result(zr_namespace_check(klass))
+    Machine.i32(zr_const_defined_in(klass, zr_capi_mid(mid), zr_bool(inherit), zr_bool(later)) ? QTRUE : 0)
   end
 
   # rb_class_superclass, rb_mod_name and rb_mod_ancestors: `superclass`,
@@ -477,6 +503,21 @@ module Zr::Kern
     zr_c_result(zr_undef(klass, zr_capi_mid(id)))
   end
 
+  # rb_remove_method and rb_remove_method_id: Module#remove_method.
+  #: (value, ptr) -> void
+  def rb_remove_method(klass, name)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call1(klass, Machine.id(:remove_method), zr_sym(zr_capi_name(name)))
+  end
+
+  #: (value, word) -> void
+  def rb_remove_method_id(klass, id)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call_id(klass, Machine.id(:remove_method), id)
+  end
+
   # rb_mod_remove_const: Module#remove_const.
   #: (value, value) -> value
   def rb_mod_remove_const(mod, name)
@@ -503,12 +544,55 @@ module Zr::Kern
     zr_c_result(zr_core_send(mod, Machine.id(:instance_methods), Machine.sword(argc), argv))
   end
 
-  # rb_cv_get: the class variable of the C name `name` (`"@@count"`).
+  # rb_cv_get, rb_cv_set and rb_define_class_variable: the class variable of
+  # the C name `name` (`"@@count"`).
   #: (value, ptr) -> value
-  def rb_cv_get(klass, name)
+  def rb_cv_get(klass, name) = zr_capi_call1(klass, Machine.id(:class_variable_get), zr_capi_cvar_name(klass, name))
+
+  #: (value, ptr, value) -> void
+  def rb_cv_set(klass, name, v)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_call1(klass, Machine.id(:class_variable_get), zr_sym(zr_intern(name, zr_cstr_len(name))))
+    zr_capi_call2(klass, Machine.id(:class_variable_set), zr_capi_cvar_name(klass, name), v)
+  end
+
+  #: (value, ptr, value) -> void
+  def rb_define_class_variable(klass, name, v)
+    rb_cv_set(klass, name, v)
+  end
+
+  # The Symbol of the C string `name`, or a NameError when it is no name of
+  # a class variable.
+  #: (value, ptr) -> value
+  def zr_capi_cvar_name(klass, name)
+    mid = zr_capi_name(name)
+    if zr_capi_id_kind(mid) != ID_CLASS
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      zr_buf_push(b, Machine.bytes("wrong class variable name "), 26)
+      zr_buf_sym(b, mid)
+      zr_c_result(zr_raise_name(b, klass, zr_str_new_at(name, zr_cstr_len(name), ENC_BINARY)))
+    end
+    zr_sym(mid)
+  end
+
+  # rb_set_class_path and rb_set_class_path_string: from now on `klass` has
+  # the name `under::name`, or `name` when `under` is Object. No constant
+  # gets it.
+  #: (value, value, ptr) -> void
+  def rb_set_class_path(klass, under, name) = zr_capi_name_class(klass, under, zr_intern(name, zr_cstr_len(name)))
+
+  #: (value, value, value) -> void
+  def rb_set_class_path_string(klass, under, name) = zr_capi_name_class(klass, under, zr_sym2id(zr_c_result(zr_str_to_sym(name))))
+
+  #: (value, value, word) -> void
+  def zr_capi_name_class(klass, under, id)
+    RClass[klass].name = zr_class_name_under(under, id)
+    if zr_class_named_for_good(under)
+      RBasic[klass].flags = RBasic[klass].flags & (0 - (FL_TEMP_NAME + 1))
+    else
+      RBasic[klass].flags = RBasic[klass].flags | FL_TEMP_NAME
+    end
   end
 
   # rb_method_basic_definition_p: whether the method `id` of `klass` is
@@ -520,4 +604,101 @@ module Zr::Kern
     e = zr_find_method(klass, zr_capi_mid(id))
     e != 0 && MEntry[e].core != 0 ? Machine.i32(1) : Machine.i32(0)
   end
+
+  # C functions that are a method of Module, of Class or of any object.
+  #: (value) -> value
+  def rb_class_subclasses(klass) = zr_capi_call0(klass, Machine.id(:subclasses))
+
+  #: (value) -> value
+  def rb_mod_included_modules(mod) = zr_capi_call0(mod, Machine.id(:included_modules))
+
+  #: (value) -> value
+  def rb_class_path_cached(mod) = zr_capi_call0(mod, Machine.id(:name))
+
+  #: (value, value) -> value
+  def rb_mod_const_missing(mod, name) = zr_capi_call1(mod, Machine.id(:const_missing), name)
+
+  #: (value, value) -> value
+  def rb_mod_remove_cvar(mod, name) = zr_capi_call1(mod, Machine.id(:remove_class_variable), name)
+
+  #: (value, value) -> value
+  def rb_obj_remove_instance_variable(obj, name)
+    Machine.gates_enter
+    zr_c_entered()
+    none = Machine.value(QNIL)
+    zr_c_result(zr_obj_remove_instance_variable(obj, 1, zr_capi_one(name), none, none))
+  end
+
+  #: (value, word) -> value
+  def rb_const_remove(mod, id) = zr_c_result(zr_const_take(mod, zr_capi_mid(id)))
+
+  #: (value, word) -> value
+  def rb_autoload_p(mod, id) = zr_autoload_inherited(mod, zr_capi_mid(id))
+
+  #: (value, word) -> value
+  def rb_cvar_defined(klass, id) = zr_bool(zr_cvar_owner(klass, zr_capi_mid(id)) != QNIL)
+
+  #: (i32, ptr, value) -> value
+  def rb_mod_constants(argc, argv, mod) = zr_capi_calln(mod, Machine.id(:constants), argc, argv)
+
+  #: (i32, ptr, value) -> value
+  def rb_mod_class_variables(argc, argv, mod) = zr_capi_calln(mod, Machine.id(:class_variables), argc, argv)
+
+  #: (i32, ptr, value) -> value
+  def rb_class_public_instance_methods(argc, argv, mod) = zr_capi_calln(mod, Machine.id(:public_instance_methods), argc, argv)
+
+  #: (i32, ptr, value) -> value
+  def rb_class_protected_instance_methods(argc, argv, mod) = zr_capi_calln(mod, Machine.id(:protected_instance_methods), argc, argv)
+
+  #: (i32, ptr, value) -> value
+  def rb_class_private_instance_methods(argc, argv, mod) = zr_capi_calln(mod, Machine.id(:private_instance_methods), argc, argv)
+
+  #: (i32, ptr, value) -> value
+  def rb_obj_singleton_methods(argc, argv, obj) = zr_capi_calln(obj, Machine.id(:singleton_methods), argc, argv)
+
+  #: (i32, ptr, value) -> value
+  def rb_mod_module_exec(argc, argv, mod) = zr_capi_call_blk(mod, Machine.id(:module_exec), argc, argv)
+
+  # rb_class_real: `klass` past singleton classes; 0 gives 0.
+  #: (value) -> value
+  def rb_class_real(klass) = Machine.word(klass) == 0 ? klass : zr_real_class_of_class(klass)
+
+  # rb_class_get_superclass, which RCLASS_SUPER calls: the superclass, or 0
+  # for BasicObject and for a module. CRuby can give the hidden class of an
+  # included module here, which C has no use for.
+  #: (value) -> value
+  def rb_class_get_superclass(klass)
+    Machine.gates_enter
+    zr_c_entered()
+    above = zr_type(klass) == T_CLASS ? zr_capi_call0(klass, Machine.id(:superclass)) : Machine.value(QNIL)
+    above == QNIL ? Machine.value(0) : above
+  end
+
+  # rb_check_inheritable: a TypeError unless `klass` can have subclasses.
+  #: (value) -> void
+  def rb_check_inheritable(klass)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_c_result(zr_check_inheritable(klass))
+  end
+
+  # rb_autoload_load: runs the file of the constant `id` of `mod` when an
+  # autoload waits for it, and tells whether that defined it.
+  #: (value, word) -> value
+  def rb_autoload_load(mod, id)
+    Machine.gates_enter
+    zr_c_entered()
+    name = zr_capi_mid(id)
+    if zr_autoload_pending(mod, name) < 0
+      return Machine.value(QFALSE)
+    end
+    gone = Machine.slot(16)
+    Machine.store64(gone, 0, 0)
+    zr_c_result(zr_const_loaded(zr_const_row(mod, name), gone))
+    zr_bool(Machine.load64(gone, 0) == 0)
+  end
+
+  # rb_clear_constant_cache_for_id: each constant is looked up again.
+  #: (word) -> void
+  def rb_clear_constant_cache_for_id(id) = zr_consts_changed()
 end

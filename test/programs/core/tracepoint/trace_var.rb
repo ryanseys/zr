@@ -67,3 +67,12 @@ trace_var(:$;) { |v| $out << v }
 $; = ","
 p $out
 untrace_var(:$;)
+
+# What a hook raises leaves the assignment, also of a global that ruby checks
+# and through an alias. The value is assigned.
+alias $by_alias $plain
+%i[$stdout $VERBOSE $plain].each { |name| trace_var(name) { |v| raise "traced #{v.class}" } }
+raised = [-> { $stdout = STDERR }, -> { $VERBOSE = true }, -> { $by_alias = 5 }].map { |assign| assign.call rescue $!.message }
+%i[$stdout $VERBOSE $plain].each { |name| untrace_var(name) }
+$stdout = STDOUT
+p raised, $VERBOSE, $plain

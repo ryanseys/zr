@@ -426,6 +426,37 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
+  # rb_ary_delete from the first element that equals `v`, at `first`: all
+  # that equal it go, and the last of them is the result. The elements
+  # between two of them move down in one step.
+  #: (value, value, value) -> value
+  def zr_ary_delete_from(ary, v, first)
+    at = zr_fix2long(first)
+    kept = at
+    found = Machine.value(QNIL)
+    while at < RArray[ary].len
+      found = zr_ary_at(ary, at)
+      from = at + 1
+      found_next = zr_ary_find_equal(ary, v, zr_fix(from))
+      return found_next if found_next == QUNDEF
+      # A `==` of the program can freeze the Array, share it or change its length.
+      if zr_modify_frozen_p(ary)
+        return zr_frozen_error(ary)
+      end
+      at = found_next == QNIL ? RArray[ary].len : zr_fix2long(found_next)
+      upto = at < RArray[ary].len ? at : RArray[ary].len
+      if upto > from
+        zr_memmove(RArray[ary].ptr + (kept * 8), RArray[ary].ptr + (from * 8), (upto - from) * 8)
+        kept += upto - from
+      end
+    end
+    if kept < RArray[ary].len
+      RArray[ary].len = kept
+    end
+    zr_write_barrier_all(ary)
+    found
+  end
+
   # How many elements of `ary` equal `v` (rb_equal).
   #: (value, value) -> value
   def zr_ary_count_equal(ary, v)

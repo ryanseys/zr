@@ -28,3 +28,15 @@ puts(Complex(8, 4) / Complex(2, 0))
 puts(Complex(6, 2) / 2)
 def cadd(x, y); x + y; end
 puts(cadd(Complex(1, 1), Complex(2, 2)))
+
+# Zeros of both signs and exact parts beside Float parts: with a real
+# number from both sides, and with each other.
+parts = [0, -0.0, 1.5, -1/2r]
+shown = ->(v) { v.is_a?(Complex) ? "#{v.real.inspect}|#{v.imaginary.inspect}" : v.inspect }
+numbers = parts.product(parts).map { |real, imaginary| Complex(real, imaginary) }
+numbers.each do |z|
+  puts "#{shown[z]}: " + parts.map { |x| %i[+ - * /].flat_map { |op| [(z.public_send(op, x) rescue $!.class), (x.public_send(op, z) rescue $!.class)] }.map(&shown).join(" ") }.join(", ")
+  puts "  " + numbers.each_slice(5).map(&:first).map { |other| %i[+ - * /].map { |op| shown[(z.public_send(op, other) rescue $!.class)] }.join(" ") }.join(", ")
+  puts "  " + [0r, 1r].map { |x| shown[(x**z rescue $!.message)] }.join(" ")
+end
+p [Complex(-1, 0), Complex(0, 1), Complex(0, -1), Complex(-0.0, 0), Complex(-1, -0.0), Complex(0, -0.0)].map(&:arg)

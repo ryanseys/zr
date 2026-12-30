@@ -142,6 +142,7 @@ class File < IO
     path = expand_home(given)
     encoding = given.encoding
     full = if path.start_with?("/")
+             path_of(dir) unless dir.nil?
              normalized(path)
            else
              if dir.nil? && !Encoding.default_external.ascii_compatible?

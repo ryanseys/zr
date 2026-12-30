@@ -898,4 +898,31 @@ module Zr::Kern
     end
     Machine.store64(RString[words].ptr + (Machine.sword(key) * 8), 0, data)
   end
+
+  # rb_ractor_shareable_p_continue: Ractor.shareable?(obj).
+  #: (value) -> i32
+  def rb_ractor_shareable_p_continue(obj)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call1(zr_core_class(Machine.id(:Ractor)), Machine.id(:shareable?), obj) == QTRUE ? Machine.i32(1) : Machine.i32(0)
+  end
+
+  # The standard streams of this Ractor.
+  #: () -> value
+  def rb_ractor_stdin = zr_gvar_get(Machine.id(:$stdin))
+
+  #: () -> value
+  def rb_ractor_stdout = zr_gvar_get(Machine.id(:$stdout))
+
+  #: () -> value
+  def rb_ractor_stderr = zr_gvar_get(Machine.id(:$stderr))
+
+  #: (value) -> value
+  def rb_ractor_stdin_set(io) = zr_gvar_set(Machine.id(:$stdin), io)
+
+  #: (value) -> value
+  def rb_ractor_stdout_set(io) = zr_gvar_set(Machine.id(:$stdout), io)
+
+  #: (value) -> value
+  def rb_ractor_stderr_set(io) = zr_gvar_set(Machine.id(:$stderr), io)
 end

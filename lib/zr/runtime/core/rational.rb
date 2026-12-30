@@ -411,11 +411,11 @@ class Rational < Numeric
 
     other = other.numerator if other.is_a?(Rational) && other.denominator == 1
     # 0, 1 and -1 to an exact power, before any Float.
-    if (other.is_a?(Integer) || other.is_a?(Rational)) && denominator == 1
+    if denominator == 1 && other.is_a?(Numeric) && !other.is_a?(Float)
       return made(1, 1) if numerator == 1
       return made(other.odd? ? -1 : 1, 1) if numerator == -1 && other.is_a?(Integer)
       if numerator == 0
-        raise ZeroDivisionError, +"divided by 0" if other.negative?
+        raise ZeroDivisionError, +"divided by 0" if compare_with_zero(other, :<)
 
         return made(0, 1)
       end

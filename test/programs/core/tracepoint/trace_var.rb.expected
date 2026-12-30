@@ -12,3 +12,6 @@ nil
 [:no_command, "tried to create Proc object without a block"]
 [:unknown, "undefined global variable $unknown_entirely"]
 [","]
+["traced IO", "traced TrueClass", "traced Integer"]
+true
+5

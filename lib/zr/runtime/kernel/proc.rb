@@ -624,6 +624,11 @@ module Zr::Kern
   # of the core's send there.
   #: (value, word, ptr, value) -> value
   def zr_symbol_block(p, argc, argv, blk)
+    kw = Task[zr_task()].kw
+    # Keywords alone: their Hash is the receiver.
+    if kw != 0 && zr_kw_positional(kw, argc) == 0
+      argc = zr_direct_keywords(argc, argv)
+    end
     if argc == 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("no receiver given"), 17)
     end
@@ -784,8 +789,17 @@ module Zr::Kern
     zr_enum_adapted_each(recv, args, p)
   end
 
+  # The count of the values of a step. The keywords that `each` yielded are
+  # one Hash at their end, as enum.c gets them.
+  #: (word, ptr) -> word
+  def zr_step_argc(argc, argv)
+    Task[zr_task()].kw == 0 ? argc : zr_direct_keywords(argc, argv)
+  end
+  inline :zr_step_argc
+
   #: (value, word, ptr, value) -> value
   def zr_enum_values_block(p, argc, argv, blk)
+    argc = zr_step_argc(argc, argv)
     r = zr_yield(RProc[p].blk, argc, argv)
     return r if r == QUNDEF
     x = Machine.value(QNIL)
@@ -804,6 +818,7 @@ module Zr::Kern
   # never spreads a single Array.
   #: (value, word, ptr, value) -> value
   def zr_enum_each_block(p, argc, argv, blk)
+    argc = zr_step_argc(argc, argv)
     if argc == 1
       return zr_yield2(RProc[p].self, Machine.value(Machine.load64(argv, 0)), Machine.value(QFALSE))
     end
@@ -815,19 +830,30 @@ module Zr::Kern
     zr_yield2(RProc[p].self, x, Machine.value(QTRUE))
   end
 
-  # enum_yield: values that `each` yielded several at a time go to a
-  # lambda of more than one positional parameter spread
-  # (rb_yield_force_blockarg); any other block gets them packed. A step of
-  # no values, whose `many` is nil, yields none.
+  # enum_yield: the value `x` of a step, with `many` as zr_enum_each_block
+  # tells it. A step of no values yields none.
   #: (value, value, value) -> value
   def zr_yield_packed(blk, x, many)
-    if many == QTRUE && RProc[blk].lambda != 0 && zr_block_positional(blk) > 1
-      return zr_yield(blk, RArray[x].len, RArray[x].ptr)
+    if many == QTRUE
+      return zr_yield_as_block(blk, x)
     end
     if many == QNIL
       return zr_yield(blk, 0, Machine.ptr(0))
     end
     zr_yield1(blk, x)
+  end
+
+  # rb_yield_force_blockarg: yields `x` to a lambda too as to a plain block,
+  # so an Array spreads over its parameters, with no check of their count.
+  #: (value, value) -> value
+  def zr_yield_as_block(blk, x)
+    if RProc[blk].lambda == 0 || RProc[blk].meta == 0
+      return zr_yield1(blk, x)
+    end
+    p = Machine.value(Machine.slot(RProc.size))
+    zr_proc_image(p, blk)
+    RProc[p].lambda = 0
+    zr_yield1(p, x)
   end
 
   # Calls `each` on `recv`, yields each value directly to `blk`, and keeps
@@ -868,26 +894,10 @@ module Zr::Kern
     end
   end
 
-  # The positional parameters of `blk`, optional ones too, or 0 for a
-  # block with none of its own (from a Symbol or a Method).
-  #: (value) -> word
-  def zr_block_positional(blk)
-    walked = zr_walked(blk)
-    if walked != QNIL
-      return zr_fix2long(zr_send(walked, Machine.id(:positional), 0, 0))
-    end
-    if RProc[blk].meta == 0
-      return 0
-    end
-    zr_params_positional(FrameMeta[RProc[blk].meta].params)
-  end
-
   # Calls `each` on `recv` and calls the block for each element, as the
   # find_i of enum.c does through enum_yield: the element and the result of
-  # the block go to `ask`. When `each` yields several values at a time, a
-  # lambda of two or more parameters gets them spread, and any other block
-  # gets one Array (rb_yield_force_blockarg). A Hash yields several values
-  # at a time, as rb_block_call2 with RB_BLOCK_NO_USE_PACKED_ARGS makes it do.
+  # the block go to `ask`. A Hash yields several values at a time, as
+  # rb_block_call2 with RB_BLOCK_NO_USE_PACKED_ARGS makes it do.
   #: (value, value, value, value) -> value
   def zr_enum_each_asked(recv, args, blk, ask)
     p = zr_enum_adapter(Machine.slot(RProc.size), Machine.addr(:zr_enum_asked_block), blk, ask)
@@ -897,6 +907,7 @@ module Zr::Kern
 
   #: (value, word, ptr, value) -> value
   def zr_enum_asked_block(p, argc, argv, blk)
+    argc = zr_step_argc(argc, argv)
     user = RProc[p].blk
     if argc == 0
       x = Machine.value(QNIL)
@@ -907,13 +918,7 @@ module Zr::Kern
     else
       x = zr_ary_of(argc, argv)
       return x if x == QUNDEF
-      # rb_yield_force_blockarg spreads the values into a lambda of more
-      # than one positional parameter, an optional one included.
-      if RProc[user].lambda != 0 && zr_block_positional(user) > 1
-        r = zr_yield(user, argc, argv)
-      else
-        r = zr_yield1(user, x)
-      end
+      r = zr_yield_as_block(user, x)
     end
     return r if r == QUNDEF
     zr_yield2(RProc[p].self, x, r)
@@ -922,7 +927,7 @@ module Zr::Kern
   #: (value, word, ptr, value) -> value
   def zr_enum_collect_block(p, argc, argv, blk)
     kept = RProc[p].self
-    v = zr_yield(zr_ary_at(kept, 1), argc, argv)
+    v = zr_yield(zr_ary_at(kept, 1), zr_step_argc(argc, argv), argv)
     return v if v == QUNDEF
     zr_ary_push(zr_ary_at(kept, 0), v)
     Machine.value(QNIL)
@@ -967,6 +972,7 @@ module Zr::Kern
   # adapter, the `break` would leave the walk instead.
   #: (value, word, ptr, value) -> value
   def zr_lazy_stage_block(p, argc, argv, blk)
+    argc = zr_step_argc(argc, argv)
     kept = RProc[p].self
     kind = zr_fix2long(zr_ary_at(kept, 0))
     # Each stage reads the yielded values as one (rb_enum_values_pack): nil

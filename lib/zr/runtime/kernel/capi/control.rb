@@ -66,6 +66,17 @@ module Zr::Kern
     zr_c_result(zr_exc_new_str(klass, zr_str_new(text, zr_cstr_len(text))))
   end
 
+  # rb_make_exception: the exception of `raise`'s arguments, nil for none.
+  #: (i32, ptr) -> value
+  def rb_make_exception(argc, argv)
+    Machine.gates_enter
+    zr_c_entered()
+    if Machine.sword(argc) == 0
+      return Machine.value(QNIL)
+    end
+    zr_c_result(zr_make_exception(Machine.sword(argc), argv))
+  end
+
   # rb_errinfo: the error that rb_protect stopped last or rb_set_errinfo
   # set, and in a function of rb_ensure or rb_rescue the one that ended the
   # body. The error of a rescue clause is in `$!` alone, as in ruby.
@@ -206,12 +217,26 @@ module Zr::Kern
     zr_capi_rescue(body, data1, rescue_fn, data2, classes)
   end
 
-  # rb_rescue2: the same for the exception classes that follow, up to a 0.
+  # rb_rescue2 and rb_vrescue2: the same for the exception classes that
+  # follow, up to a 0.
   #: (ptr, word, ptr, word) -> value
   def rb_rescue2(body, data1, rescue_fn, data2)
     Machine.gates_enter
     zr_c_entered()
-    list = Machine.va_list(VA_LIST_KIND)
+    zr_capi_rescue_listed(body, data1, rescue_fn, data2, Machine.va_list(VA_LIST_KIND))
+  end
+
+  #: (ptr, word, ptr, word, ptr) -> value
+  def rb_vrescue2(body, data1, rescue_fn, data2, ap)
+    Machine.gates_enter
+    zr_c_entered()
+    list = Machine.slot(VA_LIST_BYTES)
+    zr_va_from_c(list, ap)
+    zr_capi_rescue_listed(body, data1, rescue_fn, data2, list)
+  end
+
+  #: (ptr, word, ptr, word, ptr) -> value
+  def zr_capi_rescue_listed(body, data1, rescue_fn, data2, list)
     classes = Machine.slot((CAPI_ARGS + 1) * 8)
     n = 0
     klass = zr_va_next_word(list)
@@ -224,8 +249,8 @@ module Zr::Kern
     zr_capi_rescue(body, data1, rescue_fn, data2, classes)
   end
 
-  # rb_vrescue2: `classes` is a 0-terminated list. With no rescue
-  # function, a rescued call gives nil.
+  # `classes` is a 0-terminated list. With no rescue function, a rescued
+  # call gives nil.
   #: (ptr, word, ptr, word, ptr) -> value
   def zr_capi_rescue(body, data1, rescue_fn, data2, classes)
     argv = Machine.slot(64)

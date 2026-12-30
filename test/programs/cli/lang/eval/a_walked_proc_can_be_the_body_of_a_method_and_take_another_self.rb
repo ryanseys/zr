@@ -50,6 +50,26 @@ made = eval("proc { |a| a }")
 p made.to_proc.equal?(made), made.dup == made, made.clone.call(3), lambda(&eval("lambda { 1 }")).lambda?
 class Sub < Proc; end
 p Sub.new(&made).then { |sub| [sub.class, sub.arity, sub.parameters, sub.call(1)] }
+
+# A rest that ruby2_keywords marked passes the keywords of its call on.
+class Passes
+  def take(*list, **options) = [list, options]
+  eval(<<~'CODE')
+    ruby2_keywords def splat(*list) = take(*list)
+    ruby2_keywords def more(*list) = take(0, *list, 9)
+    ruby2_keywords def plain(*list) = take(list.last, list.last.class)
+    ruby2_keywords def give(*list) = yield(*list)
+    ruby2_keywords def call(*list, &block) = block.call(*list)
+    define_method(:block, &proc { |*list| take(*list) }.ruby2_keywords)
+    def unmarked(*list) = take(*list)
+  CODE
+end
+class Heir < Passes
+  eval("ruby2_keywords def take(*list) = super(*list)")
+end
+%i[splat more plain block unmarked].each { |name| p [name, Passes.new.send(name, 1, k: 2), Passes.new.send(name, 1), Passes.new.send(name, 1, { k: 2 })] }
+p Passes.new.give(1, k: 2) { |*list, **options| [list, options] }, Passes.new.call(1, k: 2) { |x, k: 0| [x, k] }, Heir.new.take(1, k: 2)
+p((Passes.new.give(1, k: 2, &->(k:) { k }) rescue $!.message))
 # zr-test: env ZR_EVAL=walk
 # zr-test: needs macos linux
 # zr-test: limits build_mb=6144 run_mb=3072

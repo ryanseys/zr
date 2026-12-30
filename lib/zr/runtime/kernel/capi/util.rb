@@ -238,4 +238,26 @@ module Zr::Kern
     zr_c_entered()
     zr_os_c_qsort(base, nel, size, cmp, data)
   end
+
+  # ruby_setenv and ruby_unsetenv: `ENV[name] = value`, nil for NULL.
+  #: (ptr, ptr) -> void
+  def ruby_setenv(name, value) = zr_capi_setenv(name, zr_capi_cstr_or_nil(value))
+
+  #: (ptr) -> void
+  def ruby_unsetenv(name) = zr_capi_setenv(name, Machine.value(QNIL))
+
+  #: (ptr, value) -> void
+  def zr_capi_setenv(name, value)
+    zr_capi_call2(zr_core_class(Machine.id(:ENV)), Machine.id(:[]=), zr_str_new(name, zr_cstr_len(name)), value)
+  end
+
+  # ruby_getcwd: the current directory as a C string that the caller frees
+  # with xfree.
+  #: () -> ptr
+  def ruby_getcwd
+    Machine.gates_enter
+    zr_c_entered()
+    dir = zr_capi_call0(zr_core_class(Machine.id(:Dir)), Machine.id(:pwd))
+    ruby_strdup(RString[dir].ptr)
+  end
 end

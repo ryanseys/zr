@@ -29,6 +29,7 @@ module Zr
         # @rbs @sites: Hash[untyped, untyped]
         # @rbs @jumps: Hash[untyped, Array[Symbol]]
         # @rbs @layouts: Hash[untyped, [untyped, Hash[Symbol, Integer]]]
+        # @rbs @keeping: Hash[untyped, bool]
         # @rbs @loaded: bool
         # @rbs @internal: bool
         # @rbs @box: untyped
@@ -176,9 +177,11 @@ module Zr
             params.rest? ? -min - 1 : min
           end
 
-          # The positional parameters, optional ones too.
-          #: () -> Integer
-          def positional = @node.params.positional
+          #: (Proc proc) -> Proc
+          def ruby2_keywords(proc)
+            @tree.keep_keywords(@node)
+            proc
+          end
 
           # `[name, written, rebound]` for each local that the block uses
           # from outside itself, as Lower::Function#capture_rows gives it.
@@ -226,8 +229,15 @@ module Zr
             @sites = {}.compare_by_identity
             @jumps = {}.compare_by_identity
             @layouts = {}.compare_by_identity
+            @keeping = {}.compare_by_identity
           end
         end
+
+        # `ruby2_keywords` of the def or the block `node`, which all Procs of
+        # one block share: its rest keeps the keywords of a call as a flagged
+        # Hash, which a splat passes on as keywords.
+        #: (untyped node) -> void
+        def keep_keywords(node) = @keeping[node] = true
 
         # The FrameMeta of the scope `node` of the walked code, as
         # World.walk_meta gives it, made once for each scope: `kind` and
@@ -706,7 +716,7 @@ module Zr
 
           World.vm_stack_args(ctx, node.line, node.args.size) if node.args.size > MANY_ARGS
           args = elements(node.args, node.line, ctx)
-          kwargs = keywords(node, ctx)
+          kwargs = keywords(node, args, ctx)
           named = kernel_send?(node)
           name = named ? args.shift : node.name
           private = named ? node.name != :public_send : private_call?(node)
@@ -725,14 +735,25 @@ module Zr
           first.is_a?(Hir::Literal) && Symbol === first.value && !%i[send __send__ public_send].include?(first.value)
         end
 
-        # The keywords of the call `node`, or nil for none. The call itself
-        # converts a lone `**value`, so an error of that names its line.
-        #: (Hir::Send | Hir::Super | Hir::Yield node, Ctx ctx) -> Hash[value, value]?
-        def keywords(node, ctx)
-          written = node.kwargs or return nil
+        # The keywords of the call `node`, or nil for none: those written in
+        # it, or the flagged Hash at the end of a splat, which leaves `args`.
+        # The call itself converts a lone `**value`, so an error of that names
+        # its line.
+        #: (Hir::Send | Hir::Super | Hir::Yield node, Array[value] args, Ctx ctx) -> Hash[value, value]?
+        def keywords(node, args, ctx)
+          written = node.kwargs or return (kept_keywords(args) if node.args.last.is_a?(Hir::Splat))
           lone = written.pairs.size == 2 && written.pairs.first.is_a?(Hir::HashSplat)
           kwargs = hash_lit(written, ctx, lone ? node.line : written.line)
           kwargs unless kwargs.empty?
+        end
+
+        #: (Array[value] args) -> Hash[value, value]?
+        def kept_keywords(args)
+          last = args.last
+          return unless ::Hash === last && ::Hash.ruby2_keywords_hash?(last)
+
+          args.pop
+          ::Hash[last] unless last.empty?
         end
 
         # A call can reach a private method when it has no receiver or its
@@ -796,9 +817,10 @@ module Zr
           home = World.cref
           meta = scope_meta(node, :block, nil, nil, ctx.meta)
           # Only the literal makes a lambda: `Kernel#lambda` refuses a Proc
-          # that is not its literal block.
+          # that is not its literal block. Either can run as the other
+          # (World.lambda?).
           made = if lambda
-                   ->(*args, **kwargs, &blk) { tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: true, site: nil, home: home, here: World.cref, self_: self) }
+                   ->(*args, **kwargs, &blk) { tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: World.lambda?, site: nil, home: home, here: World.cref, self_: self) }
                  else
                    proc { |*args, **kwargs, &blk| tree.__send__(:run_block, node, ctx, meta, args, kwargs, blk, lambda: World.lambda?, site: site, home: home, here: World.cref, self_: self) }
                  end
@@ -1132,7 +1154,7 @@ module Zr
 
         def yield_node(node, ctx)
           args = elements(node.args, node.line, ctx)
-          World.walk_yield(ctx, node.line, args, keywords(node, ctx))
+          World.walk_yield(ctx, node.line, args, keywords(node, args, ctx))
         end
 
         # `super(args)`, or a bare `super` in a def, which the build gives
@@ -1141,7 +1163,7 @@ module Zr
         #: (Hir::Super node, Ctx ctx) -> value
         def super_node(node, ctx)
           args = elements(node.args, node.line, ctx)
-          kwargs = keywords(node, ctx)
+          kwargs = keywords(node, args, ctx)
           with_block(node.block, node.line, ctx) do |block|
             World.walk_super(ctx, node.line, args, kwargs: kwargs, blk: node.block ? block : ctx.block, bare: node.in_block ? true : false)
           end
@@ -1302,7 +1324,7 @@ module Zr
           raise ::ArgumentError, "no keywords accepted" if kwargs && params.kwrest == :nokey
 
           if kwargs && !keyworded?(params)
-            args << kwargs
+            args << (@keeping.key?(node) ? ::Hash.ruby2_keywords_hash(kwargs) : kwargs)
             kwargs = nil
           end
           args = World.values(ctx, node.line, args.first) if spread && args.size == 1 && params.spread?

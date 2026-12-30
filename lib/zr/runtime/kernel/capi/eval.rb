@@ -18,6 +18,20 @@ module Zr::Kern
     zr_capi_protected(zr_capi_eval(text), state)
   end
 
+  # rb_eval_cmd_kw: evaluates the String `cmd` at the top level, or calls
+  # any other `cmd` with the elements of the Array `args`, the last one the
+  # keywords when `kw_splat` is not 0.
+  #: (value, value, i32) -> value
+  def rb_eval_cmd_kw(cmd, args, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    rb_check_type(args, Machine.i32(T_ARRAY))
+    if zr_cell_p(cmd, T_STRING)
+      return zr_c_result(zr_core_send(zr_global(G_MAIN), Machine.id(:eval), 1, zr_capi_one(cmd)))
+    end
+    zr_c_result(zr_capi_send_maybe_kw(cmd, Machine.id(:call), RArray[args].len, RArray[args].ptr, kw_splat))
+  end
+
   # rb_load: `load(path, wrap)`; a `wrap` that is not 0 runs the file
   # under an anonymous module.
   #: (value, i32) -> void
@@ -68,6 +82,14 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:c_backtrace), 0, Machine.ptr(0)))
+  end
+
+  # rb_make_backtrace: that backtrace as an Array, as `caller(0)` gives it.
+  #: () -> value
+  def rb_make_backtrace
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call1(zr_global(G_MAIN), Machine.id(:caller), zr_fix(0))
   end
 
   # rb_binding_new: the Binding of the nearest frame written in Ruby, the

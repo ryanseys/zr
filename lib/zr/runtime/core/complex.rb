@@ -4,8 +4,8 @@
 # Rational, kept in hidden ivars as in CRuby's hidden fields.
 class Complex < Numeric
   Primitive.zr_class_typed(self, 14) # T_COMPLEX
-  # f_add, f_mul and the others: the parts' operators send by name when a
-  # program redefines them.
+  # f_add and the others: the parts' operators send by name when a program
+  # redefines them.
   Primitive.attr! :sends_ops
 
   class << self
@@ -29,31 +29,6 @@ class Complex < Numeric
     end
     private :safe_mul
 
-    # complex.c's f_add, f_sub and f_mul: an exact 0 or 1 operand gives the
-    # other operand itself, so a Float's signed zero survives `x + 0`.
-    def f_add(x, y)
-      Primitive.attr! :hidden
-      return y if x.is_a?(Integer) && 0.equal?(x)
-      return x if 0.equal?(y) && (x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational))
-
-      x + y
-    end
-
-    def f_sub(x, y)
-      Primitive.attr! :hidden
-      0.equal?(y) ? x : x - y
-    end
-
-    def f_mul(x, y)
-      Primitive.attr! :hidden
-      if x.is_a?(Integer)
-        return 0 if 0.equal?(y) || (0.equal?(x) && y.is_a?(Integer))
-        return y if 1.equal?(x)
-      end
-      1.equal?(y) ? x : x * y
-    end
-    private :f_add, :f_sub, :f_mul
-
     # nucomp_real_check: a real number, or a Complex whose imaginary part
     # is zero, as its real part. Else "not a real".
     def real_part_of(num)
@@ -71,7 +46,8 @@ class Complex < Numeric
 
     alias rect rectangular
 
-    # CRuby's f_complex_polar: the exact quarter turns stay exact.
+    # f_complex_polar_real: a half turn, a quarter and three quarters of one
+    # stay exact. A quarter turn back does not.
     def polar(radius, theta = 0)
       radius = real_part_of(radius)
       theta = real_part_of(theta)
@@ -80,7 +56,7 @@ class Complex < Numeric
       if theta.is_a?(Float)
         return build(-radius, 0.0) if theta == Math::PI
         return build(0.0, radius) if theta == Math::PI / 2
-        return build(0.0, -radius) if theta == -Math::PI / 2
+        return build(0.0, -radius) if theta == Math::PI / 2 + Math::PI
       end
       build(radius * Math.cos(theta), radius * Math.sin(theta))
     end
@@ -316,10 +292,10 @@ class Complex < Numeric
 
   def +(other)
     case other
-    when Complex then with_parts(real + other.real, imaginary + other.imaginary)
-    when Integer, Float, Rational then with_parts(real + other, imaginary)
+    when Complex then with_parts(add(real, other.real), add(imaginary, other.imaginary))
+    when Integer, Float, Rational then with_parts(add(real, other), imaginary)
     # rb_complex_plus: any real Numeric adds to the real part.
-    else Complex.send(:real_numeric?, other) ? with_parts(real + other, imaginary) : Primitive.zr_num_coerce_m(self, other, :+, 0)
+    else Complex.send(:real_numeric?, other) ? with_parts(add(real, other), imaginary) : Primitive.zr_num_coerce_m(self, other, :+, 0)
     end
   end
 
@@ -331,115 +307,51 @@ class Complex < Numeric
     end
   end
 
-  # comp_mul: each product through safe_mul, so an infinite part times a
-  # zero part is a signed zero, not NaN.
+  # comp_mul: with a zero part, each product goes through safe_mul, so an
+  # infinite part times a zero part is a signed zero, not NaN.
   def *(other)
     case other
     when Complex
-      ar = real
-      ai = imaginary
-      br = other.real
-      bi = other.imaginary
-      arz = ar.zero?
-      aiz = ai.zero?
-      brz = br.zero?
-      biz = bi.zero?
+      ar, ai, br, bi = real, imaginary, other.real, other.imaginary
+      arz, aiz, brz, biz = ar.zero?, ai.zero?, br.zero?, bi.zero?
+      return with_parts(ar * br - ai * bi, ar * bi + ai * br) unless arz || aiz || brz || biz
+
       with_parts(Complex.send(:safe_mul, ar, br, arz, brz) - Complex.send(:safe_mul, ai, bi, aiz, biz),
-                   Complex.send(:safe_mul, ar, bi, arz, biz) + Complex.send(:safe_mul, ai, br, aiz, brz))
+                 add(Complex.send(:safe_mul, ar, bi, arz, biz), Complex.send(:safe_mul, ai, br, aiz, brz)))
     when Integer, Float, Rational then with_parts(real * other, imaginary * other)
     else Complex.send(:real_numeric?, other) ? with_parts(real * other, imaginary * other) : Primitive.zr_num_coerce_m(self, other, :*, 0)
     end
   end
 
-  # CRuby's f_divide with quo: scaled by the larger component of the
-  # divisor, exact parts canonicalized back to Integers.
-  def /(other)
-    case other
-    when Complex
-      floating = [real, imaginary, other.real, other.imaginary].any? { |x| x.is_a?(Float) }
-      ar, ai, br, bi = real, imaginary, other.real, other.imaginary
-      if br.abs > bi.abs
-        r = bi.quo(br)
-        n = Complex.send(:f_mul, br, Complex.send(:f_add, 1, Complex.send(:f_mul, r, r)))
-        x = Complex.send(:f_add, ar, Complex.send(:f_mul, ai, r)).quo(n)
-        y = Complex.send(:f_sub, ai, Complex.send(:f_mul, ar, r)).quo(n)
-      else
-        r = br.quo(bi)
-        n = Complex.send(:f_mul, bi, Complex.send(:f_add, 1, Complex.send(:f_mul, r, r)))
-        x = Complex.send(:f_add, Complex.send(:f_mul, ar, r), ai).quo(n)
-        y = Complex.send(:f_sub, Complex.send(:f_mul, ai, r), ar).quo(n)
-      end
-      with_parts(floating ? x : canonical(x), floating ? y : canonical(y))
-    when Integer, Float, Rational
-      with_parts(canonical(real.quo(other)), canonical(imaginary.quo(other)))
-    # f_divide: a real Numeric divides each part with quo; any other
-    # coerces and divides with quo.
-    else
-      return with_parts(real.quo(other), imaginary.quo(other)) if Complex.send(:real_numeric?, other)
-
-      Primitive.zr_num_coerce_m(self, other, :quo, 0)
-    end
-  end
+  def /(other) = divide(other, true)
 
   alias quo /
 
-  # f_divide with fdiv: by a Complex, the parts divide by the larger part
-  # of the divisor, so nothing overflows on the way.
-  def fdiv(other)
-    if other.is_a?(Complex)
-      a, b, c, d = real, imaginary, other.real, other.imaginary
-      if c.abs > d.abs
-        r = d.fdiv(c)
-        n = c * (1 + (r * r))
-        return with_parts((a + (b * r)).fdiv(n), (b - (a * r)).fdiv(n))
-      end
-      r = c.fdiv(d)
-      n = d * (1 + (r * r))
-      return with_parts(((a * r) + b).fdiv(n), ((b * r) - a).fdiv(n))
-    end
-    return with_parts(real.fdiv(other), imaginary.fdiv(other)) if Complex.send(:real_numeric?, other)
+  def fdiv(other) = divide(other, false)
 
-    Primitive.zr_num_coerce_m(self, other, :fdiv, 0)
-  end
-
+  # rb_complex_pow.
   def **(other)
-    other = other.real if other.is_a?(Complex) && other.imaginary == 0 && !other.imaginary.is_a?(Float)
-    other = other.numerator if other.is_a?(Rational) && other.denominator == 1
-    case other
-    when Integer
-      return with_parts(1, 0) if other == 0
-      return with_parts(real, imaginary) if other == 1
+    return with_parts(1, 0) if other.is_a?(Numeric) && exact_zero?(other)
 
+    other = other.numerator if other.is_a?(Rational) && other.denominator == 1
+    other = other.real if other.is_a?(Complex) && exact_zero?(other.imaginary)
+    return with_parts(real, imaginary) if other.equal?(1)
+    if other.is_a?(Integer)
       angle = eighths
       return along(angle, other) if angle
+      return power(other) if Primitive.zr_fixnum_p_m(other)
 
-      unless Primitive.zr_fixnum_p_m(other)
-        Primitive.zr_warn_here_m("in a**b, b may be too big")
-        return turned(other)
-      end
-
-      base = other > 0 ? self : with_parts(1, 0) / self
-      n = other.abs
-      result = nil
-      while n > 0
-        result = result.nil? ? base : result * base if n.odd?
-        n >>= 1
-        base *= base if n > 0
-      end
-      result
-    when Float, Rational
-      return with_parts(1, 0) if other == 0 && !other.is_a?(Float)
-
-      turned(other)
-    when Complex
+      Primitive.zr_warn_here_m("in a**b, b may be too big")
+    elsif other.is_a?(Complex)
       radius, theta = polar
       ore, oim = other.real, other.imaginary
       log = Math.log(radius)
-      r = Math.exp(ore * log - oim * theta)
-      t = theta * ore + oim * log
-      Primitive.zr_class_of(self).polar(r, t)
-    else Primitive.zr_num_coerce_m(self, other, :**, 0)
+      return Primitive.zr_class_of(self).polar(Math.exp(ore * log - oim * theta), theta * ore + oim * log)
+    elsif !Complex.send(:real_numeric?, other)
+      return Primitive.zr_num_coerce_m(self, other, :**, 0)
     end
+    radius, theta = polar
+    Primitive.zr_class_of(self).polar(radius**other, theta * other)
   end
 
   def ==(other)
@@ -547,6 +459,78 @@ class Complex < Numeric
 
   private
 
+  # f_add: an exact 0 gives the other operand itself, so a Float's signed
+  # zero stays as it is. A program's own `+` gets the 0 too.
+  def add(x, y)
+    Primitive.attr! :hidden
+    zero = x.equal?(0) || (y.equal?(0) && (x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational)))
+    return x + y unless zero && Primitive.zr_basic_method_m(x, :+)
+
+    x.equal?(0) ? y : x
+  end
+
+  # f_divide: by a Complex, the parts divide by the larger part of the
+  # divisor, so nothing overflows on the way. An `exact` quotient that is
+  # whole becomes an Integer.
+  def divide(other, exact)
+    Primitive.attr! :hidden
+    if other.is_a?(Complex)
+      ar, ai, br, bi = real, imaginary, other.real, other.imaginary
+      if br.abs > bi.abs
+        r = quotient(bi, br, exact)
+        n = br * add(1, r * r)
+        x = quotient(add(ar, ai * r), n, exact)
+        y = quotient(ai - ar * r, n, exact)
+      else
+        r = quotient(br, bi, exact)
+        n = bi * add(1, r * r)
+        x = quotient(add(ar * r, ai), n, exact)
+        y = quotient(ai * r - ar, n, exact)
+      end
+    elsif Complex.send(:real_numeric?, other)
+      x = quotient(real, other, exact)
+      y = quotient(imaginary, other, exact)
+    else
+      return Primitive.zr_num_coerce_m(self, other, exact ? :quo : :fdiv, 0)
+    end
+    with_parts(canonical(x), canonical(y))
+  end
+
+  # f_quo and f_fdiv. rb_numeric_quo divides a Rational by a Float with
+  # fdiv, which takes no notice of the sign of a zero.
+  def quotient(x, y, exact)
+    Primitive.attr! :hidden
+    exact && !(x.is_a?(Rational) && y.is_a?(Float)) ? x.quo(y) : x.fdiv(y)
+  end
+
+  # The power `n`, a Fixnum but 0 and 1, by squaring.
+  def power(n)
+    Primitive.attr! :hidden
+    base = n.negative? ? with_parts(1, 0) / self : self
+    n = n.abs
+    x = base.real
+    y = base.imaginary
+    return with_parts(x**n, y) if y.zero?
+    if x.zero?
+      y **= n
+      y = -y if n[1] == 1
+      return n.odd? ? with_parts(x, y) : with_parts(y, x)
+    end
+    return base * base if n == 2
+
+    result = base
+    n -= 1
+    while n > 0
+      while n.even?
+        x, y = x * x - y * y, 2 * x * y
+        n /= 2
+      end
+      result *= with_parts(x, y)
+      n -= 1
+    end
+    result
+  end
+
   # complex_pow_for_special_angle: the angle in eighths of a turn, for a
   # number on an axis or a diagonal. Its powers are on them too.
   def eighths
@@ -562,7 +546,7 @@ class Complex < Numeric
   # power of the size of a part.
   def along(angle, n)
     Primitive.attr! :hidden
-    part = imaginary == 0 ? real : imaginary
+    part = angle % 4 < 2 ? real : imaginary
     part = -part if part.negative?
     size = angle.even? ? part**n : (2 * part * part)**(n / 2)
     size *= part if angle.odd? && n.odd?
@@ -573,13 +557,6 @@ class Complex < Numeric
            end
     turn = angle * n % 8
     with_parts(turn % 4 == 2 ? zero : (turn.between?(3, 5) ? -size : size), turn % 4 == 0 ? zero : (turn > 4 ? -size : size))
-  end
-
-  # nucomp_expt: to the real power `n`, through the angle.
-  def turned(n)
-    Primitive.attr! :hidden
-    radius, theta = polar
-    Primitive.zr_class_of(self).polar(radius**n, theta * n)
   end
 
   def part_text(x, form)

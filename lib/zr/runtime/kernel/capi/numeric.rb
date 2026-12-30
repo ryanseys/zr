@@ -531,10 +531,7 @@ module Zr::Kern
       if !err
         return Machine.value(QNIL)
       end
-      args = Machine.roots(2)
-      Machine.store64(args, 0, Machine.word(zr_special_p(y) || zr_float_p(y) ? zr_c_result(zr_inspect(y)) : zr_real_class(y)))
-      Machine.store64(args, 8, Machine.word(zr_real_class(x)))
-      zr_capi_raise(zr_global(G_TYPE_ERROR), Machine.bytes("%li\v can't be coerced into %li\v\0"), args)
+      zr_capi_coerce_failed(x, y)
     end
     pair = zr_capi_funcall1(y, Machine.id(:coerce), x)
     if pair == QNIL && !err
@@ -546,6 +543,15 @@ module Zr::Kern
     pair
   end
 
+  # The TypeError for a `y` that gives no pair with `x`.
+  #: (value, value) -> void
+  def zr_capi_coerce_failed(x, y)
+    args = Machine.roots(2)
+    Machine.store64(args, 0, Machine.word(zr_special_p(y) || zr_float_p(y) ? zr_c_result(zr_inspect(y)) : zr_real_class(y)))
+    Machine.store64(args, 8, Machine.word(zr_real_class(x)))
+    zr_capi_raise(zr_global(G_TYPE_ERROR), Machine.bytes("%li\v can't be coerced into %li\v\0"), args)
+  end
+
   # rb_num_coerce_bin: `x id y` after `y.coerce(x)`, as a numeric
   # operator does for an operand it does not know.
   #: (value, value, word) -> value
@@ -554,6 +560,20 @@ module Zr::Kern
     zr_c_entered()
     pair = zr_capi_coerced(x, y, true)
     zr_capi_funcall1(zr_ary_at(pair, 0), zr_capi_mid(id), zr_ary_at(pair, 1))
+  end
+
+  # rb_num_coerce_bit: the same for an operator on bits, which the number
+  # that coerce gave can lack: a TypeError about `y`.
+  #: (value, value, word) -> value
+  def rb_num_coerce_bit(x, y, id)
+    Machine.gates_enter
+    zr_c_entered()
+    pair = zr_capi_coerced(x, y, true)
+    r = zr_capi_check_send(zr_ary_at(pair, 0), zr_capi_mid(id), Machine.i32(1), zr_capi_one(zr_ary_at(pair, 1)), Machine.i32(0))
+    if r == QUNDEF
+      zr_capi_coerce_failed(x, y)
+    end
+    r
   end
 
   # rb_num_coerce_relop: the same for a comparison. No coerce, or a coerce
@@ -572,6 +592,14 @@ module Zr::Kern
       zr_c_result(zr_cmperr(x, y))
     end
     r
+  end
+
+  # rb_cmperr: raises `comparison of X with Y failed`.
+  #: (value, value) -> void
+  def rb_cmperr(x, y)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_c_result(zr_cmperr_reason(x, y, Machine.ptr(0), 0))
   end
 
   # rb_num_coerce_cmp: `x id y` after `y.coerce(x)`, or nil when `y`
@@ -791,4 +819,167 @@ module Zr::Kern
       zr_c_raise(zr_core_class(Machine.id(:NotImplementedError)), Machine.bytes("zr packs no nails"), 17)
     end
   end
+
+  # C functions that are a method of Integer, which CRuby has for a big one
+  # as the first operand and zr for any.
+  #: (value, value) -> value
+  def rb_big_and(x, y) = zr_capi_call1(x, Machine.id(:&), y)
+
+  #: (value, value) -> value
+  def rb_big_or(x, y) = zr_capi_call1(x, Machine.id(:|), y)
+
+  #: (value, value) -> value
+  def rb_big_xor(x, y) = zr_capi_call1(x, Machine.id(:^), y)
+
+  #: (value, value) -> value
+  def rb_big_lshift(x, y) = zr_capi_call1(x, Machine.id(:<<), y)
+
+  #: (value, value) -> value
+  def rb_big_rshift(x, y) = zr_capi_call1(x, Machine.id(:>>), y)
+
+  #: (value, value) -> value
+  def rb_big_idiv(x, y) = zr_capi_call1(x, Machine.id(:div), y)
+
+  #: (value, value) -> value
+  def rb_big_divmod(x, y) = zr_capi_call1(x, Machine.id(:divmod), y)
+
+  #: (value, value) -> value
+  def rb_big_eql(x, y) = zr_capi_call1(x, Machine.id(:eql?), y)
+
+  # rb_big_clone: `x` itself, as no C writes to an Integer of zr.
+  #: (value) -> value
+  def rb_big_clone(x) = x
+
+  #: (value) -> i32
+  def rb_bigzero_p(x) = x == zr_fix(0) ? Machine.i32(1) : Machine.i32(0)
+
+  # rb_big_pack and rb_big_unpack: an Integer to and from `n` longs in two's
+  # complement, the least significant one first.
+  BIG_PACK_FLAGS = 0xc2
+
+  #: (value, ptr, word) -> void
+  def rb_big_pack(x, longs, n)
+    rb_integer_pack(x, longs, n, 8, 0, Machine.i32(BIG_PACK_FLAGS))
+  end
+
+  #: (ptr, word) -> value
+  def rb_big_unpack(longs, n) = rb_integer_unpack(longs, n, 8, 0, Machine.i32(BIG_PACK_FLAGS))
+
+  # rb_absint_singlebit_p: whether the magnitude of `v` is a power of two.
+  #: (value) -> i32
+  def rb_absint_singlebit_p(v)
+    Machine.gates_enter
+    zr_c_entered()
+    n = zr_capi_call0(zr_capi_to_int(v), Machine.id(:abs))
+    if n == zr_fix(0)
+      return Machine.i32(0)
+    end
+    below = zr_capi_call1(n, Machine.id(:-), zr_fix(1))
+    zr_capi_call1(n, Machine.id(:&), below) == zr_fix(0) ? Machine.i32(1) : Machine.i32(0)
+  end
+
+  # C functions that are a method of Complex.
+  #: (value) -> value
+  def rb_complex_uminus(z) = zr_capi_call0(z, Machine.id(:-@))
+
+  #: (value) -> value
+  def rb_complex_conjugate(z) = zr_capi_call0(z, Machine.id(:conjugate))
+
+  #: (value) -> value
+  def rb_complex_abs(z) = zr_capi_call0(z, Machine.id(:abs))
+
+  #: (value) -> value
+  def rb_complex_arg(z) = zr_capi_call0(z, Machine.id(:arg))
+
+  #: (value, value) -> value
+  def rb_complex_plus(x, y) = zr_capi_call1(x, Machine.id(:+), y)
+
+  #: (value, value) -> value
+  def rb_complex_minus(x, y) = zr_capi_call1(x, Machine.id(:-), y)
+
+  #: (value, value) -> value
+  def rb_complex_mul(x, y) = zr_capi_call1(x, Machine.id(:*), y)
+
+  #: (value, value) -> value
+  def rb_complex_div(x, y) = zr_capi_call1(x, Machine.id(:/), y)
+
+  #: (value, value) -> value
+  def rb_complex_pow(base, exp) = zr_capi_call1(base, Machine.id(:**), exp)
+
+  # rb_complex_raw: a Complex of the two parts as they are, and
+  # rb_dbl_complex_new, one of two doubles.
+  #: (value, value) -> value
+  def rb_complex_raw(real, imag) = zr_complex_made(zr_core_class(Machine.id(:Complex)), real, imag)
+
+  #: (f64, f64) -> value
+  def rb_dbl_complex_new(real, imag)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_complex_made(zr_core_class(Machine.id(:Complex)), zr_float_new(real), zr_float_new(imag))
+  end
+
+  # rb_complex_new_polar and rb_Complex: `Complex.polar` and `Complex()`.
+  #: (value, value) -> value
+  def rb_complex_new_polar(abs, arg)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call2(zr_core_class(Machine.id(:Complex)), Machine.id(:polar), abs, arg)
+  end
+
+  #: (value, value) -> value
+  def rb_Complex(real, imag) = zr_capi_call2(zr_global(G_KERNEL), Machine.id(:Complex), real, imag)
+
+  # rb_rational_raw: the Rational `num / den`, not reduced, with the sign in
+  # `num`.
+  #: (value, value) -> value
+  def rb_rational_raw(num, den)
+    Machine.gates_enter
+    zr_c_entered()
+    num = zr_capi_to_int(num)
+    den = zr_capi_to_int(den)
+    if zr_capi_negative_p(den)
+      num = zr_capi_call0(num, Machine.id(:-@))
+      den = zr_capi_call0(den, Machine.id(:-@))
+    end
+    zr_rational_made(zr_core_class(Machine.id(:Rational)), num, den)
+  end
+
+  # rb_dbl_cmp: `a <=> b` for two doubles, nil when one is NaN.
+  #: (f64, f64) -> value
+  def rb_dbl_cmp(a, b)
+    if a == b
+      return zr_fix(0)
+    elsif a > b
+      return zr_fix(1)
+    end
+    a < b ? zr_fix(0 - 1) : Machine.value(QNIL)
+  end
+
+  # rb_num2fix: `v` as an Integer that is a fixnum.
+  #: (value) -> value
+  def rb_num2fix(v)
+    Machine.gates_enter
+    zr_c_entered()
+    n = zr_capi_long(v)
+    r = zr_int_from_word(n)
+    if !zr_special_p(r)
+      zr_capi_raise_of(zr_core_class(Machine.id(:RangeError)), Machine.bytes("integer %ld out of range of fixnum\0"), n, 0)
+    end
+    r
+  end
+
+  # rb_num_zerodiv: raises CRuby's ZeroDivisionError.
+  #: () -> void
+  def rb_num_zerodiv
+    Machine.gates_enter
+    zr_c_entered()
+    zr_c_raise(zr_core_class(Machine.id(:ZeroDivisionError)), Machine.bytes("divided by 0"), 12)
+  end
+
+  # rb_flt_rationalize and rb_flt_rationalize_with_prec: Float#rationalize.
+  #: (value) -> value
+  def rb_flt_rationalize(flt) = zr_capi_call0(flt, Machine.id(:rationalize))
+
+  #: (value, value) -> value
+  def rb_flt_rationalize_with_prec(flt, prec) = zr_capi_call1(flt, Machine.id(:rationalize), prec)
 end

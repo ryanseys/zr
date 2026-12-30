@@ -88,7 +88,7 @@ module Zr
       [:gvl, :vm_lock, "the shapes of plain objects, which only grow",
        %w[shapes]],
       [:gvl, :vm_lock, "global variables, their aliases, guesses, mirrors and trace_var commands",
-       %w[gvars gvar_aliases gvar_guesses gvar_mirrors gvar_traced]],
+       %w[gvars gvar_aliases gvar_guesses gvar_mirrors gvar_traced c_globals]],
       [:gvl, :vm_lock, "the method cache, the list of the call cells that hold a method, the gates and their rows, " \
                        "and Refinement#import_methods' functions",
        %w[mcache cells gate_rows gates gates_taken ruby2_fns c_undef core_touched]],

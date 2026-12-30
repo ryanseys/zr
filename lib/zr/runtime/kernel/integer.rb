@@ -286,7 +286,19 @@ module Zr::Kern
     if zr_integer_p(other)
       return zr_big_add(recv, other)
     end
-    zr_num_coerce(recv, other, Machine.id(:+), 0)
+    zr_int_coerce(recv, other, Machine.id(:+))
+  end
+
+  # The sum or the product of an Integer and an operand that is no Integer
+  # or Float. fix_plus and fix_mul leave a Complex to its own operator.
+  #: (value, value, word) -> value
+  def zr_int_coerce(recv, other, mid)
+    if zr_fixnum_p(recv) && zr_cell_p(other, T_COMPLEX)
+      args = Machine.roots(1)
+      Machine.store64(args, 0, Machine.word(recv))
+      return zr_core_send(other, mid, 1, args)
+    end
+    zr_num_coerce(recv, other, mid, 0)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -313,7 +325,7 @@ module Zr::Kern
     if zr_integer_p(other)
       return zr_big_mul(recv, other)
     end
-    zr_num_coerce(recv, other, Machine.id(:*), 0)
+    zr_int_coerce(recv, other, Machine.id(:*))
   end
 
   # Floored division and modulo, as Ruby defines them. The caller must

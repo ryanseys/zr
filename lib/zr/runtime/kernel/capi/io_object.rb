@@ -467,4 +467,200 @@ module Zr::Kern
     end
     zr_capi_encoding(zr_fix2long(zr_c_result(zr_core_send(encoding, Machine.id(:index), 0, Machine.ptr(0)))))
   end
+
+  # rb_io_check_initialized: IOError for a NULL struct, that of a stream
+  # whose `initialize` did not run.
+  #: (ptr) -> void
+  def rb_io_check_initialized(fptr)
+    Machine.gates_enter
+    zr_c_entered()
+    if fptr == 0
+      zr_c_raise(zr_core_class(Machine.id(:IOError)), Machine.bytes("uninitialized stream"), 20)
+    end
+  end
+
+  # rb_io_check_byte_readable: as rb_io_check_readable.
+  #: (ptr) -> void
+  def rb_io_check_byte_readable(fptr) = zr_capi_fptr_access(fptr, FMODE_READABLE, Machine.bytes("not opened for reading"), 22)
+
+  # C functions that are a method of IO.
+  #: (value, value) -> value
+  def rb_io_ungetc(io, c) = zr_capi_call1(io, Machine.id(:ungetc), c)
+
+  #: (value, value) -> value
+  def rb_io_ungetbyte(io, b) = zr_capi_call1(io, Machine.id(:ungetbyte), b)
+
+  #: (value, value) -> value
+  def rb_io_set_timeout(io, timeout) = zr_capi_call1(io, Machine.id(:timeout=), timeout)
+
+  # rb_io_read_check: waits until the stream of `fptr` has bytes to read.
+  #: (ptr) -> void
+  def rb_io_read_check(fptr)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call0(zr_capi_fptr_io(fptr), Machine.id(:wait_readable))
+  end
+
+  # rb_io_maybe_wait: what C does after a system call on `io` failed with
+  # `error`. EAGAIN waits, as rb_io_wait does, EINTR gives `events`, so the
+  # call runs again, and nil stands for every other error.
+  #: (i32, value, value, value) -> value
+  def rb_io_maybe_wait(error, io, events, timeout) = zr_capi_maybe_wait(Machine.sword(error), io, events, timeout)
+
+  #: (word, value, value, value) -> value
+  def zr_capi_maybe_wait(error, io, events, timeout)
+    # A closed stream is an IOError.
+    zr_capi_call0(io, Machine.id(:fileno))
+    if error == EINTR
+      rb_thread_check_ints()
+      return events
+    end
+    if error != EAGAIN
+      return Machine.value(QNIL)
+    end
+    ready = zr_capi_call2(io, Machine.id(:wait), events, timeout)
+    zr_os_set_errno(error)
+    ready == QNIL ? Machine.value(QFALSE) : ready
+  end
+
+  # rb_io_maybe_wait_readable and rb_io_maybe_wait_writable: the same for
+  # one event. The events that came as an int, 0 for nil, and an
+  # IO::TimeoutError when the time ran out.
+  #: (i32, value, value) -> i32
+  def rb_io_maybe_wait_readable(error, io, timeout)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_maybe_wait_for(error, io, 1, Machine.bytes("readable\0"), timeout)
+  end
+
+  #: (i32, value, value) -> i32
+  def rb_io_maybe_wait_writable(error, io, timeout)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_maybe_wait_for(error, io, 4, Machine.bytes("writable\0"), timeout)
+  end
+
+  #: (i32, value, word, ptr, value) -> i32
+  def zr_capi_maybe_wait_for(error, io, event, name, timeout)
+    ready = zr_capi_maybe_wait(Machine.sword(error), io, zr_fix(event), timeout)
+    if ready == QFALSE
+      late = zr_capi_nested(Machine.id(:IO), Machine.id(:TimeoutError))
+      zr_capi_raise_of(late, Machine.bytes("Timed out waiting for IO to become %s!\0"), Machine.word(name), 0)
+    end
+    Machine.i32(ready == QNIL ? 0 : zr_fix2long(ready))
+  end
+
+  # rb_io_modestr_oflags and rb_io_modestr_fmode: open(2)'s flags and the
+  # FMODE_* bits of a mode such as "r+b"; rb_io_oflags_fmode: the bits of
+  # such flags.
+  #: (ptr) -> i32
+  def rb_io_modestr_oflags(mode) = zr_capi_mode_part(zr_capi_cstr_or_nil(mode), 1)
+
+  #: (ptr) -> i32
+  def rb_io_modestr_fmode(mode) = zr_capi_mode_part(zr_capi_cstr_or_nil(mode), 2)
+
+  #: (i32) -> i32
+  def rb_io_oflags_fmode(oflags) = zr_capi_mode_part(zr_fix(Machine.sword(oflags)), 2)
+
+  #: (value, word) -> i32
+  def zr_capi_mode_part(mode, i)
+    Machine.i32(zr_fix2long(zr_ary_at(zr_capi_call2(zr_core_class(Machine.id(:IO)), Machine.id(:c_modeenc), mode, Machine.value(QNIL)), i)))
+  end
+
+  # rb_io_fdopen: a stream on the descriptor `fd` with open(2)'s flags, a
+  # File when it has a path.
+  #: (i32, i32, ptr) -> value
+  def rb_io_fdopen(fd, oflags, path)
+    Machine.gates_enter
+    zr_c_entered()
+    dash = path != 0 && zr_cstr_len(path) == 1 && Machine.u8(Machine.load8(path, 0)) == 45
+    klass = zr_core_class(path == 0 || dash ? Machine.id(:IO) : Machine.id(:File))
+    fmode = zr_capi_mode_part(zr_fix(Machine.sword(oflags)), 2)
+    rb_io_open_descriptor(klass, fd, fmode, zr_capi_cstr_or_nil(path), Machine.value(QNIL), Machine.ptr(0))
+  end
+
+  # rb_fdopen: fdopen(3), or a SystemCallError.
+  #: (i32, ptr) -> ptr
+  def rb_fdopen(fd, mode)
+    Machine.gates_enter
+    zr_c_entered()
+    file = zr_os_fdopen(fd, mode)
+    if file == 0
+      zr_capi_sys_fail(zr_os_errno())
+    end
+    file
+  end
+
+  # rb_cloexec_dup and rb_cloexec_fcntl_dupfd: a copy of the descriptor
+  # `fd`, closed across an exec, with the first free number from 3 or from
+  # `from`; -1 with errno set for a failure.
+  #: (i32) -> i32
+  def rb_cloexec_dup(fd) = zr_os_fcntl(fd, Machine.i32(F_DUPFD_CLOEXEC), 3)
+
+  #: (i32, i32) -> i32
+  def rb_cloexec_fcntl_dupfd(fd, from) = zr_os_fcntl(fd, Machine.i32(F_DUPFD_CLOEXEC), Machine.sword(from))
+
+  # rb_cloexec_dup2: dup2(2), with a copy that is closed across an exec
+  # unless it is a standard stream.
+  #: (i32, i32) -> i32
+  def rb_cloexec_dup2(from, to)
+    Machine.gates_enter
+    zr_c_entered()
+    if from == to
+      return to
+    end
+    r = Libc.dup2(from, to)
+    if Machine.sword(r) > 2
+      zr_io_cloexec(zr_fix(Machine.sword(r)))
+    end
+    r
+  end
+
+  # rb_pipe and rb_cloexec_pipe: pipe(2), with two ends that do not block
+  # and are closed across an exec.
+  #: (ptr) -> i32
+  def rb_pipe(fds) = zr_capi_pipe(fds)
+
+  #: (ptr) -> i32
+  def rb_cloexec_pipe(fds) = zr_capi_pipe(fds)
+
+  #: (ptr) -> i32
+  def zr_capi_pipe(fds)
+    if Libc.pipe(fds) < Machine.i32(0)
+      return Machine.i32(0 - 1)
+    end
+    i = 0
+    while i < 2
+      fd = zr_fix(Machine.sword(Machine.load32(fds + (i * 4), 0)))
+      zr_io_cloexec(fd)
+      zr_io_set_nonblock(fd, zr_fix(1))
+      i += 1
+    end
+    Machine.i32(0)
+  end
+
+  # rb_gets: the next line of ARGF, which is `$_` from then on. At the end
+  # `$_` stays as it is.
+  #: () -> value
+  def rb_gets
+    Machine.gates_enter
+    zr_c_entered()
+    last = zr_lastline_get()
+    line = zr_capi_call0(zr_core_class(Machine.id(:ARGF)), Machine.id(:gets))
+    zr_lastline_set(line == QNIL ? last : line)
+    line
+  end
+
+  # rb_reserved_fd_p: whether `fd` belongs to the runtime. None does that C
+  # can meet, as each one of zr's is closed across a fork and an exec.
+  #: (i32) -> i32
+  def rb_reserved_fd_p(fd) = Machine.i32(0)
+
+  # rb_thread_fd_close: nothing but its warning, as in ruby.
+  #: (i32) -> void
+  def rb_thread_fd_close(fd)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_c_result(zr_warn_here(Machine.bytes("rb_thread_fd_close is deprecated (and is now a no-op)."), 54))
+  end
 end

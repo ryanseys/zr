@@ -486,4 +486,53 @@ module Zr::Kern
     zr_c_entered()
     zr_capi_encoding_of(zr_capi_call1(zr_core_class(Machine.id(:Encoding)), Machine.id(:c_find), enc))
   end
+
+  # rb_enc_compatible: the encoding of `a` and `b` joined
+  # (Encoding.compatible?), or NULL when they do not fit each other.
+  #: (value, value) -> ptr
+  def rb_enc_compatible(a, b)
+    Machine.gates_enter
+    zr_c_entered()
+    enc = zr_capi_call2(zr_core_class(Machine.id(:Encoding)), Machine.id(:compatible?), a, b)
+    enc == QNIL ? Machine.ptr(0) : zr_capi_encoding(zr_capi_to_enc_index(enc))
+  end
+
+  # rb_enc_capable: whether an object of the kind of `obj` has an encoding.
+  #: (value) -> i32
+  def rb_enc_capable(obj)
+    Machine.gates_enter
+    zr_c_entered()
+    if zr_special_p(obj)
+      return zr_symbol_p(obj) ? Machine.i32(1) : Machine.i32(0)
+    end
+    type = zr_type(obj)
+    has = type == T_STRING || type == T_REGEXP || type == T_FILE || zr_is_a(obj, zr_core_class(Machine.id(:Encoding)))
+    has ? Machine.i32(1) : Machine.i32(0)
+  end
+
+  # rb_enc_set_default_external and rb_enc_set_default_internal: the setters
+  # of Encoding, with no warning.
+  #: (value) -> void
+  def rb_enc_set_default_external(enc)
+    Machine.gates_enter
+    zr_c_entered()
+    if enc == QNIL
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("default external can not be nil"), 31)
+    end
+    zr_capi_call2(zr_core_class(Machine.id(:Encoding)), Machine.id(:store_default), zr_fix(0), enc)
+  end
+
+  #: (value) -> void
+  def rb_enc_set_default_internal(enc)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call2(zr_core_class(Machine.id(:Encoding)), Machine.id(:store_default), zr_fix(1), enc)
+  end
+
+  # rb_filesystem_encindex: the index of the encoding of file names.
+  #: () -> i32
+  def rb_filesystem_encindex = Machine.i32(zr_capi_find_index(Machine.bytes("filesystem\0")))
+
+  #: (value) -> value
+  def rb_locale_charmap(klass) = zr_capi_call0(zr_core_class(Machine.id(:Encoding)), Machine.id(:locale_charmap))
 end

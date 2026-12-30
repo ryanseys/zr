@@ -2162,46 +2162,68 @@ module Zr::Kern
         zr_exc_detail(exc, Machine.id(:receiver), klass)
         return zr_exc_raise(exc)
       end
-      zr_buf_byte(b, 64)
-      zr_buf_sym(b, id)
-      # The ivar and the writer are named in the encoding of the name.
-      tag = zr_symbol_tag(id)
-      ivar = zr_intern_tagged(Buf[b].ptr, Buf[b].len, tag)
       caller = Frame[Task[zr_task()].top].prev
       # The runtime's own attributes, which its class bodies define on
       # themselves, read hidden fields: the runtime keeps these instance
       # variables without the `@`. A call that a builtin makes for the
       # program, as in `each(&method(:attr_reader))`, is the program's call.
-      if FrameMeta[Frame[caller].meta].file_len == 0 && Frame[caller].self == klass
-        ivar = zr_intern_tagged(Buf[b].ptr + 1, Buf[b].len - 1, tag)
-      end
-      # The body's visibility word applies, but not `module_function`'s
-      # copy: such an attribute is private, with a warning (rb_attr).
+      hidden = FrameMeta[Frame[caller].meta].file_len == 0 && Frame[caller].self == klass
       cref = zr_cref_in_context(caller, klass)
-      if cref != QNIL && RCref[cref].modfn != 0 && zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
-        r = zr_warn_here(Machine.bytes("attribute accessor as module_function"), 37)
-        return r if r == QUNDEF
-      end
-      if which != 2
-        r = zr_define_attr(klass, id, Machine.ptr(ivar), 0, KIND_ATTR_READER, zr_meta_site(caller, id, klass), cref)
-        if r == QUNDEF
-          zr_buf_free(b)
-          return r
-        end
-        zr_ary_push(defined, zr_sym(id))
-      end
-      if which != 1
-        zr_buf_byte(b, 61)
-        setter = zr_intern_tagged(Buf[b].ptr + 1, Buf[b].len - 1, tag)
-        r = zr_define_attr(klass, setter, Machine.ptr(ivar), 1, KIND_ATTR_WRITER, zr_meta_site(caller, setter, klass), cref)
-        if r == QUNDEF
-          zr_buf_free(b)
-          return r
-        end
-        zr_ary_push(defined, zr_sym(setter))
-      end
-      zr_buf_free(b)
+      return Machine.value(QUNDEF) if zr_attr_scope_warning(cref) == QUNDEF
+      setter = which == 1 ? 0 : zr_attr_setter(id)
+      r = zr_attr_define(klass, id, which != 2, setter, caller, cref, hidden, defined)
+      return r if r == QUNDEF
       i += 1
+    end
+    defined
+  end
+
+  # The name of the writer of the attribute `id`: `id=` in its encoding.
+  #: (word) -> word
+  def zr_attr_setter(id)
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_sym(b, id)
+    zr_buf_byte(b, 61)
+    setter = zr_intern_tagged(Buf[b].ptr, Buf[b].len, zr_symbol_tag(id))
+    zr_buf_free(b)
+    setter
+  end
+
+  # The body's visibility word applies to an attribute, but not the copy
+  # that `module_function` makes: such an attribute is private, with a
+  # warning (rb_attr).
+  #: (value) -> value
+  def zr_attr_scope_warning(cref)
+    if cref == QNIL || RCref[cref].modfn == 0 || zr_gvar_get(Machine.id(:$VERBOSE)) != QTRUE
+      return Machine.value(QNIL)
+    end
+    zr_warn_here(Machine.bytes("attribute accessor as module_function"), 37)
+  end
+
+  # Defines the reader `id` of `@id` when `reads`, and its writer `setter`
+  # when that is not 0, at the place of the frame `rec`, with the visibility
+  # of `cref`. The instance variable has no `@` when `hidden`. Adds their
+  # names to `defined`.
+  #: (value, word, bool, word, ptr, value, bool, value) -> value
+  def zr_attr_define(klass, id, reads, setter, rec, cref, hidden, defined)
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_byte(b, 64)
+    zr_buf_sym(b, id)
+    # The ivar is named in the encoding of the name.
+    skip = hidden ? 1 : 0
+    ivar = Machine.ptr(zr_intern_tagged(Buf[b].ptr + skip, Buf[b].len - skip, zr_symbol_tag(id)))
+    zr_buf_free(b)
+    if reads
+      r = zr_define_attr(klass, id, ivar, 0, KIND_ATTR_READER, zr_meta_site(rec, id, klass), cref)
+      return r if r == QUNDEF
+      zr_ary_push(defined, zr_sym(id))
+    end
+    if setter != 0
+      r = zr_define_attr(klass, setter, ivar, 1, KIND_ATTR_WRITER, zr_meta_site(rec, setter, klass), cref)
+      return r if r == QUNDEF
+      zr_ary_push(defined, zr_sym(setter))
     end
     defined
   end

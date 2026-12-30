@@ -170,15 +170,13 @@ module Kernel
     load_file(path, feature, 0)
   end
 
-  # Whether $LOADED_FEATURES has the file of `feature`, which no require is
-  # loading now. A name that is relative to the current directory is not
-  # looked for.
+  # rb_provided: whether $LOADED_FEATURES has `feature`, as a file that no
+  # require is loading now or as a name with no extension.
   def self.provided?(feature)
     Primitive.attr! :hidden
-    return false if feature.start_with?("./", "../")
-
+    feature = File.expand_path(feature) if feature.start_with?("./", "../")
     listed = feature_listed(feature)
-    listed.is_a?(String) && Primitive.zr_feature_loader(listed).nil?
+    listed.is_a?(String) ? Primitive.zr_feature_loader(listed).nil? : listed == :bare
   end
 
   # RbConfig's DLEXT and rubyarchdir, which a require needs also where no
@@ -228,12 +226,22 @@ module Kernel
     listed = nil
     $LOADED_FEATURES.each do |entry|
       entry = entry.to_s
-      dirs ||= $LOAD_PATH.to_h { |dir| [load_dir(dir), true] }
+      dirs ||= feature_dirs
       return entry if feature_entry?(entry, name, dirs)
 
       listed = :bare if partial.any? { |n| feature_entry?(entry, n, dirs) }
     end
     listed
+  end
+
+  # The directories of $LOAD_PATH, as $LOADED_FEATURES names the files in
+  # them. The files of ruby's library have the name of its directory in the
+  # build.
+  def self.feature_dirs
+    Primitive.attr! :hidden
+    dirs = $LOAD_PATH.to_h { |dir| [load_dir(dir), true] }
+    dirs[compiled_rubylibdir] = true if library_on_load_path?
+    dirs
   end
 
   # Whether `entry` of $LOADED_FEATURES is `name`, or one of `dirs` joined

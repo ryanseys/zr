@@ -1893,7 +1893,8 @@ module Zr::Kern
     if e == 0
       return Machine.value(QNIL)
     end
-    IvEntry[e].value
+    v = IvEntry[e].value
+    v == QUNDEF ? zr_c_global_get(id) : v
   end
 
   # A program's `$=` read: ruby's ignorecase_getter warns under the
@@ -1964,7 +1965,8 @@ module Zr::Kern
     zr_bool(zr_gvar_row(zr_gvar_resolve(id)) != 0)
   end
 
-  # The runtime's own write of the global `id`, which is no alias.
+  # The runtime's own write of the global `id`, which is no alias. Returns
+  # QUNDEF if a C extension's setter of it raised.
   #: (word, value) -> value
   def zr_gvar_set(id, v)
     b = zr_box_current()
@@ -1975,6 +1977,8 @@ module Zr::Kern
     e = zr_gvar_row(id)
     if e == 0
       zr_ivtab_set(zr_gvars(), id, v)
+    elsif IvEntry[e].value == QUNDEF
+      return zr_c_global_set(id, v)
     else
       IvEntry[e].value = v
     end
@@ -2034,8 +2038,9 @@ module Zr::Kern
     Machine.store64(argv, 8, Machine.word(zr_sym(id)))
     Machine.store64(argv, 16, Machine.word(v))
     stored = zr_core_send(zr_global(G_KERNEL), Machine.id(:hooked_global), 3, argv)
-    return stored if stored == QUNDEF
-    zr_gvar_store(id, stored)
+    if stored == QUNDEF || zr_gvar_store(id, stored) == QUNDEF
+      return Machine.value(QUNDEF)
+    end
     v
   end
 
@@ -2043,7 +2048,7 @@ module Zr::Kern
   # trace_var commands of the global with it. Returns QUNDEF if one raised.
   #: (word, value) -> value
   def zr_gvar_store(id, v)
-    zr_gvar_set(id, v)
+    return Machine.value(QUNDEF) if zr_gvar_set(id, v) == QUNDEF
     if Machine.load64(Machine.static(:gvar_traced, 8), 0) == 0
       return v
     end

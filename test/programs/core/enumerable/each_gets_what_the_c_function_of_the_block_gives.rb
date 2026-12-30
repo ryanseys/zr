@@ -41,3 +41,30 @@ end
   r = r.to_a if r.is_a?(Enumerator)
   show(name, r, e)
 end
+
+# Keywords that `each` yields are a Hash among its values.
+class Keywords
+  include Enumerable
+
+  def each
+    options = { b: 2 }
+    yield 1, a: 1
+    yield(**options)
+    yield(*[2], **options)
+    yield(**{})
+  end
+end
+e = Keywords.new
+%i[map flat_map select filter_map reject partition group_by find find_index each_with_index each_entry take_while drop_while uniq count
+   all? any? none? one? min_by chunk_while inject each_with_object each_slice each_cons lazy].each do |name|
+  seen = []
+  args = { each_with_object: [0], each_slice: [2], each_cons: [2] }.fetch(name, [])
+  note = proc { |*values, **options| (seen << [values, options]).size < 4 }
+  name == :lazy ? e.lazy.select(&note).map(&note).to_a : e.public_send(name, *args, &note)
+  puts "#{name}: #{seen}"
+rescue ArgumentError, NoMethodError
+  puts "#{name}: #{seen} #{$!.message}"
+end
+p e.to_a, e.first(3), e.map { |x| x }, e.select { |x| x.is_a?(Hash) }, e.lazy.map { |x| x }.first(2)
+def e.each = (yield b: 1; yield 5, c: 2)
+p e.to_a, e.select(&:itself), (e.map(&:to_s) rescue $!), (e.lazy.map(&:to_s).first(1))

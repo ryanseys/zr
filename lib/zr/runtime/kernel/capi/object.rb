@@ -34,21 +34,36 @@ module Zr::Kern
     zr_bool(zr_real_class(obj) == klass)
   end
 
-  # rb_respond_to: whether `obj` responds to the public method `mid`. An
-  # object with no respond_to?, such as a BasicObject's, answers by its
-  # methods (vm_respond_to).
+  # rb_respond_to: whether `obj` responds to the public method `mid`, and
+  # rb_obj_respond_to: to a private one too when `priv` is not 0. An object
+  # with no respond_to?, such as a BasicObject's, answers by its methods
+  # (vm_respond_to).
   #: (value, word) -> i32
   def rb_respond_to(obj, mid)
     Machine.gates_enter
     zr_c_entered()
-    arg = Machine.slot(8)
-    Machine.store64(arg, 0, Machine.word(zr_sym(zr_capi_mid(mid))))
+    zr_capi_responds(obj, mid, 1)
+  end
+
+  #: (value, word, i32) -> i32
+  def rb_obj_respond_to(obj, mid, priv)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_responds(obj, mid, Machine.sword(priv) == 0 ? 1 : 2)
+  end
+
+  # `obj.respond_to?(mid)`, with a second argument of true for `argc` 2.
+  #: (value, word, word) -> i32
+  def zr_capi_responds(obj, mid, argc)
+    args = Machine.slot(16)
+    Machine.store64(args, 0, Machine.word(zr_sym(zr_capi_mid(mid))))
+    Machine.store64(args, 8, QTRUE)
     asks = zr_find_method(zr_class_of(obj), Machine.id(:respond_to?))
     none = Machine.value(QNIL)
     if asks == 0 || MEntry[asks].core != 0
-      r = zr_c_result(zr_obj_respond_to(obj, 1, arg, none, none))
+      r = zr_c_result(zr_obj_respond_to(obj, argc, args, none, none))
     else
-      r = zr_c_result(zr_dispatch(0, obj, Machine.id(:respond_to?), 1, arg, SEND_FUNCALL, none))
+      r = zr_c_result(zr_dispatch(0, obj, Machine.id(:respond_to?), argc, args, SEND_FUNCALL, none))
     end
     r == QNIL || r == QFALSE ? Machine.i32(0) : Machine.i32(1)
   end
@@ -84,12 +99,22 @@ module Zr::Kern
     zr_c_result(zr_ivar_set(obj, zr_intern(name, zr_cstr_len(name)), v))
   end
 
-  # rb_define_const: the constant `name` of `klass`.
+  # rb_define_const and rb_define_global_const: the constant `name` of
+  # `klass`, and of Object. A name that no constant can have gets a warning.
   #: (value, ptr, value) -> void
   def rb_define_const(klass, name, v)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_const_set(klass, zr_intern(name, zr_cstr_len(name)), v))
+    mid = zr_capi_name(name)
+    if !zr_const_name_p(mid)
+      zr_capi_warn_of(Machine.bytes("rb_define_const: invalid name '%s' for constant\0"), Machine.word(name))
+    end
+    zr_c_result(zr_const_set(klass, mid, v))
+  end
+
+  #: (ptr, value) -> void
+  def rb_define_global_const(name, v)
+    rb_define_const(zr_global(G_OBJECT), name, v)
   end
 
   # rb_const_set: the constant `mid` of `klass`.
@@ -168,6 +193,13 @@ module Zr::Kern
     zr_capi_call1(zr_global(G_KERNEL), Machine.id(:Array), v)
   end
 
+  #: (value) -> value
+  def rb_Hash(v)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call1(zr_global(G_KERNEL), Machine.id(:Hash), v)
+  end
+
   # rb_obj_as_string: `v.to_s`, or rb_any_to_s when that is not a String.
   #: (value) -> value
   def rb_obj_as_string(v)
@@ -203,8 +235,8 @@ module Zr::Kern
     obj
   end
 
-  # rb_obj_call_init: calls `obj.initialize(*args)` with the C method's
-  # block.
+  # rb_obj_call_init and rb_obj_call_init_kw: call `obj.initialize(*args)`
+  # with the C method's block.
   #: (value, i32, ptr) -> void
   def rb_obj_call_init(obj, argc, argv)
     Machine.gates_enter
@@ -212,7 +244,36 @@ module Zr::Kern
     zr_c_result(zr_send_blk(obj, Machine.id(:initialize), Machine.sword(argc), argv, zr_capi_block()))
   end
 
-  # rb_frame_this_func: the ID of the C method that runs.
+  #: (value, i32, ptr, i32) -> void
+  def rb_obj_call_init_kw(obj, argc, argv, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_c_result(zr_capi_send_blk(obj, Machine.id(:initialize), Machine.sword(argc), argv, kw_splat, zr_capi_block()))
+  end
+
+  # rb_obj_instance_exec: `obj.instance_exec(*args)` with the C method's
+  # block, and rb_obj_instance_eval, which takes a String too: eval
+  # support's method replaces the core's then.
+  #: (i32, ptr, value) -> value
+  def rb_obj_instance_exec(argc, argv, obj) = zr_capi_call_blk(obj, Machine.id(:instance_exec), argc, argv)
+
+  #: (i32, ptr, value) -> value
+  def rb_obj_instance_eval(argc, argv, obj)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_c_result(zr_send_blk(obj, Machine.id(:instance_eval), Machine.sword(argc), argv, zr_capi_block()))
+  end
+
+  # rb_current_receiver: the self of the C function that runs.
+  #: () -> value
+  def rb_current_receiver
+    Machine.gates_enter
+    zr_c_entered()
+    Frame[Task[zr_task()].top].self
+  end
+
+  # rb_frame_this_func: the ID of the C method that runs, and
+  # rb_frame_callee: of the name that its call used, an alias's for one.
   #: () -> word
   def rb_frame_this_func
     Machine.gates_enter
@@ -220,12 +281,32 @@ module Zr::Kern
     zr_capi_id(FrameMeta[Frame[Task[zr_task()].top].meta].name)
   end
 
-  # rb_proc_call_with_block: `proc.call(*args, &block)`.
-  #: (value, i32, ptr, value) -> value
-  def rb_proc_call_with_block(proc, argc, argv, block)
+  #: () -> word
+  def rb_frame_callee
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_proc_call(proc, Machine.sword(argc), argv, Machine.value(QNIL), block))
+    called = zr_frame_mid(Task[zr_task()].top)
+    zr_capi_id(called == 0 ? FrameMeta[Frame[Task[zr_task()].top].meta].name : called)
+  end
+
+  # rb_frame_method_id_and_class: the ID and the owner of the method that
+  # runs, each to its address unless that is NULL. Returns 0 outside a
+  # method.
+  #: (ptr, ptr) -> i32
+  def rb_frame_method_id_and_class(id, owner)
+    Machine.gates_enter
+    zr_c_entered()
+    meta = zr_method_meta_of(Task[zr_task()].top)
+    if meta == 0
+      return Machine.i32(0)
+    end
+    if id != 0
+      Machine.store64(id, 0, zr_capi_id(FrameMeta[meta].name))
+    end
+    if owner != 0
+      Machine.store64(owner, 0, Machine.word(FrameMeta[meta].owner))
+    end
+    Machine.i32(1)
   end
 
   # rb_unexpected_type: CRuby's TypeError for a Value that is not of the
@@ -323,7 +404,37 @@ module Zr::Kern
     zr_c_result(zr_core_send(recv, mid, 1, args))
   end
 
-  # The same where CRuby's C sends the name (rb_funcall): any method of
+  # The same with no argument, with two, with the `argc` at `argv`, with
+  # the C method's block too, and with the name that C has as the ID `id`.
+  #: (value, word) -> value
+  def zr_capi_call0(recv, mid)
+    zr_c_result(zr_core_send(recv, mid, 0, Machine.ptr(0)))
+  end
+
+  #: (value, word, value, value) -> value
+  def zr_capi_call2(recv, mid, a, b)
+    args = Machine.slot(16)
+    Machine.store64(args, 0, Machine.word(a))
+    Machine.store64(args, 8, Machine.word(b))
+    zr_c_result(zr_core_send(recv, mid, 2, args))
+  end
+
+  #: (value, word, i32, ptr) -> value
+  def zr_capi_calln(recv, mid, argc, argv)
+    zr_c_result(zr_core_send(recv, mid, Machine.sword(argc), argv))
+  end
+
+  #: (value, word, i32, ptr) -> value
+  def zr_capi_call_blk(recv, mid, argc, argv)
+    zr_c_result(zr_core_send_blk(recv, mid, Machine.sword(argc), argv, zr_capi_block()))
+  end
+
+  #: (value, word, word) -> value
+  def zr_capi_call_id(recv, mid, id)
+    zr_capi_call1(recv, mid, zr_sym(zr_capi_mid(id)))
+  end
+
+  # zr_capi_call1 where CRuby's C sends the name (rb_funcall): any method of
   # the receiver answers, private ones too.
   #: (value, word, value) -> value
   def zr_capi_funcall1(recv, mid, arg)
@@ -722,6 +833,7 @@ module Zr::Kern
   def rb_extend_object(obj, mod)
     Machine.gates_enter
     zr_c_entered()
+    rb_check_type(mod, Machine.i32(T_MODULE))
     zr_capi_call1(mod, Machine.id(:extend_object), obj)
   end
 
@@ -777,39 +889,6 @@ module Zr::Kern
     if zr_capi_builtin_type(v) != Machine.sword(t)
       rb_unexpected_type(v, t)
     end
-  end
-
-  # rb_gv_get and rb_gv_set: the global variable `name`, with or without
-  # its `$`.
-  #: (ptr) -> value
-  def rb_gv_get(name)
-    Machine.gates_enter
-    zr_c_entered()
-    zr_c_result(zr_gvar_get(zr_gvar_resolve(zr_capi_gvar_id(name))))
-  end
-
-  #: (ptr, value) -> value
-  def rb_gv_set(name, v)
-    Machine.gates_enter
-    zr_c_entered()
-    id = zr_capi_gvar_id(name)
-    zr_c_result(zr_gvar_hooked(id, id, v))
-  end
-
-  # The id of the global variable `name`, `$` first.
-  #: (ptr) -> word
-  def zr_capi_gvar_id(name)
-    len = zr_cstr_len(name)
-    if len > 0 && Machine.u8(Machine.load8(name, 0)) == 36
-      return zr_intern(name, len)
-    end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_byte(b, 36)
-    zr_buf_push(b, name, len)
-    id = zr_intern(Buf[b].ptr, Buf[b].len)
-    zr_buf_free(b)
-    id
   end
 
   # rb_marshal_dump: `Marshal.dump(obj)`, or into `port` when it is not
@@ -1077,4 +1156,34 @@ module Zr::Kern
       i += 1
     end
   end
+
+  # rb_check_to_int: `val` as an Integer through `to_int`, or nil.
+  #: (value) -> value
+  def rb_check_to_int(val) = rb_check_to_integer(val, Machine.bytes("to_int\0"))
+
+  # rb_check_to_float: a Numeric as a Float through `to_f`, or nil.
+  #: (value) -> value
+  def rb_check_to_float(val)
+    Machine.gates_enter
+    zr_c_entered()
+    if zr_float_p(val) || !zr_is_a(val, zr_core_class(Machine.id(:Numeric)))
+      return zr_float_p(val) ? val : Machine.value(QNIL)
+    end
+    zr_capi_check_convert(val, T_FLOAT, Machine.bytes("Float"), 5, Machine.id(:to_f))
+  end
+
+  # rb_check_copyable: FrozenError when `obj`, which a copy is to fill, is
+  # frozen.
+  #: (value, value) -> void
+  def rb_check_copyable(obj, orig)
+    Machine.gates_enter
+    zr_c_entered()
+    if !zr_special_p(obj) && zr_frozen_p(obj)
+      zr_c_result(zr_frozen_error(obj))
+    end
+  end
+
+  # rb_memory_id: an Integer that no other object of now has.
+  #: (value) -> value
+  def rb_memory_id(obj) = zr_int_from_word(Machine.word(obj))
 end

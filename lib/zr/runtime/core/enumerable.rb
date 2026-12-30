@@ -644,8 +644,9 @@ module Enumerable
       rows = elements.zip(*arrays)
       return rows unless block
 
-      # zip_ary: each row goes to the block as enum_yield_array gives it.
-      rows.each { |row| Primitive.zr_yield_packed(block, row, row.size > 1) }
+      # zip_ary: each row goes to the block as enum_yield_array gives it, so
+      # a row of one is that element.
+      rows.each { |row| others.empty? ? yield(row[0]) : Primitive.zr_yield_packed(block, row, true) }
       return nil
     end
 
@@ -670,7 +671,7 @@ module Enumerable
         end
         row << value
       end
-      block ? Primitive.zr_yield_packed(block, row, row.size > 1) : out << row
+      block ? Primitive.zr_yield_packed(block, row, true) : out << row
       nil
     end
     out
@@ -988,7 +989,7 @@ module Enumerable
     out = {}
     add = lambda do |pair|
       pair = Array.try_convert(pair) || pair unless pair.is_a?(Array)
-      raise TypeError, "wrong element type #{pair.class} (expected array)" unless pair.is_a?(Array)
+      raise TypeError, "wrong element type #{conversion_name(pair)} (expected array)" unless pair.is_a?(Array)
       raise ArgumentError, "element has wrong array length (expected 2, was #{pair.size})" unless pair.size == 2
 
       out[pair[0]] = pair[1]
