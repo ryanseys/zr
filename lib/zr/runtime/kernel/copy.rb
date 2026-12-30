@@ -36,7 +36,8 @@ module Zr::Kern
       zr_ary_buf_new(copy, 0)
     elsif t == T_HASH
       zr_hash_start(copy, zr_hash_room(copy))
-    elsif t == T_EXCEPTION
+    elsif t == T_OBJECT
+      # An exception.
       RException[copy].frames = RException[orig].frames
       zr_write_barrier(copy, RException[orig].frames)
     elsif t == T_FIBER
@@ -86,7 +87,7 @@ module Zr::Kern
       klass = zr_real_class(orig)
       # The copy of a struct has nil for each member, as a new one has, until
       # `initialize_copy` sets them.
-      copy = zr_type(orig) == T_STRUCT ? zr_struct_made(klass, 0, Machine.ptr(0), 0) : zr_obj_alloc_as(zr_type(orig), klass)
+      copy = ClassExt[RClass[klass].ext].nmembers > 0 ? zr_struct_made(klass, 0, Machine.ptr(0), 0) : zr_obj_alloc(klass)
       zr_obj_ivars_copy(copy, orig)
       return copy
     end

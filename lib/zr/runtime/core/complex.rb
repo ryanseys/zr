@@ -3,6 +3,7 @@
 # Complex: a real and an imaginary part, each an Integer, Float or
 # Rational, kept in hidden ivars as in CRuby's hidden fields.
 class Complex < Numeric
+  Primitive.zr_class_typed(self, 14) # T_COMPLEX
   # f_add, f_mul and the others: the parts' operators send by name when a
   # program redefines them.
   Primitive.attr! :sends_ops
@@ -14,8 +15,7 @@ class Complex < Numeric
 
     def build(real, imag)
       Primitive.attr! :hidden
-      # T_COMPLEX, which C reads (RB_TYPE_P).
-      c = Primitive.zr_retype_m(Primitive.zr_class_build(self), 14)
+      c = Primitive.zr_class_build(self)
       Primitive.zr_hidden_set(c, :__real__, real)
       Primitive.zr_hidden_set(c, :__imag__, imag)
       c.freeze
@@ -112,7 +112,7 @@ class Complex < Numeric
       when nil
         return nil unless exception
 
-        raise TypeError, +"can't convert nil into Complex"
+        raise TypeError, cant_convert(nil, "Complex")
       else
         if value.respond_to?(:to_c)
           # nucomp_convert: with exception: false, rb_protect takes any
@@ -127,7 +127,7 @@ class Complex < Numeric
         else
           return nil unless exception
 
-          raise TypeError, "can't convert #{conversion_name(value)} into Complex"
+          raise TypeError, cant_convert(value, "Complex")
         end
       end
     end
@@ -152,7 +152,7 @@ class Complex < Numeric
       if real.nil? || imag.nil?
         return nil unless exception
 
-        raise TypeError, +"can't convert nil into Complex"
+        raise TypeError, cant_convert(nil, "Complex")
       end
       real = convert_one(real, exception) if real.is_a?(String)
       imag = convert_one(imag, exception) if imag.is_a?(String)

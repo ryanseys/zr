@@ -178,6 +178,7 @@ module Zr::Kern
     Task[t].pending = Machine.value(QNIL)
     Task[t].pending_kind = PENDING_RAISE
     Task[t].errinfo = Machine.value(QNIL)
+    Task[t].left_error = Machine.value(QNIL)
     Task[t].backtrace = Machine.value(QNIL)
     Task[t].kw = 0
     Task[t].guards = Machine.value(QNIL)

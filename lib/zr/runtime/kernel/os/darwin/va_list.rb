@@ -14,6 +14,13 @@ module Zr::Kern
     Machine.store64(list, 0, Machine.word(ap))
   end
 
+  # A VaList over 64-bit words in memory, as if C had passed them on the
+  # stack: numbers, addresses, a double's bits and Values.
+  #: (ptr, ptr) -> void
+  def zr_va_of_words(list, words)
+    Machine.store64(list, 0, Machine.word(words))
+  end
+
   # The next argument's 64 bits, as an integer or a pointer.
   #: (ptr) -> word
   def zr_va_next_word(list)

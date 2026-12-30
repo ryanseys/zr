@@ -47,6 +47,7 @@ module Zr
               "  [#{const.to_s.inspect}, #{value.name.inspect}],"
             end
 
+            io.puts "# encoding: US-ASCII"
             io.puts "# frozen_string_literal: true"
             io.puts
             io.puts <<~HEADER

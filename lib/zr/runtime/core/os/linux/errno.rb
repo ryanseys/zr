@@ -1,3 +1,4 @@
+# encoding: US-ASCII
 # frozen_string_literal: true
 
 # Written by `zr-dev gen tables` on linux; do not edit.

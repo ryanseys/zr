@@ -118,9 +118,10 @@ module Zr::Kern
   #: (value) -> word
   def zr_program_end(exc)
     status = 0
+    t = zr_task()
     if exc != QUNDEF
       status = zr_system_exit_p(exc) ? zr_exit_status(exc) : 1
-      zr_errinfo_set(exc)
+      Task[t].left_error = exc
     end
     # First the main thread's fiber scheduler runs its fibers to their
     # end. Then the EXIT trap runs, because rb_vm_trap_exit runs before
@@ -133,16 +134,17 @@ module Zr::Kern
     trapped = 0
     signal = zr_core_class(Machine.id(:Signal))
     if zr_core_send(signal, Machine.id(:exit_trap), 0, 0) == QUNDEF
-      exc = Task[zr_task()].pending
-      Task[zr_task()].pending = Machine.value(QNIL)
+      exc = Task[t].pending
+      Task[t].pending = Machine.value(QNIL)
       status = zr_system_exit_p(exc) ? zr_exit_status(exc) : 1
-      zr_errinfo_set(Machine.value(QNIL))
+      Task[t].left_error = Machine.value(QNIL)
       trapped = 1
     end
     hooks = zr_global(G_AT_EXIT)
     if !zr_special_p(hooks)
       while RArray[hooks].len > 0
         blk = zr_ary_pop(hooks, 0, 0, Machine.value(QNIL), Machine.value(QNIL))
+        seen = Task[t].left_error
         # A signal that waited is handled as the handler starts, and the
         # error of its default handler stops the handler.
         r = zr_core_send(signal, Machine.id(:deliver), 0, 0)
@@ -150,13 +152,15 @@ module Zr::Kern
           # A C extension's end proc (rb_set_end_proc) is the pair [fn, data].
           r = zr_type(blk) == T_ARRAY ? zr_c_end_proc(blk) : zr_yield(blk, 0, 0)
         end
+        # A rescue in the handler ended its `$!`: the next one sees it again.
+        Task[t].left_error = seen
         status = zr_program_end_hook(r, status, exc)
       end
     end
     if trapped != 0
-      zr_errinfo_set(exc)
+      Task[t].left_error = exc
     end
-    last = zr_errinfo()
+    last = Task[t].left_error
     # The other threads end after the exit handlers, as ruby_cleanup ends
     # them.
     if zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:terminate_all), 0, 0) == QUNDEF
@@ -200,10 +204,11 @@ module Zr::Kern
     if r != QUNDEF
       return status
     end
-    raised = Task[zr_task()].pending
-    Task[zr_task()].pending = Machine.value(QNIL)
-    seen = zr_errinfo()
-    zr_errinfo_set(raised)
+    t = zr_task()
+    raised = Task[t].pending
+    Task[t].pending = Machine.value(QNIL)
+    seen = Task[t].left_error
+    Task[t].left_error = raised
     if zr_system_exit_p(raised)
       return zr_exit_status(raised)
     end
@@ -1629,7 +1634,7 @@ module Zr::Kern
     if dir == 0
       return Machine.value(QNIL)
     end
-    zr_str_new(dir, zr_cstr_len(dir))
+    zr_path_str(zr_str_new(dir, zr_cstr_len(dir)))
   end
 
   # Returns a C string as a Ruby String, or nil for a null pointer.

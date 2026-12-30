@@ -184,20 +184,14 @@ module Zr::Kern
     argv = Machine.slot(24)
     zr_capi_buffer_bytes(buffer, argv, argv + 8, writing)
     Machine.store64(argv, 16, Machine.word(argument))
-    r = Machine.value(zr_call_c(callback, argv, 3))
-    left = Machine.value(QNIL)
-    if r == QUNDEF
-      zr_capi_park()
-      left = Task[zr_task()].parked
-      Task[zr_task()].parked = Machine.value(QNIL)
-    end
+    returned = zr_call_c_returned(callback, argv, 3)
+    r = Machine.load64(argv, 0)
+    left = zr_capi_left(returned, r)
     zr_capi_buffer_send(buffer, Machine.id(:c_unlock), 0, QNIL, QNIL, QNIL, QNIL)
-    if r == QUNDEF
-      Task[zr_task()].parked = left
-      zr_capi_unpark()
-      zr_c_unwind()
+    if !returned
+      zr_capi_resume(left)
     end
-    r
+    Machine.value(r)
   end
 
   #: (value) -> value

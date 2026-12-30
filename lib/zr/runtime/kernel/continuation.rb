@@ -300,6 +300,7 @@ module Zr::Kern
     end
     zr_cont_root(roots, Task[t].pending)
     zr_cont_root(roots, Task[t].errinfo)
+    zr_cont_root(roots, Task[t].left_error)
     zr_cont_root(roots, Task[t].throw_tag)
     zr_cont_root(roots, Task[t].found)
     zr_cont_root(roots, Task[t].refine)

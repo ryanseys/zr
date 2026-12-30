@@ -1,4 +1,8 @@
+own: own, its cause: of the program
+nil
+then: of the program
 core/kernel/a_later_exit_handler_sees_an_earlier_handlers_error.rb:7:in 'block in <main>': first (RuntimeError)
 core/kernel/a_later_exit_handler_sees_an_earlier_handlers_error.rb:6:in 'block in <main>': second (RuntimeError)
 END: second
 at_exit: second
+core/kernel/a_later_exit_handler_sees_an_earlier_handlers_error.rb:19:in '<main>': of the program (RuntimeError)

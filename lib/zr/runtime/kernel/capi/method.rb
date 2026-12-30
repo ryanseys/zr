@@ -429,11 +429,9 @@ module Zr::Kern
     if v == QTRUE || v == QFALSE
       return Machine.i32(v == QTRUE ? 1 : 0)
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("expected true or false as exception: "), 37)
-    zr_buf_str(b, zr_c_result(zr_inspect(v)))
-    zr_c_result(zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b))
+    args = Machine.roots(1)
+    Machine.store64(args, 0, Machine.word(v))
+    zr_capi_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("expected true or false as exception: %+li\v\0"), args)
     default_value
   end
 

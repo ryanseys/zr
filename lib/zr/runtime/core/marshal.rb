@@ -735,7 +735,7 @@ module Marshal
       elsif tag == CLASS then keep(constant(text, Class))
       elsif tag == MODULE then keep(constant(text, Module))
       # The old `M` takes a class or a module (rb_path_to_class).
-      elsif tag == MODULE_OLD then keep(namespace(text))
+      elsif tag == MODULE_OLD then keep(Module.at_path(text))
       elsif tag == DATA then data
       else raise ArgumentError, "dump format error(0x#{tag.to_s(16)})"
       end
@@ -769,7 +769,7 @@ module Marshal
           n -= 1
         end
       end
-      found = tag == MODULE_OLD ? namespace(path) : constant(path, tag == CLASS ? Class : Module)
+      found = tag == MODULE_OLD ? Module.at_path(path) : constant(path, tag == CLASS ? Class : Module)
       if n > 0
         kind = { CLASS => "class", MODULE => "module", MODULE_OLD => "class/module" }.fetch(tag)
         raise TypeError, "can't override instance variable of #{kind} '#{path}'"
@@ -864,7 +864,7 @@ module Marshal
     # other, so they pass down to the next `e`.
     def extended(modules = [])
       path = symbol_or_link
-      found = namespace(SYMBOL_NAME.bind_call(path))
+      found = Module.at_path(SYMBOL_NAME.bind_call(path))
       if found.is_a?(Class)
         value = read_value
         klass = Primitive.zr_class_of(value)
@@ -1237,47 +1237,13 @@ module Marshal
       found = @constants[path]
       return found if found && module_kind?(found, kind)
 
-      value = namespace(path.is_a?(Symbol) ? SYMBOL_NAME.bind_call(path) : path)
+      value = Module.at_path(path.is_a?(Symbol) ? SYMBOL_NAME.bind_call(path) : path)
       raise ArgumentError, "#{path} does not refer to #{kind == Class ? "class" : "module"}" unless module_kind?(value, kind)
 
       @constants[path] = value
     end
 
     def module_kind?(value, kind) = kind == Module ? value.instance_of?(Module) : value.is_a?(kind)
-
-    # `rb_path_to_class` (variable.c): the path walked from Object one
-    # component at a time. A component that names nothing stops with the
-    # path as far as the walk read it, which takes in the separator the
-    # walk had already stepped past -- so `Absent::Nested` is refused as
-    # "Absent::" and `Outer::Nope` as the whole of itself. A component
-    # that names something other than a class or a module is ruby's
-    # TypeError, whatever kind the caller wanted.
-    def namespace(path)
-      raise ArgumentError, "can't retrieve anonymous class #{path.inspect}" if path.empty? || path.start_with?("#")
-
-      found = Object
-      read = 0
-      while read < path.bytesize
-        stop = path.index(":", read) || path.bytesize
-        name = path.byteslice(read, stop - read)
-        read = stop
-        if read < path.bytesize
-          undefined(path, read) unless path.byteslice(read, 2) == "::"
-          read += 2
-        end
-        found = begin
-          found.const_get(name, false)
-        rescue NameError
-          undefined(path, read)
-        end
-        raise TypeError, "#{path} does not refer to class/module" unless found.is_a?(Module)
-      end
-      found
-    end
-
-    def undefined(path, read)
-      raise ArgumentError, "undefined class/module #{path.byteslice(0, read)}"
-    end
 
     def keep(value)
       @objects << value

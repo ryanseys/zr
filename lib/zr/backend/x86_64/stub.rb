@@ -123,8 +123,8 @@ module Zr
 
         # The C functions of one Value argument that return a two-word
         # struct by value, in rax and rdx, and the kernel def that fills it.
-        PAIR_RESULTS = { "rb_time_timespec" => "zr_capi_time_timespec", "rb_time_timeval" => "zr_capi_time_timeval",
-                         "rb_time_interval" => "zr_capi_time_interval" }.freeze #: Hash[String, String]
+        PAIR_RESULTS = %w[timespec timespec_interval timeval interval]
+                       .to_h { |name| ["rb_time_#{name}", "zr_capi_time_#{name}"] }.freeze #: Hash[String, String]
 
         # A C function of PAIR_RESULTS: its filler writes 16 bytes of this
         # frame, then the stub loads the two words.

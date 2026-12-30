@@ -65,14 +65,8 @@ module Zr::Kern
   def rb_unexpected_typeddata(actual, expected)
     Machine.gates_enter
     zr_c_entered()
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("wrong argument type "), 20)
-    zr_buf_push(b, DataType[actual].wrap_struct_name, zr_cstr_len(DataType[actual].wrap_struct_name))
-    zr_buf_push(b, Machine.bytes(" (expected "), 11)
-    zr_buf_push(b, DataType[expected].wrap_struct_name, zr_cstr_len(DataType[expected].wrap_struct_name))
-    zr_buf_byte(b, 41)
-    zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
+    zr_capi_raise_of(zr_global(G_TYPE_ERROR), Machine.bytes("wrong argument type %s (expected %s)\0"),
+                     Machine.word(DataType[actual].wrap_struct_name), Machine.word(DataType[expected].wrap_struct_name))
   end
 
   # rb_typeddata_is_kind_of: 1 when `obj` is a T_DATA of `type` or of a

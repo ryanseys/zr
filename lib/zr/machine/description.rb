@@ -102,6 +102,7 @@ module Zr
            # C's functions that return a struct in two registers
            # (Stub::PAIR_RESULTS); only C calls them.
            Raw.new("rb_time_timespec", %w[Value], "Word"),
+           Raw.new("rb_time_timespec_interval", %w[Value], "Word"),
            Raw.new("rb_time_timeval", %w[Value], "Word"),
            Raw.new("rb_time_interval", %w[Value], "Word")].to_h { |r| [r.name, r] }.freeze #: Hash[String, Raw]
     # A signature for `Machine.call`: `Machine.sig :name, [types] => type`.

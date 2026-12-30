@@ -4,6 +4,8 @@
 # and the pair reduced. CRuby keeps them in hidden fields; here they are
 # hidden ivars, so a Rational shows no instance variables.
 class Rational < Numeric
+  Primitive.zr_class_typed(self, 15) # T_RATIONAL
+
   class << self
     undef_method :new, :allocate
 
@@ -18,8 +20,7 @@ class Rational < Numeric
       end
       g = n.gcd(d)
       g = 1 if g == 0
-      # T_RATIONAL, which C reads (RB_TYPE_P) as date's and bigdecimal's do.
-      r = Primitive.zr_retype_m(Primitive.zr_class_build(self), 15)
+      r = Primitive.zr_class_build(self)
       Primitive.zr_hidden_set(r, :__num__, n / g)
       Primitive.zr_hidden_set(r, :__den__, d / g)
       r.freeze
@@ -44,7 +45,7 @@ class Rational < Numeric
       if NilClass === num || (given && NilClass === den)
         return nil unless exception
 
-        raise TypeError, +"can't convert nil into Rational"
+        raise TypeError, cant_convert(nil, "Rational")
       end
       num = num.real if Complex === num && exact_zero?(num.imaginary)
       den = den.real if Complex === den && exact_zero?(den.imaginary)
@@ -585,7 +586,7 @@ end
 class Float
   # The exact binary fraction that this double contains.
   def to_r
-    raise FloatDomainError, to_s unless finite?
+    raise FloatDomainError, to_s.b unless finite?
     return Rational.send(:build, 0, 1) if zero?
 
     mantissa, exponent = Primitive.zr_float_decode(self)
@@ -614,7 +615,7 @@ class Float
   # rb_flt_rationalize, for a double that is not negative.
   def rationalized
     Primitive.attr! :hidden
-    raise FloatDomainError, to_s unless finite?
+    raise FloatDomainError, to_s.b unless finite?
     return Rational.send(:build, 0, 1) if zero?
 
     mantissa, exponent = Primitive.zr_float_decode(self)

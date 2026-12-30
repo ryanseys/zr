@@ -71,9 +71,6 @@ module Zr::Kern
     attr_accessor :owner #: word
     # The tables that a growth of mtab or saved replaced (zr_retire_table).
     attr_accessor :retired #: ptr
-    # The CRuby type of the class's instances plus one, or 0 before
-    # ObjectSpace first asks (zr_class_census).
-    attr_accessor :census #: word
     # The FrameMeta copies that the class's own methods got, which go with
     # it (zr_meta_copy_owned), their count and the list's room.
     attr_accessor :copies #: ptr
@@ -3620,7 +3617,7 @@ end
   # `mid`, which a Method of Kernel's own passes over: a Thread's freeze.
   #: (value, word) -> bool
   def zr_stood_in_p(recv, mid)
-    if zr_special_p(recv) || zr_type(recv) != T_OBJECT
+    if zr_special_p(recv) || RBasic[recv].flags > 0
       return false
     end
     e = zr_find_method(zr_class_of(recv), mid)
@@ -3936,7 +3933,8 @@ end
       zr_mark(ClassExt[ext].boxed)
       zr_mark(ClassExt[ext].shadow)
       zr_mark(ClassExt[ext].autoloads)
-    elsif t == T_EXCEPTION
+    elsif t == T_OBJECT
+      # An exception.
       zr_mark(RException[v].message)
       zr_mark(RException[v].bt)
       zr_mark(RException[v].strs)

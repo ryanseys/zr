@@ -805,9 +805,7 @@ module Zr::Kern
     left = zr_capi_left(returned, r)
     zr_capi_thread_send(mutex, Machine.id(:unlock))
     if !returned
-      Task[zr_task()].parked = left
-      zr_capi_unpark()
-      zr_c_unwind()
+      zr_capi_resume(left)
     end
     Machine.value(r)
   end

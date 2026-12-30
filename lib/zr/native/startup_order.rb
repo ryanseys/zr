@@ -17,7 +17,7 @@ module Zr
           zr_const_announce zr_include_module zr_splice_modules zr_ary_new zr_ary_buf_new zr_iclass_new zr_vis_copies_resolve
           zr_gates_recheck zr_sized_xfree zr_const_index_find zr_const_index_build zr_const_index_put zr_alloc_table zr_singleton_class
           zr_singleton_refused_p zr_make_metaclass zr_meta_class_later zr_global_list zr_ary_push zr_meta_class_set zr_obj_alloc
-          zr_obj_alloc_as zr_cref_push zr_hash_new zr_builtin_private zr_builtin zr_define_method zr_definition_vis zr_define_method_as
+          zr_cref_push zr_hash_new zr_builtin_private zr_builtin zr_define_method zr_definition_vis zr_define_method_as
           zr_meta_copy_keep zr_method_add_row zr_gate_bit zr_find_method_at zr_method_index_add zr_coverage_method_claim
           zr_coverage_method_claim_site zr_method_added zr_find_method zr_search_method zr_method_index_find zr_method_index_build
           zr_method_index_put zr_boot_method_class zr_alias zr_method_copy zr_method_add_vis zr_not_gated_p zr_builtin_hidden zr_real_class
@@ -828,6 +828,7 @@ module Zr
           zr_spawn_signals zr_spawn_vector zr_start_dir zr_static_sites zr_str_case_utf8_m zr_str_fold_utf8_m zr_str_hash
           zr_str_inspect_run_m zr_str_mark_valid_m zr_str_mb_p_m zr_str_same_bytes_m zr_str_splice zr_str_to_f_strict zr_str_word_end
           zr_struct_aref_fn zr_struct_initialize_copy zr_struct_members zr_struct_values_named zr_sym_inspect zr_sym_inspect_bytes
+          zr_sym_inspect_text
           zr_symbol_table zr_symname_plain_p zr_thread_event zr_trace_armed_m zr_trace_built_m zr_trace_core_raise zr_trace_raise
           zr_trace_raise_jump zr_trace_rescue zr_trace_script_compiled zr_trap_caught zr_trap_next zr_u01adf381422e5727
           zr_u01adf381422e5727_body_DidYouMean zr_u01adf381422e5727_body_Levenshtein zr_u079ba69df187c28b

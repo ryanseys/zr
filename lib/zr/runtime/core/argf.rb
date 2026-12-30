@@ -106,7 +106,7 @@ stream = Class.new do
     @write_io || @current
   end
 
-  def to_s = +"ARGF"
+  def to_s = "ARGF".b
 
   alias inspect to_s
 
@@ -447,7 +447,7 @@ stream = Class.new do
       @next = 0
     elsif @next == -1
       @current = $stdin
-      @filename = +"-"
+      @filename = "-".b
       if @inplace_mode
         Primitive.zr_warn_here_m(+"Can't do inplace edit for stdio")
         $stdout = STDOUT

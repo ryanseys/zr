@@ -2,6 +2,7 @@
 
 # Range: a plain object holding its bounds, with everything else here.
 class Range
+  Primitive.zr_class_typed(self, 9) # T_STRUCT
   include Enumerable
 
   # A plain Range is frozen from birth; a subclass's instance is not.

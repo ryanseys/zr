@@ -116,14 +116,11 @@ module Zr::Kern
       return Machine.i32(zr_fix2long(zr_c_result(zr_core_send(io, Machine.id(:fileno), 0, Machine.ptr(0)))))
     end
     if zr_c_result(zr_check_funcall(io, Machine.id(:fileno))) != QTRUE
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("expected IO or #fileno, "), 24)
-      zr_buf_class(b, zr_real_class(io))
-      zr_buf_push(b, Machine.bytes(" given"), 6)
-      zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
+      args = Machine.roots(1)
+      Machine.store64(args, 0, Machine.word(zr_real_class(io)))
+      zr_capi_raise(zr_global(G_TYPE_ERROR), Machine.bytes("expected IO or #fileno, %li\v given\0"), args)
     end
-    Machine.i32(zr_capi_check_int(zr_capi_long(zr_c_result(zr_send(io, Machine.id(:fileno), 0, Machine.ptr(0))))))
+    Machine.i32(zr_capi_signed_of(zr_c_result(zr_send(io, Machine.id(:fileno), 0, Machine.ptr(0))), 2147483647, Machine.bytes("int\0")))
   end
 
   # rb_io_mode: the FMODE_* bits of the open stream `io`.
@@ -340,12 +337,11 @@ module Zr::Kern
 
   #: (value, ptr) -> value
   def zr_capi_file_open(path, mode)
-    # The mode String comes first: a word in `args` roots nothing.
-    flags = zr_str_new(mode, zr_cstr_len(mode))
-    args = Machine.slot(16)
-    Machine.store64(args, 0, Machine.word(path))
-    Machine.store64(args, 8, Machine.word(flags))
-    zr_c_result(zr_core_send(zr_core_class(Machine.id(:File)), Machine.id(:open), 2, args))
+    klass = zr_core_class(Machine.id(:File))
+    args = Machine.roots(2)
+    Machine.store64(args, 0, Machine.word(zr_capi_call1(klass, Machine.id(:path), path)))
+    Machine.store64(args, 8, Machine.word(zr_str_new(mode, zr_cstr_len(mode))))
+    zr_c_result(zr_core_send(klass, Machine.id(:open), 2, args))
   end
 
   # rb_io_bufwrite: `io.write` of the `size` bytes at `buf`; the bytes it

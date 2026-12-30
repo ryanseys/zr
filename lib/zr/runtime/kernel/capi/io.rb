@@ -131,11 +131,12 @@ module Zr::Kern
     zr_c_result(zr_raise(zr_capi_syserr(errno, zr_capi_cstr_or_nil(message))))
   end
 
+  # A false message is C's 0, which is none.
   #: (value) -> void
   def rb_sys_fail_str(message)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_raise(zr_capi_syserr(zr_os_errno(), message)))
+    zr_c_result(zr_raise(zr_capi_syserr(zr_os_errno(), message == QFALSE ? Machine.value(QNIL) : message)))
   end
 
   #: (word, value) -> value

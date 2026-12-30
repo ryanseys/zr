@@ -247,6 +247,29 @@ can change the command line or the environment variables.
   text (`rb_sprintf`, `rb_str_catf`), which had a `?` for it. On macOS,
   where strscan's own C runs in a program, a scan with frozen options
   raised a FrozenError.
+- `class M::B`, `module M::B` and `M.const_get(:B)` find the constant again
+  after its autoload ran. They crashed when that file gave `M` many
+  constants. A class or a module body also gives ruby's warning for a
+  deprecated constant and its error for a private one, and names the place
+  of a constant that is no class.
+- C API: `TYPE`, `rb_type` and `Check_Type` see an IO, a Range, a Rational
+  and a Complex as ruby does (`T_FILE`, `T_STRUCT`, `T_RATIONAL`,
+  `T_COMPLEX`). They were all `T_OBJECT`.
+- C API: about 120 functions that take any value give ruby's result, error
+  and text for odd ones too: a name in UTF-16, a Float that no Integer
+  type holds, an object whose `to_str` gives nil. New are
+  `rb_check_symbol`, `rb_check_id_cstr`, `rb_class_path`,
+  `rb_const_get_from`, `rb_fix2ushort`, `rb_time_num_new`,
+  `rb_time_timespec_interval` and `rb_timespec_now`.
+- C API: the error that `rb_protect` caught stays in `$!` and
+  `rb_errinfo` until a rescue takes one or C clears it, and the next error
+  has it as its cause.
+- Where the locale is not UTF-8 (`LC_ALL=C`, or no `LANG` at all),
+  `inspect` escapes each character that is not ASCII. It did so only after
+  the program set an encoding.
+- The texts that the core library makes are in ruby's encoding: what
+  `inspect` and `to_s` give for an object, an error's message, the names of
+  signals and of the version constants.
 - `Marshal.dump` and a Ractor refuse an object of a C extension that has
   no method to dump it. Marshal wrote an object with no contents.
 - `Dir#scan` works for `Dir.for_fd` and after a `Dir.chdir`. It raised a

@@ -51,33 +51,32 @@ module Zr::Kern
   # A long, or a long long when `ll`, which only the messages tell apart.
   #: (value, bool) -> word
   def zr_capi_long_of(v, ll)
-    while true
-      if v == QNIL
-        zr_c_result(zr_raise_no_conversion(v, Machine.bytes("Integer"), 7))
-      end
-      if zr_fixnum_p(v)
-        return zr_fix2long(v)
-      end
-      if zr_float_p(v)
-        d = zr_float_value(v)
-        if d < Machine.f64(F64_TWO_63) && d >= Machine.f64(0) - Machine.f64(F64_TWO_63)
-          return Machine.to_int(Machine.trunc(d))
-        end
-        zr_capi_float_range(v, ll ? 1 : 0)
-      end
-      if zr_big_p(v)
-        out = Machine.slot(8)
-        if !zr_big_to_long(v, out)
-          if ll
-            zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum too big to convert into 'long long'"), 42)
-          end
-          zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum too big to convert into 'long'"), 37)
-        end
-        return Machine.load64(out, 0)
-      end
-      v = zr_c_result(zr_to_int(v))
+    v = zr_capi_number(v)
+    if zr_fixnum_p(v)
+      return zr_fix2long(v)
     end
-    0
+    if zr_float_p(v)
+      d = zr_float_value(v)
+      if d < Machine.f64(F64_TWO_63) && d >= Machine.f64(0) - Machine.f64(F64_TWO_63)
+        return Machine.to_int(Machine.trunc(d))
+      end
+      zr_capi_float_range(v, ll ? Machine.bytes("long long\0") : Machine.bytes("integer\0"))
+    end
+    out = Machine.slot(8)
+    if !zr_big_to_long(v, out)
+      zr_capi_big_range(Machine.bytes("bignum too big to convert into '%s'\0"), ll ? Machine.bytes("long long\0") : Machine.bytes("long\0"))
+    end
+    Machine.load64(out, 0)
+  end
+
+  # What a conversion to a C number reads: an Integer or a Float as it is,
+  # else the Integer that `to_int` gives.
+  #: (value) -> value
+  def zr_capi_number(v)
+    if v == QNIL
+      zr_c_result(zr_raise_no_conversion(v, Machine.bytes("Integer"), 7))
+    end
+    zr_fixnum_p(v) || zr_float_p(v) || zr_big_p(v) ? v : zr_c_result(zr_to_int(v))
   end
 
   # rb_num2ulong: an Integer as an unsigned long. A negative one wraps,
@@ -120,20 +119,19 @@ module Zr::Kern
     zr_capi_negative_p(v) ? Machine.i32(0) : Machine.i32(1)
   end
 
-  # rb_num2uint and rb_fix2uint: an unsigned long that an unsigned int
-  # holds, or a negative one that an int holds, as check_uint allows.
+  # rb_num2uint and rb_fix2uint: `v` as an unsigned int.
   #: (value) -> word
   def rb_num2uint(v)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_check_uint(zr_capi_ulong_of(v, false), zr_capi_negative_p(v))
+    zr_capi_unsigned_of(v, 4294967295, Machine.bytes("unsigned int\0"))
   end
 
   #: (value) -> word
   def rb_fix2uint(v)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_check_uint(zr_capi_ulong_of(v, false), zr_capi_negative_p(v))
+    zr_capi_unsigned_of(v, 4294967295, Machine.bytes("unsigned int\0"))
   end
 
   # rb_absint_size: the bytes of `v`'s magnitude, and in `*nlz` the zero
@@ -186,52 +184,56 @@ module Zr::Kern
     zr_big_p(v) && zr_big_neg_p(v)
   end
 
-  # check_uint's RangeError.
-  #: (word, bool) -> word
-  def zr_capi_check_uint(n, negative)
-    if negative ? n >= 0 - 2147483648 : Machine.ptr(n) <= Machine.ptr(4294967295)
-      return n
+  # `v` as the unsigned C type `type`, whose highest number is `max`, or
+  # ruby's RangeError. A negative number passes when the signed type of the
+  # same size holds it (check_uint, check_ushort).
+  #: (value, word, ptr) -> word
+  def zr_capi_unsigned_of(v, max, type)
+    v = zr_capi_number(v)
+    n = zr_capi_ulong_of(v, false)
+    negative = zr_capi_negative_p(v)
+    if negative ? n < 0 - (max / 2) - 1 : Machine.ptr(n) > Machine.ptr(max)
+      zr_capi_out_of(n, negative, type)
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("integer "), 8)
-    if negative
-      zr_buf_long(b, n)
-      zr_buf_push(b, Machine.bytes(" too small to convert to 'unsigned int'"), 39)
-    else
-      zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(n))))
-      zr_buf_push(b, Machine.bytes(" too big to convert to 'unsigned int'"), 37)
-    end
-    zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:RangeError)), b))
     n
+  end
+
+  # `v` as the signed C type `type`, whose highest number is `max`.
+  #: (value, word, ptr) -> word
+  def zr_capi_signed_of(v, max, type)
+    n = zr_capi_long(v)
+    if n < 0 - max - 1 || n > max
+      zr_capi_out_of(n, n < 0, type)
+    end
+    n
+  end
+
+  # The RangeError of the number `n`, which the C type `type` cannot hold
+  # (rb_out_of_int and its kind).
+  #: (word, bool, ptr) -> void
+  def zr_capi_out_of(n, negative, type)
+    fmt = negative ? Machine.bytes("integer %ld too small to convert to '%s'\0") : Machine.bytes("integer %lu too big to convert to '%s'\0")
+    zr_capi_raise_of(zr_core_class(Machine.id(:RangeError)), fmt, n, Machine.word(type))
   end
 
   # An unsigned long, or an unsigned long long when `ll`.
   #: (value, bool) -> word
   def zr_capi_ulong_of(v, ll)
-    while true
-      if v == QNIL
-        zr_c_result(zr_raise_no_conversion(v, Machine.bytes("Integer"), 7))
-      end
-      if zr_fixnum_p(v)
-        return zr_fix2long(v)
-      end
-      if zr_float_p(v)
-        d = zr_float_value(v)
-        if d < Machine.f64(F64_TWO_64) && d >= Machine.f64(0) - Machine.f64(F64_TWO_63)
-          if d >= Machine.f64(F64_TWO_63)
-            return Machine.to_int(Machine.trunc(d - Machine.f64(F64_TWO_63))) | Machine.word(0x8000000000000000)
-          end
-          return Machine.to_int(Machine.trunc(d))
-        end
-        zr_capi_float_range(v, ll ? 2 : 0)
-      end
-      if zr_big_p(v)
-        return zr_capi_big_ulong(v, ll)
-      end
-      v = zr_c_result(zr_to_int(v))
+    v = zr_capi_number(v)
+    if zr_fixnum_p(v)
+      return zr_fix2long(v)
     end
-    0
+    if zr_float_p(v)
+      d = zr_float_value(v)
+      if d < Machine.f64(F64_TWO_63) && d >= Machine.f64(0) - Machine.f64(F64_TWO_63)
+        return Machine.to_int(Machine.trunc(d))
+      end
+      if d < Machine.f64(F64_TWO_64) && d > Machine.f64(0)
+        return Machine.to_int(Machine.trunc(d - Machine.f64(F64_TWO_63))) | Machine.word(0x8000000000000000)
+      end
+      zr_capi_float_range(v, ll ? Machine.bytes("unsigned long long\0") : Machine.bytes("integer\0"))
+    end
+    zr_capi_big_ulong(v, ll)
   end
 
   # A bignum as an unsigned long (an unsigned long long when `ll`): its
@@ -243,21 +245,15 @@ module Zr::Kern
     if zr_big_to_long(v, out)
       return Machine.load64(out, 0)
     end
+    type = ll ? Machine.bytes("unsigned long long\0") : Machine.bytes("unsigned long\0")
     if zr_big_size(v) > 1
-      if ll
-        zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum too big to convert into 'unsigned long long'"), 51)
-      end
-      zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum too big to convert into 'unsigned long'"), 46)
-    end
-    if !zr_big_neg_p(v)
-      return Machine.load64(zr_big_words(v), 0)
+      zr_capi_big_range(Machine.bytes("bignum too big to convert into '%s'\0"), type)
     end
     # Past 2^63, a negative magnitude has no unsigned long.
-    if ll
-      zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum out of range of unsigned long long"), 41)
+    if zr_big_neg_p(v)
+      zr_capi_big_range(Machine.bytes("bignum out of range of %s\0"), type)
     end
-    zr_c_raise(zr_core_class(Machine.id(:RangeError)), Machine.bytes("bignum out of range of unsigned long"), 36)
-    0
+    Machine.load64(zr_big_words(v), 0)
   end
 
   # rb_num2int and rb_fix2int: as rb_num2long, then within an int.
@@ -265,33 +261,14 @@ module Zr::Kern
   def rb_num2int(v)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_check_int(zr_capi_long(v))
+    zr_capi_signed_of(v, 2147483647, Machine.bytes("int\0"))
   end
 
   #: (value) -> word
   def rb_fix2int(v)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_check_int(zr_capi_long(v))
-  end
-
-  # rb_out_of_int's RangeError for a long that is not an int.
-  #: (word) -> word
-  def zr_capi_check_int(n)
-    if n >= 0 - 2147483648 && n <= 2147483647
-      return n
-    end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("integer "), 8)
-    zr_buf_long(b, n)
-    if n < 0
-      zr_buf_push(b, Machine.bytes(" too small to convert to 'int'"), 30)
-    else
-      zr_buf_push(b, Machine.bytes(" too big to convert to 'int'"), 28)
-    end
-    zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:RangeError)), b))
-    n
+    zr_capi_signed_of(v, 2147483647, Machine.bytes("int\0"))
   end
 
   # rb_num2dbl: an Integer or a Float as a double. A String, or a special
@@ -315,16 +292,7 @@ module Zr::Kern
       return zr_int_double(zr_core_send(v, Machine.id(:numerator), 0, Machine.ptr(0))) /
              zr_int_double(zr_core_send(v, Machine.id(:denominator), 0, Machine.ptr(0)))
     end
-    # rb_convert_type_with_id: an object with no to_f cannot convert.
-    if zr_c_result(zr_check_funcall(v, Machine.id(:to_f))) != QTRUE
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("can't convert "), 14)
-      zr_buf_cname(b, v)
-      zr_buf_push(b, Machine.bytes(" into Float"), 11)
-      zr_c_result(zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8)))
-    end
-    f = zr_c_result(zr_dispatch(0, v, Machine.id(:to_f), 0, Machine.ptr(0), SEND_FUNCALL, Machine.value(QNIL)))
+    f = zr_capi_convert(v, Machine.bytes("Float"), 5, Machine.id(:to_f), true)
     zr_float_value(zr_capi_converted(v, f, T_FLOAT, Machine.bytes("Float"), 5, Machine.id(:to_f)))
   end
 
@@ -395,27 +363,16 @@ module Zr::Kern
     zr_float_value(v)
   end
 
-  # FLOAT_OUT_OF_RANGE's RangeError: `float 1e+20 out of range of integer`,
-  # with the Float as `%-.10g` gives it. rb_num2ll and rb_num2ull name
-  # their C type instead (`kind` 1 and 2).
-  #: (value, word) -> void
-  def zr_capi_float_range(v, kind)
-    argv = Machine.roots(2)
-    Machine.store64(argv, 0, Machine.word(zr_str_new(Machine.bytes("%-.10g"), 6)))
-    Machine.store64(argv, 8, Machine.word(v))
-    text = zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:format), 2, argv))
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("float "), 6)
-    zr_buf_str(b, text)
-    if kind == 1
-      zr_buf_push(b, Machine.bytes(" out of range of long long"), 26)
-    elsif kind == 2
-      zr_buf_push(b, Machine.bytes(" out of range of unsigned long long"), 35)
-    else
-      zr_buf_push(b, Machine.bytes(" out of range of integer"), 24)
-    end
-    zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:RangeError)), b))
+  # The RangeErrors of a Float and of a bignum that the C type `type`
+  # cannot hold: `float 1e+20 out of range of integer`.
+  #: (value, ptr) -> void
+  def zr_capi_float_range(v, type)
+    zr_capi_raise_of(zr_core_class(Machine.id(:RangeError)), Machine.bytes("float %-.10g out of range of %s\0"), Machine.bits(zr_float_value(v)), Machine.word(type))
+  end
+
+  #: (ptr, ptr) -> void
+  def zr_capi_big_range(fmt, type)
+    zr_capi_raise_of(zr_core_class(Machine.id(:RangeError)), fmt, Machine.word(type), 0)
   end
 
   # rb_out_of_int: the RangeError of a long that is not an int.
@@ -423,7 +380,7 @@ module Zr::Kern
   def rb_out_of_int(n)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_check_int(n)
+    zr_capi_out_of(n, n < 0, Machine.bytes("int\0"))
   end
 
   # rb_out_of_long: the RangeError of a number that is not a long, which
@@ -432,16 +389,7 @@ module Zr::Kern
   def rb_out_of_long(n)
     Machine.gates_enter
     zr_c_entered()
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("integer "), 8)
-    zr_buf_long(b, n)
-    if n < 0
-      zr_buf_push(b, Machine.bytes(" too small to convert to 'long'"), 31)
-    else
-      zr_buf_push(b, Machine.bytes(" too big to convert to 'long'"), 29)
-    end
-    zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:RangeError)), b))
+    zr_capi_out_of(n, n < 0, Machine.bytes("long\0"))
   end
 
   # rb_big2str: `x.to_s(base)`.
@@ -485,13 +433,7 @@ module Zr::Kern
       return v
     end
     if !zr_is_a(v, zr_core_class(Machine.id(:Numeric)))
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("can't convert "), 14)
-      shown = v == QNIL || v == QTRUE || v == QFALSE ? v : zr_real_class(v)
-      zr_buf_str(b, zr_c_result(zr_inspect(shown)))
-      zr_buf_push(b, Machine.bytes(" into Float"), 11)
-      zr_c_result(zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8)))
+      zr_c_result(zr_raise_cant_convert(v, Machine.bytes("Float"), 5))
     end
     f = zr_c_result(zr_core_send(v, Machine.id(:to_f), 0, Machine.ptr(0)))
     zr_capi_converted(v, f, T_FLOAT, Machine.bytes("Float"), 5, Machine.id(:to_f))
@@ -589,16 +531,10 @@ module Zr::Kern
       if !err
         return Machine.value(QNIL)
       end
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      if zr_special_p(y)
-        zr_buf_str(b, zr_c_result(zr_inspect(y)))
-      else
-        zr_buf_class(b, zr_real_class(y))
-      end
-      zr_buf_push(b, Machine.bytes(" can't be coerced into "), 23)
-      zr_buf_class(b, zr_real_class(x))
-      zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
+      args = Machine.roots(2)
+      Machine.store64(args, 0, Machine.word(zr_special_p(y) || zr_float_p(y) ? zr_c_result(zr_inspect(y)) : zr_real_class(y)))
+      Machine.store64(args, 8, Machine.word(zr_real_class(x)))
+      zr_capi_raise(zr_global(G_TYPE_ERROR), Machine.bytes("%li\v can't be coerced into %li\v\0"), args)
     end
     pair = zr_capi_funcall1(y, Machine.id(:coerce), x)
     if pair == QNIL && !err
@@ -704,43 +640,34 @@ module Zr::Kern
     zr_c_result(zr_core_send(rat, Machine.id(:denominator), 0, Machine.ptr(0)))
   end
 
-  # rb_num2short, rb_fix2short and rb_num2ushort: an Integer as a C
-  # short, with CRuby's RangeError past it.
+  # rb_num2short and rb_fix2short: `v` as a short, and rb_num2ushort and
+  # rb_fix2ushort as an unsigned short.
   #: (value) -> i32
   def rb_num2short(v)
     Machine.gates_enter
     zr_c_entered()
-    Machine.i32(zr_capi_short_of(v, 0 - 32768, 32767, Machine.bytes("short"), 5))
+    Machine.i32(zr_capi_signed_of(v, 32767, Machine.bytes("short\0")))
   end
 
   #: (value) -> i32
   def rb_fix2short(v)
     Machine.gates_enter
     zr_c_entered()
-    Machine.i32(zr_capi_short_of(v, 0 - 32768, 32767, Machine.bytes("short"), 5))
+    Machine.i32(zr_capi_signed_of(v, 32767, Machine.bytes("short\0")))
   end
 
   #: (value) -> i32
   def rb_num2ushort(v)
     Machine.gates_enter
     zr_c_entered()
-    Machine.i32(zr_capi_short_of(v, 0 - 32768, 65535, Machine.bytes("unsigned short"), 14) & 65535)
+    Machine.i32(zr_capi_unsigned_of(v, 65535, Machine.bytes("unsigned short\0")) & 65535)
   end
 
-  #: (value, word, word, ptr, word) -> word
-  def zr_capi_short_of(v, low, high, cname, clen)
-    n = zr_capi_long(v)
-    if n < low || n > high
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("integer "), 8)
-      zr_buf_long(b, n)
-      zr_buf_push(b, n < low ? Machine.bytes(" too small to convert to '") : Machine.bytes(" too big to convert to '"), n < low ? 26 : 24)
-      zr_buf_push(b, cname, clen)
-      zr_buf_byte(b, 39)
-      zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:RangeError)), b))
-    end
-    n
+  #: (value) -> i32
+  def rb_fix2ushort(v)
+    Machine.gates_enter
+    zr_c_entered()
+    Machine.i32(zr_capi_unsigned_of(v, 65535, Machine.bytes("unsigned short\0")) & 65535)
   end
 
   # rb_integer_pack's and rb_integer_unpack's flags (INTEGER_PACK_*): the
@@ -855,27 +782,13 @@ module Zr::Kern
     elsif wordsize == 0
       zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("invalid wordsize: 0"), 19)
     elsif wordsize < 0
-      zr_capi_pack_refused(Machine.bytes("too big wordsize: "), 18, wordsize, 0)
+      zr_capi_raise_of(zr_global(G_ARGUMENT_ERROR), Machine.bytes("too big wordsize: %lu\0"), wordsize, 0)
     elsif Machine.ptr(wordsize) <= Machine.ptr(nails) / Machine.ptr(8)
-      zr_capi_pack_refused(Machine.bytes("too big nails: "), 15, nails, 0)
+      zr_capi_raise_of(zr_global(G_ARGUMENT_ERROR), Machine.bytes("too big nails: %lu\0"), nails, 0)
     elsif Machine.ptr(numwords) > Machine.ptr(0 - 1) / Machine.ptr(wordsize)
-      zr_capi_pack_refused(Machine.bytes("too big numwords * wordsize: "), 29, numwords, wordsize)
+      zr_capi_raise_of(zr_global(G_ARGUMENT_ERROR), Machine.bytes("too big numwords * wordsize: %lu * %lu\0"), numwords, wordsize)
     elsif nails != 0
       zr_c_raise(zr_core_class(Machine.id(:NotImplementedError)), Machine.bytes("zr packs no nails"), 17)
     end
-  end
-
-  # The ArgumentError of a size `n`, or of the sizes `n * m`.
-  #: (ptr, word, word, word) -> void
-  def zr_capi_pack_refused(what, len, n, m)
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, what, len)
-    zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(n))))
-    if m != 0
-      zr_buf_push(b, Machine.bytes(" * "), 3)
-      zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(m))))
-    end
-    zr_c_result(zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b))
   end
 end

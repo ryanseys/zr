@@ -1,8 +1,9 @@
 module Zr::Kern
-  # T_FILE: the struct through which C reaches an IO. zr's IO is a plain
-  # object that keeps its fields as ivars, so CRuby's inline GetOpenFile,
-  # `RFILE(rb_io_taint_check(io))->fptr`, reads a companion cell of the
-  # IO instead: rb_io_taint_check gives it. The cell has CRuby's RFile
+  # T_FILE: an IO, or the struct through which C reaches one. zr's IO has
+  # the layout of a plain object and keeps its fields as ivars, so CRuby's
+  # inline GetOpenFile, `RFILE(rb_io_taint_check(io))->fptr`, reads a
+  # companion cell of the IO: rb_io_taint_check gives it. That cell has the
+  # same type but not SHAPED (shape.rb). It has CRuby's RFile
   # layout, and its `fptr` points at a struct rb_io in CRuby's layout,
   # which the C API fills from the IO each time C checks the stream
   # (rb_io_check_closed). The IO keeps its companion in a hidden ivar, so

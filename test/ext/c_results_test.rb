@@ -50,6 +50,21 @@ class CExtResultsTest < Minitest::Test
       return SIZET2NUM((size_t)rb_thread_call_with_gvl(count, (void *)NUM2SIZET(n)));
     }
 
+    /* The error that rb_protect caught stays: rb_errinfo gives it. */
+    static VALUE w_left(VALUE self) {
+      int state;
+      rb_protect(raises, 0, &state);
+      return rb_errinfo();
+    }
+    static VALUE w_again(VALUE self) {
+      int state;
+      rb_protect(raises, 0, &state);
+      rb_jump_tag(state);
+    }
+    static VALUE w_errinfo(VALUE self) { return rb_errinfo(); }
+    static VALUE w_clear(VALUE self) { rb_set_errinfo(Qnil); return Qnil; }
+    static VALUE w_ensured(VALUE self) { return rb_ensure(raises, 0, w_errinfo, self); }
+
     /* A table whose type raises for some keys. */
     static int differs(st_data_t a, st_data_t b) {
       if (a == 9 || b == 9) rb_raise(rb_eArgError, "9 equals nothing");
@@ -82,6 +97,11 @@ class CExtResultsTest < Minitest::Test
       rb_define_singleton_method(m, "without_gvl", w_without, 1);
       rb_define_singleton_method(m, "with_gvl", w_with, 1);
       rb_define_singleton_method(m, "held_gvl", w_held, 1);
+      rb_define_singleton_method(m, "left", w_left, 0);
+      rb_define_singleton_method(m, "again", w_again, 0);
+      rb_define_singleton_method(m, "errinfo", w_errinfo, 0);
+      rb_define_singleton_method(m, "clear", w_clear, 0);
+      rb_define_singleton_method(m, "ensured", w_ensured, 0);
       table = st_init_table(&picky);
       rb_define_singleton_method(m, "store", w_store, 1);
       rb_define_singleton_method(m, "stored", w_stored, 0);
@@ -100,6 +120,31 @@ class CExtResultsTest < Minitest::Test
     Thread.pass until other.stop?
     p all
     p Words::LOCK.locked?
+  RUBY
+
+  # `$!` and the next error's cause are the error that C left, until a
+  # rescue takes an error or C clears it.
+  LEFT = <<~'RUBY'
+    require "words"
+    p Words.left, $!, Words.errinfo
+    begin
+      raise "next"
+    rescue => e
+      p e.cause, $!, Words.errinfo
+    end
+    p $!, Words.errinfo
+    Words.left
+    Words.clear
+    p $!
+    %i[again ensured].each do |name|
+      Words.left
+      Words.public_send(name)
+    rescue ArgumentError => e
+      p [name, e, e.cause, $!]
+    end
+    p $!
+    at_exit { p [:exit, $!] }
+    at_exit { Words.left; p $! }
   RUBY
 
   TABLE = <<~RUBY
@@ -132,6 +177,10 @@ class CExtResultsTest < Minitest::Test
 
   def test_the_result_of_a_c_function_is_any_word
     assert_as_ruby(WORDS, [{}, { "ZR_THREADS" => "green" }, { "ZR_GC_STRESS" => "1" }])
+  end
+
+  def test_the_error_that_rb_protect_caught_stays_until_a_rescue
+    assert_as_ruby(LEFT, [{}])
   end
 
   def test_a_raise_out_of_a_table_s_functions_leaves_the_table

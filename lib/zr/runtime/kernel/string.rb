@@ -2190,11 +2190,34 @@ module Zr::Kern
     end
     index = zr_str_encoding_index(recv)
     if index != ENC_USASCII && zr_enc_ascii_compat_p(index) && zr_str_valid_p(recv) == QFALSE
-      slot = Machine.slot(8)
-      Machine.store64(slot, 0, Machine.word(recv))
-      return zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:symbol_broken), 1, slot)
+      return zr_symbol_broken(recv)
     end
     zr_sym(zr_intern_tagged(RString[recv].ptr, RString[recv].len, zr_enc_symbol_tag(index)))
+  end
+
+  # The EncodingError for text that names no Symbol, because it is broken
+  # in its encoding.
+  #: (value) -> value
+  def zr_symbol_broken(str)
+    slot = Machine.slot(8)
+    Machine.store64(slot, 0, Machine.word(str))
+    zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:symbol_broken), 1, slot)
+  end
+
+  # The Symbol of the String `str`, or nil when there is none yet: it makes
+  # none. Broken text is an error, in US-ASCII too.
+  #: (value) -> value
+  def zr_str_known_symbol(str)
+    tag = 0
+    unless RString[str].len == 0 || zr_str_ascii_bytes_p(str)
+      index = zr_str_encoding_index(str)
+      if zr_enc_ascii_compat_p(index) && zr_str_valid_p(str) == QFALSE
+        return zr_symbol_broken(str)
+      end
+      tag = zr_enc_symbol_tag(index)
+    end
+    id = zr_symbol_index_find(RString[str].ptr, RString[str].len, tag)
+    id < 0 ? Machine.value(QNIL) : zr_sym(id)
   end
 
   # `+str`: returns the string itself unless it is frozen or chilled.

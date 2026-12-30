@@ -1103,7 +1103,7 @@ class Thread
     head = "#{head}@#{@name}" if @name
     place = @block&.source_location
     head = "#{head} #{place.join(":")}" if place
-    "#{head} #{stuck? && !@ended ? 'sleep_forever' : status || 'dead'}>"
+    Primitive.zr_obj_form("#{head} #{stuck? && !@ended ? 'sleep_forever' : status || 'dead'}>")
   end
 
   # THREAD_STOPPED_FOREVER: whether only another thread can end this one's

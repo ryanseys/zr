@@ -82,12 +82,13 @@ module Zr::Kern
     zr_c_result(zr_core_send(s, Machine.id(:[]=), 2, args))
   end
 
-  # rb_struct_size: the member count, as an Integer.
+  # rb_struct_size: the member count of a Struct or a Data, as an Integer.
+  # A Range is a struct too: ruby counts its begin and its end.
   #: (value) -> value
   def rb_struct_size(s)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_core_send(s, Machine.id(:size), 0, Machine.ptr(0)))
+    zr_fix(zr_is_a(s, zr_global(G_RANGE)) ? 2 : zr_struct_size(s))
   end
 
   # rb_struct_s_members: the member names of the Struct class `klass`, as

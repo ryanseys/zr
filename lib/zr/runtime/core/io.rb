@@ -4,6 +4,7 @@
 # `Kernel#puts` and friends write to whatever `$stdout` is, as CRuby's
 # do.
 class IO
+  Primitive.zr_class_typed(self, 11) # T_FILE
   include Enumerable
 
   # IO_WBUF_CAPA_MIN: how many bytes a stream buffers before it writes.
@@ -1742,7 +1743,7 @@ class IO
   # rb_io_inspect: the path, or the descriptor, which a closed stream no
   # longer has; a stream with no descriptor at all is any object.
   def inspect
-    return "#{Primitive.zr_obj_head(self)}>" if @fd.nil?
+    return Primitive.zr_obj_form("#{Primitive.zr_obj_head(self)}>") if @fd.nil?
 
     shown = @name || @path
     text = if shown then @closed ? "#{shown} (closed)" : shown
@@ -3785,9 +3786,9 @@ class IO
   end
 end
 
-STDIN = IO.send(:standard, 0, +"r", +"<STDIN>")
-STDOUT = IO.send(:standard, 1, +"w", +"<STDOUT>")
-STDERR = IO.send(:standard, 2, +"w", +"<STDERR>")
+STDIN = IO.send(:standard, 0, +"r", "<STDIN>".b)
+STDOUT = IO.send(:standard, 1, +"w", "<STDOUT>".b)
+STDERR = IO.send(:standard, 2, +"w", "<STDERR>".b)
 STDERR.sync = true
 $stdin = STDIN
 $stdout = STDOUT
@@ -3902,13 +3903,25 @@ class SystemCallError
     text = errno.nil? ? +"unknown error" : Errno.text(Primitive.zr_index_operand_m(errno))
     unless message.nil?
       message = Primitive.zr_str_operand(message)
-      text << " @ #{func}" unless func.nil?
-      text << " - #{message}"
+      text << " @ " << shown(func) unless func.nil?
+      text << " - " << shown(message)
     end
     super(text)
     Primitive.zr_hidden_set(self, :__errno__, errno)
     self
   end
+
+  # `value` as rb_str_catf adds it to the message: a text in UTF-16 or
+  # UTF-32 becomes UTF-8, and a NUL raises.
+  def shown(value)
+    Primitive.attr! :hidden
+    text = "#{value}"
+    text = text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace) unless text.encoding.ascii_compatible?
+    raise ArgumentError, +"string contains null byte" if text.include?("\0")
+
+    text
+  end
+  private :shown
 
   # A rescue of an Errno class catches the errors with its errno, as
   # CRuby's syserr_eqq decides; SystemCallError itself catches them all.
@@ -3943,12 +3956,14 @@ module Errno
     CODES.key(code)&.then { |name| const_get(name) }
   end
 
-  # The C library's text for `code`, as ruby's rb_syserr_new gives it:
-  # an unknown code is "Unknown error: 9999" on darwin, "Unknown error
-  # 9999" with glibc, and "No error information" with musl.
+  # The C library's text for `code`, in the locale's encoding, as ruby's
+  # rb_syserr_new gives it: an unknown code is "Unknown error: 9999" on
+  # darwin, "Unknown error 9999" with glibc, and "No error information"
+  # with musl.
   def self.text(code)
     Primitive.attr! :hidden
-    Primitive.zr_io_strerror(code)
+    text = Primitive.zr_io_strerror(code)
+    Encoding.locale_charmap == +"UTF-8" ? text : text.force_encoding(Encoding.find(+"locale"))
   end
 end
 

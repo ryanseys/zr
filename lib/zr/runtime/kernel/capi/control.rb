@@ -24,7 +24,7 @@ module Zr::Kern
   end
 
   # rb_exc_raise: raises the exception `exc`, or a new one of a class. For
-  # nil it raises the one that rb_protect stopped, or a RuntimeError.
+  # nil it raises what rb_errinfo gives, or a RuntimeError.
   #: (value) -> void
   def rb_exc_raise(exc)
     Machine.gates_enter
@@ -37,8 +37,8 @@ module Zr::Kern
     if exc != QNIL
       return zr_c_result(zr_exception_of(exc, 0, Machine.ptr(0)))
     end
-    t = zr_task()
-    Task[t].parked == QNIL || Task[t].errinfo == QNIL ? zr_exc_blank() : Task[t].errinfo
+    left = Task[zr_task()].left_error
+    left == QNIL ? zr_exc_blank() : left
   end
 
   # rb_exc_new_str: a new exception of `klass` with the message `message`,
@@ -66,25 +66,27 @@ module Zr::Kern
     zr_c_result(zr_exc_new_str(klass, zr_str_new(text, zr_cstr_len(text))))
   end
 
-  # rb_errinfo: the exception that is being handled ($!).
+  # rb_errinfo: the error that rb_protect stopped last or rb_set_errinfo
+  # set, and in a function of rb_ensure or rb_rescue the one that ended the
+  # body. The error of a rescue clause is in `$!` alone, as in ruby.
   #: () -> value
   def rb_errinfo
     Machine.gates_enter
     zr_c_entered()
-    Task[zr_task()].errinfo
+    Task[zr_task()].left_error
   end
 
-  # rb_set_errinfo: sets $!. Nil also drops an unwind that rb_protect
-  # stopped, as clearing ruby's errinfo ends it.
+  # rb_set_errinfo: sets what rb_errinfo gives. Nil also drops an unwind
+  # that rb_protect stopped, as clearing ruby's errinfo ends it.
   #: (value) -> void
   def rb_set_errinfo(err)
     Machine.gates_enter
     zr_c_entered()
-    if err != QNIL && !zr_cell_p(err, T_EXCEPTION)
+    if err != QNIL && !zr_exception_p(err)
       zr_c_raise(zr_global(G_TYPE_ERROR), Machine.bytes("assigning non-exception to $!"), 29)
     end
     t = zr_task()
-    Task[t].errinfo = err
+    Task[t].left_error = err
     if err == QNIL
       Task[t].parked = Machine.value(QNIL)
     end
@@ -127,12 +129,22 @@ module Zr::Kern
     r
   end
 
-  # rb_jump_tag: resumes the unwind that rb_protect stopped.
+  # rb_jump_tag: resumes the unwind that rb_protect stopped. A raise goes
+  # on with the error that rb_errinfo gives now. With no unwind stopped,
+  # that error is raised, or a RuntimeError when there is none.
   #: (i32) -> void
   def rb_jump_tag(state)
     Machine.gates_enter
     zr_c_entered()
+    t = zr_task()
+    left = Task[t].left_error
+    if Task[t].parked == QNIL
+      zr_c_result(left == QNIL ? zr_raise(zr_exc_blank()) : zr_raise_quietly(left))
+    end
     zr_capi_unpark()
+    if left != QNIL && (Task[t].pending_kind == PENDING_RAISE || Task[t].pending_kind == PENDING_FATAL)
+      Task[t].pending = left
+    end
     zr_c_unwind()
   end
 
@@ -148,14 +160,14 @@ module Zr::Kern
     returned = zr_call_c_returned(body, argv, 1)
     r = Machine.load64(argv, 0)
     left = zr_capi_left(returned, r)
+    error = Task[zr_task()].left_error
     Machine.store64(argv, 0, data2)
     if !zr_call_c_returned(ensure_fn, argv, 1)
       zr_c_unwind()
     end
+    Task[zr_task()].left_error = error
     if !returned
-      Task[zr_task()].parked = left
-      zr_capi_unpark()
-      zr_c_unwind()
+      zr_capi_resume(left)
     end
     Machine.value(r)
   end
@@ -172,6 +184,14 @@ module Zr::Kern
     left = Task[zr_task()].parked
     Task[zr_task()].parked = Machine.value(QNIL)
     left
+  end
+
+  # Goes on with the unwind that zr_capi_left took.
+  #: (value) -> void
+  def zr_capi_resume(left)
+    Task[zr_task()].parked = left
+    zr_capi_unpark()
+    zr_c_unwind()
   end
 
   # rb_rescue: calls `body(data1)`; a StandardError that it raises calls
@@ -210,17 +230,17 @@ module Zr::Kern
   def zr_capi_rescue(body, data1, rescue_fn, data2, classes)
     argv = Machine.slot(64)
     Machine.store64(argv, 0, data1)
+    t = zr_task()
+    before = Task[t].left_error
     if zr_call_c_returned(body, argv, 1)
       return Machine.value(Machine.load64(argv, 0))
     end
-    t = zr_task()
     exc = Task[t].pending
     if Task[t].pending_kind != PENDING_RAISE || !zr_capi_rescues_p(exc, classes)
       zr_c_unwind()
     end
-    # $! is the exception while the rescue function runs, and what it was
-    # before after it, as rb_vrescue2 keeps it.
-    before = Task[t].errinfo
+    # rb_errinfo gives the exception while the rescue function runs, and
+    # after it what it gave before, as rb_vrescue2 keeps it.
     zr_capi_park()
     Task[t].parked = Machine.value(QNIL)
     rescued = QNIL
@@ -232,7 +252,7 @@ module Zr::Kern
       end
       rescued = Machine.load64(argv, 0)
     end
-    Task[zr_task()].errinfo = before
+    Task[t].left_error = before
     Machine.value(rescued)
   end
 
@@ -249,8 +269,8 @@ module Zr::Kern
   end
 
   # Takes the task's pending unwind and keeps it in `Task.parked`, as
-  # CRuby keeps it in errinfo and the tag. Returns the unwind's tag. A
-  # raise also sets $!.
+  # CRuby keeps it in errinfo and the tag. Returns the unwind's tag. The
+  # error of a raise is left in `Task.left_error`.
   #: () -> word
   def zr_capi_park
     t = zr_task()
@@ -263,9 +283,8 @@ module Zr::Kern
     zr_ary_push(left, zr_fix(Task[t].pending_site))
     zr_ary_push(left, zr_fix(Machine.word(Task[t].pending_from)))
     Task[t].parked = left
-    if kind == PENDING_RAISE
-      Task[t].errinfo = Task[t].pending
-    end
+    error = kind == PENDING_RAISE || (kind == PENDING_FATAL && !zr_special_p(Task[t].pending))
+    Task[t].left_error = error ? Task[t].pending : Machine.value(QNIL)
     Task[t].pending = Machine.value(QNIL)
     Task[t].throw_tag = Machine.value(QNIL)
     if kind == PENDING_BREAK
@@ -288,10 +307,8 @@ module Zr::Kern
   def zr_capi_unpark
     t = zr_task()
     left = Task[t].parked
-    if left == QNIL
-      zr_bug(Machine.bytes("[BUG] rb_jump_tag with no unwind that rb_protect stopped\n"), 57)
-    end
     Task[t].parked = Machine.value(QNIL)
+    Task[t].left_error = Machine.value(QNIL)
     Task[t].pending = zr_ary_at(left, 0)
     Task[t].throw_tag = zr_ary_at(left, 1)
     Task[t].pending_kind = zr_fix2long(zr_ary_at(left, 2))

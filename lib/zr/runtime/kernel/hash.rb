@@ -391,7 +391,7 @@ module Zr::Kern
             zr_hash_inspected(recv)
             return s
           end
-          index = first ? zr_str_encoding_index(s) : zr_enc_append_str(index, ascii, Buf[b].len, s)
+          index = zr_enc_append_str(first ? zr_symbol_encoding_index(id) : index, ascii, Buf[b].len, s)
           ascii = ascii && zr_str_ascii_bytes_p(s)
           zr_buf_str(b, s)
           zr_buf_push(b, Machine.bytes(": "), 2)

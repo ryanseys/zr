@@ -606,7 +606,7 @@ class Enumerator::ArithmeticSequence < Enumerator
     receiver, method, args, kwargs = @call
     shown = receiver.is_a?(Range) ? "(#{receiver})" : receiver.to_s
     parts = args.map(&:inspect) + kwargs.map { |key, value| "#{key}: #{value.inspect}" }
-    "(#{shown}.#{method}#{"(#{parts.join(', ')})" unless parts.empty?})"
+    Primitive.zr_obj_form("(#{shown}.#{method}#{"(#{parts.join(', ')})" unless parts.empty?})")
   end
 
   private

@@ -3,10 +3,10 @@
 # File and Dir: the path functions, which are pure, and the file
 # system calls of a program.
 class File < IO
-  Separator = "/"
+  Separator = Primitive.zr_str_usascii(+"/").freeze
   SEPARATOR = Separator
   ALT_SEPARATOR = nil
-  PATH_SEPARATOR = ":"
+  PATH_SEPARATOR = Primitive.zr_str_usascii(+":").freeze
 
   def self.basename(path, suffix = (none = true; nil))
     path = path_of(path)
@@ -1166,7 +1166,8 @@ class File < IO
   def self.writable_real?(path) = File.send(:accessible?, path, 2)
   def self.executable_real?(path) = File.send(:accessible?, path, 1)
 
-  def self.path(object) = path_of(object)
+  # rb_get_path gives a frozen String.
+  def self.path(object) = Primitive.zr_str_frozen_copy(path_of(object))
 
   # `realpath` where the last name need not exist.
   # The path comes back in the encoding of the path given, and stays in
@@ -1190,10 +1191,7 @@ class File < IO
   # value of `to_path` or `to_str`, with no NUL byte in it.
   def self.path_of(path)
     Primitive.attr! :hidden
-    unless path.is_a?(String)
-      given = path.respond_to?(:to_path) ? path.to_path : path
-      path = String.try_convert(given) or raise TypeError, no_implicit_conversion(given, "String")
-    end
+    path = Primitive.zr_str_operand(path.respond_to?(:to_path) ? path.to_path : path) unless path.is_a?(String)
     raise ArgumentError, +"path name contains null byte" if ascii_compatible_path(path).include?("\0")
 
     path
@@ -2372,7 +2370,7 @@ class Dir
       path = ENV["HOME"] || ENV["LOGDIR"]
       raise ArgumentError, +"HOME/LOGDIR not set" if path.nil?
     end
-    path = File.send(:path_of, path)
+    path = File.path(path)
     check_chdir(block_given?)
     return move_to(path) unless block_given?
 
