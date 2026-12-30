@@ -1448,6 +1448,8 @@ module Zr::Kern
         GATE_FLO_MUL
       elsif mid == Machine.id(:/)
         GATE_FLO_DIV
+      elsif mid == Machine.id(:**)
+        GATE_FLO_POW
       elsif mid == Machine.id(:<)
         GATE_FLO_LT
       elsif mid == Machine.id(:<=)
@@ -1541,7 +1543,7 @@ module Zr::Kern
     attr_accessor :vis #: word
   end
 
-  GATE_ROWS = 70
+  GATE_ROWS = 89
 
   #: (word, word, word, word) -> word
   def zr_gate_row(i, klass, mid, bit)
@@ -1596,6 +1598,7 @@ module Zr::Kern
     i = zr_gate_row(i, G_FLOAT, Machine.id(:-), GATE_FLO_MINUS)
     i = zr_gate_row(i, G_FLOAT, Machine.id(:*), GATE_FLO_MUL)
     i = zr_gate_row(i, G_FLOAT, Machine.id(:/), GATE_FLO_DIV)
+    i = zr_gate_row(i, G_FLOAT, Machine.id(:**), GATE_FLO_POW)
     i = zr_gate_row(i, G_FLOAT, Machine.id(:<), GATE_FLO_LT)
     i = zr_gate_row(i, G_FLOAT, Machine.id(:<=), GATE_FLO_LE)
     i = zr_gate_row(i, G_FLOAT, Machine.id(:>), GATE_FLO_GT)
@@ -1621,13 +1624,7 @@ module Zr::Kern
     i = zr_gate_row(i, G_ARRAY, Machine.id(:include?), GATE_LITERAL_SEND)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:times), GATE_TIMES)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:upto), GATE_UPTO)
-    i = zr_gate_row(i, G_MATH_META, Machine.id(:sqrt), GATE_MATH)
-    i = zr_gate_row(i, G_MATH_META, Machine.id(:cbrt), GATE_MATH)
-    i = zr_gate_row(i, G_MATH_META, Machine.id(:sin), GATE_MATH)
-    i = zr_gate_row(i, G_MATH_META, Machine.id(:cos), GATE_MATH)
-    i = zr_gate_row(i, G_MATH_META, Machine.id(:tan), GATE_MATH)
-    i = zr_gate_row(i, G_MATH_META, Machine.id(:atan), GATE_MATH)
-    i = zr_gate_row(i, G_MATH_META, Machine.id(:exp), GATE_MATH)
+    i = zr_math_gate_rows(i)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:-@), GATE_UMINUS)
     i = zr_gate_row(i, G_FLOAT, Machine.id(:-@), GATE_FLO_UMINUS)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:<=>), GATE_CMP)

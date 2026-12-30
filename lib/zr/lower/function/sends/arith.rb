@@ -28,12 +28,12 @@ module Zr
           end
         end
 
-        # Runs an operator (`operator_site?`) or a square root (`root?`).
+        # Runs an operator (`operator_site?`) or a function (`math_site?`).
         # Each way through the site ends in the block, which gets what the
         # way has: a `:value`, a `:double`, or the condition of a `:test`.
         #: (Hir::Send node) { (Symbol, String) -> void } -> void
         def operate(node, &)
-          if node.name == :sqrt then root(node, &)
+          if math_site?(node) then math(node, &)
           elsif node.args.empty? then unary(node, &)
           else operator(node, &)
           end
@@ -305,33 +305,6 @@ module Zr
           end
           switch(slow)
           yield :value, sent(node, [a])
-        end
-
-        # Whether `node` is `Math.sqrt(x)`, which the site computes itself.
-        #: (Hir::Send node) -> bool
-        def root?(node) = node.name == :sqrt && math_call?(node)
-
-        # The square root of a number above zero, when the constant is Math,
-        # and its functions and Integer#to_f are the core's. All else makes
-        # the call.
-        #: (Hir::Send node) { (Symbol, String) -> void } -> void
-        def root(node)
-          math, x = site_operands(node, numbers: true)
-          slow = @f.cold(@f.label)
-          heap = @f.label
-          core = @f.label
-          above = @f.label
-          @f.brif(cellp(math.value), heap, slow)
-          switch(heap)
-          own = @f.icmp("eq", class_word(math.value), global("G_MATH_META"))
-          @f.brif(@f.band(own, gates_clear("GATE_MATH", "GATE_INT_TO_F")), core, slow)
-          switch(core)
-          double = double_of(x, 0, slow, strict: false, exact: false)
-          @f.brif(@f.fcmp("gt", double, double_constant(0.0)), above, slow)
-          switch(above)
-          yield :double, @f.funop(:sqrt, double)
-          switch(slow)
-          yield :value, sent(node, [math, x])
         end
 
         # Whether the site has a way for doubles, which is about forty
