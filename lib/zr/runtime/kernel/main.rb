@@ -176,6 +176,7 @@ module Zr::Kern
 
   #: () -> void
   def zr_boot
+    zr_arch_start()
     zr_heap_init()
     zr_fiber_pool_init()
     zr_crash_init()

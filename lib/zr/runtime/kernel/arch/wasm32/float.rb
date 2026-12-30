@@ -5,4 +5,9 @@ module Zr::Kern
   def zr_arch_muladd(x, y, z)
     x * y + z
   end
+
+  # A wasm module has nothing to ask.
+  #: () -> void
+  def zr_arch_start
+  end
 end

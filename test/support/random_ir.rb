@@ -29,7 +29,7 @@ module Zr
                    0xFFFF_FFFF, 1 << 32, 0x1234_5678_9ABC, (1 << 63) - 1, 1 << 63, (1 << 64) - 1, (1 << 64) - 2,
                    (1 << 64) - 128, (1 << 64) - 4096].freeze
       FLOATS = [0.0, -0.0, 1.0, -1.5, 0.1, 1e300, -1e-300, 3.0, Float::INFINITY].freeze
-      DATA = %w[words zr_static_gates].freeze
+      DATA = %w[words zr_static_gates zr_static_fma].freeze
 
       # The arguments that `answers` calls a function with.
       ARGS = [[3, 5, -7, 1 << 40, 1.5], [0, 0, 0, 0, 0.0], [-1, 1, 2, -3, -2.25], [(1 << 62) + 1, -(1 << 63), 9, 6, 1e18]].freeze
@@ -43,7 +43,8 @@ module Zr
       # The statics of the functions, for the interpreter and for a unit.
       def self.data
         [Obj::Datum.new("words", :data, Array.new(WORDS) { |n| (n * 0x0101_0101_0101) + n }.pack("Q<*")),
-         Obj::Datum.new("zr_static_gates", :data, [GATE_WORD].pack("Q<"))]
+         Obj::Datum.new("zr_static_gates", :data, [GATE_WORD].pack("Q<")),
+         Obj::Datum.new("zr_static_fma", :data, [1].pack("Q<"))]
       end
 
       # What the function `name` returns for each of ARGS, in the
@@ -60,7 +61,7 @@ module Zr
         @size = size
       end
 
-      def helpers = [sum8, blend, poke, narrow]
+      def helpers = [sum8, blend, poke, narrow, fma]
 
       def main
         @f = IR::Function.new("main_#{@seed}", %w[i64 i64 i64 i64 f64], "i64")
@@ -122,11 +123,21 @@ module Zr
         f
       end
 
+      # What an `ffma` names for a processor with no such instruction. The
+      # static `fma` says that this one has it, so nothing calls the helper.
+      def fma
+        f = IR::Function.new("zr_fma", %w[f64 f64 f64], "f64")
+        x, y, z = f.args
+        f.ret(f.fbinop(:fadd, f.fbinop(:fmul, x, y), z))
+        f
+      end
+
       # --- the statements -------------------------------------------------
 
       def callee(name)
         case name
         when "sum8" then @f.callee("sum8", %w[i64] * 8, "i64")
+        when "zr_fma" then @f.callee("zr_fma", %w[f64 f64 f64], "f64")
         when "blend" then @f.callee("blend", %w[i64 f64 i64 f64 f64], "f64")
         when "poke" then @f.callee("poke", %w[i64 i64], nil)
         else @f.callee("narrow", %w[i32 i8 i64], "i8")
@@ -246,7 +257,8 @@ module Zr
 
       def double
         a = value("f64")
-        case @rng.rand(8)
+        case @rng.rand(9)
+        when 8 then ["f64", @f.ffma(callee("zr_fma"), a, value("f64"), value("f64"))]
         when 0..3 then ["f64", @f.fbinop(pick(%i[fadd fsub fmul fdiv]), a, value("f64"))]
         when 4 then ["f64", @f.funop(pick(%i[fneg fabs floor ceil trunc nearest]), a)]
         when 5 then ["f64", @f.funop(:sqrt, @f.funop(:fabs, a))]

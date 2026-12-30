@@ -36,7 +36,7 @@ class DisasmTest < Minitest::Test
   # stale with no failure.
   def test_the_snapshot_covers_every_opcode
     lowered = Zr::Native::Ops.all.values.flat_map { |f| f.blocks.flat_map { |b| b.insts.map(&:op) } }.uniq
-    missing = (Zr::IR::Inst::BINOPS + Zr::IR::Inst::BITOPS + Zr::IR::Inst::FBINOPS + Zr::IR::Inst::FUNOPS +
+    missing = (Zr::IR::Inst::BINOPS + Zr::IR::Inst::BITOPS + Zr::IR::Inst::FBINOPS + Zr::IR::Inst::FMAS + Zr::IR::Inst::FUNOPS +
       Zr::IR::Inst::CONVERSIONS + Zr::IR::Inst::PAIRS +
       %i[iconst load store stack_addr symbol_value func_addr call call_indirect umul_add
          icmp fcmp select ireduce uextend sextend jump brif switch return]) - lowered

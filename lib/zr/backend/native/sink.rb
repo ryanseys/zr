@@ -47,7 +47,7 @@ module Zr
         # operands reach. The backend and `Split` make a constant or an
         # address where it is read.
         AGAIN = (%i[icmp fcmp select ireduce uextend sextend bitcast fcvt_from_sint fcvt_to_sint_sat] +
-                 IR::Inst::BINOPS + IR::Inst::BITOPS + IR::Inst::FBINOPS + IR::Inst::FUNOPS).to_h { |op| [op, true] }.freeze
+                 IR::Inst::BINOPS + IR::Inst::BITOPS + IR::Inst::FBINOPS + IR::Inst::FMAS + IR::Inst::FUNOPS).to_h { |op| [op, true] }.freeze
         # More than this number of slow paths share one value.
         COPIES = 8
 

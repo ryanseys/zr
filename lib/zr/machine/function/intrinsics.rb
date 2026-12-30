@@ -25,7 +25,7 @@ module Zr
         load64: 2, load32: 2, load8: 2, store64: 3, store32: 3, store8: 3, gates_set: 1,
         i32: 1, i8: 1, word: 1, sword: 1, ptr: 1, value: 1, u8: 1, u32: 1,
         f64: 1, bits: 1, to_f64: 1, to_int: 1, ctz: 1, clz: 1, popcnt: 1, bswap: 1,
-        sqrt: 1, floor: 1, ceil: 1, trunc: 1, nearest: 1, fabs: 1
+        fma: 3, sqrt: 1, floor: 1, ceil: 1, trunc: 1, nearest: 1, fabs: 1
       }.freeze #: Hash[Symbol, Integer]
 
       COUNTS = %w[no one two three].freeze #: Array[String]
@@ -40,12 +40,12 @@ module Zr
           refuse(node, "Machine.#{node.name} takes #{COUNTS.fetch(n)} operand#{"s" if n > 1}")
         end
         case node.name
-        when :id, :bytesize, :extern, :bytes, :addr then named(node, args, want)
+        when :id, :bytesize, :extern, :bytes, :table, :addr then named(node, args, want)
         when :load64, :load32, :load8, :store64, :store32, :store8, :slot, :roots, :static, :global, :va_list then memory(node, args)
         when :gates, :gates_set, :gates_enter then machine_state(node, args)
         when :i32, :i8, :word, :sword, :ptr, :value, :u8, :u32, :f64, :bits, :to_f64, :to_int then conversion(node, args)
         when :add_wrap, :sub_wrap, :mul_wrap, :shl_wrap, :uadd_wrap, :usub_wrap, :umul_wrap, :ushl_wrap, :sdiv, :srem,
-             :ctz, :clz, :popcnt, :bswap, :sqrt, :floor, :ceil, :trunc, :nearest, :fabs
+             :ctz, :clz, :popcnt, :bswap, :fma, :sqrt, :floor, :ceil, :trunc, :nearest, :fabs
           arithmetic(node, args, want)
         when :umul_add then refuse(node, "Machine.umul_add gives two halves: write `low, high = Machine.umul_add(x, y, a, b)`")
         else refuse(node, "Machine.#{node.name} is not an intrinsic")
@@ -53,7 +53,7 @@ module Zr
       end
 
       # The intrinsics that name a thing at build time: a symbol's id, a
-      # literal's size or bytes, another unit's data, a machine def.
+      # literal's size or bytes, a table of numbers, another unit's data, a machine def.
       #: (Prism::CallNode node, Array[untyped] args, String? want) -> [untyped, String]
       def named(node, args, want)
         name = args.first
@@ -70,6 +70,13 @@ module Zr
         when :bytes
           refuse(node, "Machine.bytes takes a string literal") unless name.is_a?(Prism::StringNode)
           [@f.symbol_value(@f.symbol(@unit.bytes(name.unescaped))), "Ptr"]
+        when :table
+          numbers = args.map do |a|
+            refuse(node, "Machine.table takes integer and float literals") unless a.is_a?(Prism::IntegerNode) || a.is_a?(Prism::FloatNode)
+            a.value
+          end
+          refuse(node, "Machine.table takes at least one number") if numbers.empty?
+          [@f.symbol_value(@f.symbol(@unit.table(Machine.table(numbers)))), "Ptr"]
         else # :addr
           refuse(node, "Machine.addr takes the symbol of a machine def") unless name.is_a?(Prism::SymbolNode)
           d = @unit.def_for(name.unescaped) or refuse(node, "#{name.unescaped} is not a machine def here")
@@ -203,6 +210,15 @@ module Zr
           refuse(node, "Machine.#{node.name} of a #{type}") unless ir_type(type) == "i64"
           op = node.name #: IR::op
           [@f.bitop(op, value), type]
+        when :fma
+          values = args.map do |a|
+            value, type = expr(a)
+            refuse(node, "Machine.fma of a #{type}") unless type == "F64"
+            value
+          end
+          @unit.def_for(IR::Inst::SOFT_FMA) or refuse(node, "Machine.fma needs the def #{IR::Inst::SOFT_FMA}, for a machine with no such instruction")
+          soft = @f.callee(IR::Inst::SOFT_FMA, %w[f64 f64 f64], "f64", effects: 0)
+          [@f.ffma(soft, *values), "F64"]
         else # :sqrt, :floor, :ceil, :trunc, :nearest, :fabs
           value, type = expr(args.first)
           refuse(node, "Machine.#{node.name} of a #{type}") unless type == "F64"

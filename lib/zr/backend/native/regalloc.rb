@@ -177,6 +177,8 @@ module Zr
                 if (r = @fixed[@pools.pointer]) && (v = numbers.fetch(i.args[0], nil))
                   (@wishes[v] ||= []).push(r, runs)
                 end
+              when :ffma
+                i.args.each { |a| pair(numbers, i.results[0], a, runs) } if @pools.two_address
               when :ireduce, :uextend, :sextend, :bitcast
                 # With one register for both, a move is no instruction.
                 pair(numbers, i.results[0], i.args[0], runs)

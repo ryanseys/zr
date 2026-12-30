@@ -46,7 +46,7 @@ module Zr
       # The opcodes with one result and no effect. The same operands
       # give the same result.
       PURE = Set.new(%i[iconst stack_addr symbol_value func_addr icmp fcmp select ireduce uextend sextend bitcast
-                        fcvt_from_sint fcvt_to_sint_sat] + Inst::BINOPS + Inst::BITOPS + Inst::FBINOPS + Inst::FUNOPS).freeze
+                        fcvt_from_sint fcvt_to_sint_sat] + Inst::BINOPS + Inst::BITOPS + Inst::FBINOPS + Inst::FMAS + Inst::FUNOPS).freeze
 
       #: (Function f) -> Function
       def self.run(f) = new(f).run

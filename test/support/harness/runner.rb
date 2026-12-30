@@ -32,12 +32,12 @@ module Zr
       # The name of the recordings that this target's answers may differ
       # by (`foo.rb.<name>.expected`): on Linux the platform and the libc
       # (`linux-gnu`, `linux-musl`), as glibc and musl differ in strerror
-      # text and libm digits; elsewhere the platform.
+      # text; elsewhere the platform.
       def recording = @target.os == :linux ? "linux-#{@target.libc == :glibc ? "gnu" : "musl"}" : platform
 
       # The recordings that an answer is looked up in, first match wins.
       # WASI's libc is musl's, so a wasi run falls back to a musl
-      # recording (strerror text, libm digits).
+      # recording (strerror text).
       def recordings = wasm? ? [recording, "linux-musl"] : [recording]
 
       def wasm? = @target.outputs == [:wasm]

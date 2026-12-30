@@ -89,6 +89,8 @@ module Zr
         SCRATCH = [RCX, RAX].freeze #: [Registers::Register, Registers::Register]
         # The kernel's static that holds the gate word.
         GATE_WORD = "zr_static_gates"
+        # The kernel's static that is not 0 when the processor has FMA.
+        HAS_FMA = "zr_static_fma"
         # A `gates` value is never in a register here (`@pinned` is empty).
         GATES = nil
         # IR conditions as x86 condition codes.
@@ -147,6 +149,7 @@ module Zr
           @home = {}
           @memory = {}
           @labels = {}
+          @versioned = X86_64.fused?(function)
         end
 
         #: () -> Obj::Code
@@ -472,6 +475,7 @@ module Zr
 
         #: () -> void
         def prologue
+          choose_version if @versioned
           @saved.each { |r| @asm.push r }
           @asm.sub RSP, @frame if @frame.positive?
           entry = @f.blocks.first
@@ -486,6 +490,18 @@ module Zr
             store_param(v, RAX)
           end
           move_registers(floats.map { |v| [place(v), v] }, XMM.first(floats.size))
+        end
+
+        # A function with an `ffma` goes on in its other version
+        # (`X86_64.software`) on a processor with no such instruction. All
+        # arguments are still where the caller put them.
+        #: () -> void
+        def choose_version
+          here = @asm.make_label("here")
+          @asm.cmp_mem Assembler::Rip.new(@relocs, HAS_FMA, 0), 0, 8
+          @asm.j :ne, here
+          @asm.jmp_rel { |at| reloc(at, :plt32, X86_64.software(@f.name)) }
+          @asm.put_label here
         end
 
         # Where the integer argument `n` past the sixth comes in: above the
@@ -606,6 +622,7 @@ module Zr
           when :umul_add then emit_umul_add(i)
           when :fadd, :fsub, :fmul, :fdiv
             emit_float(i)
+          when :ffma then emit_fma(i)
           when :fneg, :fabs
             d = float_out(i.results[0])
             load_value(i.args[0], d)
@@ -644,6 +661,33 @@ module Zr
           d = XMM0 if y.equal?(d) && !@reg[a].equal?(d)
           load_value(a, d)
           @asm.public_send(FBINOPS.fetch(i.op), d, y)
+          store_value(i.results[0], d)
+        end
+
+        # `d = x * y + z`, rounded once: the instruction writes over `z` or
+        # over a factor, so the form depends on what the register of the
+        # result holds already.
+        #: (IR::Inst i) -> void
+        def emit_fma(i)
+          x, y, z = i.args
+          d = float_out(i.results[0])
+          x, y = y, x if @reg[y].equal?(d)
+          if @reg[z].equal?(d) && !@reg[x].equal?(d)
+            @asm.vfmadd231sd d, float_in(x, XMM1), float_in(y, XMM0)
+          elsif @reg[x].equal?(d) || !d.equal?(XMM0) || @reg[z]&.float? || @reg[y]&.float?
+            second = float_in(y, @reg[z]&.float? || !d.equal?(XMM0) ? XMM1 : XMM0)
+            third = float_in(z, d.equal?(XMM0) ? XMM1 : XMM0)
+            load_value(x, d)
+            @asm.vfmadd213sd d, second, third
+          else
+            # Both scratch registers are taken: `z` goes below the stack,
+            # where a signal handler does not write.
+            load_value(z, XMM0)
+            @asm.movsd_store [RSP, -8], XMM0
+            load_value(x, XMM0)
+            load_value(y, XMM1)
+            @asm.vfmadd213sd_below
+          end
           store_value(i.results[0], d)
         end
 

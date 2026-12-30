@@ -63,6 +63,9 @@ module Zr
           def zr_cframe_leap(record) = throw(record)
           #: (Integer fn, Integer a, Integer b) -> Integer
           def zr_gc_call(fn, a, b) = self::BOOT.gc_call(fn, a, b)
+          # `Machine.fma` is the C library's here, on every processor.
+          #: () -> Integer
+          def zr_x86_fma = 1
         end
 
         # The OS layer's stack bounds are the main fiber's slot area: a

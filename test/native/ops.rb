@@ -169,6 +169,7 @@ module Zr
         IR::Inst::FBINOPS.each do |op|
           ops[op.to_s] = build(op.to_s, %w[f64 f64], "f64") { |f, a, b| f.fbinop(op, a, b) }
         end
+        ops["ffma"] = build("ffma", %w[f64 f64 f64], "f64") { |f, *args| f.ffma(f.callee("zr_fma", %w[f64 f64 f64], "f64"), *args) }
         IR::Inst::FUNOPS.each do |op|
           ops[op.to_s] = build(op.to_s, %w[f64], "f64") { |f, a| f.funop(op, a) }
         end

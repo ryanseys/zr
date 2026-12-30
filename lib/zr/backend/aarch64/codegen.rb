@@ -115,7 +115,7 @@ module Zr
         # a call all write the flags. A terminator ends the block.
         FLAG_NEUTRAL = Set.new(%i[iconst load store stack_addr symbol_value func_addr ireduce uextend sextend bitcast
                                   fcvt_from_sint fcvt_to_sint_sat gates] +
-                               IR::Inst::BINOPS + IR::Inst::BITOPS + IR::Inst::FBINOPS + IR::Inst::FUNOPS).freeze #: Set[IR::op]
+                               IR::Inst::BINOPS + IR::Inst::BITOPS + IR::Inst::FBINOPS + IR::Inst::FMAS + IR::Inst::FUNOPS).freeze #: Set[IR::op]
 
         # The mnemonics of the one-operand float instructions.
         FUNOPS = { fneg: :fneg, fabs: :fabs, sqrt: :fsqrt, floor: :frintm,
@@ -584,6 +584,7 @@ module Zr
             d = double_out(i.results[0])
             @asm.public_send(i.op, d, double_in(i.args[0], D30), double_in(i.args[1], D31))
             store_value(i.results[0], d)
+          when :ffma then emit_fma(i)
           # IR::Inst::FUNOPS, written out.
           when :fneg, :fabs, :sqrt, :floor, :ceil, :trunc, :nearest
             d = double_out(i.results[0])
@@ -924,6 +925,25 @@ module Zr
         def double_out(v)
           home = @reg[v]
           home&.float? ? home : D30
+        end
+
+        # `d = x * y + z`, rounded once. Of three operands with no d register,
+        # one is left when both scratch registers are taken: it goes through
+        # the result's register, or else through one that x11 keeps.
+        #: (IR::Inst i) -> void
+        def emit_fma(i)
+          d = double_out(i.results[0])
+          homes = i.args.map { |v| @reg[v]&.float? ? @reg[v] : nil }
+          free = [D30, D31]
+          free << (homes.include?(d) || d.equal?(D30) ? Registers.d(29) : d) if homes.count(nil) > 2
+          borrowed = free[2] unless d.equal?(free[2])
+          @asm.fmov X11, borrowed if borrowed
+          x, y, z = i.args.zip(homes).map do |v, home|
+            home || free.shift.tap { |r| load_value(v, r) }
+          end #: [Registers::Register, Registers::Register, Registers::Register]
+          @asm.fmadd d, x, y, z
+          @asm.fmov borrowed, X11 if borrowed
+          store_value(i.results[0], d)
         end
 
         # `cmp`, and the arm64 condition that reads its flags. A 12-bit

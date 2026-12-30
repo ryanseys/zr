@@ -121,6 +121,35 @@ module Zr
           Obj::Code.new("zr_gc_call", a.to_binary, align: 16)
         end
 
+        # `zr_x86_fma() -> Word`: 1 when the processor has the FMA
+        # instructions and the system keeps the registers that they use, else
+        # 0. `cpuid` 1 gives both facts in ecx (bit 12 for FMA, 27 for
+        # `xgetbv`, 28 for AVX), and `xgetbv` 0 the registers (bits 1 and 2).
+        #: (?assembler: singleton(Assembler)) -> Obj::Code
+        def fma(assembler: Assembler)
+          a = assembler.new
+          none = a.make_label("none")
+          a.mov R8, RBX
+          a.mov_imm RAX.w, 1
+          a.mov_imm RCX.w, 0
+          a.cpuid
+          a.mov RBX, R8
+          a.mov_imm RAX.w, 0
+          a.and RCX.w, 0x18001000
+          a.cmp RCX.w, 0x18001000
+          a.j :ne, none
+          a.mov_imm RCX.w, 0
+          a.xgetbv
+          a.and RAX.w, 6
+          a.cmp RAX.w, 6
+          a.mov_imm RAX.w, 0
+          a.j :ne, none
+          a.mov_imm RAX.w, 1
+          a.put_label none
+          a.ret
+          Obj::Code.new("zr_x86_fma", a.to_binary, align: 16)
+        end
+
         # The C functions of one Value argument that return a two-word
         # struct by value, in rax and rdx, and the kernel def that fills it.
         PAIR_RESULTS = %w[timespec timespec_interval timeval interval]
@@ -176,6 +205,7 @@ module Zr
           when "zr_cframe_call" then cframe_call
           when "zr_cframe_leap" then cframe_leap
           when "zr_gc_call" then gc_call
+          when "zr_x86_fma" then fma
           when *PAIR_RESULTS.keys then pair_result(name)
           else raise ArgumentError, "no raw function named #{name}"
           end

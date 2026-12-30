@@ -1,21 +1,22 @@
-# fma, ported from musl 1.2.5's fma.c (musl, MIT). See
-# THIRD_PARTY_NOTICES.md and licenses/musl.txt.
+# `x * y + z` rounded once, for a processor with no such instruction
+# (`Machine.fma`): wasm, and x86_64 before 2013. Ported from musl 1.2.5's
+# fma.c (musl, MIT). See THIRD_PARTY_NOTICES.md and licenses/musl.txt.
 
 module Zr::Kern
   # fma.c's ZEROINFNAN: the exponent from which normalize's number is 0,
   # an infinity or NaN.
-  LIBM_ZEROINFNAN = 0x7FF - 0x3FF - 52 - 1
+  FMA_ZEROINFNAN = 0x7FF - 0x3FF - 52 - 1
 
   # Stores x as m * 2**e at `out` (m at 0, e at 8, the sign bit at 16),
   # with the top 10 bits and the last bit of m 0 (fma.c's normalize).
   #: (f64, ptr) -> void
-  def zr_libm_fma_normalize(x, out)
-    ix = zr_libm_bits(x)
+  def zr_fma_normalize(x, out)
+    ix = Machine.ptr(Machine.bits(x))
     e = Machine.word(ix >> 52)
     sign = e & 0x800
     e &= 0x7FF
     if e == 0
-      ix = zr_libm_bits(x * Machine.f64(0x43E0000000000000)) # 0x1p63
+      ix = Machine.ptr(Machine.bits(x * Machine.f64(0x43E0000000000000))) # 0x1p63
       e = Machine.word((ix >> 52) & 0x7FF)
       e = e != 0 ? e - 63 : 0x800
     end
@@ -30,43 +31,35 @@ module Zr::Kern
 
   # 1 when `x` is not 0, else 0 (C's !!x).
   #: (ptr) -> ptr
-  def zr_libm_nonzero(x)
+  def zr_fma_sticky(x)
     x != 0 ? Machine.ptr(1) : Machine.ptr(0)
   end
 
-  # fma(3): x*y + z, rounded once.
+  # x*y + z, rounded once.
   #: (f64, f64, f64) -> f64
-  def fma(x, y, z)
+  def zr_fma(x, y, z)
     # Normalize, so that the top 10 bits and the last bit are 0.
     n = Machine.slot(72)
-    zr_libm_fma_normalize(x, n)
-    zr_libm_fma_normalize(y, n + 24)
-    zr_libm_fma_normalize(z, n + 48)
+    zr_fma_normalize(x, n)
+    zr_fma_normalize(y, n + 24)
+    zr_fma_normalize(z, n + 48)
     xm = Machine.ptr(Machine.load64(n, 0))
     xe = Machine.load64(n, 8)
     ym = Machine.ptr(Machine.load64(n, 24))
     ye = Machine.load64(n, 32)
     zm = Machine.ptr(Machine.load64(n, 48))
     ze = Machine.load64(n, 56)
-    return (x * y) + z if xe >= LIBM_ZEROINFNAN || ye >= LIBM_ZEROINFNAN
+    return (x * y) + z if xe >= FMA_ZEROINFNAN || ye >= FMA_ZEROINFNAN
 
-    if ze >= LIBM_ZEROINFNAN
+    if ze >= FMA_ZEROINFNAN
       # z == 0
-      return (x * y) + z if ze > LIBM_ZEROINFNAN
+      return (x * y) + z if ze > FMA_ZEROINFNAN
 
       return z
     end
-    # r = x*y, 128 bits (fma.c's mul). The top 20 or 21 bits of rhi and
-    # the last 2 bits of rlo are 0.
-    xlo = xm & 0xFFFFFFFF
-    xhi = xm >> 32
-    ylo = ym & 0xFFFFFFFF
-    yhi = ym >> 32
-    t1 = xlo * ylo
-    t2 = (xlo * yhi) + (xhi * ylo)
-    t3 = xhi * yhi
-    rlo = Machine.uadd_wrap(t1, Machine.ushl_wrap(t2, 32))
-    rhi = t3 + (t2 >> 32) + (t1 > rlo ? Machine.ptr(1) : Machine.ptr(0))
+    # r = x*y, 128 bits. The top 20 or 21 bits of rhi and the last 2 bits
+    # of rlo are 0.
+    rlo, rhi = Machine.umul_add(xm, ym, Machine.ptr(0), Machine.ptr(0))
     # Align the exponents: z <<= kz, r >>= kr, with kz+kr == d, and
     # e = e+kr (== ez-kz).
     e = xe + ye
@@ -84,7 +77,7 @@ module Zr::Kern
           # Nothing to shift.
         elsif d < 64
           rlo = Machine.ushl_wrap(rhi, Machine.ptr(64 - d)) | (rlo >> Machine.ptr(d)) |
-                zr_libm_nonzero(Machine.ushl_wrap(rlo, Machine.ptr(64 - d)))
+                zr_fma_sticky(Machine.ushl_wrap(rlo, Machine.ptr(64 - d)))
           rhi >>= Machine.ptr(d)
         else
           rlo = Machine.ptr(1)
@@ -97,7 +90,7 @@ module Zr::Kern
       zlo = if d == 0
               zm
             elsif d < 64
-              (zm >> Machine.ptr(d)) | zr_libm_nonzero(Machine.ushl_wrap(zm, Machine.ptr(64 - d)))
+              (zm >> Machine.ptr(d)) | zr_fma_sticky(Machine.ushl_wrap(zm, Machine.ptr(64 - d)))
             else
               Machine.ptr(1)
             end
@@ -116,7 +109,7 @@ module Zr::Kern
       rhi = Machine.ptr(Machine.usub_wrap(Machine.ptr(Machine.usub_wrap(rhi, zhi)), t < rlo ? Machine.ptr(1) : Machine.ptr(0)))
       if (rhi >> 63) != 0
         rlo = Machine.ptr(Machine.usub_wrap(Machine.ptr(0), rlo))
-        rhi = Machine.ptr(Machine.usub_wrap(Machine.ptr(Machine.usub_wrap(Machine.ptr(0), rhi)), zr_libm_nonzero(rlo)))
+        rhi = Machine.ptr(Machine.usub_wrap(Machine.ptr(Machine.usub_wrap(Machine.ptr(0), rhi)), zr_fma_sticky(rlo)))
         sign = sign == 0 ? 0x800 : 0
       end
       nonzero = rhi != 0
@@ -126,7 +119,7 @@ module Zr::Kern
       e += 64
       d = Machine.clz(rhi) - 1
       # d > 0
-      rhi = Machine.ushl_wrap(rhi, Machine.ptr(d)) | (rlo >> Machine.ptr(64 - d)) | zr_libm_nonzero(Machine.ushl_wrap(rlo, Machine.ptr(d)))
+      rhi = Machine.ushl_wrap(rhi, Machine.ptr(d)) | (rlo >> Machine.ptr(64 - d)) | zr_fma_sticky(Machine.ushl_wrap(rlo, Machine.ptr(d)))
     elsif rlo != 0
       d = Machine.clz(rlo) - 1
       rhi = d < 0 ? (rlo >> 1) | (rlo & 1) : Machine.ushl_wrap(rlo, Machine.ptr(d))
@@ -161,11 +154,11 @@ module Zr::Kern
         end
       else
         # Round only once, at the scaling.
-        i = Machine.word(Machine.ushl_wrap((rhi >> 10) | zr_libm_nonzero(Machine.ushl_wrap(rhi, 54)), 10))
+        i = Machine.word(Machine.ushl_wrap((rhi >> 10) | zr_fma_sticky(Machine.ushl_wrap(rhi, 54)), 10))
         i = -i if sign != 0
         r = Machine.to_f64(i)
       end
     end
-    ldexp(r, Machine.i32(e))
+    Libc.ldexp(r, Machine.i32(e))
   end
 end

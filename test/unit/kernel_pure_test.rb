@@ -39,10 +39,12 @@ class KernelPureTest < Minitest::Test
   def self.unit
     files = Zr::RuntimeSources.for(Zr::Target::AARCH64_DARWIN).kernel_files
     lower = Zr::Machine::Lower.new(files.map { |f| [File.read(f), f] }, Zr::Machine::Symbols.new).declare_files
-    defs = pure_defs(lower)
+    defs = pure_defs(lower).reject { |d| d.file.end_with?("/math_fma.rb") }
     path = File.join(Dir.mktmpdir("zr-pure-"), "pure.rb")
     File.write(path, source(lower, defs))
-    { defs: defs, jit: Zr::Harness::KernelJIT.new(path), host: Zr::Harness::KernelHost.new(path) }
+    # A `Machine.fma` needs the def of math_fma.rb.
+    fma = "math_fma.rb"
+    { defs: defs, jit: Zr::Harness::KernelJIT.new(path, fma), host: Zr::Harness::KernelHost.new(path, fma) }
   end
 
   #: (Zr::Machine::Lower lower) -> Array[Zr::Machine::Def]
@@ -92,6 +94,8 @@ class KernelPureTest < Minitest::Test
     defs.each do |d|
       lines << "\n  #: #{Zr::Machine.rbs_type(d.params.map(&:last), d.ret)}\n  #{d.node.slice}\n"
     end
+    # The static that says whether an x86_64 processor has the instruction.
+    lines << "\n  #: () -> ptr\n  def probe_fma = Machine.static(:fma, 8)\n"
     "module Zr::Kern\n#{lines.join}end\n"
   end
 

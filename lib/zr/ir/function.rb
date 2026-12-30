@@ -99,7 +99,7 @@ module Zr
       # `current` is the block that gets new instructions. A caller that
       # fills a block out of order needs it to resume. `initialize` makes
       # the entry block current, so both are a Block after it.
-      attr_reader :name #: String
+      attr_accessor :name #: String
       attr_reader :params #: Array[String]
       attr_reader :ret_type #: String?
       attr_reader :args #: Array[String]
@@ -387,6 +387,14 @@ module Zr
 
         v = value
         emit(Inst.new(code, results: [v], args: [a, b]))
+        v
+      end
+
+      # `x * y + z`, rounded once. `soft` is the callee that does the same.
+      #: (String soft, String x, String y, String z) -> String
+      def ffma(soft, x, y, z)
+        v = value
+        emit(Inst.new(:ffma, callee: soft, results: [v], args: [x, y, z]))
         v
       end
 

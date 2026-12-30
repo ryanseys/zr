@@ -683,7 +683,8 @@ module Zr
               get(i.args[0])
               @code << "\x24\x02"
             when :call_indirect then emit_call_indirect(i)
-            when :call then emit_call(i)
+            # Wasm has no instruction for `ffma`, so its callee does it.
+            when :call, :ffma then emit_call(i)
             when :icmp then emit_icmp(i)
             when :fcmp then emit_fcmp(i)
             # IR::Inst::FBINOPS, written out.

@@ -39,7 +39,7 @@ module Zr
         stack_addr: :address, va_list: :address, symbol_value: :address, func_addr: :address,
         select: :second,
         sadd_overflow: :first, ssub_overflow: :first, smul_overflow: :first, umul_add: :first
-      }.merge((Inst::FBINOPS + Inst::FUNOPS).to_h { |op| [op, :float] }).freeze #: Hash[op, Symbol]
+      }.merge((Inst::FBINOPS + Inst::FMAS + Inst::FUNOPS).to_h { |op| [op, :float] }).freeze #: Hash[op, Symbol]
 
       # `{ "v3" => "i64", ... }`, in block layout order. A definition
       # dominates each use, but its block can be later in the layout. An

@@ -42,6 +42,8 @@ module Zr
         def bytesize(string) = string.bytesize
         #: (String string) -> Integer
         def bytes(string) = @bytes[string] ||= @host.bytes(string)
+        #: (*(Integer | Float) numbers) -> Integer
+        def table(*numbers) = @host.bytes(Machine.table(numbers))
         #: (Symbol name) -> Integer
         def extern(name) = @host.extern(name.to_s)
         #: (Symbol name, Integer size) -> Integer
@@ -69,6 +71,9 @@ module Zr
         STORE64 = Memory.writer(TYPES["Word"], 0) #: ^(Integer, untyped) -> untyped
         STORE32 = Memory.writer(TYPES["I32"], 0) #: ^(Integer, untyped) -> untyped
         STORE8 = Memory.writer(TYPES["I8"], 0) #: ^(Integer, untyped) -> untyped
+
+        # The C library's fma, which rounds once on every machine.
+        FMA = Fiddle::Function.new(Fiddle::Handle::DEFAULT["fma"], [Fiddle::TYPE_DOUBLE] * 3, Fiddle::TYPE_DOUBLE) #: Fiddle::Function
 
         #: (Integer p, Integer off) -> Integer
         def load64(p, off) = LOAD64.call(p + off)
@@ -191,6 +196,9 @@ module Zr
           Host.signed(swapped)
         end
 
+        # `x * y + z`, rounded once.
+        #: (Float x, Float y, Float z) -> Float
+        def fma(x, y, z) = FMA.call(x, y, z)
         #: (Float f) -> Float
         def sqrt(f) = f.negative? ? Float::NAN : Math.sqrt(f)
         #: (Float f) -> Float

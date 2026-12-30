@@ -29,6 +29,8 @@ module Zr
 
       def self.new: (String name, Array[[String, String]] params, String ret, Prism::DefNode node, String file, ?Integer? effects) -> instance
                   | (String name, Array[[String, String]] params, String ret, ?nil node, ?nil file, ?Integer? effects) -> instance
+
+      def several: () -> Array[String]?
     end
 
     class Raw < Data

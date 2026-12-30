@@ -62,7 +62,7 @@ module, a file contains only:
 | `i8` | `i8` | a byte |
 | `ptr` | `i64` | an address |
 | `value` | `i64` | a tagged Ruby value; see [Runtime layouts](runtime-layouts.md) |
-| `f64` | `f64` | a double |
+| `f64` | `f64` | a double; a literal such as `0.5` is one |
 | `bool` | `i8` | the result of a comparison: 0 or 1 |
 | `void` | none | no value; a return type only |
 | a layout, such as `RBasic` | `i64` | a view of that layout |
@@ -85,6 +85,7 @@ keeps it.
 | Form | Declares |
 |---|---|
 | `#: (t1, t2) -> r` then `def name(a, b)` | a function; required parameters only; no receiver; the name has letters, digits and underscores |
+| `#: (t1, t2) -> [r1, r2]` then `def name(a, b)` | a function that returns several values: its last statement is `[x, y]`, it has no `return`, and a call is `c, d = name(a, b)`. Lowering copies it into each caller, so it has no address |
 | `NAME = expression` | a constant: an integer, another constant, the size of a layout, or an operator on these |
 | `class Name < Layout` | a layout: one `attr_accessor :field #: type` for each field, in order, each at its natural alignment; a field of a layout type is embedded, and has an `attr_reader` |
 | `module Libc` | imports: each one is `#: (types) -> type` then `def self.name(a, b) = Machine.import`; never variadic, never an aggregate by value |
@@ -161,11 +162,12 @@ view costs nothing.
 | `Machine.ptr(x)`, `Machine.value(x)` | `x` as a `ptr` or a `value`; `Machine.ptr(view)` is the view's address |
 | `Machine.add_wrap(a, b)`, `sub_wrap`, `mul_wrap`, `shl_wrap` | `a + b`, `a - b`, `a * b` or `a << b`, for a `word` operation that must wrap into the signed range |
 | `Machine.uadd_wrap(a, b)`, `usub_wrap`, `umul_wrap`, `ushl_wrap` | the same for a `ptr`, which wraps into [0, 2**64) |
-| `low, high = Machine.umul_add(x, y, a, b)` | the low and the high half of `x * y + a + b`, for four unsigned 64-bit numbers; both halves are a `ptr`, and the form is the one multiple assignment of the subset |
+| `low, high = Machine.umul_add(x, y, a, b)` | the low and the high half of `x * y + a + b`, for four unsigned 64-bit numbers; both halves are a `ptr` |
 | `Machine.sdiv(a, b)`, `Machine.srem(a, b)` | `a / b` or `a % b` (truncated), for an operand that can be negative; `a` and `b` are the same integer type |
 | `Machine.f64(w)`, `Machine.bits(f)` | the same 64 bits as the other type |
 | `Machine.to_f64(w)` | the value of a `word` as a double |
 | `Machine.to_int(f)` | the value of a double as a `word`, saturated |
+| `Machine.fma(x, y, z)` | `x * y + z`, rounded once. The processor's instruction where it has one, else the def `zr_fma`: wasm always calls it, and an x86_64 function with this form has a second version that calls it, for old processors |
 | `Machine.sqrt(f)`, `floor`, `ceil`, `trunc`, `nearest`, `fabs` | the `f64` operation |
 | `Machine.ctz(x)`, `clz`, `popcnt`, `bswap` | the trailing or leading zeros of the `word` `x` (64, for zero), its set bits, or its bytes in reverse order |
 | `Machine.slot(n)` | the address of `n` bytes of the frame |
@@ -176,6 +178,7 @@ view costs nothing.
 | `Machine.gates_enter` | the first statement of a def that foreign code calls (`main`, a signal handler, the start of a thread, a C callback, a C-API function): loads the register from the static, and gives the caller's value back on return. The def saves every callee-saved register, so the collector's scan of C frames sees what C kept in them |
 | `Machine.stack_args` | the address of the first argument that the caller passed on the stack: on darwin arm64, a variadic C-API function's variadic arguments (`VaList`). Native code only |
 | `Machine.bytes("text")` | the address of a read-only copy of the literal |
+| `Machine.table(0.5, 1.5, 7)` | the address of a read-only table of the literals, eight bytes each: a double for a float, else a word |
 | `Machine.bytesize("text")` | the size of the literal in bytes |
 | `Machine.id(:name)` | the symbol ID of `name` |
 | `Machine.addr(:name)` | the address of the def `name` |

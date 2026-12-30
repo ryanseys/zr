@@ -242,9 +242,9 @@ module Zr::Kern
     x = zr_float_value(recv)
     y = Machine.f64(Machine.load64(out, 0))
     if x < Machine.f64(0) && y != Machine.nearest(y)
-      return zr_complex_polar_pi(Libc.pow(Machine.f64(0) - x, y), y)
+      return zr_complex_polar_pi(zr_pow(Machine.f64(0) - x, y), y)
     end
-    zr_float_new(Libc.pow(x, y))
+    zr_float_new(zr_pow(x, y))
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -731,12 +731,12 @@ module Zr::Kern
 
   #: (f64) -> f64
   def zr_cos_of_pi_times(x)
-    Libc.cos(x * Machine.f64(PI_BITS))
+    zr_cos(x * Machine.f64(PI_BITS))
   end
 
   #: (f64) -> f64
   def zr_sin_of_pi_times(x)
-    Libc.sin(x * Machine.f64(PI_BITS))
+    zr_sin(x * Machine.f64(PI_BITS))
   end
 
   #: (ptr, word) -> bool
@@ -1170,61 +1170,6 @@ module Zr::Kern
     false
   end
 
-  # The Math functions that a site calls with doubles in the domain. The
-  # square root is an instruction.
-  #: (f64) -> f64
-  def zr_double_cbrt(x) = zr_os_cbrt(x)
-  #: (f64) -> f64
-  def zr_double_sin(x) = Libc.sin(x)
-  #: (f64) -> f64
-  def zr_double_cos(x) = Libc.cos(x)
-  #: (f64) -> f64
-  def zr_double_tan(x) = Libc.tan(x)
-  #: (f64) -> f64
-  def zr_double_asin(x) = Libc.asin(x)
-  #: (f64) -> f64
-  def zr_double_acos(x) = Libc.acos(x)
-  #: (f64) -> f64
-  def zr_double_atan(x) = Libc.atan(x)
-  #: (f64, f64) -> f64
-  def zr_double_atan2(y, x) = Libc.atan2(y, x)
-  #: (f64) -> f64
-  def zr_double_sinh(x) = Libc.sinh(x)
-  #: (f64) -> f64
-  def zr_double_cosh(x) = Libc.cosh(x)
-  #: (f64) -> f64
-  def zr_double_tanh(x) = Libc.tanh(x)
-  #: (f64) -> f64
-  def zr_double_asinh(x) = Libc.asinh(x)
-  #: (f64) -> f64
-  def zr_double_acosh(x) = Libc.acosh(x)
-  #: (f64) -> f64
-  def zr_double_atanh(x) = Libc.atanh(x)
-  #: (f64) -> f64
-  def zr_double_exp(x) = Libc.exp(x)
-  #: (f64) -> f64
-  def zr_double_expm1(x) = Libc.expm1(x)
-  #: (f64) -> f64
-  def zr_double_log(x) = Libc.log(x)
-  #: (f64) -> f64
-  def zr_double_log2(x) = Libc.log2(x)
-  #: (f64) -> f64
-  def zr_double_log10(x) = Libc.log10(x)
-  #: (f64) -> f64
-  def zr_double_log1p(x) = Libc.log1p(x)
-  #: (f64, f64) -> f64
-  def zr_double_hypot(x, y) = Libc.hypot(x, y)
-  #: (f64) -> f64
-  def zr_double_erf(x) = Libc.erf(x)
-  #: (f64) -> f64
-  def zr_double_erfc(x) = Libc.erfc(x)
-  #: (f64) -> f64
-  def zr_double_gamma(x) = Libc.tgamma(x)
-
-  # `x ** y`, where the result is no Complex.
-  #: (f64, f64) -> f64
-  def zr_double_pow(x, y) = Libc.pow(x, y)
-
   # `Math.sqrt(x)` for a Float or fixnum `x` in the domain, else nil. It
   # does the send of `check`, the two comparisons and the call of the
   # general path in one function. A zero gives +0.0, as CRuby's math_sqrt
@@ -1264,7 +1209,8 @@ module Zr::Kern
     zr_math_call(which, x, Machine.value(QNIL))
   end
 
-  # Calls one libm function, selected by number, on one or two doubles.
+  # Calls one function of math_*.rb, selected by number, on one or two
+  # doubles.
   #: (value, value, value) -> value
   def zr_math_call(which, x, y)
     w = zr_fix2long(which)
@@ -1274,57 +1220,57 @@ module Zr::Kern
       c = zr_float_value(y)
     end
     if w == 1
-      return zr_float_new(zr_os_cbrt(a))
+      return zr_float_new(zr_cbrt(a))
     elsif w == 2
-      return zr_float_new(Libc.sin(a))
+      return zr_float_new(zr_sin(a))
     elsif w == 3
-      return zr_float_new(Libc.cos(a))
+      return zr_float_new(zr_cos(a))
     elsif w == 4
-      return zr_float_new(Libc.tan(a))
+      return zr_float_new(zr_tan(a))
     elsif w == 5
-      return zr_float_new(Libc.atan(a))
+      return zr_float_new(zr_atan(a))
     elsif w == 6
-      return zr_float_new(Libc.exp(a))
+      return zr_float_new(zr_exp(a))
     elsif w == 7
-      return zr_float_new(Libc.atan2(a, c))
+      return zr_float_new(zr_atan2(a, c))
     elsif w == 8
-      return zr_float_new(Libc.hypot(a, c))
+      return zr_float_new(zr_hypot(a, c))
     elsif w == 9
-      return zr_float_new(Libc.sinh(a))
+      return zr_float_new(zr_sinh(a))
     elsif w == 10
-      return zr_float_new(Libc.cosh(a))
+      return zr_float_new(zr_cosh(a))
     elsif w == 11
-      return zr_float_new(Libc.tanh(a))
+      return zr_float_new(zr_tanh(a))
     elsif w == 12
-      return zr_float_new(Libc.log(a))
+      return zr_float_new(zr_log(a))
     elsif w == 13
-      return zr_float_new(Libc.log2(a))
+      return zr_float_new(zr_log2(a))
     elsif w == 14
-      return zr_float_new(Libc.log10(a))
+      return zr_float_new(zr_log10(a))
     elsif w == 15
-      return zr_float_new(Libc.asin(a))
+      return zr_float_new(zr_asin(a))
     elsif w == 16
-      return zr_float_new(Libc.acos(a))
+      return zr_float_new(zr_acos(a))
     elsif w == 17
-      return zr_float_new(Libc.asinh(a))
+      return zr_float_new(zr_asinh(a))
     elsif w == 18
-      return zr_float_new(Libc.acosh(a))
+      return zr_float_new(zr_acosh(a))
     elsif w == 19
-      return zr_float_new(Libc.atanh(a))
+      return zr_float_new(zr_atanh(a))
     elsif w == 20
-      return zr_float_new(Libc.tgamma(a))
+      return zr_float_new(zr_gamma(a))
     elsif w == 21
-      return zr_float_new(Libc.erf(a))
+      return zr_float_new(zr_erf(a))
     elsif w == 22
-      return zr_float_new(Libc.erfc(a))
+      return zr_float_new(zr_erfc(a))
     elsif w == 23
       return zr_float_new(Libc.ldexp(a, Machine.i32(zr_fix2long(y))))
     elsif w == 24
-      return zr_float_new(Libc.expm1(a))
+      return zr_float_new(zr_expm1(a))
     elsif w == 25
-      return zr_float_new(Libc.log1p(a))
+      return zr_float_new(zr_log1p(a))
     end
-    zr_float_new(Libc.lgamma_r(a, Machine.slot(4)))
+    zr_float_new(zr_lgamma(a))
   end
 
   # `[mantissa, exponent]` of frexp: the fraction in [0.5, 1) and the
@@ -1340,16 +1286,15 @@ module Zr::Kern
     out
   end
 
-  # x * y + z as ruby's C has it on this machine: rounded once on arm64,
-  # twice elsewhere (math.c's `d += numbits * M_LN2`, ruby_float_step's
-  # `i * unit + beg`).
+  # x * y + z, rounded once: the logarithm of a huge Integer.
   #: (value, value, value) -> value
   def zr_math_muladd(x, y, z)
-    zr_float_new(zr_arch_muladd(zr_float_value(x), zr_float_value(y), zr_float_value(z)))
+    zr_float_new(Machine.fma(zr_float_value(x), zr_float_value(y), zr_float_value(z)))
   end
 
   # The value of ruby_float_step after `i` steps of `unit` from `first`,
-  # not past `last`.
+  # not past `last`. Its `i * unit + beg` rounds once on arm64 and twice
+  # elsewhere, as in ruby's C.
   #: (value, value, value, value) -> value
   def zr_float_step_at(i, unit, first, last)
     step = zr_float_value(unit)
@@ -1376,12 +1321,10 @@ module Zr::Kern
   # `[log|gamma|, sign]` of lgamma.
   #: (value) -> value
   def zr_math_lgamma(x)
-    s = Machine.slot(4)
-    Machine.store32(s, 0, Machine.i32(1))
-    v = Libc.lgamma_r(zr_float_value(x), s)
+    a = zr_float_value(x)
     out = zr_ary_new(2)
-    zr_ary_push(out, zr_float_new(v))
-    zr_ary_push(out, zr_fix(Machine.sword(Machine.load32(s, 0))))
+    zr_ary_push(out, zr_float_new(zr_lgamma(a)))
+    zr_ary_push(out, zr_fix(zr_gamma_sign(a)))
     out
   end
 

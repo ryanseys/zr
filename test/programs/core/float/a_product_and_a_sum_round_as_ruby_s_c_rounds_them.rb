@@ -1,6 +1,5 @@
-# ruby's C has `i * unit + beg` in Float#step and `d += numbits * M_LN2` in
-# Math.log. Compilers for arm64 fuse each into one instruction that rounds
-# once. Elsewhere the product rounds first.
+# ruby's C has `i * unit + beg` in Float#step. Compilers for arm64 fuse it
+# into one instruction that rounds once. Elsewhere the product rounds first.
 FUSED = RUBY_PLATFORM.match?(/arm64|aarch64/)
 
 def muladd(x, y, z) = FUSED ? (x.to_r * y.to_r + z.to_r).to_f : x * y + z
@@ -12,10 +11,5 @@ def muladd(x, y, z) = FUSED ? (x.to_r * y.to_r + z.to_r).to_f : x * y + z
   puts "step 1/#{n}: #{steps.zip(want).count { |a, b| a != b }} differ" if steps != want
 end
 
-LN2 = 0.6931471805599453
-logs = (650..1000).count do |k|
-  x = 3**k
-  bits = x.bit_length < Float::MAX_EXP ? 0 : x.bit_length - Float::MANT_DIG
-  Math.log(x) != muladd(bits.to_f, LN2, Math.log((x >> bits).to_f))
-end
-puts "log: #{logs} differ"
+# The last digit of Math.log is zr's own.
+puts [650, 801, 1000].map { |k| Math.log(3**k).round(10) }

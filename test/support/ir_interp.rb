@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fiddle"
 require_relative "../../lib/zr/ir/function"
 require_relative "../../lib/zr/ir/types"
 require_relative "../../lib/zr/bytes"
@@ -34,6 +35,8 @@ module Zr
       MASK = { 8 => 0xFF, 32 => 0xFFFF_FFFF, 64 => (1 << 64) - 1 }.freeze
       BITS = { "i8" => 8, "i32" => 32, "i64" => 64, "f64" => 64 }.freeze
       # The Ruby operator of each float binary opcode.
+      # The C library's fma, which rounds once on every machine.
+      FMA = Fiddle::Function.new(Fiddle::Handle::DEFAULT["fma"], [Fiddle::TYPE_DOUBLE] * 3, Fiddle::TYPE_DOUBLE)
       FLOAT_BINOPS = { fadd: :+, fsub: :-, fmul: :*, fdiv: :/ }.freeze
       # The stack for each program, and the deepest call chain that the Ruby
       # stack can hold.
@@ -439,6 +442,7 @@ module Zr
         when :fadd, :fsub, :fmul, :fdiv, :fneg, :fabs, :sqrt, :floor, :ceil, :trunc, :nearest,
              :fcvt_from_sint, :fcvt_to_sint_sat
           assign(frame, i.results[0], float_op(frame, i))
+        when :ffma then assign(frame, i.results[0], to_bits(FMA.call(*i.args.map { |v| to_f64(read(frame, v)) })))
         when :fcmp then assign(frame, i.results[0], float_compare(frame, i) ? 1 : 0)
         # Here, the gate word register is the gate word in memory. Each writer
         # stores the word before it sets the register.

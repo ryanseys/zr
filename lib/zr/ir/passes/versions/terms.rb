@@ -48,7 +48,7 @@ module Zr
           # The terms that `of` makes from the operands' terms.
           PURE = (%i[icmp fcmp select ireduce uextend sextend bitcast fcvt_from_sint fcvt_to_sint_sat stack_addr
                      symbol_value func_addr sadd_overflow ssub_overflow smul_overflow] +
-                  Inst::BINOPS + Inst::BITOPS + Inst::FBINOPS + Inst::FUNOPS).to_h { |op| [op, true] }.freeze
+                  Inst::BINOPS + Inst::BITOPS + Inst::FBINOPS + Inst::FMAS + Inst::FUNOPS).to_h { |op| [op, true] }.freeze
           ORDERLESS = (Inst::COMMUTATIVE.to_a + %i[sadd_overflow smul_overflow]).to_h { |op| [op, true] }.freeze
           # A deeper expression is a leaf, so that a long calculation costs
           # no more than its length.

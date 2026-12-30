@@ -13,7 +13,7 @@
 #
 # The architecture layer, under lib/zr/runtime/kernel/arch/<arch>/, does the
 # same for the machine. It gives the `zr_switch` raw function,
-# CONTEXT_BYTES, `zr_arch_context_start`, `zr_arch_context_sp` and
-# `zr_arch_muladd`.
+# CONTEXT_BYTES, `zr_arch_context_start`, `zr_arch_context_sp`,
+# `zr_arch_start` and `zr_arch_muladd`.
 module Zr::Kern
 end

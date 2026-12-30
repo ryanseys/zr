@@ -93,63 +93,9 @@ module Zr::Kern
 
     #: (f64, f64) -> f64
     def self.fmod(x1, x2) = Machine.import
-    #: (f64, f64) -> f64
-    def self.pow(x1, x2) = Machine.import
 
     #: (ptr, ptr) -> f64
     def self.strtod(p1, p2) = Machine.import
-    #: (f64) -> f64
-    def self.cbrt(x) = Machine.import
-    #: (f64) -> f64
-    def self.sin(x) = Machine.import
-    #: (f64) -> f64
-    def self.cos(x) = Machine.import
-    #: (f64) -> f64
-    def self.tan(x) = Machine.import
-    #: (f64) -> f64
-    def self.atan(x) = Machine.import
-    #: (f64) -> f64
-    def self.exp(x) = Machine.import
-    #: (f64, f64) -> f64
-    def self.atan2(x1, x2) = Machine.import
-    #: (f64, f64) -> f64
-    def self.hypot(x1, x2) = Machine.import
-    #: (f64) -> f64
-    def self.sinh(x) = Machine.import
-    #: (f64) -> f64
-    def self.cosh(x) = Machine.import
-    #: (f64) -> f64
-    def self.tanh(x) = Machine.import
-    #: (f64) -> f64
-    def self.log(x) = Machine.import
-    #: (f64) -> f64
-    def self.log2(x) = Machine.import
-    #: (f64) -> f64
-    def self.log10(x) = Machine.import
-    #: (f64) -> f64
-    def self.asin(x) = Machine.import
-    #: (f64) -> f64
-    def self.acos(x) = Machine.import
-    #: (f64) -> f64
-    def self.asinh(x) = Machine.import
-    #: (f64) -> f64
-    def self.acosh(x) = Machine.import
-    #: (f64) -> f64
-    def self.atanh(x) = Machine.import
-    #: (f64) -> f64
-    def self.tgamma(x) = Machine.import
-    #: (f64, ptr) -> f64
-    def self.lgamma_r(x, p) = Machine.import
-    #: (f64) -> f64
-    def self.erf(x) = Machine.import
-    #: (f64) -> f64
-    def self.erfc(x) = Machine.import
-    #: (f64) -> f64
-    def self.expm1(x) = Machine.import
-    #: (f64) -> f64
-    def self.log1p(x) = Machine.import
-    #: (f64, f64, f64) -> f64
-    def self.fma(x1, x2, x3) = Machine.import
     #: (f64, i32) -> f64
     def self.ldexp(x, i) = Machine.import
     #: (f64, ptr) -> f64

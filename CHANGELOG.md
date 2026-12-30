@@ -9,6 +9,14 @@ can change the command line or the environment variables.
 
 ### Changed
 
+- The functions of `Math` and `Float ** y` round right: each gives the
+  double nearest to the true result, on every target. They are pure Ruby
+  in zr's kernel, ported from the CORE-MATH project, in place of the C
+  library's libm. The last digit can so differ from ruby's, which prints
+  what the libm of its machine gives. This is an exception to zr's
+  contract (see "The last digit of Math" in the differences from ruby).
+- `x ** 2` for a Float is one multiplication, and `x ** -1` one
+  division.
 - The first build on Linux no longer compiles the C extension of each
   gem that ruby installs (68 s on 4 cores). zr compiles the C of a gem
   at the first program that requires it, and its files at the same time.

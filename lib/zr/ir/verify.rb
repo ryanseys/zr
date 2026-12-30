@@ -162,6 +162,7 @@ module Zr
             typed(i, b, i.args[1], type_of(i.args[0]) || type_of(i.args[1]))
           # Inst::FBINOPS, written out.
           when :fcmp, :fadd, :fsub, :fmul, :fdiv then i.args.each { |a| typed(i, b, a, "f64") }
+          when :ffma then arguments(i, b, i.args, @typer.sig_of(i.callee).params)
           # Inst::FUNOPS, written out.
           when :fneg, :fabs, :sqrt, :floor, :ceil, :trunc, :nearest, :fcvt_to_sint_sat then typed(i, b, i.args[0], "f64")
           when :fcvt_from_sint, :brif then integer(i, b, i.args[0])

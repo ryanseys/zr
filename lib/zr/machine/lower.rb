@@ -108,6 +108,7 @@ module Zr
         @data = []
         @raw = []
         @next_bytes = 0
+        @tables = {}
         @statics = {}
         @globals = {}
         @collectors = []
@@ -127,7 +128,7 @@ module Zr
         @collects = collecting_defs(calls)
         @slow_paths = SlowPaths.new(@defs, calls, @slow)
         static(nil, ROOTS, 8) unless @collects.empty?
-        @defs.each_value { |d| @functions << Function.new(self, d).lower }
+        @defs.each_value { |d| @functions << Function.new(self, d).lower unless d.several }
         assign_effects
         [@functions, @data, @raw]
       end
@@ -855,6 +856,13 @@ module Zr
         @next_bytes += 1
         @data << Obj::Datum.new(name, :text_const, string, align: 1)
         name
+      end
+
+      # A read-only table of 8-byte numbers, one for each content: an inlined
+      # def names it at each call.
+      #: (String bytes) -> String
+      def table(bytes)
+        @tables[bytes] ||= "zr_table_#{@tables.size}".tap { |name| @data << Obj::Datum.new(name, :text_const, bytes, align: 16) }
       end
 
       # A zeroed, writable area of this unit, one for each name.

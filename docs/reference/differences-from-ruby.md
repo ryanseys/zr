@@ -2,7 +2,7 @@
 
 zr gives ruby's output, or it refuses
 ([the contract](../explanation/the-contract.md)). This page lists each
-place where zr does not give ruby's output on purpose. There are three
+place where zr does not give ruby's output on purpose. There are four
 kinds:
 
 - **A refusal.** The result needs something that a compiled program
@@ -16,6 +16,9 @@ kinds:
   keeps its tables or builds its extensions, and a program cannot
   depend on it portably. zr gives a result that is correct, but not
   the same bytes.
+- **The last digit of Math.** ruby asks the C library of the machine
+  for a sine, and each C library rounds some results its own way. zr
+  rounds each result right, on every machine.
 
 The program tests in `test/programs/` hold zr to each row.
 
@@ -31,6 +34,24 @@ The program tests in `test/programs/` hold zr to each row.
 
 The programs in `test/programs/core/rubyvm/` test the parts of
 `InstructionSequence` that zr supports.
+
+## The last digit of Math
+
+| What | zr | ruby |
+|---|---|---|
+| The functions of `Math`, and `**` where a number is a Float | the double nearest to the exact result, the same on every machine | what the C library of the machine gives. It can be the double next to the nearest one, and glibc, musl and macOS differ from each other |
+
+zr's functions are ports of
+[CORE-MATH](https://core-math.gitlabpages.inria.fr), which proves that
+each result is rounded right. How often ruby's last digit differs
+depends on the function and on the machine. With glibc on x86_64 it is
+about one result in 10,000 for `Math.log`, one in 1,000 for `Math.sin`
+and `Math.exp`, and up to one in two for `Math.gamma`. `Math.sqrt`, `+`,
+`-`, `*`, `/`, `%` and the conversions between text and Float give
+ruby's result exactly: there, ruby rounds right too.
+
+A program that must print the same digits under ruby and under zr
+prints a rounded number, such as `Math.sin(x).round(12)`.
 
 ## Details that zr does not copy
 
