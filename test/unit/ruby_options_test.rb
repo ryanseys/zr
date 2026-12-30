@@ -105,7 +105,10 @@ class RubyOptionsTest < Minitest::Test
   # --debug names ruby's debug features, by prefix and in any case; an
   # unknown name warns, and --debug- alone is no option.
   def test_debug_switch_names
-    assert parse("--debug=frozen", "x.rb").switches.debug_frozen_string_literal
+    %w[--debug=frozen --debug-frozen-string-literal --debug -d].each do |switch|
+      assert parse(switch, "x.rb").switches.debug_frozen_string_literal, switch
+    end
+    assert_equal [true, true, false], %w[--debug -d --debug=frozen].map { |switch| parse(switch, "x.rb").debug }
     unknown = ->(name) { ["zr: warning: unknown argument for --debug: '#{name}'", "zr: warning: debug features are [frozen_string_literal]."] }
     assert_equal unknown["bar"], parse("--debug=FROZEN-STRING-LITERAL,bar", "x.rb").warnings
     assert_equal unknown["foo"], parse("--debug-foo", "x.rb").warnings
