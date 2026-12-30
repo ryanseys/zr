@@ -368,6 +368,18 @@ class Array
     best
   end
 
+  # The call that ruby makes in place of the instruction once the program
+  # has redefined the method. It is a funcall, so a private one answers too.
+  def self.newarray_sent(items, name, arg = nil)
+    Primitive.attr! :hidden
+    case name
+    when :max then items.send(:max)
+    when :min then items.send(:min)
+    when :hash then items.send(:hash)
+    else items.send(:include?, arg)
+    end
+  end
+
   # vm_opt_newarray_hash and vm_opt_*array_include_p: Array's own hash
   # and include?, with no send of them.
   def self.newarray_hash(items)

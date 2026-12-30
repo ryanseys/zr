@@ -138,6 +138,7 @@ can change the command line or the environment variables.
   `key?`, `fetch`, `to_s`, `to_sym`, `hash`, `abs` and `nan?`, are Ruby with
   the runtime's code in it, and write no frame record. A Symbol's `to_s` and
   `size` read a String that is in the binary.
+- `[a, b].max`, `min`, `hash` and `include?(x)` make no Array.
 - `round`, `floor`, `ceil` and `truncate` of a Float or an Integer,
   `Float("1.5")`, `Integer("12")`, `to_f`, `Data#with`, `center`, `ljust`,
   `rjust`, `casecmp`, the questions that a Range answers about a value, and

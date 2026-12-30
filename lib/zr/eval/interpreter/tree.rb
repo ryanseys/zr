@@ -294,6 +294,7 @@ module Zr
           when Hir::While then while_node(node, ctx)
           when Hir::ArrayLit then node.frozen ? elements(node.elements, node.line, ctx).freeze : elements(node.elements, node.line, ctx)
           when Hir::HashLit then hash_lit(node, ctx)
+          when Hir::LiteralSend then walk(node.general, ctx)
           when Hir::KwSplatElement then kwsplat_element(node, ctx)
           when Hir::RangeLit then range(node, ctx)
           when Hir::Interp then World.interp(ctx, node.line, node.parts.map { |part| part.is_a?(Hir::Literal) ? part.value : walk(part, ctx) })

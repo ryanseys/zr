@@ -97,6 +97,7 @@ module Zr
             when Hir::BackRef then back_ref(node, s)
             when Hir::IndexOpAssign then index_op_assign(node, s)
             when Hir::AttrOpAssign then attr_op_assign(node, s)
+            when Hir::LiteralSend then code(node.general, s)
             when Hir::KwSplatElement then kw_element(node, s)
             when Hir::Once then once(node, s)
             when Hir::Stop then stop(node)

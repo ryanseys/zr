@@ -1507,6 +1507,8 @@ module Zr::Kern
       GATE_MAP
     elsif klass == zr_global(G_ARRAY) && mid == Machine.id(:select)
       GATE_SELECT
+    elsif klass == zr_global(G_ARRAY) && (mid == Machine.id(:max) || mid == Machine.id(:min) || mid == Machine.id(:hash) || mid == Machine.id(:include?))
+      GATE_LITERAL_SEND
     elsif klass == zr_global(G_RANGE) && mid == Machine.id(:each)
       GATE_RANGE_EACH
     elsif klass == zr_global(G_SYMBOL) && mid == Machine.id(:===)
@@ -1539,7 +1541,7 @@ module Zr::Kern
     attr_accessor :vis #: word
   end
 
-  GATE_ROWS = 66
+  GATE_ROWS = 70
 
   #: (word, word, word, word) -> word
   def zr_gate_row(i, klass, mid, bit)
@@ -1613,6 +1615,10 @@ module Zr::Kern
     i = zr_gate_row(i, G_ARRAY, Machine.id(:each), GATE_EACH)
     i = zr_gate_row(i, G_ARRAY, Machine.id(:map), GATE_MAP)
     i = zr_gate_row(i, G_ARRAY, Machine.id(:select), GATE_SELECT)
+    i = zr_gate_row(i, G_ARRAY, Machine.id(:max), GATE_LITERAL_SEND)
+    i = zr_gate_row(i, G_ARRAY, Machine.id(:min), GATE_LITERAL_SEND)
+    i = zr_gate_row(i, G_ARRAY, Machine.id(:hash), GATE_LITERAL_SEND)
+    i = zr_gate_row(i, G_ARRAY, Machine.id(:include?), GATE_LITERAL_SEND)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:times), GATE_TIMES)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:upto), GATE_UPTO)
     i = zr_gate_row(i, G_MATH_META, Machine.id(:sqrt), GATE_MATH)

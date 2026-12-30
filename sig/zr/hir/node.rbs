@@ -15,7 +15,7 @@ module Zr
               | Literal | SelfRef | Def | Local | Trace | Cover | Assign | MultiAssign | MultiTarget | If | While | Return
               | And | Or | Not | Core | Once | ClassDef | ModuleDef | SingletonClassDef | ConstRead | ConstWrite | IvarRead
               | GvarRead | GvarWrite | CvarRead | CvarWrite | ConstOrWrite | Alias | GvarAlias | Undef | AliasValue
-              | UndefValue | Defined | Case | IvarWrite | IvarRun | ArrayLit | KwSplatElement | HashLit | BackRef | RangeLit | Interp | Embedded
+              | UndefValue | Defined | Case | IvarWrite | IvarRun | ArrayLit | LiteralSend | KwSplatElement | HashLit | BackRef | RangeLit | Interp | Embedded
               | RegexpOnce | RegexpLit | FrozenString | Begin | Rescue | Retry | Redo | RedoPoint
 
     # The scope of a constant: nil for a bare name, :top for `::Name`.
@@ -529,6 +529,12 @@ module Zr
       attr_accessor elements: Array[node]
       attr_accessor line: Integer
       attr_accessor frozen: bool?
+    end
+
+    class LiteralSend < Node
+      attr_accessor name: Symbol
+      attr_accessor general: Seq
+      attr_accessor line: Integer
     end
 
     class KwSplatElement < Node

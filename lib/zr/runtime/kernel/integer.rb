@@ -96,6 +96,9 @@ module Zr::Kern
   # Hash#default: a lookup that finds no key reads the default from the Hash
   # while it is ruby's own (zr_hash_missing).
   GATE_HASH_DEFAULT = 1 << 60
+  # Array#max, #min, #hash and #include?, which `[a, b].max` and the like do
+  # with no Array and no send (Lower::Function::Sends#literal_send).
+  GATE_LITERAL_SEND = 1 << 61
 
   # Writes the decimal digits of `n` into `buf` and returns the number of
   # bytes. `buf` must have 24 bytes.

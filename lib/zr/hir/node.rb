@@ -536,6 +536,12 @@ module Zr
     # `# shareable_constant_value: literal` constant: built frozen with
     # no send (compile.c freezes it in the compiler).
     ArrayLit = Node.new(:elements, :line, :frozen)
+    # `[a, b].max`, `.min`, `.hash` or `.include?(x)` on an Array literal,
+    # which compile.c turns into one instruction with no send. `general` is a
+    # Seq that does it with an Array: it writes the Array and the argument
+    # into temporaries, and then an If asks whether the method `name` is the
+    # core's own. The lowering makes no Array while it is.
+    LiteralSend = Node.new(:name, :general, :line)
     # The keywords of an array literal made only of double splats, as an
     # Array to splat: `[h]`, or `[]` when they come out empty, so `[**{}]`
     # adds no element (CRuby's pushtoarraykwsplat).

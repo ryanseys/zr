@@ -43,6 +43,14 @@ module Zr
         text.is_a?(String) && text.bytesize <= TEXT
       end
 
+      # The elements of the Array literal that `node` sends to, and then
+      # the argument, if there is one.
+      #: (Hir::LiteralSend node) -> Array[Hir::node?]
+      def sent_values(node)
+        array, *argument = node.general.stmts.filter_map { |step| step.value if step.is_a?(Hir::Assign) }
+        array.is_a?(Hir::ArrayLit) ? [*array.elements, *argument] : argument
+      end
+
       # Whether the part `node` of an interpolation is a literal, with its text
       # in a table.
       #: (Hir::node node) -> bool
