@@ -301,6 +301,28 @@ module Zr::Kern
     klass
   end
 
+  # The Rational `num / den` of the class `klass`, reduced, `den` above
+  # zero.
+  #: (value, value, value) -> value
+  def zr_rational_made(klass, num, den)
+    zr_number_made(klass, Machine.id(:__num__), num, Machine.id(:__den__), den)
+  end
+
+  #: (value, value, value) -> value
+  def zr_complex_made(klass, real, imag)
+    zr_number_made(klass, Machine.id(:__real__), real, Machine.id(:__imag__), imag)
+  end
+
+  # A frozen number of two parts, which are hidden instance variables.
+  #: (value, word, value, word, value) -> value
+  def zr_number_made(klass, a, x, b, y)
+    r = zr_class_build(klass)
+    zr_ivar_add(r, a, x)
+    zr_ivar_add(r, b, y)
+    RBasic[r].flags = RBasic[r].flags | FL_FREEZE
+    r
+  end
+
   # Gives the header of `ext`'s next objects the slot for the number of
   # instance variables that the class expects.
   #: (ptr) -> void

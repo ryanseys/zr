@@ -30,6 +30,12 @@ module Zr
         # The operators whose result has the kinds that an Operation gives.
         ARITHMETIC = %i[+ - * / % ** modulo quo divmod remainder pow].freeze #: Array[Symbol]
         COMPARISONS = %i[< <= > >= == !=].freeze #: Array[Symbol]
+        # The functions of Math that a site calls itself, with the number of
+        # their arguments (`Lower::Function::Sends::MATH_DOMAINS`).
+        MATH = {
+          sqrt: 1, cbrt: 1, sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1, atan2: 2, sinh: 1, cosh: 1, tanh: 1,
+          asinh: 1, acosh: 1, atanh: 1, exp: 1, expm1: 1, log: 1, log2: 1, log10: 1, log1p: 1, hypot: 2, erf: 1, erfc: 1, gamma: 1
+        }.freeze #: Hash[Symbol, Integer]
         # The most classes in one line of superclasses, which ends a loop
         # of names.
         LINE = 32
@@ -450,10 +456,10 @@ module Zr
           either(made.result, (result_of(:-@) if @hints.known?(:-@)))
         end
 
-        # `Math.sqrt(value)`, which a site computes itself.
-        #: (value value) -> Place
-        def root(value)
-          value.read = true if value.is_a?(Place)
+        # A function of Math, which a site calls itself (`Sends#math`).
+        #: (Array[value] values) -> Place
+        def function(values)
+          values.each { |value| value.read = true if value.is_a?(Place) }
           place = flow(FLOAT, Place.new)
           place.made = true
           place
@@ -519,7 +525,7 @@ module Zr
           end
 
           return negation(node, recv) if name == :-@ && values.empty?
-          return root(values.first) if name == :sqrt && values.size == 1 && math?(node.recv)
+          return function(values) if MATH[name] == values.size && math?(node.recv)
 
           define(node) unless node.recv
           known = @hints.known?(name)

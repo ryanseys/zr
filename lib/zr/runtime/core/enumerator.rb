@@ -690,13 +690,10 @@ class Enumerator::ArithmeticSequence < Enumerator
     elsif unit == 0
       yield first while true
     else
-      i = 0.0
+      i = 0
       while i < count
-        # `i * unit + beg`, which C compilers fuse on arm64.
-        d = Primitive.zr_math_muladd(i, unit, first)
-        d = last if unit >= 0 ? last < d : d < last
-        yield d
-        i += 1.0
+        yield Primitive.zr_float_step_at(i, unit, first, last)
+        i += 1
       end
     end
     self

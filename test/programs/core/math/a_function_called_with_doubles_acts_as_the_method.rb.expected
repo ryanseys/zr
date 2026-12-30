@@ -1,0 +1,39 @@
+sqrt: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - sqrt", "Math::DomainError: Numerical argument is out of domain - sqrt"]
+cbrt: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+sin: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+cos: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+tan: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+asin: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - asin", "Math::DomainError: Numerical argument is out of domain - asin"]
+acos: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - acos", "Math::DomainError: Numerical argument is out of domain - acos"]
+atan: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+sinh: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+cosh: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+tanh: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+asinh: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+acosh: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - acosh", "Math::DomainError: Numerical argument is out of domain - acosh"]
+atanh: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - atanh", "Math::DomainError: Numerical argument is out of domain - atanh"]
+exp: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+expm1: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+log: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - log", "Math::DomainError: Numerical argument is out of domain - log"]
+log2: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - log2", "Math::DomainError: Numerical argument is out of domain - log2"]
+log10: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - log10", "Math::DomainError: Numerical argument is out of domain - log10"]
+log1p: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - log1p", "Math::DomainError: Numerical argument is out of domain - log1p"]
+erf: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+erfc: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", nil, nil]
+gamma: ["TypeError: can't convert String into Float", "TypeError: can't convert nil into Float", "Math::DomainError: Numerical argument is out of domain - gamma", "Math::DomainError: Numerical argument is out of domain - gamma"]
+8.0
+8
+64.0
+(0.0-0.0i)
+2.0
+1.0
+3 4.0 0.0 1 2.0 3 5.0
+0.0
+8.0
+-1 nil "1" Math::DomainError: Numerical argument is out of domain - log
+TypeError: can't convert String into Float
+["4000000000000000", "4000000000000000"]
+["\"tanh of 1.0\"", "TypeError: String can't be coerced into Float"]
+["4008000000000000", "4008000000000000"]
+"2.0 to the 3"
+8

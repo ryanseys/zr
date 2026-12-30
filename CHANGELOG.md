@@ -144,9 +144,19 @@ can change the command line or the environment variables.
   `rjust`, `casecmp`, the questions that a Range answers about a value, and
   Random's generator run in the runtime's own code. They take from a twentieth
   to a half of the time.
+- A call of a Math function, and a Float to a power, makes no Float object
+  for the numbers or for the result. `Math.log` takes a quarter of the time,
+  and `gamma` and `log10` less than half.
+- `Integer.sqrt`, `Integer#round` with digits, `Float#step`, and the sums and
+  the products of Rational and Complex numbers are faster. The root of a
+  6,000-bit Integer takes a sixth of the time.
 
 ### Fixed
 
+- A Complex to a power above 62 bits gives ruby's result and its warning. It
+  never ended. Powers of a Complex on an axis or a diagonal keep to them.
+- `Math.sqrt` takes a Complex, and `Math.log1p` of an Integer above 1024 bits
+  is a number. The first raised a RangeError, and the other gave Infinity.
 - On x86_64, `Float#step`, a step through a Range of floats, and
   `Math.log` of an Integer above 1024 bits give ruby's last digit. They
   rounded once, as ruby does on arm64, where ruby on x86_64 rounds twice.

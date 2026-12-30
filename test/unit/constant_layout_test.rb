@@ -51,6 +51,7 @@ class ConstantLayoutTest < Minitest::Test
     "machine/function/intrinsics.rb" => ["Zr::Machine::Function", "the intrinsic part of Function"],
     "machine/host/launch.rb" => ["Zr::Machine::Host", "the launcher part of Host: Host.walk with its STACK"],
     "lower/function/sends/arith.rb" => ["Zr::Lower::Function::Sends", "the arithmetic part of Sends"],
+    "lower/function/sends/math.rb" => ["Zr::Lower::Function::Sends", "the part of Sends for the functions of Math"],
     "lower/function/sends/elements.rb" => ["Zr::Lower::Function::Sends", "the Array and String elements part of Sends"],
     "lower/function/sends/keyed.rb" => ["Zr::Lower::Function::Sends", "the part of Sends for literal keys of a Hash"],
     "lower/function/sends/literal.rb" => ["Zr::Lower::Function::Sends", "the part of Sends for calls on an Array literal"],

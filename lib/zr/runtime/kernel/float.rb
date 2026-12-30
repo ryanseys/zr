@@ -28,6 +28,7 @@ module Zr::Kern
   GATE_FLO_MINUS = 8388608
   GATE_FLO_MUL = 16777216
   GATE_FLO_DIV = 33554432
+  GATE_FLO_POW = 1 << 14
   GATE_FLO_LT = 67108864
   GATE_FLO_LE = 134217728
   GATE_FLO_GT = 268435456
@@ -222,7 +223,7 @@ module Zr::Kern
       half = whole / Machine.f64(4611686018427387904)
       odd = (half - Machine.trunc(half)) != Machine.f64(0)
       if odd == (fr > Machine.f64(0))
-        abs = Machine.f64(0) - abs
+        abs = -abs
       end
       Machine.store64(pair, 0, Machine.word(zr_float_new(Machine.f64(0))))
       Machine.store64(pair, 8, Machine.word(zr_float_new(abs)))
@@ -1141,12 +1142,104 @@ module Zr::Kern
   # site calls directly while GATE_MATH is clear (zr_gates_snapshot).
   G_MATH_META = 63
 
-  # The Math functions that a site `Math.f(x)` calls directly.
+  # The gate row of each Math function that a site calls directly
+  # (Lower::Function::Sends#math).
+  #: (word) -> word
+  def zr_math_gate_rows(i)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:sqrt), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:cbrt), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:sin), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:cos), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:tan), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:asin), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:acos), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:atan), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:atan2), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:sinh), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:cosh), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:tanh), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:asinh), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:acosh), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:atanh), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:exp), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:expm1), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:log), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:log2), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:log10), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:log1p), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:hypot), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:erf), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:erfc), GATE_MATH)
+    i = zr_gate_row(i, G_MATH_META, Machine.id(:gamma), GATE_MATH)
+    i
+  end
+
+  # Whether a site calls the Math function `mid` directly: it has a row.
   #: (word) -> bool
   def zr_math_inline_p(mid)
-    mid == Machine.id(:sqrt) || mid == Machine.id(:cbrt) || mid == Machine.id(:sin) || mid == Machine.id(:cos) ||
-      mid == Machine.id(:tan) || mid == Machine.id(:atan) || mid == Machine.id(:exp)
+    rows = Machine.static(:gate_rows, GATE_ROWS * GateRow.size)
+    i = 0
+    while i < GATE_ROWS
+      return true if GateRow[rows + (i * GateRow.size)].klass == G_MATH_META && GateRow[rows + (i * GateRow.size)].mid == mid
+      i += 1
+    end
+    false
   end
+
+  # The Math functions that a site calls with doubles in the domain. The
+  # square root is an instruction.
+  #: (f64) -> f64
+  def zr_double_cbrt(x) = zr_os_cbrt(x)
+  #: (f64) -> f64
+  def zr_double_sin(x) = Libc.sin(x)
+  #: (f64) -> f64
+  def zr_double_cos(x) = Libc.cos(x)
+  #: (f64) -> f64
+  def zr_double_tan(x) = Libc.tan(x)
+  #: (f64) -> f64
+  def zr_double_asin(x) = Libc.asin(x)
+  #: (f64) -> f64
+  def zr_double_acos(x) = Libc.acos(x)
+  #: (f64) -> f64
+  def zr_double_atan(x) = Libc.atan(x)
+  #: (f64, f64) -> f64
+  def zr_double_atan2(y, x) = Libc.atan2(y, x)
+  #: (f64) -> f64
+  def zr_double_sinh(x) = Libc.sinh(x)
+  #: (f64) -> f64
+  def zr_double_cosh(x) = Libc.cosh(x)
+  #: (f64) -> f64
+  def zr_double_tanh(x) = Libc.tanh(x)
+  #: (f64) -> f64
+  def zr_double_asinh(x) = Libc.asinh(x)
+  #: (f64) -> f64
+  def zr_double_acosh(x) = Libc.acosh(x)
+  #: (f64) -> f64
+  def zr_double_atanh(x) = Libc.atanh(x)
+  #: (f64) -> f64
+  def zr_double_exp(x) = Libc.exp(x)
+  #: (f64) -> f64
+  def zr_double_expm1(x) = Libc.expm1(x)
+  #: (f64) -> f64
+  def zr_double_log(x) = Libc.log(x)
+  #: (f64) -> f64
+  def zr_double_log2(x) = Libc.log2(x)
+  #: (f64) -> f64
+  def zr_double_log10(x) = Libc.log10(x)
+  #: (f64) -> f64
+  def zr_double_log1p(x) = Libc.log1p(x)
+  #: (f64, f64) -> f64
+  def zr_double_hypot(x, y) = Libc.hypot(x, y)
+  #: (f64) -> f64
+  def zr_double_erf(x) = Libc.erf(x)
+  #: (f64) -> f64
+  def zr_double_erfc(x) = Libc.erfc(x)
+  #: (f64) -> f64
+  def zr_double_gamma(x) = Libc.tgamma(x)
+
+  # `x ** y`, where the result is no Complex.
+  #: (f64, f64) -> f64
+  def zr_double_pow(x, y) = Libc.pow(x, y)
 
   # `Math.sqrt(x)` for a Float or fixnum `x` in the domain, else nil. It
   # does the send of `check`, the two comparisons and the call of the
@@ -1269,6 +1362,31 @@ module Zr::Kern
   #: (value, value, value) -> value
   def zr_math_muladd(x, y, z)
     zr_float_new(zr_arch_muladd(zr_float_value(x), zr_float_value(y), zr_float_value(z)))
+  end
+
+  # The value of ruby_float_step after `i` steps of `unit` from `first`,
+  # not past `last`.
+  #: (value, value, value, value) -> value
+  def zr_float_step_at(i, unit, first, last)
+    step = zr_float_value(unit)
+    limit = zr_float_value(last)
+    d = zr_arch_muladd(Machine.to_f64(zr_fix2long(i)), step, zr_float_value(first))
+    if step >= Machine.f64(0) ? limit < d : d < limit
+      return last
+    end
+    zr_float_new(d)
+  end
+
+  # The whole part of the root of a fixnum that is not below zero.
+  #: (value) -> value
+  def zr_fix_isqrt(v)
+    n = zr_fix2long(v)
+    r = Machine.to_int(Machine.sqrt(Machine.to_f64(n)))
+    # A double rounds a number over 2**53, and so can its root.
+    if r * r > n
+      r -= 1
+    end
+    zr_fix(r)
   end
 
   # `[log|gamma|, sign]` of lgamma.
