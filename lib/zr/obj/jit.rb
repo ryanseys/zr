@@ -131,9 +131,15 @@ module Zr
         { at: at, size: size }
       end
 
+      # A hardened system (MemoryDenyWriteExecute in a systemd unit) lets no
+      # program make code.
       #: (Integer size, exec: bool, ?at: Integer?, ?near: Integer) -> Integer
       def map(size, exec:, at: nil, near: 0)
-        @syscalls.map(size, exec: exec, at: at, near: near) or raise "mmap of #{size} bytes failed"
+        address = @syscalls.map(size, exec: exec, at: at, near: near)
+        return address if address
+        raise "no memory for the data of an eval" unless exec
+
+        raise "no memory for the code of an eval: where a program may not make code, build it with --eval-mode walk"
       end
 
       # Returns the bytes of `item` at `base`, with all relocations applied.

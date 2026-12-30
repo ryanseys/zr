@@ -39,13 +39,24 @@ module Zr
       # @rbs @current: Array[String?]
       # @rbs @undo: Array[[Integer, String?]]
 
-      # The numbers of the bits of `mask`, in rising order.
+      # As many bits as an Integer holds that is no object.
+      WORD = (1 << 62) - 1
+
+      # The numbers of the bits of `mask`, in rising order. It takes a
+      # word at a time: a function with hundreds of variables has long
+      # masks, and each step on a long Integer makes a new one.
       #: (Integer mask) -> Array[Integer]
       def self.bits(mask)
         found = [] #: Array[Integer]
+        base = -1
         until mask.zero?
-          found << (mask & -mask).bit_length - 1
-          mask &= mask - 1
+          word = mask & WORD
+          until word.zero?
+            found << (word & -word).bit_length + base
+            word &= word - 1
+          end
+          mask >>= 62
+          base += 62
         end
         found
       end

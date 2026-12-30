@@ -172,7 +172,8 @@ class ConfigTest < Minitest::Test
     {
       %w[--jobs x] => '--jobs is "x". Set it to a whole number of 1 or more, for example --jobs=4.',
       %w[--linker gold] => '--linker is "gold". Set it to auto, ruby or cc, for example --linker=auto.',
-      %w[--link-args 'a] => %(--link-args has a quote with no end: "'a". Close the quote, or put a \\ before it.)
+      %w[--link-args 'a] => %(--link-args has a quote with no end: "'a". Close the quote, or put a \\ before it.),
+      %w[--ext-config 'a] => %(--ext-config has a quote with no end: "'a". Close the quote, or put a \\ before it.)
     }.each do |words, message|
       error = assert_raises(Zr::Config::Invalid, words.inspect) { Zr::Config.new(Zr::Config.flags(words).first, {}) }
       assert_equal message, error.message

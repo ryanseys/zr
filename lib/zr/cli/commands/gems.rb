@@ -34,10 +34,12 @@ module Zr
           require_relative "../../manifest"
           json = !argv.delete("--json").nil?
           opts = Options.parse(name, argv)
-          Errors.file!(opts[:input]) if opts[:input]
-          gem_set = Options.gem_set(opts[:input] ? File.read(opts[:input]) : "")
-          rows = if opts[:input]
-                   of_file(opts[:input], gem_set, Options.target_for(opts[:triple], opts[:emit], name))
+          input = opts[:input]
+          Errors.file!(input) if input
+          source = input ? File.read(input) : ""
+          gem_set = Options.gem_set(source)
+          rows = if input
+                   of_file(input, source, gem_set, Options.target_for(opts[:triple], opts[:emit], name))
                  else
                    Manifest.all(gem_set)
                  end
@@ -46,17 +48,23 @@ module Zr
 
         private
 
-        # The gems that the build of `input` reads. A refused form stops as a
-        # build does.
-        #: (String input, GemSet gem_set, Target target) -> Array[Manifest::Row]
-        def of_file(input, gem_set, target)
+        # The gems that the build of `input`, whose text is `source`, reads.
+        # A refused form stops as a build does, and a file that does not
+        # parse as `zr -c` does.
+        #: (String input, String source, GemSet gem_set, Target target) -> Array[Manifest::Row]
+        def of_file(input, source, gem_set, target)
           require_relative "../../runtime"
           support = EvalSupport.for(target)
-          hir = Hir.build(File.read(input), input, BuildOptions.new(target: target, gem_set: gem_set), prebuilt: support, extensions: Ext)
+          hir = Hir.build(source, input, BuildOptions.new(target: target, gem_set: gem_set), prebuilt: support, extensions: Ext)
           Manifest.of_program(hir, support, gem_set)
         rescue Refused => e
           warn Refusals.refusal_report(e)
           exit REFUSED
+        rescue SyntaxError, ArgumentError => e
+          # An ArgumentError is the parse's when ruby does not know the file's encoding.
+          raise unless e.is_a?(SyntaxError) || Refusals.syntax_warnings(input, source, Hir::Switches::NONE)
+
+          abort Refusals.syntax_text("zr", e).chomp
         end
       end
     end

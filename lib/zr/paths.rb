@@ -214,9 +214,10 @@ module Zr
     # (Obj::MachO::Executable#signature) and the bytes must not depend on
     # the draft.
     #: [T] (String out) { (String draft) -> T } -> T
-    def self.publish(out)
+    def self.publish(out, &)
       # @type var dir: String
       raise Errno::EISDIR, out if File.directory?(out)
+      return pour(out, &) if stream?(out)
 
       dir = new_tmpdir(".zr-#{File.basename(out)}.", File.dirname(out))
       draft = File.join(dir, File.basename(out))
@@ -226,6 +227,26 @@ module Zr
     ensure
       remove(dir) if dir
     end
+
+    # Whether `out` names a device, a pipe or an open descriptor, such as
+    # /dev/null and /dev/stdout. A rename by root would put a file in its
+    # place, for each program on the system.
+    #: (String out) -> bool
+    def self.stream?(out)
+      (File.exist?(out) && !File.file?(out)) || (File.symlink?(out) && out.start_with?("/dev/", "/proc/"))
+    end
+
+    # `publish` for a stream, which gets the bytes of the draft.
+    #: [T] (String out) { (String draft) -> T } -> T
+    def self.pour(out)
+      tmpdir("zr-out-") do |dir|
+        draft = File.join(dir, File.basename(out))
+        result = yield draft
+        File.open(out, "wb") { |io| IO.copy_stream(draft, io) } if File.exist?(draft)
+        result
+      end
+    end
+    private_class_method :stream?, :pour
 
     # The mode of an executable that zr writes: 0755 less the umask, as a
     # new file gets.

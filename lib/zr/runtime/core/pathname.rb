@@ -13,7 +13,8 @@
 # that its pathname.c writes in C in Ruby here. A Pathname is only a
 # string: it never touches the file system for an operation on the name
 # itself, and every operation on the file goes to File, Dir or FileTest.
-# The separator is `/` on every target.
+# The separator is `/` on every target, and a name is bytes: one that is
+# no character is no error.
 #
 class Pathname
   Primitive.attr! :ivars
@@ -22,7 +23,7 @@ class Pathname
   def <=>(other)
     return nil unless Pathname === other
 
-    @path.tr("/", "\0") <=> other.path.tr("/", "\0")
+    @path.b.tr("/", "\0") <=> other.path.b.tr("/", "\0")
   end
 
   # path_sub: String#sub over the path, the block and all.
@@ -34,12 +35,11 @@ class Pathname
   def sub_ext(repl)
     path = strpath
     ext = File.extname(path)
-    ext = path[path.rindex(ext)..] unless path.end_with?(ext)
-    self.class.new(path.chomp(ext) + repl)
+    self.class.new((ext.empty? ? path : path.byteslice(0, path.b.rindex(ext.b))) + repl)
   end
 
   # path_root_p: a path of separators alone.
-  def root? = (path = strpath).start_with?("/") && path.delete("/").empty?
+  def root? = strpath.b.match?(%r{\A/+\z})
 
   def absolute? = strpath.start_with?("/")
 
@@ -58,19 +58,19 @@ class Pathname
     base = File.basename(path)
     return nil if base.empty? || base == "/"
 
-    [path[0, path.rindex(base)], base]
+    [path.byteslice(0, path.b.rindex(base.b)), base]
   end
 
   # split_names: [the separators that root the path, its names].
   def split_names(path)
-    pre = check_strpath(path)[/\A\/*/]
-    [pre, path.byteslice(pre.bytesize..).split("/").reject(&:empty?)]
+    root = check_strpath(path).b[%r{\A/*}].bytesize
+    [path.byteslice(0, root), File.send(:names, path)]
   end
 
   def has_trailing_separator?(path)
     r = chop_basename(path) or return false
     pre, basename = r
-    pre.length + basename.length < path.length
+    pre.bytesize + basename.bytesize < path.bytesize
   end
 
   # add_trailing_separator: the path itself when it ends with one.
@@ -83,11 +83,8 @@ class Pathname
   # del_trailing_separator: the path itself when it ends with none; a
   # root keeps one.
   def del_trailing_separator(path)
-    return path unless check_strpath(path).end_with?("/")
-
-    kept = path.sub(/\/+\z/, "")
-    kept = path[0, 1] if kept.empty?
-    kept.bytesize == path.bytesize ? path : kept
+    kept = check_strpath(path).b.sub(%r{(?<=.)/+\z}m, "").bytesize
+    kept == path.bytesize ? path : path.byteslice(0, kept)
   end
 
   # check_strpath: a String argument, as a path takes one.

@@ -54,6 +54,7 @@ class ApiTest < Minitest::Test
     assert_raises(Zr::Config::Invalid) { Zr.build(@app, out: File.join(@dir, "a"), settings: { jobs: "x" }) }
     assert_raises(ArgumentError) { Zr.build(@app, out: File.join(@dir, "a"), settings: { nonsense: 1 }) }
     assert_raises(ArgumentError) { Zr.build(@app, out: File.join(@dir, "a"), settings: { run_cache: false }) }
+    assert_raises(ArgumentError) { Zr.build(@app, out: @app) }
 
     with_env("ZR_JOBS" => "x") do
       assert Zr.build(@app, out: File.join(@dir, "app.o"), emit: :obj, diagnostics: nil)

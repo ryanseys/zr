@@ -12,3 +12,9 @@ try { Date.valid_date?(2001, 2, 3.5) }
 try { Date.parse("a" * 200) }
 try { day.marshal_load([0, 2_451_944, 86_400, 0, 0, 2_299_161.0]) }
 try { Marshal.load(Marshal.dump(DateTime.new(10**9, 1, 2, 3, 4, 5.5))).to_s }
+# A start outside the years of the reform is ignored: a test of a date
+# takes the Gregorian calendar for it, and a new date ITALY.
+p Date.valid_civil?(1500, 2, 29, 5), Date.valid_civil?(1582, 10, 10, 5), Date.valid_ordinal?(1582, 360, 5), Date.valid_commercial?(1582, 40, 7, 5)
+p Date.new(1582, 10, 15, 5).start
+# The first start of the reform is in 1581, a year that is always Julian.
+p Date.new(1581, 12, 31, 2_298_874).jd, Date.valid_ordinal?(1581, 360, 2_298_874), Date.valid_commercial?(1581, 52, 3, 2_298_874)

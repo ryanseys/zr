@@ -250,6 +250,20 @@ class PathsTest < Minitest::Test
     end
   end
 
+  # A pipe stands for /dev/null: were this to break, a run by root would
+  # put a file in the place of the device.
+  def test_publish_writes_into_a_pipe_or_a_device
+    Dir.mktmpdir do |dir|
+      out = File.join(dir, "pipe")
+      File.mkfifo(out)
+      reader = Thread.new { File.binread(out) }
+      Zr::Paths.publish(out) { |draft| File.write(draft, "new") }
+
+      assert_equal ["new", "fifo"], [reader.value, File.ftype(out)]
+      assert_equal ["pipe"], Dir.children(dir)
+    end
+  end
+
   def test_publish_leaves_the_old_file_when_the_build_stops
     Dir.mktmpdir do |dir|
       out = File.join(dir, "app")

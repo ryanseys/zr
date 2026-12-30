@@ -249,7 +249,7 @@ module Zr
       # The filter keeps only the units that have a source.
       main = File.file?(file) ? [[file, source]] : [] #: Array[[String, String]]
       files = [*main, *hir.units.filter_map { |u| [u.file, u.source] if u.source && File.file?(u.file) }] #: Array[[String, String]]
-      files.to_h { |path, bytes| [File.expand_path(path), Digest::SHA256.hexdigest(bytes)] }
+      files.to_h { |path, bytes| [File.absolute_path(path), Digest::SHA256.hexdigest(bytes)] }
     end
 
     REQUIRES = %i[require require_relative load].freeze

@@ -86,7 +86,9 @@ class CExtBreadthTest < Minitest::Test
       VALUE back = rb_integer_unpack(buf, NUM2SIZET(numwords), NUM2SIZET(wordsize), 0, NUM2INT(flags));
       VALUE negative = rb_integer_unpack(buf, NUM2SIZET(numwords), NUM2SIZET(wordsize), 0,
                                          (NUM2INT(flags) & ~INTEGER_PACK_2COMP) | INTEGER_PACK_NEGATIVE);
-      return rb_ary_new_from_args(4, INT2FIX(sign), rb_str_new((char *)buf, n), back, negative);
+      VALUE below = rb_integer_unpack(buf, NUM2SIZET(numwords), NUM2SIZET(wordsize), 0,
+                                      NUM2INT(flags) | INTEGER_PACK_2COMP | INTEGER_PACK_NEGATIVE);
+      return rb_ary_new_from_args(5, INT2FIX(sign), rb_str_new((char *)buf, n), back, negative, below);
     }
     static VALUE b_buffer(VALUE self, VALUE buffer, VALUE text) {
       const void *rbase;
@@ -256,7 +258,15 @@ class CExtBreadthTest < Minitest::Test
       big = 0x01 | 0x10
       [Breadth.pack(0x0102030405, 2, 4, little), Breadth.pack(0x0102030405, 2, 4, big), Breadth.pack(-2, 1, 4, little | 0x80),
        Breadth.pack(-2, 1, 4, little), Breadth.pack(2**40, 1, 4, little), Breadth.pack(0, 1, 2, big), Breadth.pack(255, 1, 1, little | 0x80),
-       Breadth.pack(2**70 + 3, 2, 8, 0x02 | 0x40)].map { |sign, bytes, back, negative| [sign, bytes.unpack1("H*"), back, negative] }
+       Breadth.pack(2**70 + 3, 2, 8, 0x02 | 0x40), Breadth.pack(-256, 1, 1, little | 0x80), Breadth.pack(-2**64, 1, 4, little | 0x80),
+       Breadth.pack(1, 0, 4, little)].map { |sign, bytes, *read| [sign, bytes.unpack1("H*"), *read] }
+    end
+    show(:pack_no_layout) do
+      [[2, 4, 0x40], [1, 4, 0x43], [1, 4, 0x02], [1, 4, 0x72], [1, 4, 0x842], [1, 0, 0x42]].map do |count, size, flags|
+        Breadth.pack(1, count, size, flags)
+      rescue ArgumentError => e
+        e.message
+      end
     end
     show(:buffer) do
       buffer = IO::Buffer.new(8)

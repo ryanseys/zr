@@ -252,7 +252,7 @@ class Complex < Numeric
     def leading(text)
       Primitive.attr! :hidden
       Primitive.attr! :own_backref
-      m = forms[:leading].match(text)
+      m = forms[:leading].match(text.b)
       m && m[0]
     end
     private :leading

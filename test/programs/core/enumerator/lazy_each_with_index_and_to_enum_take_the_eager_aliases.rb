@@ -21,3 +21,5 @@ p lz.each_with_object([]), lz.each_with_object([]).to_a
 p Enumerator::Lazy.private_instance_methods(false).sort
 p lz.method(:each_with_index).arity, lz.method(:_enumerable_each_with_index).owner
 p lz.send(:_enumerable_map), lz.send(:_enumerable_map).to_a
+seen = [] # with a block it runs at once
+p lz.each_with_index { |x, i| seen << [x, i] }, seen

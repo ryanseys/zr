@@ -768,9 +768,9 @@ class String
     index = Primitive.zr_str_encoding_index_m(self)
     if index <= 2 && Primitive.zr_str_ascii_only_m(self)
       out = Primitive.zr_str_succ_ascii(self)
-      # US-ASCII has no byte past 0x7f, so "\x7f" carries there, as the
-      # walk below does.
-      unless Encoding.at(index) == Encoding::US_ASCII && !Primitive.zr_str_ascii_only_m(out)
+      # US-ASCII and UTF-8 have no character that is the byte after 0x7f,
+      # so "\x7f" carries there, as the walk below does.
+      if Encoding.at(index) == Encoding::BINARY || Primitive.zr_str_ascii_only_m(out)
         return out if Primitive.zr_str_encoding_index_m(out) == index
 
         return OWN[:force_encoding].bind_call(out, Encoding.at(index))
@@ -975,7 +975,7 @@ class String
     wide = Encoding.at(Primitive.zr_str_encoding_index_m(self))
     raise ArgumentError, "wide char encoding: #{wide}" if Encoding.wide?(wide)
     raise ArgumentError, "wide char encoding: #{salt.encoding}" if Encoding.wide?(salt.encoding)
-    raise ArgumentError, +"string contains null byte" if OWN[:include?].bind_call(self, "\0")
+    raise ArgumentError, +"string contains null byte" if OWN[:include?].bind_call(OWN[:b].bind_call(self), "\0")
     raise ArgumentError, +"salt too short (need >=2 bytes)" if salt.bytesize < 2 || salt.getbyte(0) == 0 || salt.getbyte(1) == 0
 
     Primitive.zr_str_set_binary(Primitive.zr_str_crypt(self, salt))
@@ -1470,9 +1470,38 @@ class String
   # Strings with no encoding in common return nil, as str_casecmp does.
   def casecmp(other)
     other = String.try_convert(other)
-    return nil unless other && Encoding.compatible?(self, other)
+    encoding = other && Encoding.compatible?(self, other)
+    return nil unless encoding
+    # In UTF-8 and in a single-byte encoding, no byte of another character
+    # is as low as an ASCII letter, so the order is that of the bytes.
+    plain = encoding.equal?(Encoding::UTF_8) ? Primitive.zr_str_valid_p(self) && Primitive.zr_str_valid_p(other) : encoding.bytewise? && !encoding.dummy?
+    return casecmp_characters(other) unless plain
 
     OWN[:<=>].bind_call(OWN[:downcase].bind_call(self, :ascii), OWN[:downcase].bind_call(other, :ascii))
+  end
+
+  # str_casecmp: two ASCII characters compare in lower case, and any other
+  # two by their bytes.
+  def casecmp_characters(other)
+    Primitive.attr! :hidden
+    mine = Primitive.zr_str_characters_m(self)
+    theirs = Primitive.zr_str_characters_m(other)
+    mine.each_index do |i|
+      a = mine[i]
+      b = theirs[i] or return 1
+      if ascii_character?(a) && ascii_character?(b)
+        a = a.ord.chr.downcase
+        b = b.ord.chr.downcase
+      end
+      order = OWN[:<=>].bind_call(OWN[:b].bind_call(a), OWN[:b].bind_call(b))
+      return order unless order == 0
+    end
+    mine.size == theirs.size ? 0 : -1
+  end
+
+  def ascii_character?(char)
+    Primitive.attr! :hidden
+    Primitive.zr_str_valid_p(char) && char.ord < 128
   end
 
   def casecmp?(other)
@@ -1815,7 +1844,7 @@ class String
       else
         if mb
           piece = byteslice(i, step = mb_scrub_len(i))
-        elsif encoding.equal?(Encoding::UTF_8)
+        elsif encoding.equal?(Encoding::UTF_8) || Encoding.send(:utf8_like?, encoding)
           piece = byteslice(i, step = utf8_scrub_len(i))
         end
         if block_given?
@@ -2742,21 +2771,14 @@ class String
     Primitive.attr! :hidden
     encoding = Encoding.at(Primitive.zr_str_encoding_index_m(self))
     raise Encoding::CompatibilityError, "incompatible encoding with this operation: #{encoding}" if encoding.dummy?
+    raise ArgumentError, +"input string invalid" unless Primitive.zr_str_valid_p(self) || cased_by_bytes?(kind, mode, encoding)
     # UTF-16, UTF-32 and CESU-8 case as the same characters do in UTF-8.
     if Encoding.wide?(encoding) || encoding.name == +"CESU-8"
-      raise ArgumentError, +"input string invalid" unless mode == :ascii || Primitive.zr_str_valid_p(self)
-
       return OWN[:encode].bind_call(self, Encoding::UTF_8).send(:mapped_case, kind, mode).encode(encoding)
     end
     # UTF8-MAC and the carriers' UTF-8 hold the same bytes UTF-8 does.
     return copied.force_encoding(Encoding::UTF_8).send(:mapped_case, kind, mode).force_encoding(encoding) if Encoding.send(:utf8_like?, encoding)
-    return recoded_case(kind, mode) if Encoding.cased?(encoding) && !Primitive.zr_str_ascii_only_m(self)
-    # The case-map pass reads every character of a multibyte encoding,
-    # and says so of bytes that make none; ASCII mode reads none past
-    # ASCII.
-    unless mode == :ascii || Primitive.zr_str_valid_p(self) || Regexp.encoder(encoding).max_len == 1
-      raise ArgumentError, +"input string invalid"
-    end
+    return recoded_case(kind, mode) if Encoding.cased?(encoding) && (mode == :turkic || !Primitive.zr_str_ascii_only_m(self))
     # An encoding with no case table of its own maps ASCII letters and
     # leaves every other byte (rb_str_ascii_casemap).
     return ascii_cased(kind, encoding) unless encoding.equal?(Encoding::UTF_8) || Encoding.cased?(encoding)
@@ -2767,6 +2789,17 @@ class String
     return ascii_cased(kind, encoding) if mode == :ascii
 
     Primitive.zr_str_case_utf8_m(self, CASE_KINDS.fetch(kind), mode == :turkic)
+  end
+
+  # Whether ruby maps the bytes of a text, not its characters
+  # (case_option_single_p). A character must be valid, a byte need not.
+  # In a single-byte encoding a byte is a character, but in ASCII mode
+  # swapcase reads those of US-ASCII, which end at 0x7f.
+  def cased_by_bytes?(kind, mode, encoding)
+    Primitive.attr! :hidden
+    return kind != :swap && (encoding.equal?(Encoding::UTF_8) || Regexp.encoder(encoding).max_len == 1) if mode == :ascii
+
+    Regexp.encoder(encoding).max_len == 1
   end
 
   # A byte of a longer character is left alone, even where it spells an
@@ -2823,11 +2856,12 @@ class String
     wide = char.encode(Encoding::UTF_8)
     # The lower case table of each single-byte encoding with a dotted
     # capital I gives a plain i, where Unicode adds a combining dot.
-    return "i".b if wide == "\u0130" && !%i[up title].include?(kind)
+    return "i".b if wide == "\u0130" && mode != :ascii && !%i[up title].include?(kind)
 
     wide.send(:mapped_case, kind, mode).encode(target).b
   rescue Encoding::UndefinedConversionError
-    nil
+    # An encoding with no dotless i maps an i as it does everywhere else.
+    mode == :turkic ? recased_char(char, kind, :full, target) : nil
   end
 
   # rb_enc_check: a String argument must join with the receiver before

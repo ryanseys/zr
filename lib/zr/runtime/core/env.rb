@@ -7,8 +7,12 @@
 # this ruby is not a cross-compiling one.
 CROSS_COMPILING = nil
 
-# ruby gives the arguments the locale's encoding.
-ARGV = Primitive.zr_program_args.each { |arg| arg.force_encoding(Encoding.find("locale")) }
+# ruby gives the arguments the locale's encoding, and makes one that is not
+# ASCII BINARY where that is US-ASCII (LC_ALL=C).
+ARGV = Primitive.zr_program_args.each do |arg|
+  arg.force_encoding(Encoding.find("locale"))
+  arg.force_encoding(Encoding::BINARY) if arg.encoding == Encoding::US_ASCII && !arg.ascii_only?
+end
 $* = ARGV
 $; = nil
 $, = nil
@@ -428,7 +432,7 @@ module Kernel
     Primitive.attr! :hidden
     start = Primitive.zr_start_dir
     FILE_DIRS[file] ||= begin
-      path = File.expand_path(file, start.is_a?(String) ? start : "/")
+      path = File.absolute_path(file, start.is_a?(String) ? start : "/")
       built = path.start_with?("#{Kernel.send(:built_home)}/") && !Kernel.on_disk(path).equal?(path)
       File.dirname(built ? path : File.realpath(path))
     rescue SystemCallError

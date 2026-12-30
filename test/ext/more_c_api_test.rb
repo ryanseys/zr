@@ -64,7 +64,24 @@ class CExtMoreCApiTest < Minitest::Test
     }
     static VALUE fix2str(VALUE self, VALUE n, VALUE base) { return rb_fix2str(n, NUM2INT(base)); }
     static VALUE cstr2inum(VALUE self, VALUE s, VALUE base) { return rb_cstr2inum(StringValueCStr(s), NUM2INT(base)); }
+    static VALUE str_to_inum(VALUE self, VALUE s, VALUE base, VALUE strict) { return rb_str_to_inum(s, NUM2INT(base), RTEST(strict)); }
     static VALUE sym_to_s(VALUE self, VALUE sym) { return rb_sym_to_s(sym); }
+
+    // Each function with a length that is too small or too large.
+    static VALUE sized(VALUE self, VALUE which, VALUE n) {
+      long len = NUM2LONG(n);
+      VALUE ary = rb_ary_new_from_args(2, INT2FIX(1), INT2FIX(2)), str = rb_str_new_cstr("abc");
+      switch (FIX2INT(which)) {
+        case 0: return rb_reg_new("a", len, 0);
+        case 1: return rb_exc_new(rb_eRuntimeError, "a", len);
+        case 2: return rb_hash_new_capa(len);
+        case 3: return rb_ary_resize(ary, len);
+        case 4: return rb_ary_subseq(ary, 1, len);
+        case 5: return rb_str_subseq(str, 1, len);
+        case 6: rb_str_modify_expand(str, len); return str;
+      }
+      return Qnil;
+    }
 
     static VALUE unshift_pop(VALUE self, VALUE ary) {
       rb_ary_unshift(ary, INT2FIX(0));
@@ -155,6 +172,8 @@ class CExtMoreCApiTest < Minitest::Test
       rb_define_module_function(m, "codepoint", codepoint, 1);
       rb_define_module_function(m, "fix2str", fix2str, 2);
       rb_define_module_function(m, "cstr2inum", cstr2inum, 2);
+      rb_define_module_function(m, "str_to_inum", str_to_inum, 3);
+      rb_define_module_function(m, "sized", sized, 2);
       rb_define_module_function(m, "sym_to_s", sym_to_s, 1);
       rb_define_module_function(m, "unshift_pop", unshift_pop, 1);
       rb_define_module_function(m, "pop_empty", pop_empty, 0);
@@ -237,6 +256,12 @@ class CExtMoreCApiTest < Minitest::Test
     show(:cstr2inum) { [More.cstr2inum("ff", 16), More.cstr2inum("12abc", 10), More.cstr2inum("017", 0), More.cstr2inum(" 1_000 ", 0), More.cstr2inum("-0x10", 16)] }
     show(:cstr2inum_bad) { [More.cstr2inum("12abc", 0)] }
     show(:cstr2inum_prefix) { More.cstr2inum("0x1A", 0) }
+    show(:str_to_inum) { [0, -1, -8, -16, 8, 16].map { |base| ["0x1f", "017", "12abc"].map { |s| More.str_to_inum(s, base, false) } } }
+    show(:str_to_inum_strict) { [0, -1, 16].map { |base| More.str_to_inum("0x1f", base, true) } }
+    show(:str_to_inum_nil) { More.str_to_inum(nil, 10, false) }
+    [0, 1, 2, 4, 5, 6].each { |which| show(:"sized_#{which}") { More.sized(which, -1) } } # ruby breaks the Array of 3
+    show(:sized_expand) { More.sized(6, 2**63 - 1) }
+    show(:sized_array) { More.sized(3, 2**62) }
     show(:sym_to_s) { s = More.sym_to_s(:hello); [s, s.frozen?] }
 
     show(:unshift_pop) { More.unshift_pop([1, 2]) }

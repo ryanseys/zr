@@ -839,9 +839,12 @@ class Enumerator::Lazy < Enumerator
     step(:with_index, block ? :run_with_index_each : :run_with_index, block, [offset], check: false, sized: true)
   end
 
-  # lazy_each_with_index (ruby 4.1): with_index(0), under its own name.
+  # lazy_each_with_index (ruby 4.1): with a block, Enumerator's, which runs
+  # at once. Without one, with_index(0) under its own name.
   def each_with_index(&block)
-    step(:each_with_index, block ? :run_with_index_each : :run_with_index, block, [0], check: false, sized: true)
+    return super if block
+
+    step(:each_with_index, :run_with_index, nil, [0], check: false, sized: true)
   end
 
   # The chunking methods stay Enumerable's, their enumerator made lazy.

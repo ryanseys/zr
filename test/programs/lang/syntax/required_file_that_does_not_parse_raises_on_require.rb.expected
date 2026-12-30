@@ -1,3 +1,9 @@
 SyntaxError
 "unparsable_helper.rb"
 after
+unknown_encoding_helper.rb:1: unknown or invalid encoding in the magic comment
+> 1 | # encoding: nope
+    |             ^~~~
+  2 | puts 1
+UTF-8
+'Kernel#require_relative'
