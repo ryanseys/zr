@@ -1,7 +1,7 @@
 # Decimal text as a number, for `String#to_f`, `Float()`, `Integer()` and
 # Marshal.
 #
-# These functions read the usual text, a number of at most 19 digits, with
+# These functions read the usual text, a number of at most 60 digits, with
 # integer arithmetic alone. All other forms (an underscore, a hexadecimal
 # number, a point with no digit beside it, more digits), and the rare number
 # whose product comes too near to the middle between two doubles, go to C's
@@ -13,12 +13,18 @@ module Zr::Kern
     attr_accessor :digits #: ptr
     attr_accessor :exponent #: word
     attr_accessor :negative #: word
+    # Whether digits that are not zeros follow the ones in `digits`.
+    attr_accessor :more #: word
     # The offset of the first byte after the number.
     attr_accessor :stop #: word
   end
 
   # The most digits that a 64-bit word holds in any case.
   DECIMAL_DIGITS = 19
+  # A number below it takes one more digit in a word: 10**18.
+  DECIMAL_ROOM = 1_000_000_000_000_000_000
+  # The digits that ruby_strtod reads (DBL_DIG * 4). It drops all others.
+  DECIMAL_LONGEST = 60
   # The bits of -0.0.
   F64_SIGN = -9223372036854775808
   # 2**53: each whole number up to it is a double.
@@ -127,30 +133,40 @@ module Zr::Kern
       i += 1
     end
     digits = Machine.ptr(0)
+    more = Machine.ptr(0)
+    exponent = 0
     first = i
     while i < n
       d = zr_decimal_digit(p + i)
       break if d > 9
-      digits = Machine.uadd_wrap(Machine.umul_wrap(digits, 10), d)
+      if digits < DECIMAL_ROOM
+        digits = (digits * 10) + d
+      else
+        more = more | d
+        exponent += 1
+      end
       i += 1
     end
     count = i - first
     return false if count == 0
-    exponent = 0
     if i < n && Machine.u8(Machine.load8(p + i, 0)) == 46
       i += 1
       first = i
       while i < n
         d = zr_decimal_digit(p + i)
         break if d > 9
-        digits = Machine.uadd_wrap(Machine.umul_wrap(digits, 10), d)
+        if digits < DECIMAL_ROOM
+          digits = (digits * 10) + d
+          exponent -= 1
+        else
+          more = more | d
+        end
         i += 1
       end
       return false if i == first
-      exponent = first - i
-      count = count - exponent
+      count += i - first
     end
-    return false if count > DECIMAL_DIGITS
+    return false if count > DECIMAL_LONGEST
     if i < n
       c = Machine.u8(Machine.load8(p + i, 0))
       return false if c == 95 || c == 120 || c == 88
@@ -163,6 +179,7 @@ module Zr::Kern
     DecimalText[out].digits = digits
     DecimalText[out].exponent = exponent
     DecimalText[out].negative = sign == 45 ? 1 : 0
+    DecimalText[out].more = Machine.word(more)
     DecimalText[out].stop = i
     true
   end
@@ -199,12 +216,17 @@ module Zr::Kern
     e = DecimalText[number].exponent
     if digits == 0
       bits = 0
+    elsif DecimalText[number].more != 0
+      # The number is between `digits` and the next one.
+      bits = zr_decimal_product(digits, e, 1)
+      return DECIMAL_UNSURE if bits != zr_decimal_product(digits + 1, e, 1)
+      return bits if bits == DECIMAL_UNSURE
     elsif digits <= DECIMAL_EXACT && e >= 0 - DECIMAL_POWERS && e <= DECIMAL_POWERS
       # Both are exact doubles, so the one operation rounds as it must.
       d = Machine.to_f64(Machine.word(digits))
       bits = Machine.bits(e < 0 ? d / zr_ten_double(0 - e) : d * zr_ten_double(e))
     else
-      bits = zr_decimal_product(digits, e)
+      bits = zr_decimal_product(digits, e, 1)
       return bits if bits == DECIMAL_UNSURE
     end
     DecimalText[number].negative == 0 ? bits : bits | F64_SIGN
@@ -213,9 +235,10 @@ module Zr::Kern
   # `digits` * 10**`e` from the 125 bits that Ryu's tables have of each power
   # of five. The product is less than one in its second word away from the
   # exact one, so only a product that near to a tie is uncertain. That one and
-  # a number that is no normal double give DECIMAL_UNSURE.
-  #: (ptr, word) -> word
-  def zr_decimal_product(digits, e)
+  # a number that is no normal double give DECIMAL_UNSURE. So does a product
+  # less than `margin` above a tie, in units of that second word.
+  #: (ptr, word, ptr) -> word
+  def zr_decimal_product(digits, e, margin)
     if e < 0 - 326 || e > 308
       return DECIMAL_UNSURE
     end
@@ -234,7 +257,7 @@ module Zr::Kern
     extra = Machine.word(high >> 60) + 7
     half = Machine.ptr(1) << (extra - 1)
     rest = high & ((half << 1) - 1)
-    if (rest == half && middle == 0) || (rest == half - 1 && Machine.word(middle) == 0 - 1)
+    if (rest == half && middle < margin) || (rest == half - 1 && Machine.word(middle) == 0 - 1)
       return DECIMAL_UNSURE
     end
     biased = extra + 128 + scale + 1075

@@ -13,7 +13,8 @@ module Zr::Kern
   # 10**19 is no Fixnum.
   FIX_PLACES = 18
   # CRuby's DBL_DIG. A power of ten with as many zeros counts as inexact in
-  # flo_round, and the core library computes with Rationals.
+  # flo_round, which computes with Rationals. zr_flo_exactly gives the same
+  # result up to FIX_PLACES, and the core library past them.
   EXACT_PLACES = 15
 
   # `recv` rounded to `digits` places after the point, or before it when
@@ -143,7 +144,7 @@ module Zr::Kern
       return Machine.value(FLONUM_ZERO)
     end
     if n >= EXACT_PLACES
-      return Machine.value(QNIL)
+      return n > FIX_PLACES ? Machine.value(QNIL) : zr_flo_exactly(d, n, how)
     end
     s = Machine.to_f64(Machine.word(zr_ten_power(n)))
     if up
@@ -155,6 +156,90 @@ module Zr::Kern
       return zr_float_new(above > d ? scaled / s : above)
     end
     zr_float_new(zr_flo_half(d, s, how) / s)
+  end
+
+  # `d` rounded to `n` places, from EXACT_PLACES to FIX_PLACES, from its exact
+  # value: m * 2**-s, times 10**n, is a number of two words. `d` has a digit
+  # after the first `n` places (zr_float_round_overflow), so it is below 2**7
+  # and the rounded number below 10**18.
+  #: (f64, word, value) -> value
+  def zr_flo_exactly(d, n, how)
+    bits = Machine.ptr(Machine.bits(d))
+    biased = Machine.word((bits >> 52) & 2047)
+    m = bits & 4503599627370495
+    if biased > 0
+      m = m | 4503599627370496
+    end
+    low, high = Machine.umul_add(m, Machine.ptr(Machine.word(zr_ten_power(n))), 0, 0)
+    s = 1075 - biased
+    # The whole part, and the first word after the point. A bit past that word
+    # sets its last bit: only zero, a half, and what is near them matter.
+    if s < 64
+      whole = Machine.ushl_wrap(high, 64 - s) | (low >> s)
+      rest = Machine.ushl_wrap(low, 64 - s)
+    elsif s == 64
+      whole = high
+      rest = low
+    elsif s < 120
+      whole = high >> (s - 64)
+      rest = Machine.ushl_wrap(high, 128 - s) | (low >> (s - 64)) | (Machine.ushl_wrap(low, 128 - s) == 0 ? 0 : 1)
+    else
+      # The product has less than 113 bits.
+      whole = Machine.ptr(0)
+      rest = Machine.ptr(1)
+    end
+    minus = Machine.word(bits) < 0
+    if zr_flo_away_p(whole, rest, how, minus)
+      whole += 1
+    end
+    value = zr_flo_decimal(Machine.word(whole), n)
+    value == DECIMAL_UNSURE ? Machine.value(QNIL) : zr_float_new(Machine.f64(minus && whole != 0 ? value | F64_SIGN : value))
+  end
+
+  # Whether a magnitude of `whole` and `rest`, a fraction of 2**64, rounds
+  # away from zero.
+  #: (ptr, ptr, value, bool) -> bool
+  def zr_flo_away_p(whole, rest, how, minus)
+    if how == zr_sym(Machine.id(:floor))
+      return minus && rest != 0
+    end
+    if how == zr_sym(Machine.id(:ceil))
+      return !minus && rest != 0
+    end
+    half = Machine.ptr(1) << 63
+    if rest != half
+      return rest > half
+    end
+    how == zr_sym(Machine.id(:up)) || (how == zr_sym(Machine.id(:even)) && (whole & 1) != 0)
+  end
+
+  # The bits of whole / 10**n as Integer#fdiv makes them. It reduces the
+  # fraction, and divides two doubles when the divisor is one. A dividend above
+  # 2**53 is rounded first then, so its result is not always the nearest double.
+  # For a longer divisor, big_fdiv drops the bits of the quotient past the
+  # 64th, and what is then a tie goes to the even double. Such a quotient gives
+  # DECIMAL_UNSURE.
+  #: (word, word) -> word
+  def zr_flo_decimal(whole, n)
+    if whole == 0
+      return 0
+    end
+    if whole > DECIMAL_EXACT
+      x = whole
+      y = Machine.word(zr_ten_power(n))
+      while ((x | y) & 1) == 0
+        x = x >> 1
+        y = y >> 1
+      end
+      while x % 5 == 0 && y % 5 == 0
+        x = x / 5
+        y = y / 5
+      end
+      if y < DECIMAL_EXACT
+        return Machine.bits(Machine.to_f64(x) / Machine.to_f64(y))
+      end
+    end
+    zr_decimal_product(Machine.ptr(whole), 0 - n, Machine.ptr(1) << 61)
   end
 
   # The binary exponent that C's frexp gives: the number is f * 2**e with f

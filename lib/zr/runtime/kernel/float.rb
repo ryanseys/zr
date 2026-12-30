@@ -471,37 +471,12 @@ module Zr::Kern
   # Derived from Ryu (Copyright 2018 Ulf Adams, Apache License 2.0 or Boost
   # Software License 1.0). See THIRD_PARTY_NOTICES.md.
 
-  # The high 64 bits of a * b, both unsigned, by 32-bit halves.
-  #: (ptr, ptr) -> ptr
-  def zr_umulh(a, b)
-    a_lo = a & 4294967295
-    a_hi = a >> 32
-    b_lo = b & 4294967295
-    b_hi = b >> 32
-    lo_lo = a_lo * b_lo
-    hi_lo = a_hi * b_lo
-    lo_hi = a_lo * b_hi
-    hi_hi = a_hi * b_hi
-    cross = (lo_lo >> 32) + (hi_lo & 4294967295) + lo_hi
-    hi_hi + (hi_lo >> 32) + (cross >> 32)
-  end
-
   # (m * mul) >> j for a 128-bit `mul` at `row`, `j` past 64 and under 128.
   #: (ptr, ptr, word) -> ptr
   def zr_ryu_mul_shift(m, row, j)
-    mul0 = Machine.ptr(Machine.load64(row, 0))
-    mul1 = Machine.ptr(Machine.load64(row, 8))
-    b0_hi = zr_umulh(m, mul0)
-    # The low 64 bits of the product, the sum with its carry, and the
-    # bits of a 128-bit value: each wraps at 2**64 on purpose.
-    b2_lo = Machine.umul_wrap(m, mul1)
-    b2_hi = zr_umulh(m, mul1)
-    sum = Machine.uadd_wrap(b0_hi, b2_lo)
-    if sum < b0_hi
-      b2_hi = b2_hi + 1
-    end
-    dist = j - 64
-    (sum >> dist) | Machine.ushl_wrap(b2_hi, 64 - dist)
+    _, carry = Machine.umul_add(m, Machine.ptr(Machine.load64(row, 0)), 0, 0)
+    low, high = Machine.umul_add(m, Machine.ptr(Machine.load64(row, 8)), carry, 0)
+    (low >> (j - 64)) | Machine.ushl_wrap(high, 128 - j)
   end
 
   #: (word) -> word
@@ -615,6 +590,13 @@ module Zr::Kern
       end
     else
       round_up = false
+      while vp / 100 > vm / 100
+        round_up = vr % 100 >= 50
+        vr = vr / 100
+        vp = vp / 100
+        vm = vm / 100
+        removed += 2
+      end
       while vp / 10 > vm / 10
         round_up = vr % 10 >= 5
         vr = vr / 10
@@ -633,110 +615,112 @@ module Zr::Kern
 
   # --- to_s ----------------------------------------------------------------
 
-  # Writes a double into `b` as Float#to_s does. It writes digits with a
-  # decimal point when the decimal exponent is between -3 and 15 (or 16
-  # with a fraction), else `d.ddde+XX`. NaN, Infinity and -Infinity are
-  # written by name.
+  # Room for the longest text of a double, with a sign and an exponent.
+  FLOAT_TEXT = 32
+  # 10**15: a whole number below it is written with its digits and `.0`.
+  FLOAT_WHOLE = 1_000_000_000_000_000
+
+  # Appends a double to `b` as Float#to_s writes it.
   #: (ptr, f64) -> void
   def zr_buf_float(b, d)
-    if zr_nan_p(d)
-      zr_buf_push(b, Machine.bytes("NaN"), 3)
-      return
-    end
-    if zr_inf_p(d)
-      if d < Machine.f64(0)
-        zr_buf_push(b, Machine.bytes("-Infinity"), 9)
-      else
-        zr_buf_push(b, Machine.bytes("Infinity"), 8)
-      end
-      return
-    end
-    if (Machine.ptr(Machine.bits(d)) >> 63) != 0
-      zr_buf_byte(b, 45)
-      d = -d
-    end
-    if d == Machine.f64(0)
-      zr_buf_push(b, Machine.bytes("0.0"), 3)
-      return
-    end
-    out = Machine.slot(16)
-    zr_ryu(d, out)
-    digits = Machine.slot(24)
-    n = zr_digits_of(Machine.load64(out, 0), digits)
-    decpt = Machine.load64(out, 8) + n
-    if decpt > 0 && (decpt <= 15 || (decpt == 16 && n > decpt))
-      if decpt >= n
-        zr_buf_push(b, digits, n)
-        i = n
-        while i < decpt
-          zr_buf_byte(b, 48)
-          i += 1
-        end
-        zr_buf_push(b, Machine.bytes(".0"), 2)
-      else
-        zr_buf_push(b, digits, decpt)
-        zr_buf_byte(b, 46)
-        zr_buf_push(b, digits + decpt, n - decpt)
-      end
-    elsif decpt <= 0 && decpt > 0 - 4
-      zr_buf_push(b, Machine.bytes("0."), 2)
-      i = decpt
-      while i < 0
-        zr_buf_byte(b, 48)
-        i += 1
-      end
-      zr_buf_push(b, digits, n)
-    else
-      zr_buf_byte(b, Machine.u8(Machine.load8(digits, 0)))
-      zr_buf_byte(b, 46)
-      if n > 1
-        zr_buf_push(b, digits + 1, n - 1)
-      else
-        zr_buf_byte(b, 48)
-      end
-      zr_buf_byte(b, 101)
-      e = decpt - 1
-      if e < 0
-        zr_buf_byte(b, 45)
-        e = 0 - e
-      else
-        zr_buf_byte(b, 43)
-      end
-      if e < 10
-        zr_buf_byte(b, 48)
-      end
-      zr_buf_long(b, e)
-    end
+    text = Machine.slot(FLOAT_TEXT)
+    zr_buf_push(b, text, zr_float_text(d, text))
   end
 
-  # Writes the decimal digits of `n` into `buf` and returns their count.
-  #: (word, ptr) -> word
-  def zr_digits_of(n, buf)
-    tmp = Machine.slot(24)
-    i = 0
-    if n == 0
-      Machine.store8(buf, 0, Machine.i8(48))
-      return 1
+  # Writes a double at `out` as Float#to_s does and returns the count of
+  # bytes. It writes digits with a decimal point when the decimal exponent
+  # is between -3 and 15 (or 16 with a fraction), else `d.ddde+XX`. NaN,
+  # Infinity and -Infinity are written by name.
+  #: (f64, ptr) -> word
+  def zr_float_text(d, out)
+    if zr_nan_p(d)
+      zr_memcpy(out, Machine.bytes("NaN"), 3)
+      return 3
     end
-    while n > 0
-      Machine.store8(tmp + i, 0, Machine.i8(48 + (n % 10)))
-      n = n / 10
+    p = out
+    if Machine.bits(d) < 0
+      Machine.store8(p, 0, Machine.i8(45))
+      p += 1
+      d = -d
+    end
+    if zr_inf_p(d)
+      zr_memcpy(p, Machine.bytes("Infinity"), 8)
+      return p + 8 - out
+    end
+    if d < Machine.to_f64(FLOAT_WHOLE) && Machine.trunc(d) == d
+      p += zr_long_digits(Machine.to_int(d), p)
+      Machine.store8(p, 0, Machine.i8(46))
+      Machine.store8(p, 1, Machine.i8(48))
+      return p + 2 - out
+    end
+    pair = Machine.slot(16)
+    zr_ryu(d, pair)
+    digits = Machine.load64(pair, 0)
+    n = zr_decimal_count(Machine.ptr(digits))
+    zr_decimal_text(p, digits, n, Machine.load64(pair, 8) + n) - out
+  end
+
+  # Writes `0.ddd * 10**point`, where `ddd` are the `n` digits of `digits`,
+  # at `p` and returns the end of the text.
+  #: (ptr, word, word, word) -> ptr
+  def zr_decimal_text(p, digits, n, point)
+    if point > 0 - 4 && point <= 0
+      Machine.store8(p, 0, Machine.i8(48))
+      Machine.store8(p, 1, Machine.i8(46))
+      p = zr_zeros(p + 2, 0 - point)
+      zr_decimal_write(p + n, Machine.ptr(digits), n)
+      return p + n
+    end
+    if point > 0 && (point <= 15 || (point == 16 && n > 16))
+      if point >= n
+        zr_decimal_write(p + n, Machine.ptr(digits), n)
+        p = zr_zeros(p + n, point - n)
+        Machine.store8(p, 0, Machine.i8(46))
+        Machine.store8(p, 1, Machine.i8(48))
+        return p + 2
+      end
+      return zr_pointed(p, digits, n, point)
+    end
+    p = n == 1 ? zr_pointed(p, digits * 10, 2, 1) : zr_pointed(p, digits, n, 1)
+    e = point - 1
+    Machine.store8(p, 0, Machine.i8(101))
+    Machine.store8(p, 1, Machine.i8(e < 0 ? 45 : 43))
+    e = e < 0 ? 0 - e : e
+    if e < 10
+      Machine.store8(p, 2, Machine.i8(48))
+      return p + 3 + zr_long_digits(e, p + 3)
+    end
+    p + 2 + zr_long_digits(e, p + 2)
+  end
+
+  # Writes the `n` digits of `digits` at `p`, with a point after the first
+  # `point`, and returns the end.
+  #: (ptr, word, word, word) -> ptr
+  def zr_pointed(p, digits, n, point)
+    zr_decimal_write(p + 1 + n, Machine.ptr(digits), n)
+    i = 0
+    while i < point
+      Machine.store8(p + i, 0, Machine.load8(p + i, 1))
       i += 1
     end
-    j = 0
-    while j < i
-      Machine.store8(buf + j, 0, Machine.load8(tmp + (i - 1 - j), 0))
-      j += 1
+    Machine.store8(p + point, 0, Machine.i8(46))
+    p + 1 + n
+  end
+
+  #: (ptr, word) -> ptr
+  def zr_zeros(p, n)
+    while n > 0
+      Machine.store8(p, 0, Machine.i8(48))
+      p += 1
+      n -= 1
     end
-    i
+    p
   end
 
   #: (value, word, ptr, value, value) -> value
   def zr_flo_to_s(recv, argc, argv, cref, blk)
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_float(b, zr_float_value(recv))
-    zr_buf_take_at(b, ENC_USASCII)
+    text = Machine.slot(FLOAT_TEXT)
+    zr_str_set_index(zr_str_new(text, zr_float_text(zr_float_value(recv), text)), ENC_USASCII)
   end
 
   # --- parsing and libm -----------------------------------------------------
@@ -1451,7 +1435,7 @@ module Zr::Kern
     pair = Machine.slot(16)
     zr_ryu(d, pair)
     digits = Machine.slot(24)
-    n = zr_digits_of(Machine.load64(pair, 0), digits)
+    n = zr_long_digits(Machine.load64(pair, 0), digits)
     zr_ary_push(out, zr_str_new(digits, n))
     zr_ary_push(out, zr_fix(Machine.load64(pair, 8) + n))
     out

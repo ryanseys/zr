@@ -281,6 +281,9 @@ module Zr
         def mul(s)
           s.is_a?(Registers::Register) ? rr([0xF7], 4, s, w: s.wide?) : rm([0xF7], 4, s, w: true)
         end
+        # The same for signed numbers.
+        #: (Registers::Register s) -> self
+        def imul_wide(s) = rr([0xF7], 5, s, w: s.wide?)
         # `div s` and `idiv s`: rdx:rax by `s`.
         #: (Registers::Register s) -> self
         def div(s) = rr([0xF7], 6, s, w: s.wide?)

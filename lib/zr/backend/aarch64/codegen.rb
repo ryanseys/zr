@@ -963,6 +963,9 @@ module Zr
         # instruction has an immediate form.
         #: (IR::Inst i) -> void
         def emit_binop(i)
+          c = divisor(i)
+          return emit_divide_by(i, c) if c
+
           form = immediate_form(i)
           return emit_immediate(i, form[0], form[1], form[2]) if form
 
@@ -1058,6 +1061,9 @@ module Zr
         # `a - (a / b) * b`, the arm64 form of a remainder.
         #: (IR::Inst i) -> void
         def emit_rem(i)
+          c = divisor(i)
+          return emit_divide_by(i, c) if c
+
           d, a, b = [X11, value_in(i.args[0], X9), value_in(i.args[1], X10)]
                     .map { |x| reg_for(i.args[0], x) } #: [Registers::Register, Registers::Register, Registers::Register]
           i.op == :urem ? @asm.udiv(d, a, b) : @asm.sdiv(d, a, b)
@@ -1080,6 +1086,59 @@ module Zr
           flag = result_in(i.results[1], X12)
           @asm.cset flag, :vs
           store_value(i.results[1], flag)
+        end
+
+        # A division or remainder by the constant `c`, by multiplication
+        # (`Native::Division`).
+        #: (IR::Inst i, Integer c) -> void
+        def emit_divide_by(i, c)
+          x = value_in(i.args[0], X9)
+          i.op == :udiv || i.op == :urem ? unsigned_quotient(x, c) : signed_quotient(x, c)
+          if i.op == :urem || i.op == :srem
+            materialize(X10, c)
+            @asm.msub X11, X11, X10, x
+          end
+          store_value(i.results[0], X11)
+        end
+
+        # x11 = `x` / `c`.
+        #: (Registers::Register x, Integer c) -> void
+        def unsigned_quotient(x, c)
+          by = Native::Division.unsigned(c)
+          materialize(X10, by.magic)
+          if by.pre.positive?
+            @asm.lsr X11, x, by.pre
+            @asm.umulh X11, X11, X10
+          else
+            @asm.umulh X11, x, X10
+          end
+          if by.add
+            @asm.sub X12, x, X11
+            @asm.lsr X12, X12, 1
+            @asm.add X11, X12, X11
+          end
+          @asm.lsr X11, X11, by.post if by.post.positive?
+        end
+
+        # x11 = `x` / `c`. A power of two rounds a negative number up with an
+        # addition first.
+        #: (Registers::Register x, Integer c) -> void
+        def signed_quotient(x, c)
+          if (c & (c - 1)).zero?
+            bits = c.bit_length - 1
+            @asm.asr X11, x, 63
+            @asm.lsr X11, X11, 64 - bits
+            @asm.add X11, x, X11
+            @asm.asr X11, X11, bits
+            return
+          end
+          by = Native::Division.signed(c)
+          materialize(X10, by.magic)
+          @asm.smulh X11, x, X10
+          @asm.add X11, X11, x if by.magic >= 1 << 63
+          @asm.asr X11, X11, by.post if by.post.positive?
+          @asm.lsr X12, x, 63
+          @asm.add X11, X11, X12
         end
 
         # 64-bit only: the high half of the product must be the sign of the low.

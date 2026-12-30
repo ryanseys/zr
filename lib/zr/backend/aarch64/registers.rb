@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../native/division"
 require_relative "../native/pools"
 
 module Zr
