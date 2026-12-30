@@ -353,8 +353,12 @@ $ docker exec alpine bin/zr-dev test --target aarch64-linux-musl test/programs/c
 ### Run what one CI lane runs
 
 CI has one lane for each target (`.github/workflows/lane.yml`). A pull
-request runs two of them, arm64 macOS and x86_64 glibc. Each lane
-runs the unit files of its target, then the programs of a push. On the
+request runs two of them, arm64 macOS and x86_64 glibc. It also runs
+wasm32-wasi's when it changes code that a wasm module is built from, which
+is most of `lib/zr` (`.github/scripts/changes.rb`). To run that lane for
+another change, write `ci: wasm` in the title, the description or a commit
+message; after an edit of the title or the description alone, start the
+run again. Each lane runs the unit files of its target, then the programs of a push. On the
 nightly run, it runs every program, in shards. To run the same tests
 here, on a host of that target:
 
@@ -373,7 +377,7 @@ in its step with the method cache verified, not in its slice, and only
 after the merge: on a pull request, that step has `compiler/cache` and
 `compiler/fusion`.
 `ruby .github/scripts/lanes.rb matrix` prints each lane's runner, its
-shards and its settings (with `--pull-request`, those of a pull request). A unit file goes to a lane through its
+shards and its settings (with `--pull-request`, those of a pull request, and with `--wasm` too, wasm's). A unit file goes to a lane through its
 `# zr-test: on KIND` comment ([how the tests run](../explanation/how-the-tests-run.md)).
 
 ## The reference ruby and its gems

@@ -2,8 +2,8 @@ name: CI
 
 # The plan and the gem first. Then one lane for each target
 # (.github/workflows/lane.yml, .github/scripts/lanes.rb), or on a pull
-# request for two of them: its runtime, built once and exported, then its
-# unit files and its programs; on the nightly run and a run by hand,
+# request for two of them, and for wasm when the change can break it: its
+# runtime, built once and exported, then its unit files and its programs; on the nightly run and a run by hand,
 # every program, in shards. The unit files that need no runtime, the type
 # check and the lint run once beside the lanes. After the merge, the gem
 # runs as a user installs it on each kind of host. `ci-ok` is the one
@@ -70,10 +70,14 @@ jobs:
       - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: .ruby-version
-      # A pull request tests the lanes of Lanes::PULL_REQUEST.
+      # A pull request tests the lanes of Lanes::PULL_REQUEST, and
+      # wasm32-wasi's when it can break it (changes.rb, `wasm`).
       - id: lanes
         name: The lanes of the targets
-        run: echo "lanes=$(ruby .github/scripts/lanes.rb matrix ${{ github.event_name == 'pull_request' && '--pull-request' || '' }})" >> "$GITHUB_OUTPUT"
+        env:
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' && '--pull-request' || '' }}
+          WASM: ${{ steps.changes.outputs.wasm == 'true' && '--wasm' || '' }}
+        run: echo "lanes=$(ruby .github/scripts/lanes.rb matrix $PULL_REQUEST $WASM)" >> "$GITHUB_OUTPUT"
       - id: gem
         if: steps.changes.outputs.code == 'true'
         name: Build the gem
@@ -204,8 +208,8 @@ jobs:
     name: gem (${{ matrix.host }})
     needs: [plan, lane]
     # Not after a failed `plan`: then no lane ran, and there is no gem or
-    # runtime to install. Not on a pull request: its lanes build no wasm
-    # runtime and no arm64 Linux one.
+    # runtime to install. Not on a pull request: its lanes do not
+    # build the runtime of each host.
     if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.code == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

@@ -11,6 +11,10 @@
 #   full=true   the full suite runs: the nightly run, or a run by hand.
 #               A push to main runs the unit tier, not the full suite:
 #               macOS minutes cost the most
+#   wasm=true   a pull request also builds and tests wasm32-wasi: it
+#               changes code that a wasm module is built from, or its
+#               title, its description or a commit message says `ci: wasm`
+#               (Changes.wasm?)
 #   ruby=X      the pinned ruby (.ruby-version), for the container jobs
 #
 # A docs-only pull request still runs the `docs` job, which checks the
@@ -29,6 +33,23 @@ module Changes
   DOCS = %r{\A(docs/.*|[^/]+\.md)\z}
   # The events of a run of every program.
   FULL = %w[schedule workflow_dispatch].freeze
+
+  # The files that can break wasm32-wasi: each one that names it, its lane,
+  # and all of the compiler and the runtime that it shares with the native
+  # targets. Most breaks came from shared code (a kernel method that reads
+  # before an address), so a filter on wasm's own files would miss them.
+  WASM = %r{wasm|wasi|\Alib/zr[/.]|\A\.github/(workflows/lane\.yml|scripts/lanes\.rb)\z}
+  # The files of lib/ that no wasm module is built from: the command line,
+  # and what one ISA, one object format or one OS has for itself.
+  NATIVE = %r{\Alib/zr/(cli[/.]|doctor\.rb|(backend|runtime/kernel/arch)/(aarch64|x86_64)|native/link/|obj/(elf|macho|jit)|
+                        runtime/\w+/os/(darwin|linux))}x
+  WASM_TAG = /\bci: ?wasm\b/i
+
+  # Whether a pull request that changes `files` tests wasm before its
+  # merge. `texts` are its title, its description and its commit messages.
+  def self.wasm?(files, texts)
+    files.any? { |file| file.match?(WASM) && !file.match?(NATIVE) } || texts.any? { |text| text.to_s.match?(WASM_TAG) }
+  end
 
   # The full run that a run of `event` on `branch` gives its work to: a
   # run by hand or a nightly run of the same commit and branch that has
@@ -59,19 +80,25 @@ end
 event = ENV.fetch("GITHUB_EVENT_NAME")
 full = Changes::FULL.include?(event)
 code = true
+wasm = false
+# Each item of the pages of a list.
+all = lambda do |path|
+  (1..).each_with_object([]) do |page, items|
+    batch = get.call("#{path}?per_page=100&page=#{page}")
+    items.concat(batch)
+    break items if batch.size < 100
+  end
+end
 if event == "pull_request"
   number = JSON.parse(File.read(ENV.fetch("GITHUB_EVENT_PATH"))).dig("pull_request", "number")
-  files = []
-  page = 1
-  loop do
-    batch = get.call("pulls/#{number}/files?per_page=100&page=#{page}").map { |file| file.fetch("filename") }
-    files.concat(batch)
-    break if batch.size < 100
-
-    page += 1
-  end
+  files = all.call("pulls/#{number}/files").map { |file| file.fetch("filename") }
   # CHANGELOG.md ships in the gem: a change to it is not docs only.
   code = files.empty? || !files.all? { |file| file.match?(Changes::DOCS) && file != "CHANGELOG.md" }
+  # From the API, not the event: a run started again reads the text as it
+  # is now.
+  texts = get.call("pulls/#{number}").values_at("title", "body")
+  texts.concat(all.call("pulls/#{number}/commits").map { |commit| commit.dig("commit", "message") })
+  wasm = Changes.wasm?(files, texts)
 elsif %w[push schedule].include?(event)
   begin
     runs = get.call("actions/workflows/ci.yml/runs?head_sha=#{ENV.fetch("GITHUB_SHA")}&per_page=100").fetch("workflow_runs")
@@ -85,6 +112,6 @@ elsif %w[push schedule].include?(event)
   end
 end
 
-outputs = { "code" => code, "full" => full, "ruby" => File.read(File.expand_path("../../.ruby-version", __dir__)).strip }
+outputs = { "code" => code, "full" => full, "wasm" => wasm, "ruby" => File.read(File.expand_path("../../.ruby-version", __dir__)).strip }
 outputs.each { |name, value| puts "#{name}=#{value}" }
 File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |file| outputs.each { |name, value| file.puts "#{name}=#{value}" } }

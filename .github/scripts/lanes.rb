@@ -9,6 +9,7 @@
 #
 #   ruby .github/scripts/lanes.rb matrix          the lanes, as JSON
 #   ruby .github/scripts/lanes.rb matrix --pull-request  the lanes of a pull request
+#   ruby .github/scripts/lanes.rb matrix --pull-request --wasm  and wasm32-wasi's
 #   ruby .github/scripts/lanes.rb units TRIPLE    the unit files of a lane
 #   ruby .github/scripts/lanes.rb untagged        the unit files of no lane
 #
@@ -34,9 +35,9 @@ module Lanes
   #   turns off the memory bound. Without it, a build takes the cores up
   #   to 6, and Parallel.afforded keeps the workers inside the free memory
   #   (a macos-26 runner has 7 GB, an x86_64 Linux one 16 GB), and
-  #   ZR_TIMING prints the count that it chose. darwin's lane sets 2:
-  #   three workers on its 7 GB runner peaked at 5.3 GB with swap, and
-  #   its evals phase took 6 to 13 minutes where x86_64 Linux took 2.
+  #   ZR_TIMING prints the count that it chose. darwin's lane sets 3, its
+  #   cores: they peak at 4.4 GB of its 7 GB, with no swap, and take 228 s
+  #   where two took 294 s.
   # - verify: "0" builds the runtime with no IR check, which the aarch64
   #   Linux lane makes on the same passes; the bundle is the same.
   # - container: the lane runs in the pinned ruby's Alpine image.
@@ -46,7 +47,7 @@ module Lanes
   #   runs. A runner runs nothing else, so it needs no core and no memory
   #   kept free, as Zr::Test::Workers keeps on a developer's machine. Four
   #   made the shards of arm64 Linux 1.1 to 1.6 times as fast as two, and
-  #   two made macOS's 1.4 times as fast as one. On x86_64, four gained
+  #   three made macOS's units 1.4 times as fast as two. On x86_64, four gained
   #   little and slowed a musl shard down. wasm32-wasi was slower with
   #   three than with two.
   # - shards: the number of nightly program shards, for about 45 minutes
@@ -88,7 +89,8 @@ module Lanes
 
   # The lanes of a pull request: both native back ends, both linkers and
   # the hosts of most users. The other targets run after the merge and at
-  # night.
+  # night, and wasm32-wasi also before the merge when the change can break
+  # it (changes.rb, `wasm`).
   PULL_REQUEST = %w[aarch64-apple-darwin x86_64-linux-gnu].freeze
 
   # The lane of the unit files that need one target only.
@@ -109,10 +111,10 @@ module Lanes
   module_function
 
   # Each lane, for a matrix of lane.yml; with `pull_request`, the lanes of
-  # a pull request.
-  def matrix(pull_request: false)
+  # a pull request, and with `wasm` also wasm32-wasi's.
+  def matrix(pull_request: false, wasm: false)
     targets = Zr::Target::ALL
-    targets = targets.select { |target| PULL_REQUEST.include?(target.triple) } if pull_request
+    targets = targets.select { |target| PULL_REQUEST.include?(target.triple) || (wasm && target.object_format == :wasm) } if pull_request
     targets.map do |target|
       runner = RUNNERS.fetch(target.triple) { raise "no runner for #{target.triple}: add it to Lanes::RUNNERS" }
       shards = runner.fetch(:shards)
@@ -152,13 +154,13 @@ end
 if $PROGRAM_NAME == __FILE__
   run = !ARGV.delete("--run").nil?
   if ARGV.first == "matrix"
-    puts JSON.generate(Lanes.matrix(pull_request: ARGV.include?("--pull-request")))
+    puts JSON.generate(Lanes.matrix(pull_request: ARGV.include?("--pull-request"), wasm: ARGV.include?("--wasm")))
     exit
   end
   files = case ARGV
           in ["units", triple] then Lanes.units(Zr::Target.fetch(triple) || abort("lanes: no target #{triple}"))
           in ["untagged"] then Lanes.untagged
-          else abort "usage: ruby .github/scripts/lanes.rb matrix [--pull-request] | units TRIPLE [--run] | untagged [--run]"
+          else abort "usage: ruby .github/scripts/lanes.rb matrix [--pull-request [--wasm]] | units TRIPLE [--run] | untagged [--run]"
           end
   files = Lanes.relative(files)
   abort "lanes: no unit files" if files.empty?
