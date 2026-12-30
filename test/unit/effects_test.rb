@@ -179,13 +179,14 @@ class EffectsTest < Minitest::Test
   end
 end
 
-# Tests the effects of kernel defs in the darwin kernel's description.
+# Tests the effects of kernel defs in the description of this host's
+# kernel, which the lane's runtime build kept.
 # Allocation can run the collector, which changes the method stamps when
 # it frees a class. Allocation never writes the gate word. A send can
 # write anything.
 class KernelEffectsTest < Minitest::Test
-  # Lowered once for the class: the kernel takes seconds to lower.
-  def self.kernel = @kernel ||= Zr::Machine::Description.of(Zr::Runtime.new(Zr::Target.fetch("aarch64-apple-darwin")).unit)
+  # Read once for the class.
+  def self.kernel = @kernel ||= Zr::Machine::Description.of(Zr::Runtime.new(Zr::Target.default).unit)
 
   def kernel = self.class.kernel
 

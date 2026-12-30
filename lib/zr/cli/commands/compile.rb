@@ -374,7 +374,7 @@ module Zr
         rescue Refused => e
           # A form of the program that ruby's compiler refuses (`Hir::Invalid`)
           # ends as ruby's SyntaxError does, before any of the program runs.
-          raise unless (text = Refusals.invalid_program(input, e))
+          raise unless (text = Refusals.invalid_program(input, e, gems: options.switches.gems))
           raise InvalidProgram.new(e.message, file: e.file, line: e.line) if invalid == :raise
 
           warn "zr: warning: #{input} does not compile in ruby. The output prints ruby's SyntaxError and exits with status 1" if name == "build"
@@ -397,7 +397,7 @@ module Zr
 
           warn "zr: warning: #{input} does not parse. The output prints ruby's syntax error and exits with status 1" if name == "build"
           # The -r requires still run before it, and their exit handlers after.
-          built(Refusals.syntax_error_program(input, e, warned), input,
+          built(Refusals.syntax_error_program(input, e, warned, gems: options.switches.gems), input,
                 options.with(gate: false, trace: false, switches: options.switches.once), source: source, assemble: assemble)
         end
 

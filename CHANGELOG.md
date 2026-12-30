@@ -9,6 +9,12 @@ can change the command line or the environment variables.
 
 ### Changed
 
+- The first build on Linux waits less for the C extensions of ruby's
+  gems, which it compiles once: they compile at the same time, in 17 s in
+  place of 68 s on 4 cores.
+- With `--disable-gems`, the report of a script that does not parse takes
+  0.7 s to build in place of 7.7 s: it carries no syntax_suggest, as in
+  ruby.
 - A build keeps the code of each file that uses a refinement, and of
   each file that requires one. zr compiled these files again in every
   build. A program that loads the debug gem now compiles in 20 s in place

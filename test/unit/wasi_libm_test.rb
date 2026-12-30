@@ -16,6 +16,10 @@ class WasiLibmTest < Minitest::Test
 
   def self.kernel = @kernel ||= Zr::Harness::KernelJIT.new(FILES)
 
+  # How many random texts a test of strtod reads, of the `count` that the
+  # compiled kernel reads.
+  def self.samples(count) = count
+
   def test_frexp_is_crubys
     VALUES.each do |x|
       assert_equal Math.frexp(x), frexp(x), x.inspect
@@ -60,7 +64,7 @@ class WasiLibmTest < Minitest::Test
 
   def test_strtod_rounds_random_decimals_as_crubys_float
     rng = Random.new(20_261_011)
-    3000.times do
+    self.class.samples(3000).times do
       text = "#{rng.rand(1..9)}.#{Array.new(rng.rand(0..25)) { rng.rand(10) }.join}e#{rng.rand(-345..310)}"
       text = "-#{text}" if rng.rand(2).zero?
 
@@ -73,7 +77,7 @@ class WasiLibmTest < Minitest::Test
   def test_strtod_rounds_halfway_cases_to_even
     rng = Random.new(7)
     doubles = [1.0, Float::MAX.prev_float, Float::MIN, Float::MIN.prev_float, 5.0e-324, 1.0e23, 2.0**53, 0.1] +
-              Array.new(150) { [rng.rand(2**64)].pack("Q").unpack1("D") }.filter_map { |x| x.abs if x.finite? }
+              Array.new(self.class.samples(150)) { [rng.rand(2**64)].pack("Q").unpack1("D") }.filter_map { |x| x.abs if x.finite? }
     doubles.each do |x|
       mid = (x.to_r + x.next_float.to_r) / 2
       text = exact_decimal(mid)
@@ -682,6 +686,10 @@ end
 end
 
 # The same checks, with the kernel's Ruby run on CRuby (`Machine::Host`).
+# A strtod takes 5 ms there, 100 times what the compiled one takes, so it
+# reads every hard case and the first tenth of the random ones: the compiled
+# strtod, which reads them all, is the same Ruby.
 class WasiLibmHostTest < WasiLibmTest
   def self.kernel = @kernel ||= Zr::Harness::KernelHost.new(FILES)
+  def self.samples(count) = count / 10
 end

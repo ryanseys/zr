@@ -135,11 +135,11 @@ module Zr
       # The program that ends as ruby does for `input` when ruby's compiler
       # refuses a form in it (`Hir::Invalid`): its SyntaxError, before any
       # line runs. nil for a refusal of zr's own or one in another file.
-      #: (String input, Exception error) -> String?
-      def invalid_program(input, error)
+      #: (String input, Exception error, ?gems: bool) -> String?
+      def invalid_program(input, error, gems: true)
         return unless error.is_a?(Hir::Invalid) && error.message.start_with?("#{input}:")
 
-        syntax_error_program(input, SyntaxError.new(error.message), "")
+        syntax_error_program(input, SyntaxError.new(error.message), "", gems: gems)
       end
 
       # The program that ends as ruby does for a script that does not
@@ -148,14 +148,15 @@ module Zr
       # SyntaxError#detailed_message, which syntax_suggest (and the
       # program) may extend. The api of syntax_suggest is required here, as
       # its detailed_message requires it by a name that the build cannot
-      # see.
-      #: (String input, Exception error, String warned) -> String
-      def syntax_error_program(input, error, warned)
+      # see. Without gems (`gems` false) ruby has no syntax_suggest, and the
+      # program carries none.
+      #: (String input, Exception error, String warned, ?gems: bool) -> String
+      def syntax_error_program(input, error, warned, gems: true)
+        # syntax_suggest's decorator requires its search as it runs. The
+        # binary carries the search; running it now would load the
+        # decorator before the first display, which ruby does not.
         Hir::Build::Loader::REPORT + <<~RUBY
-          # syntax_suggest's decorator requires its search as it runs.
-          # The binary carries the search; running it now would load the
-          # decorator before the first display, which ruby does not.
-          require "syntax_suggest/api" if false
+          #{%(require "syntax_suggest/api" if false) if gems}
           #{Hir::Build::Loader.unparsed(error, input)}
           $stderr.write(#{warned.inspect}, #{input.inspect}, ": ", error.detailed_message(highlight: false), "\n")
           exit 1
