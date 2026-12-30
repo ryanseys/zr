@@ -208,6 +208,69 @@ class ExtTest < Minitest::Test
     assert_equal Dir[File.join(gem_dir, "ext", "msgpack", "*.o")].sort, sources.first.objects.sort
   end
 
+  # A build for this host with the gems json and racc, which have no
+  # compiled C. The block gets the names of the gems that zr built;
+  # `refused` names one that does not build.
+  def with_gems_to_build(refused: nil)
+    built = [] #: Array[String]
+    gem = Struct.new(:name) { def gem_dir = "/gems/#{name}" }
+    build = lambda do |spec, *|
+      built << spec.name
+      raise Zr::Refused, "no compiler" if spec.name == refused
+
+      Zr::Library::Ports::ALL[spec.name].extensions.map { |feature| Zr::Ext::Source.given(bundle(spec.name, feature), ["/o/#{feature}.o"]) }
+    end
+    answers = { wanted: { "json" => ["1", false], "racc" => ["1", false] }, specification: ->(name, _) { gem.new(name) },
+                ready: [], waits?: true, built: build }
+    run = answers.inject(-> { Zr::Config.with { yield built } }) { |inner, (name, answer)| -> { stub_method(Zr::Ext, name, answer, &inner) } }
+    run.call
+  end
+
+  def bundle(gem, feature) = "/gems/#{gem}/lib/#{feature}.#{Zr::Target.default.dlext}"
+
+  # The C of a gem takes seconds to compile, so only a require of it does.
+  def test_the_c_of_a_gem_is_built_at_the_first_require_that_reaches_it
+    with_gems_to_build do |built|
+      parser = Zr::Ext.bundle_for("json/ext/parser")
+
+      assert_equal [bundle("json", "json/ext/parser"), nil], [parser, Zr::Ext.source("/app/main.rb")]
+      assert_equal %w[json/ext/generator json/ext/parser racc/cparse], Zr::Ext.linked_features
+      assert Zr::Ext.linked_under?(["/gems/racc/lib"])
+      assert_empty built, "to name the extensions builds none"
+
+      assert_equal ["/o/json/ext/parser.o"], Zr::Ext.source(parser).objects
+      assert_equal ["/o/json/ext/generator.o"], Zr::Ext.source(bundle("json", "json/ext/generator")).objects
+      assert_equal %w[json], built, "one build for the gem's extensions, and none of racc"
+    end
+  end
+
+  def test_a_gem_whose_c_does_not_build_leaves_its_port
+    with_gems_to_build(refused: "json") do |built|
+      loader = Zr::Hir::Build::Loader.new([Zr::Library::Layout::EXT], extensions: Zr::Ext)
+      found = loader.send(:resolve, :require, "json/ext/parser", "/app/main.rb")
+
+      assert_equal File.join(Zr::Library::Layout::EXT, "json/ext/parser.so.rb"), found
+      assert_nil Zr::Ext.source(bundle("json", "json/ext/parser"))
+
+      assert_nil Zr::Ext.bundle_for("json/ext/parser")
+      assert_equal [%w[json], %w[racc/cparse]], [built, Zr::Ext.linked_features]
+    end
+  end
+
+  # A port names the extensions of its gem, so zr knows them before it
+  # runs the gem's extconf.rb, which names them too.
+  def test_each_port_names_the_extensions_of_its_gem
+    ports = Zr::Library::Ports::ALL.select { |_, port| port.extensions.any? }
+    named = ports.filter_map do |name, port|
+      files = Dir[File.join(Gem.default_dir, "gems/#{name}-#{port.version}/ext/**/extconf.rb")]
+      made = files.flat_map { |path| File.read(path).scan(/^\s*create_makefile[ (]["']([^"']+)["']/) }.flatten.sort
+      [name, made] unless files.empty?
+    end.to_h
+    skip "none of the gems is installed" if named.empty?
+
+    assert_equal ports.slice(*named.keys).transform_values { |port| port.extensions.sort }, named
+  end
+
   def test_builds_side_by_side_give_their_values_in_order
     assert_equal [6, 2, 4], Zr::Ext::Builder.at_once([3, 1, 2]) { |n| sleep(n / 100.0) && (n * 2) }
   end

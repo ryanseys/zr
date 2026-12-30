@@ -23,37 +23,80 @@ module Zr
     # that puts its gem's C first (`wanted`).
     OPTIONAL = ObjectSpace::WeakKeyMap.new #: ObjectSpace::WeakKeyMap[Config, Hash[String, Hash[String, String]]]
 
+    # The gems among `OPTIONAL`'s whose C waits for a require (`waits?`), by
+    # name, each with its specification. `source` builds one.
+    WAITING = ObjectSpace::WeakKeyMap.new #: ObjectSpace::WeakKeyMap[Config, Hash[String, Hash[String, untyped]]]
+
     module_function
 
     # Each extension of the build, by the path of the bundle that a
     # require finds it at: the loader resolves a require to one
     # (`Hir::Build::Loader#extension`), and the link takes its objects.
-    #: (?Config config, ?target: Target) -> Hash[String, Source]
+    # One that waits for a require is nil here: `source` builds it.
+    #: (?Config config, ?target: Target) -> Hash[String, Source?]
     def bundles(config = Config.current, target: Target.default)
       (BUNDLES[config] ||= {})[target.triple] ||= begin
         optional = {} #: Hash[String, String]
-        given = config.ext_objects.map { |bundle, objects| Source.given(bundle, objects) }
+        waiting = {} #: Hash[String, untyped]
         gems = wanted(config, target).filter_map do |name, (version, asked)|
           [name, asked, specification(name, version)]
         rescue Refused
           raise if asked
         end
-        # A gem that has no objects yet takes seconds to build: all of
-        # them build at once.
-        installed = Builder.at_once(gems) do |name, asked, spec|
-          sources = of_gem(spec, config, target)
-          sources.each { |source| optional[source.bundle] = name } unless asked
-          sources
+        # A gem that has no objects yet takes seconds to build: those that
+        # the build asked for build at once.
+        found = Builder.at_once(gems) do |name, asked, spec|
+          next of_gem(spec, config, target).to_h { |source| [source.bundle, source] } if asked
+
+          sources = ready(spec, config, target)
+          rows = sources.to_h { |source| [source.bundle, source] } #: Hash[String, Source?]
+          if rows.empty? && waits?(name, spec)
+            waiting[name] = spec
+            rows = Library::Ports::ALL.fetch(name).extensions.to_h { |feature| ["#{spec.gem_dir}/lib/#{feature}.#{target.dlext}", nil] }
+          end
+          rows.each_key { |bundle| optional[bundle] = name }
         rescue Refused
-          # A port that puts its gem's C first stands in where that C is
-          # not here: the ruby lacks the gem, or it has no C to link.
           raise if asked
 
-          []
+          {} #: Hash[String, Source?]
         end
-        (OPTIONAL[config] ||= {})[target.triple] = optional.freeze
-        (given + installed.flatten).to_h { |source| [source.bundle, source.for_mode(config.ext_mode)] }.freeze
+        (OPTIONAL[config] ||= {})[target.triple] = optional
+        (WAITING[config] ||= {})[target.triple] = waiting
+        given = config.ext_objects.to_h { |bundle, objects| [bundle, Source.given(bundle, objects)] }
+        found.inject(given, :merge).transform_values { |source| source&.for_mode(config.ext_mode) }
       end
+    end
+
+    # The extension at `path`, or nil. One that waited for a require is
+    # built now, with the others of its gem. Where it does not build, the
+    # gem's bundles go, and its port stands in.
+    #: (String path, ?Config config, ?target: Target) -> Source?
+    def source(path, config = Config.current, target: Target.default)
+      all = bundles(config, target: target)
+      name = optional_gem(path, config, target: target)
+      spec = name && WAITING[config]&.fetch(target.triple)&.delete(name)
+      if spec
+        sources = begin
+          built(spec, [], target)
+        rescue Refused
+          [] #: Array[Source]
+        end
+        sources.each { |source| all[source.bundle] = source.for_mode(config.ext_mode) }
+        # What is still nil here is a bundle that the gem did not build.
+        all.delete_if { |bundle, source| source.nil? && optional_gem(bundle, config, target: target) == name }
+        FEATURES[config]&.delete(target.triple)
+      end
+      all[path]
+    end
+
+    # Whether the C of the gem `name`, which zr must compile, waits for a
+    # require: its port says what a require finds there
+    # (`Library::Ports::Port#extensions`), and this ruby has what a build
+    # of it needs, its C headers and the gem's extconf.rb.
+    #: (String name, untyped spec) -> bool
+    def waits?(name, spec)
+      !Library::Ports::ALL.fetch(name).extensions.empty? && !extconfs(spec).empty? &&
+        File.file?(File.join(RbConfig::CONFIG["rubyhdrdir"], "ruby.h"))
     end
 
     # The gem whose port puts its C first, when that is why the build has
@@ -98,8 +141,9 @@ module Zr
     #: (?Config config, ?target: Target) -> Array[String]
     def linked_features(config = Config.current, target: Target.default) = features(config, target: target).keys
 
-    #: (Config config, target: Target) -> Hash[String, String]
-    def features(config, target:)
+    # The bundle of each feature that `bundles` has.
+    #: (?Config config, ?target: Target) -> Hash[String, String]
+    def features(config = Config.current, target: Target.default)
       archdir = "#{RbConfig::CONFIG["archdir"]}/"
       (FEATURES[config] ||= {})[target.triple] ||= bundles(config, target: target).each_key.to_h do |path|
         feature = path.start_with?(archdir) ? path.delete_prefix(archdir) : path[(path.rindex("/lib/").to_i + 5)..].to_s
@@ -146,29 +190,39 @@ module Zr
     # The extensions of the gem `spec` (`installed`).
     #: (untyped spec, Config config, Target target) -> Array[Source]
     def of_gem(spec, config, target)
-      name = spec.name #: String
+      sources = ready(spec, config, target)
+      sources = built(spec, [], target) if sources.empty?
+      return sources unless sources.empty?
+
+      raise Refused, "--native-ext #{spec.name}: #{spec.full_name} has no C extension: " \
+                     "no compiled one in #{spec.gem_dir} and no extconf.rb to build"
+    end
+
+    # The extensions of the gem `spec` that the host ruby compiled, or
+    # those that `config` or another target has zr build; empty when there
+    # are none that the target can link.
+    #: (untyped spec, Config config, Target target) -> Array[Source]
+    def ready(spec, config, target)
       dir = spec.gem_dir #: String
-      args = config.ext_config[name]
+      args = config.ext_config[spec.name]
       sources = args || !target.native? ? built(spec, args || [], target) : Source.installed(dir, spec.extension_dir)
       sources = Source.archdir(spec.files, spec.extensions) if sources.empty? && !args && target.native? && spec.default_gem?
       # An ELF binary, static or dynamic, links only objects
       # (`Native::Build.ext_object`); zr's linker relinks a compiled
       # library into a Mach-O binary alone.
-      sources = sources.select { |source| source.mode == :static } if target.object_format == :elf
-      sources = built(spec, [], target) if sources.empty?
-      return sources unless sources.empty?
-
-      raise Refused, "--native-ext #{name}: #{spec.full_name} has no C extension: no compiled one in #{dir} and no extconf.rb to build"
+      target.object_format == :elf ? sources.select { |source| source.mode == :static } : sources
     end
 
     # The extensions of the gem `spec`, each built from its extconf.rb with
     # `args` for `target`.
     #: (untyped spec, Array[String] args, ?Target target) -> Array[Source]
     def built(spec, args, target = Target.default)
-      dir = spec.gem_dir #: String
-      # A default gem's directory holds no ext/: ruby's own build compiled it.
-      extconfs = spec.extensions.grep(/extconf\.rb\z/).select { |extconf| File.file?(File.join(dir, extconf)) } #: Array[String]
-      Builder.at_once(extconfs) { |extconf| Builder.new(File.join(dir, extconf), args: args, target: target).source(dir) }
+      Builder.at_once(extconfs(spec)) { |extconf| Builder.new(extconf, args: args, target: target).source(spec.gem_dir) }
     end
+
+    # The path of each extconf.rb of the gem `spec`. A default gem's
+    # directory holds no ext/: ruby's own build compiled it.
+    #: (untyped spec) -> Array[String]
+    def extconfs(spec) = spec.extensions.grep(/extconf\.rb\z/).map { |name| File.join(spec.gem_dir, name) }.select { |path| File.file?(path) }
   end
 end

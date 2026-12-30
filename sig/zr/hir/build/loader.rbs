@@ -7,6 +7,7 @@ module Zr
         # for a program, `NoExtensions` for every other build.
         interface _Extensions
           def bundles: (?target: Target) -> Hash[String, untyped]
+          def source: (String path, ?target: Target) -> untyped
           def bundle_for: (String feature, ?target: Target) -> String?
           def linked_under?: (Array[String] roots, ?target: Target) -> bool
           def optional_gem: (String path, ?target: Target) -> String?

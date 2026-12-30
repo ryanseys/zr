@@ -7,8 +7,9 @@ module Zr
         attr_reader compat: String
         attr_reader vendored: bool
         attr_reader c_first: bool
+        attr_reader extensions: Array[String]
 
-        def self.new: (version: String, compat: String, vendored: bool, c_first: bool) -> instance
+        def self.new: (version: String, compat: String, vendored: bool, c_first: bool, extensions: Array[String]) -> instance
       end
     end
   end

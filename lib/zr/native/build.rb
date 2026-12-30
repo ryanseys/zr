@@ -139,10 +139,9 @@ module Zr
           # C API. An ELF binary links each static extension's object, with
           # its names its own (`ext_object`).
           target = program.runtime.target
-          linked = Ext.bundles(target: target)
           # A program with no list of bundles (a test's, from its functions
           # alone) requires none.
-          sources = linked.values_at(*program.bundles.to_a).compact
+          sources = program.bundles.to_a.filter_map { |path| Ext.source(path, target: target) }
           Ext::CApi.check!(sources)
           embeds = [] #: Array[Obj::MachO::Relink]
           if target.object_format == :elf
