@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   class Lower
@@ -239,7 +238,8 @@ module Zr
           return false unless node.args.size == 1 && !node.args[0].is_a?(Hir::Splat)
           return false if node.block || node.kwargs || node.safe || node.write || !c_stand_in?
 
-          node.name == :equal? || (node.recv && %i[== !=].include?(node.name) && [node.recv, node.args[0]].any? { immediate_literal?(it) })
+          recv = node.recv
+          node.name == :equal? || (recv && %i[== !=].include?(node.name) && [recv, node.args[0]].any? { immediate_literal?(it) })
         end
 
         #: (Hir::node node) -> bool
@@ -370,8 +370,9 @@ module Zr
           at_node(node)
           staged(node.args) do |_, base|
             args = node.args.each_index.map { |i| @f.fetch("i64", @rec, value_offset(base + i)) }
-            if node.block
-              site, block = make_block(node.block)
+            literal = node.block
+            if literal.is_a?(Hir::Block)
+              site, block = make_block(literal)
               catching_break(site) { kernel(node.name.to_s, *args, block) }
             else
               checked(kernel(node.name.to_s, *args))
@@ -947,7 +948,8 @@ module Zr
         # eval support is its own `x.name`, which finds the core's method.
         #: (Hir::BlockPass node, String value) -> String
         def passed_block(node, value)
-          name = node.value.value if node.value.is_a?(Hir::Literal)
+          literal = node.value
+          name = literal.value if literal.is_a?(Hir::Literal)
           return checked(kernel("zr_block_pass", value)) unless name.is_a?(Symbol) && core_send?(name)
 
           mode = 2 | SEND_CORE
@@ -960,13 +962,14 @@ module Zr
         # site catches its own `break` on return), or the `&value`.
         #: (Hir::Send node, String recv, String argv, String argc) -> String
         def call_with_block(node, recv, argv, argc)
-          if node.block.is_a?(Hir::BlockPass)
+          given = node.block
+          if given.is_a?(Hir::BlockPass)
             # The site's refinements are active when `&value` becomes a
             # Proc, so `&:name` and a refined `to_proc` use them.
-            value = expr(node.block.value)
+            value = expr(given.value)
             at_node(node)
             activate(node)
-            proc = passed_block(node.block, value)
+            proc = passed_block(given, value)
             # A `to_proc` that ran took what the task held for the next
             # call, so the keywords and the refinements of this one go there
             # after it.
@@ -1149,14 +1152,15 @@ module Zr
         #: (Hir::Super node, String argv, String argc) -> String
         def super_staged(node, argv, argc)
           site = nil #: Integer?
-          blk = case node.block
+          given = node.block
+          blk = case given
                 when nil then @blk
                 when Hir::BlockPass
-                  value = expr(node.block.value)
+                  value = expr(given.value)
                   at_node(node)
-                  passed_block(node.block, value)
+                  passed_block(given, value)
                 else
-                  site, block = make_block(node.block)
+                  site, block = make_block(given)
                   block
                 end
           at_node(node)

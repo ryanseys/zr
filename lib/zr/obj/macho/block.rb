@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "object_file"
 require_relative "../../bytes"
@@ -134,7 +133,7 @@ module Zr
         #: (String name) -> Integer?
         def global(name)
           i, s = @globals[name]
-          i && @addr[i][s]
+          @addr[i][s] if i
         end
 
         # Every global and its address, once placed.

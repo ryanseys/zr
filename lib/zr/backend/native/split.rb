@@ -499,9 +499,10 @@ module Zr
         # holds it there, or from a slot of its own, which `stored` fills.
         #: (Track t, Site s, Hash[String, IR::Inst] stored) -> IR::Inst
         def load_of(t, s, stored)
-          if s.word
+          word = s.word
+          if word
             homes = @homes #: Homes
-            return IR::Inst.new(:load, type: homes.type(s.word), args: [address(homes.slot)], offset: s.word, flags: IR::Inst::ACCESS,
+            return IR::Inst.new(:load, type: homes.type(word), args: [address(homes.slot)], offset: word, flags: IR::Inst::ACCESS,
                                        region: :slot)
           end
 

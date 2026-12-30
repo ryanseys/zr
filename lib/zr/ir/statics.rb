@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "effects"
 require_relative "promotion"
@@ -166,7 +165,7 @@ module Zr
       #: (untyped addr, Integer off) -> [String, Integer]?
       def word(addr, off)
         symbol, at = @addr[addr]
-        symbol && [symbol, at + off]
+        [symbol, at + off] if symbol
       end
 
       # Whether a store of `value` at `at` of `symbol` covers any byte of

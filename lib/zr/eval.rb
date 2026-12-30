@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 # The runtime's own libraries (lib/zr/runtime/lib/zr) call `Primitive`, so they
 # run only inside a zr binary. Under ruby, nothing loads this file.
@@ -58,7 +57,7 @@ module Zr
         ::Ractor.__send__(:on_main) { Eval.current.__send__(name, ...) }
       end
 
-      #: (Symbol name, ?bool include_all) -> bool
+      #: (Symbol _name, ?bool _include_all) -> bool
       def respond_to_missing?(_name, _include_all = false) = true
     end
 

@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   module Hir
@@ -196,7 +195,8 @@ module Zr
       # position.
       #: (block? block, Integer level) -> bool
       def raw_block?(block, level)
-        return true if block.is_a?(BlockPass) && block.value.is_a?(Local) && mine?(block.value, level)
+        value = block.value if block.is_a?(BlockPass)
+        return true if value.is_a?(Local) && mine?(value, level)
 
         raw?(block, level)
       end

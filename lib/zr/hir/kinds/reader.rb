@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "core_calls"
 
@@ -337,11 +336,20 @@ module Zr
 
         # `node`, if it is a call that makes a class with members. Then the
         # class `name` has them, each with its accessors.
+        # The values of the symbol literals of `args`.
+        #: (Array[node] args) -> Array[Symbol]
+        def symbols(args)
+          args.filter_map do |arg|
+            value = arg.value if arg.is_a?(Literal)
+            value if value.is_a?(Symbol)
+          end
+        end
+
         #: (Symbol name, untyped node) -> Send?
         def members_maker(name, node)
           return unless node.is_a?(Send) && @hints.members?(node)
 
-          names = node.args.filter_map { |arg| arg.value if arg.is_a?(Literal) && arg.value.is_a?(Symbol) }
+          names = symbols(node.args)
           @members[name] = names
           names.each { |member| accessor(member, field(name, member)) }
           node
@@ -484,7 +492,8 @@ module Zr
           pairs&.pairs&.each_slice(2) do |key, value|
             read(key)
             given = read(value)
-            values[key.value] = given if key.is_a?(Literal) && key.value.is_a?(Symbol)
+            name = key.value if key.is_a?(Literal)
+            values[name] = given if name.is_a?(Symbol)
           end
           values
         end
@@ -540,7 +549,7 @@ module Zr
           return unless klass
 
           if Hints::ACCESSORS.key?(node.name)
-            node.args.each { |arg| accessor(arg.value, field(klass, :"@#{arg.value}")) if arg.is_a?(Literal) && arg.value.is_a?(Symbol) }
+            symbols(node.args).each { |name| accessor(name, field(klass, :"@#{name}")) }
           elsif %i[include prepend].include?(node.name)
             node.args.each { |arg| @mixed << [klass, arg.name] if arg.is_a?(ConstRead) }
           end

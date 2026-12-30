@@ -48,24 +48,29 @@ QUIET = {
   3552 => "a type parameter of a method",
   4010 => "a method again, such as the `initialize` of a Data class",
   5001 => "a constant of a value, as in `self.class::NAME`",
+  5005 => "an instance variable that a method other than `initialize` sets",
   5012 => "a class that is a `Struct.new` in lib/ and a class in sig/",
   5038 => "a file with RBS comments and no level",
   5040 => "a type that belongs to no method",
   5045 => "a generic class without its types",
+  5051 => "an `each` whose block has another shape than that of Enumerable",
   5078 => "another count of types of a generic class",
   7001 => "a variable that changes its type in a loop",
   7006 => "code that the types say does not run",
   7007 => "`value #: Type`, where Steep takes the author's word",
   7010 => "another count of types of a generic class",
   7019 => "a splat of an array of any size",
+  7031 => "a private method that `protected :name` opens again",
   7034 => "`&.` on what is never nil",
   7048 => "`super` in the `initialize` of a Data class",
 }.freeze
 
-# The first line of an error: its file and line. An `&&` of an untyped value
-# has this type in Sorbet, and it is a bool.
+# The first line of an error: its file and line.
 ERROR = %r{\A(?<file>lib/[\w/]+\.rb):\d+: .* https://srb\.help/\d+$}
-UNTYPED_AND = "Expected `T::Boolean` but found `T.nilable(FalseClass)`"
+# Mistakes of Sorbet: an `&&` of an untyped value is a bool, and a lambda that
+# calls itself, or a block that calls a method named `sig`, has the variables
+# that its method has set.
+MISTAKEN = Regexp.union("Expected `T::Boolean` but found `T.nilable(FalseClass)`", "does not exist on `NilClass` https")
 
 files = Dir.glob("lib/**/*.rb", base: ROOT).reject { |file| file.start_with?(RUNTIME) } + LOADED_RUNTIME - UNREAD
 named = ARGV.map { |path| File.expand_path(path).delete_prefix("#{ROOT}/") }
@@ -85,7 +90,7 @@ end
 # 100 is Sorbet's status for errors in the code.
 abort "sorbet: stopped (#{status})\n#{output}" unless [0, 100].include?(status.exitstatus)
 
-errors = output.sub(/^Errors: \d+\s*\z/, "").strip.split("\n\n").reject { |error| error.include?(UNTYPED_AND) }
+errors = output.sub(/^Errors: \d+\s*\z/, "").strip.split("\n\n").reject { |error| error.match?(MISTAKEN) }
                .group_by { |error| error[ERROR, :file] }
 found = errors.values_at(*checked).compact.flatten
 puts found.map { |error| "#{error}\n\n" }

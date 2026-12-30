@@ -75,13 +75,13 @@ module Zr
           #: (?target: Target) -> Hash[String, untyped]
           def bundles(target: Target.default) = NONE
 
-          #: (String feature, ?target: Target) -> String?
+          #: (String _feature, ?target: Target) -> String?
           def bundle_for(_feature, target: Target.default) = nil
 
-          #: (Array[String] roots, ?target: Target) -> bool
+          #: (Array[String] _roots, ?target: Target) -> bool
           def linked_under?(_roots, target: Target.default) = false
 
-          #: (String path, ?target: Target) -> String?
+          #: (String _path, ?target: Target) -> String?
           def optional_gem(_path, target: Target.default) = nil
 
           #: (?target: Target) -> Array[String]

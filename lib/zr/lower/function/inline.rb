@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   class Lower
@@ -125,7 +124,8 @@ module Zr
           when Hir::Send
             each_def(node.recv, singleton: singleton, &) if node.recv
             node.args.each { |a| each_def(a, singleton: singleton, &) }
-            each_def(node.block.body, singleton: singleton, &) if node.block.is_a?(Hir::Block)
+            block = node.block
+            each_def(block.body, singleton: singleton, &) if block.is_a?(Hir::Block)
           when Hir::Begin
             each_def(node.body, singleton: singleton, &) if node.body
           end

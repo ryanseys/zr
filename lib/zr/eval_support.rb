@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   # Eval support: the compiler that a program with eval links in. zr
@@ -181,7 +180,10 @@ module Zr
         files = loader.units.filter_map { |u| u.file if u.file.start_with?("/") }.uniq.sort
         sources = loader.units.each_with_object(
           {} #: Hash[String, String]
-        ) { |u, h| h[u.file] ||= u.source if u.source }
+        ) do |unit, all|
+          source = unit.source
+          all[unit.file] ||= source if source
+        end
         digests = (files + @runtime.gem_prelude_files).uniq.sort.to_h do |path|
           [path, Digest::SHA256.hexdigest(sources[path] || File.binread(path))]
         end

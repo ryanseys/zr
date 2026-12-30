@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "terms"
 
@@ -167,7 +166,8 @@ module Zr
           #: (Integer t) -> bool?
           def truth(t)
             fact = known(t) or return
-            return !fact[2].zero? if fact[2]
+            value = fact[2]
+            return !value.zero? if value
 
             true if fact[0].anybits?(NONZERO)
           end
@@ -335,7 +335,9 @@ module Zr
           def anded(a, b, mask)
             set = a && b ? a[0] & b[0] & LOW : 0
             clear = ((a ? a[1] : 0) | (b ? b[1] : 0)) & LOW
-            return Facts.number(a[2] & b[2]) if a && b && a[2] && b[2]
+            x = a[2] if a
+            y = b[2] if b
+            return Facts.number(x & y) if x && y
             return NO if clear == LOW && (mask ? mask <= LOW : zero_above?(a) || zero_above?(b))
 
             # A word that is not zero, and that the mask keeps whole.
@@ -346,11 +348,16 @@ module Zr
 
           # Whether a word with these known bits is less than `NONZERO`.
           #: (fact? fact) -> bool
-          def zero_above?(fact) = !fact.nil? && !fact[2].nil? && fact[2] <= LOW
+          def zero_above?(fact)
+            value = fact[2] if fact
+            !value.nil? && value <= LOW
+          end
 
           #: (fact? a, fact? b) -> fact?
           def ored(a, b)
-            return Facts.number(a[2] | b[2]) if a && b && a[2] && b[2]
+            x = a[2] if a
+            y = b[2] if b
+            return Facts.number(x | y) if x && y
 
             set = (a ? a[0] : 0) | (b ? b[0] : 0)
             clear = a && b ? a[1] & b[1] & LOW : 0
@@ -395,7 +402,8 @@ module Zr
             return unless fact
 
             mask = Terms::MASK.fetch(type)
-            return Facts.number(fact[2] & mask) if fact[2]
+            value = fact[2]
+            return Facts.number(value & mask) if value
 
             set = fact[0] & mask
             clear = fact[1] & mask
@@ -427,7 +435,8 @@ module Zr
           #: (fact fact, Integer? n) -> fact?
           def above(fact, n)
             return unless n
-            return answer(fact[2] > n) if fact[2]
+            value = fact[2]
+            return answer(value > n) if value
 
             least = fact[0] & LOW
             # A word that is not zero has at least the lowest bit that it can

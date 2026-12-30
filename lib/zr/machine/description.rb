@@ -299,10 +299,13 @@ module Zr
       #: (Symbol kind, String name) -> String?
       def row(kind, name)
         case kind
-        when :d then (d = @defs[name]) && ["d", name, d.ret, *d.params.map { |n, t| "#{n}:#{t}" }, "e", d.effects].join(" ")
+        when :d
+          d = @defs[name]
+          ["d", name, d.ret, *d.params.map { |n, t| "#{n}:#{t}" }, "e", d.effects].join(" ") if d
         when :c then @consts.key?(name) ? "c #{name} #{@consts[name]}" : nil
         when :s
-          (l = @structs[name]) && ["s", name, l.size, l.align, *l.fields.map { |n, (at, type)| "#{n}:#{at}:#{type}" }].join(" ")
+          l = @structs[name]
+          ["s", name, l.size, l.align, *l.fields.map { |n, (at, type)| "#{n}:#{at}:#{type}" }].join(" ") if l
         end
       end
 
