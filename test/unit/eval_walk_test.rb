@@ -30,6 +30,19 @@ class EvalWalkTest < Minitest::Test
     assert_walks_like_ruby("def twice(x) = (return x * 2; 0); twice(4)")
   end
 
+  def test_arguments_bind_before_a_default_or_a_pattern_runs
+    sees = "%i[x k r s].map { |name| binding.local_variable_get(name) }"
+    assert_walks_like_ruby("def seen(a = #{sees}, (x, y), k: 5, r: /x/, s: 'text', **z) = [a, x, y, k, r, s, z]; [seen([1, 2]), seen(3, 4, s: 6)]")
+    assert_walks_like_ruby("def early(a = raise('a default ran'), k:) = [a, k]; early(l: 1)")
+  end
+
+  def test_the_first_of_a_repeated_name_is_the_local
+    ["|_, _a, *_a, &_| [_, _a]", "|_ = 5, _| _", "|(_, a), _| [_, a]", "|_ = 1, _: 3, **_| _", "|_ = 1, _: [], &_| _", "|_: 1, **_| _"].each do |code|
+      assert_walks_like_ruby("proc { #{code} }.call([1, 2], 3)")
+      assert_walks_like_ruby("proc { #{code} }.call")
+    end
+  end
+
   def test_last_match_is_the_frame_s
     assert_walks_like_ruby("'ab' =~ /(b)/; [$~[0], $1, $&, $`, $', $+]")
     assert_walks_like_ruby("$~ && $~[0]", "'zz' =~ /z/")

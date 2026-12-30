@@ -7,6 +7,7 @@ require_relative "scope"
 require_relative "function/expressions"
 require_relative "function/definitions"
 require_relative "function/call_site"
+require_relative "function/keyword_args"
 require_relative "function/loop"
 require_relative "function/numbers"
 require_relative "function/sends"
@@ -267,7 +268,7 @@ module Zr
         # Memoized on first use (`attributes`, `bindings`).
         @attributes = nil
         @bindings = nil
-        # `Params#bind`, `Params#repeated?`: the parameter names bound so far.
+        # `Params#bind`: the names of the parameters bound so far.
         @bound = nil
         # `Sends#funcall`: the sends that a bare name turned into a funcall.
         @funcalls = nil

@@ -1562,6 +1562,22 @@ module Zr::Kern
   # the way out of the block.
   #: (ptr, value, value, word, word) -> bool
   def zr_split_give(t, out, s, from, n)
+    if n > 0 && Split[t].held <= 0 && from + n <= RString[s].len && zr_cell_p(out, T_ARRAY)
+      return zr_split_push(out, s, from, n)
+    end
+    zr_split_give_any(t, out, s, from, n)
+  end
+
+  # The usual piece, into an Array, where no code of the program can run.
+  #: (value, value, word, word) -> bool
+  def zr_split_push(out, s, from, n)
+    piece = zr_str_subseq(s, RString[s].ptr + from, n)
+    piece != QUNDEF && zr_ary_pushed(out, piece) != QUNDEF && zr_memory_due() != QUNDEF
+  end
+
+  # A piece that is empty or comes after an empty one, and one for a block.
+  #: (ptr, value, value, word, word) -> bool
+  def zr_split_give_any(t, out, s, from, n)
     if n == 0 && Split[t].held >= 0
       Split[t].held = Split[t].held + 1
       return true

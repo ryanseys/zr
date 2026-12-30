@@ -1,0 +1,17 @@
+# lib/zr/lower/function/keyword_args.rb. A Data record assigned to a
+# constant, which inline RBS cannot type. IR values are Strings.
+module Zr
+  class Lower
+    class Function
+      class KeywordArgs < Data
+        attr_reader hash_at: Integer
+        attr_reader table: String
+        attr_reader count: String
+        attr_reader argv: String
+        attr_reader shape: String
+
+        def self.new: (hash_at: Integer, table: String, count: String, argv: String, shape: String) -> instance
+      end
+    end
+  end
+end

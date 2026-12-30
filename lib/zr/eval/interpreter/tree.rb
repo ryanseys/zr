@@ -1312,51 +1312,56 @@ module Zr
           end
           args = World.values(ctx, node.line, args.first) if spread && args.size == 1 && params.spread?
           wrong = (arity_error(params, args.size) if strict) || keyword_error(params, kwargs || {})
+          wrong ||= "no block accepted" if blk && params.no_block?
           World.under(ctx, node.line) { raise ::ArgumentError, wrong } if wrong
-          bind_positional(params, scope, args, ctx)
-          bind_keywords(params, scope, kwargs || {}, ctx)
-          if params.no_block?
-            World.under(ctx, node.line) { raise ::ArgumentError, "no block accepted" } if blk
-          elsif params.block
-            scope.set(params.block, blk)
-          end
+          bind_given(params, scope, args, kwargs || {}, blk, ctx)
+        end
+
+        # Binds what the call gave, then runs the defaults in order, and
+        # takes the patterns, `(a, b)`, apart at last, as ruby does. Of the
+        # parameters with one name, such as `_`, the first is the local.
+        #: (Hir::Params params, Scope scope, Array[value] args, Hash[Symbol, value] kwargs, Proc? blk, Ctx ctx) -> void
+        def bind_given(params, scope, args, kwargs, blk, ctx)
+          values = bind_positional(params, scope, args)
+          taken = params.required + params.optional.map(&:first) + params.post + [params.rest].compact
+          late = bind_keywords(params, scope, kwargs, taken, ctx)
+          block = params.block
+          scope.set(block, blk) unless block.nil? || params.no_block? || taken.include?(block)
+          params.optional.each { |name, default| scope.set(name, values.empty? ? walk(default, ctx) : values.shift) }
+          late.each { |name, default| scope.set(name, walk(default, ctx)) }
+          params.patterns.each { |t| spread(t, World.values(ctx, t.line, scope.get(Hir::Params.local(t))), ctx) }
         end
 
         def keyworded?(params) = !params.keywords.empty? || !params.kwrest.nil?
 
-        def bind_positional(params, scope, args, ctx)
+        # Binds the required, rest and post parameters. Returns the values of
+        # the optional ones.
+        #: (Hir::Params params, Scope scope, Array[value] args) -> Array[value]
+        def bind_positional(params, scope, args)
           args = args.dup
-          taken = [args.size - params.required.size - params.post.size, 0].max
-          params.required.each { |name| bind_one(name, args.shift, scope, ctx) }
-          params.optional.each do |name, default|
-            if taken.positive?
-              taken -= 1
-              scope.set(name, args.shift)
-            else
-              scope.set(name, walk(default, ctx))
-            end
-          end
-          if params.rest?
-            rest = [args.size - params.post.size, 0].max
-            scope.set(params.rest, args.shift(rest))
-          end
-          params.post.each { |name| bind_one(name, args.shift, scope, ctx) }
+          params.required.each { |t| scope.set(Hir::Params.local(t), args.shift) }
+          values = args.shift([args.size - params.post.size, 0].max.clamp(0, params.optional.size))
+          rest = params.rest
+          scope.set(rest, args.shift([args.size - params.post.size, 0].max)) if rest && params.rest?
+          params.post.each { |t| scope.set(Hir::Params.local(t), args.shift) }
+          values
         end
 
-        # A `(a, b)` keeps the whole argument too, for a bare `super`
-        # (Hir::MultiTarget#whole).
-        def bind_one(name, value, scope, ctx)
-          return scope.set(name, value) unless name.is_a?(Hir::MultiTarget)
+        # Binds the keywords that the call gave, and those with a default that
+        # is ready (`Hir::Params.ready?`), but no name in `taken`, to which
+        # it adds the names. Returns the other keywords with their defaults.
+        #: (Hir::Params params, Scope scope, Hash[Symbol, value] kwargs, Array[Hir::param] taken, Ctx ctx) -> Array[[Symbol, Hir::node?]]
+        def bind_keywords(params, scope, kwargs, taken, ctx)
+          late, early = params.keywords.partition { |name, default| !kwargs.key?(name) && !Hir::Params.ready?(default) }
+          early.each { |name, default| scope.set(name, kwargs.fetch(name) { walk(default, ctx) }) unless taken.include?(name) }
+          names = params.keywords.map(&:first)
+          taken.concat(names)
+          kwrest = params.kwrest
+          return late if kwrest.nil?
 
-          scope.set(name.whole, value) if name.whole
-          spread(name, World.values(ctx, name.line, value), ctx)
-        end
-
-        #: (Hir::Params params, Scope scope, Hash[Symbol, value] kwargs, Ctx ctx) -> void
-        def bind_keywords(params, scope, kwargs, ctx)
-          rest = kwargs.dup
-          params.keywords.each { |name, default| scope.set(name, rest.key?(name) ? rest.delete(name) : walk(default, ctx)) }
-          scope.set(params.kwrest, rest) if params.kwrest
+          scope.set(kwrest, kwargs.except(*names)) unless kwrest == :nokey || taken.include?(kwrest)
+          taken << kwrest
+          late
         end
 
         # The error of a required keyword that `kwargs` lacks, or of one that

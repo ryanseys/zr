@@ -1294,10 +1294,9 @@ module Zr::Kern
   # of the block requires it (`spread`). Missing arguments are nil, and
   # extra ones are dropped. The code keeps the spread Array in the slot at
   # `keep` of the block's frame record, so a new result of `to_ary` stays
-  # rooted while the parameters bind. A block with optional parameters
-  # gets a copy (`spread` is 2), as CRuby copies the arguments before a
-  # default runs. Thus a default that changes the Array changes nothing the
-  # block was called with. Returns the argument count (a fixnum) to read
+  # rooted while the parameters bind. The block reads all of it before it
+  # runs any Ruby code (`Params#bind_given`), so no default can change what
+  # the block was called with. Returns the argument count (a fixnum) to read
   # from `argv_out`, or QUNDEF when `to_ary` raised.
   #: (word, ptr, word, ptr, ptr) -> value
   def zr_block_args(argc, argv, spread, argv_out, keep)
@@ -1305,45 +1304,13 @@ module Zr::Kern
       a = zr_check_ary(Machine.value(Machine.load64(argv, 0)))
       return a if a == QUNDEF
       if a != QNIL
-        return zr_block_spread(a, spread, argv_out, keep)
+        Machine.store64(keep, 0, Machine.word(a))
+        Machine.store64(argv_out, 0, RArray[a].ptr)
+        return zr_fix(RArray[a].len)
       end
     end
     Machine.store64(argv_out, 0, argv)
     zr_fix(argc)
-  end
-
-  # Returns the Array `a` as the arguments of a block: rooted at `keep`,
-  # and copied first when the defaults of the block could change it. undef
-  # when memory has no room for the copy.
-  #: (value, word, ptr, ptr) -> value
-  def zr_block_spread(a, spread, argv_out, keep)
-    Machine.store64(keep, 0, Machine.word(a))
-    if spread == 2
-      a = zr_ary_copy(a)
-      return a if a == QUNDEF
-      Machine.store64(keep, 0, Machine.word(a))
-    end
-    Machine.store64(argv_out, 0, RArray[a].ptr)
-    zr_fix(RArray[a].len)
-  end
-
-  # Reads the arguments again after Ruby code ran between two bindings.
-  # The `to_ary` of a destructured parameter can grow or empty the spread
-  # Array, so the code reads its buffer and length again.
-  #: (value, ptr) -> ptr
-  def zr_block_argv(kept, argv)
-    if kept == QNIL
-      return argv
-    end
-    RArray[kept].ptr
-  end
-
-  #: (value, word) -> word
-  def zr_block_argc(kept, argc)
-    if kept == QNIL || RArray[kept].len >= argc
-      return argc
-    end
-    RArray[kept].len
   end
 
   # Returns the serial that makes the frame at `rec` different from all

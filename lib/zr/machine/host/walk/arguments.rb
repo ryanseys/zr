@@ -6,8 +6,8 @@ module Zr
       class Walk
         # The code that binds a def's or a block's arguments to its
         # parameters, as `Lower::Function::Params` emits it: the keywords
-        # out of the argument vector, the arity check, the positional
-        # parameters, the defaults, the keywords and the block.
+        # out of the argument vector, the arity check, what the call gave,
+        # and then the defaults and the patterns.
         module Arguments
           # @type instance: Walk
           # The ivars of Walk that this module reads (walk.rb):
@@ -78,10 +78,10 @@ module Zr
           end
 
           def general_binder(p, s, fn)
-            positional = positional_binder(p, s)
-            keywords = keywords?(p) ? keywords_binder(p, s) : nil
+            keywords = keywords?(p)
+            refuse = keywords ? keywords_check(p) : nil
+            given = given_binder(p, s)
             arity = arity_check(p)
-            block = block_store(p, s)
             rest_fn = p.rest? ? fn : 0
             # `**nil` refuses keywords before the count is checked, as
             # CRuby's setup_parameters_complex does (`Lower::Function::Params`).
@@ -107,28 +107,26 @@ module Zr
                 argc = @kern.zr_kw_undeclared(kw, argc, argv, rest_fn)
               end
               args = Memory.words(argv, argc)
-              keywords&.call(f, kwhash, mut) if nokey
+              refuse&.call(kwhash) if nokey
               next MoreArgs.new(check(@kern.zr_more_args(f.self_, name, argc, argv, f.blk))) if more && argc > more
 
               arity.call(args.size)
-              positional.call(f, args)
-              keywords&.call(f, kwhash, mut) unless nokey
-              block&.call(f, f.blk)
+              refuse&.call(kwhash) unless nokey
+              given.call(f, args, kwhash, mut, f.blk)
             end
           end
 
           # The code that binds a block's arguments. A proc's parameters
           # take what they get (`loose`); a lambda's are a method's.
           def block_binder(p, s)
-            positional = positional_binder(p, s)
-            relaxed = loose_binder(p, s)
-            keywords = keywords?(p) ? keywords_binder(p, s) : nil
+            keywords = keywords?(p)
+            refuse = keywords ? keywords_check(p) : nil
+            given = given_binder(p, s)
             arity = arity_check(p)
-            block = block_store(p, s)
             rest_fn = p.rest?
+            nokey = p.kwrest == :nokey
             nothing = p.names.empty? && p.plain? && !p.no_block?
             spread = p.spread?
-            spread_kind = p.optional.empty? ? 1 : 2
             # Keywords given to a block stop a lone Array from spreading,
             # as in the lowering (`Lower::Function::Params`): keywords
             # that the block takes, or any keywords, even an empty `**h`,
@@ -160,18 +158,17 @@ module Zr
               end
               next arity.call(argc) if nothing && strict
 
+              refuse&.call(kwhash) if nokey
               arity.call(argc) if strict
               keyworded = keywords ? kw > KW_LENT || (!kwhash.nil? && kwhash != @qnil) : guarded && kw != 0
               if spread && !strict && !keyworded
                 out = f.stack.take(16)
-                n = check(@kern.zr_block_args(argc, argv, spread_kind, out, out + 8))
+                n = check(@kern.zr_block_args(argc, argv, 1, out, out + 8))
                 argc = n >> 1
                 argv = Memory.word(out)
               end
-              args = Memory.words(argv, argc)
-              (strict ? positional : relaxed).call(f, args)
-              keywords&.call(f, kwhash, mut)
-              block&.call(f, blk)
+              refuse&.call(kwhash) unless nokey
+              given.call(f, Memory.words(argv, argc), kwhash, mut, blk)
             end
           end
 
@@ -191,66 +188,65 @@ module Zr
             end
           end
 
+          # The code that binds the parameters in ruby's order
+          # (`Lower::Function::Params#bind_given`): what the call gave, then
+          # the defaults, and at last the patterns, `(a, b)`.
+          def given_binder(p, s)
+            no_block = p.no_block?
+            positional = positional_binder(p, s)
+            keywords, defaults = keywords?(p) && p.kwrest != :nokey ? keywords_binder(p, s) : nil
+            block = block_store(p, s)
+            optional = optional_binder(p, s)
+            patterns = pattern_binder(p, s)
+            lambda do |f, args, kwhash, mut, blk|
+              check(@kern.zr_no_block(blk)) if no_block
+              given = positional.call(f, args)
+              absent = [] #: Array[Symbol]
+              absent = keywords.call(f, kwhash, mut) if keywords
+              block&.call(f, blk)
+              optional&.call(f, args, given)
+              defaults&.each { |name, default| default.call(f) if absent.include?(name) }
+              patterns&.call(f, args)
+            end
+          end
+
           # The code that binds `&block` to the Proc of the block given.
           def block_store(p, s)
-            return ->(_f, blk) { check(@kern.zr_no_block(blk)) } if p.no_block?
-            return unless p.block && owns?(p, p.block, [:block, 0])
+            return unless p.block && !p.no_block? && owns?(p, p.block, [:block, 0])
 
             store = local_store(p.block, 0, s)
             ->(f, blk) { store.call(f, @kern.zr_block_proc(blk)) }
           end
 
-          # The code of a lambda's or a method's positional parameters:
-          # required parameters from the front, post parameters from the
-          # back, then the optional ones in order, then the rest.
+          # The code of the required, rest and post parameters: missing ones
+          # are nil, and extra ones are dropped, as a proc takes them. A
+          # method and a lambda have checked the count before. Returns how
+          # many optional parameters an argument is there for.
           def positional_binder(p, s)
             front = p.required.size
             back = p.post.size
             optional = p.optional.size
-            required, post = required_binds(p, s)
-            defaults = optional_binder(p, s)
-            rest = rest_store(p, s)
-            lambda do |f, args|
-              n = args.size
-              front.times { |i| required[i]&.call(f, i < n ? args[i] : @qnil) }
-              post_at = [n - back, front].max
-              given = (n - front - back).clamp(0, optional)
-              defaults&.call(f, args, front, given)
-              if rest
-                start = front + given
-                rest.call(f, args[start...[post_at, start].max] || [])
-              end
-              back.times { |i| post[i]&.call(f, post_at + i < n ? args[post_at + i] : @qnil) }
-            end
-          end
-
-          # The code of a proc's parameters: missing ones are nil, extra ones
-          # are dropped.
-          def loose_binder(p, s)
-            front = p.required.size
-            back = p.post.size
-            optional = p.optional.size
-            required, post = required_binds(p, s)
-            defaults = optional_binder(p, s)
+            required, post = required_stores(p, s)
             rest = rest_store(p, s)
             has_rest = p.rest?
             lambda do |f, args|
               given = (args.size - front - back).clamp(0, optional)
               front.times { |i| required[i]&.call(f, args.fetch(i, @qnil)) }
-              defaults&.call(f, args, front, given)
               start = front + given
               post_at = has_rest ? [args.size - back, start].max : start
               rest&.call(f, args[start...post_at] || [])
               back.times { |i| post[i]&.call(f, args.fetch(post_at + i, @qnil)) }
+              given
             end
           end
 
-          # The code that binds each required and each post parameter, or
-          # nil for one that a repeated `_` before it owns.
-          def required_binds(p, s)
+          # The code that stores the argument of each required and each post
+          # parameter, or nil for one that a repeated `_` before it owns. The
+          # argument of a pattern goes to the pattern's hidden local.
+          def required_stores(p, s)
             front = p.required.size
-            required = p.required.each_with_index.map { |t, i| first?(p, t, i) ? target_bind(t, s) : nil }
-            post = p.post.each_with_index.map { |t, i| first?(p, t, front + i) ? target_bind(t, s) : nil }
+            required = p.required.each_with_index.map { |t, i| first?(p, t, i) ? local_store(Hir::Params.local(t), 0, s) : nil }
+            post = p.post.each_with_index.map { |t, i| first?(p, t, front + i) ? local_store(Hir::Params.local(t), 0, s) : nil }
             [required, post]
           end
 
@@ -270,31 +266,26 @@ module Zr
           def optional_binder(p, s)
             return if p.optional.empty?
 
+            front = p.required.size
             steps = p.optional.each_with_index.map do |(name, default), i|
               store = local_store(name, 0, s)
               owned = owns?(p, name, [:opt, i])
               value = code(default, s)
               [owned ? store : nil, ->(f) { store.call(f, value.call(f)) }]
             end
-            lambda do |f, args, front, given|
-              steps.size.times do |i|
-                given_store, default = steps[i]
-                if i < given
-                  given_store&.call(f, args[front + i])
-                else
-                  default.call(f)
-                end
+            lambda do |f, args, given|
+              steps.each_with_index do |(given_store, default), i|
+                i < given ? given_store&.call(f, args[front + i]) : default.call(f)
               end
             end
           end
 
-          # The code that binds a positional parameter, a name or a
-          # destructuring `(a, b)`, to a Value.
-          def target_bind(target, s)
-            return local_store(target, 0, s) unless target.is_a?(Hir::MultiTarget)
+          # The code that takes the arguments of the patterns apart.
+          def pattern_binder(p, s)
+            patterns = p.patterns.map { |t| [code(Hir::Local.new(Hir::Params.local(t), 0, t.line), s), multi(t, s)] }
+            return if patterns.empty?
 
-            spread = multi(target, s)
-            ->(f, v) { spread.call(f, v, Assign::UNSTAGED) }
+            ->(f, _) { patterns.each { |whole, spread| spread.call(f, whole.call(f), Assign::UNSTAGED) } }
           end
 
           # Whether the parameter `target` at position `i` of the required
@@ -317,37 +308,63 @@ module Zr
             owners[name] == slot
           end
 
-          # The code that binds the keyword parameters from the keywords
-          # Hash (nil when the call gave none).
-          #: (Hir::Params p, Scope s) -> ^(Frame, Integer?, Integer) -> void
-          def keywords_binder(p, s)
-            ids = p.keywords.map(&:first)
+          # The code that raises for a required keyword that the call did not
+          # give, then for one that the parameters do not take. `kwhash` is
+          # nil when the call gave no keywords.
+          #: (Hir::Params p) -> ^(Integer?) -> void
+          def keywords_check(p)
             required = p.required_keywords
             required_table = id_table(required) + 8
+            ids = p.keywords.map(&:first)
             ids_table = id_table(ids) + 8
-            keys = p.keywords.each_with_index.map do |(name, default), i|
-              [id(name), default && code(default, s), owns?(p, name, [:key, i]) ? local_store(name, 0, s) : nil]
-            end
             kwrest = p.kwrest
-            rest = kwrest && kwrest != :nokey && owns?(p, kwrest, [:kwrest, 0]) ? local_store(kwrest, 0, s) : nil
-            lambda do |f, kwhash, mut|
+            lambda do |kwhash|
               hash = kwhash || @qnil
+              next check(@kern.zr_kw_none(hash)) if kwrest == :nokey
+
               check(@kern.zr_kw_missing(hash == @qnil ? @kern.zr_hash_new : hash, required_table, required.size)) unless required.empty?
               check(@kern.zr_kw_unknown(hash, ids_table, ids.size)) if kwrest.nil? && hash != @qnil
-              keys.each do |name, default, store|
-                v = hash == @qnil ? @qundef : @kern.zr_kw_get(hash, name)
-                v = default ? default.call(f) : @qnil if v == @qundef
+            end
+          end
+
+          # Two values. The first is the code that binds each keyword to its
+          # value in the keywords Hash (nil when the call gave none), to a
+          # default that is ready (`Hir::Params.ready?`), or to nil, and that
+          # returns the names of the absent ones. The second has the code of
+          # each other default, by its name.
+          #: (Hir::Params p, Scope s) -> [^(Frame, Integer?, Integer) -> Array[Symbol], Array[[Symbol, ^(Frame) -> void]]]
+          def keywords_binder(p, s)
+            ids_table = id_table(p.keywords.map(&:first)) + 8
+            stores = p.keywords.each_with_index.map do |(name, default), i|
+              store = local_store(name, 0, s) if owns?(p, name, [:key, i])
+              ready = code(default, s) if Hir::Params.ready?(default)
+              [name, id(name), store, ready] #: [Symbol, Integer, (^(Frame, Integer) -> void)?, (^(Frame) -> Integer)?]
+            end
+            defaults = p.keywords.filter_map do |name, default|
+              next if default.nil? || Hir::Params.ready?(default)
+
+              store = local_store(name, 0, s)
+              value = code(default, s)
+              [name, ->(f) { store.call(f, value.call(f)) }] #: [Symbol, ^(Frame) -> void]
+            end
+            kwrest = p.kwrest
+            rest = kwrest && owns?(p, kwrest, [:kwrest, 0]) ? local_store(kwrest, 0, s) : nil
+            count = stores.size
+            bind = lambda do |f, kwhash, mut|
+              hash = kwhash || @qnil
+              absent = [] #: Array[Symbol]
+              stores.each do |name, key, store, ready|
+                v = hash == @qnil ? @qundef : @kern.zr_kw_get(hash, key)
+                if v == @qundef
+                  absent << name
+                  v = ready ? ready.call(f) : @qnil
+                end
                 store&.call(f, v)
               end
-              next if kwrest.nil?
-
-              if kwrest == :nokey
-                check(@kern.zr_kw_none(hash))
-              else
-                v = hash == @qnil ? @kern.zr_hash_new : check(@kern.zr_kw_rest_mut(hash, ids_table, ids.size, mut))
-                rest&.call(f, v)
-              end
+              rest&.call(f, hash == @qnil ? @kern.zr_hash_new : check(@kern.zr_kw_rest_mut(hash, ids_table, count, mut)))
+              absent
             end
+            [bind, defaults]
           end
         end
       end

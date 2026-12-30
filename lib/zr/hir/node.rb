@@ -243,6 +243,29 @@ module Zr
       # The default values of the optional and keyword parameters.
       def defaults = optional.map(&:last) + keywords.filter_map(&:last)
 
+      # Whether the value of a keyword's default is in place before any code
+      # of the method runs, as ruby stores the value of a literal, but no
+      # String, with the parameters. Another default runs after those of the
+      # optional parameters.
+      def self.ready?(default)
+        case default
+        when Literal then !default.value.is_a?(String)
+        when RegexpLit then true
+        else false
+        end
+      end
+
+      # The local that takes the argument of the parameter `param`: its name,
+      # or the hidden local of a pattern, `(a, b)`.
+      def self.local(param)
+        return param unless param.is_a?(MultiTarget)
+
+        param.whole #: Symbol
+      end
+
+      # The parameters that take their argument apart, `(a, b)`.
+      def patterns = (required + post).filter_map { |param| param if param.is_a?(MultiTarget) }
+
       # The keywords with no default, which a call must give.
       def required_keywords = keywords.filter_map { |name, default| name if default.nil? }
 

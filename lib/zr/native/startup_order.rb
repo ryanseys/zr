@@ -96,7 +96,7 @@ module Zr
           zr_core_module_def_initialize_dup zr_str_initialize_copy zr_str_replace zr_str_take_bytes zr_str_usascii zr_str_freeze_trim
           zr_core_array_def_first zr_hidden_set zr_ivar_set zr_state_set zr_core_enumerable_def_each_with_object zr_enum_each zr_ary_each
           zr_enum_each_block zr_core_enumerable_def_each_with_object/2 zr_core_encoding_def_load/2 zr_ivar_get zr_core_encoding_def_load/3
-          zr_core_encoding_def_load/4 zr_block_spread zr_hash_fetch zr_mod_const_set zr_str_to_sym zr_range_literal zr_site_literal
+          zr_core_encoding_def_load/4 zr_hash_fetch zr_mod_const_set zr_str_to_sym zr_range_literal zr_site_literal
           zr_range_new zr_site_literal_set zr_core_enumerable_def_to_h zr_kernel_lambda zr_enum_each_values zr_core_range_def_each
           zr_enum_values_block zr_core_encoding_def_wide/1 zr_core_enumerable_def_to_h/2 zr_proc_call zr_core_enumerable_def_to_h/1
           zr_invoke_fn zr_core_encoding_def_read_locale zr_os_locale_charmap zr_core_converter zr_core_converter_body_Encoding
@@ -527,7 +527,7 @@ module Zr
           zr_autoload_copy zr_autoload_done zr_autoload_feature zr_autoload_forget zr_autoload_names zr_autoload_pending zr_autoload_require
           zr_autoload_settle zr_autoload_waiting zr_backref_forward_m zr_backref_scope_m zr_backtrace_capture zr_basic_operator_p
           zr_big_hash zr_big_low_bits_p zr_binding_at zr_binding_parameters zr_binding_run zr_binding_scopes zr_binding_using_m
-          zr_block_argc zr_block_argv zr_buf_method_label zr_buf_str_escaped zr_buf_utf8 zr_builtin_class_m zr_caller_eval_p zr_caller_file
+          zr_buf_method_label zr_buf_str_escaped zr_buf_utf8 zr_builtin_class_m zr_caller_eval_p zr_caller_file
           zr_caller_places zr_case_any zr_case_row zr_case_run zr_catch zr_catches zr_chld_note zr_class_copy zr_class_name
           zr_class_superclass zr_class_to_s zr_code_env zr_const_get zr_const_get_at zr_const_place zr_const_read_at_cached zr_convert_call
           zr_core_argf_def_lineno_assigned zr_core_array_def_783_ zr_core_array_def_808_ zr_core_array_def_81_ zr_core_array_def_841_

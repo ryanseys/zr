@@ -49,6 +49,7 @@ module Zr
         # def declares. The site or zr_direct_fn has proved the count.
         #: (Hir::Params p) -> void
         def bind_direct(p)
+          check_block(p, @blk)
           p.required.each_with_index { |name, i| bind(name, @f.args[3 + i]) }
           bind_block_param(p, @blk)
         end
@@ -57,22 +58,18 @@ module Zr
         def bind_method(p, argc, argv)
           return bind_forwarding(p, argc, argv) if forwards?(p)
 
-          # Both are set when `keywords?(p)`, and only then read:
-          # @type var kwargs_at: Integer
-          # @type var tab: String
           if keywords?(p)
-            argc, kwargs_at, tab = take_keywords(argc, argv)
+            kw = take_keywords(p, argc, argv)
+            argc = kw.count
           else
             argc = drop_keywords(argc, argv, p.rest? ? :def : nil)
           end
           # `**nil` refuses keywords before the count is checked, as
           # CRuby's setup_parameters_complex does.
-          bind_keywords(p, kwargs_at, tab, argc, argv) if p.kwrest == :nokey
+          check_keywords(p, kw) if kw && p.kwrest == :nokey
           more_args(p, argc, argv) if attributes.include?(:more_args)
           check_arity(p, argc)
-          bind_positional(p, argc, argv, strict: true)
-          bind_keywords(p, kwargs_at, tab, argc, argv) if keywords?(p) && p.kwrest != :nokey
-          bind_block_param(p, @blk)
+          bind_given(p, argc, argv, kw, @blk, strict: true)
         end
 
         # Whether the def's `...` (or its anonymous `*`, `**` and `&`) only
@@ -118,20 +115,18 @@ module Zr
         # both cases, so the Proc's flag decides at run time.
         #: (Hir::Params p) -> void
         def bind_block(p)
-          # Both are set when `keywords?(p)`, and only then read:
-          # @type var kwargs_at: Integer
-          # @type var tab: String
           return strict_empty(p) if p.names.empty? && p.plain? && !p.no_block?
 
           argc = @f.args[1]
           argv = @f.args[2]
           keyworded = nil
           if keywords?(p)
-            argc, kwargs_at, tab = take_keywords(argc, argv)
+            kw = take_keywords(p, argc, argv)
+            argc = kw.count
             # Keywords given to a block that takes them stop a lone Array
             # from spreading, as setup_parameters_complex allows no
             # autosplat with keywords.
-            keyworded = @f.bor(@f.icmp("ne", tab, imm(0)), @f.icmp("ne", @f.fetch("i64", @rec, kwargs_at), @qnil))
+            keyworded = @f.bor(@f.icmp("ne", kw.table, imm(0)), @f.icmp("ne", keyword_hash(kw), @qnil))
           else
             # So do keywords given to any block but a simple one (only
             # leading required parameters), also an empty `**h`.
@@ -140,11 +135,7 @@ module Zr
             end
             argc = drop_keywords(argc, argv, p.rest? ? :block : nil)
           end
-          # A table's values are after the positional arguments as given,
-          # before any spread.
-          count = argc
-          given = argv
-          bind_keywords(p, kwargs_at, tab, count, given) if p.kwrest == :nokey
+          check_keywords(p, kw) if kw && p.kwrest == :nokey
           go = @f.label
           strict = @f.label
           @f.brif(lambda?, strict, go)
@@ -158,28 +149,56 @@ module Zr
           keep = p.spread? ? value_offset(reserve(1)) : nil
           if keep
             out = @f.stack_addr(@f.slot(8))
-            spread = @f.csel(lambda?, imm(0), imm(p.optional.empty? ? 1 : 2))
+            spread = @f.csel(lambda?, imm(0), imm(1))
             spread = @f.csel(keyworded, imm(0), spread) if keyworded
             # The kernel puts the spread Array there, so the slot is in use.
             @f.store(@qnil, @rec, keep)
             argc = @f.sshr(checked(kernel("zr_block_args", argc, argv, spread, out, @f.iadd(@rec, imm(keep)))), imm(1))
             argv = @f.fetch("i64", out)
           end
-          bind_positional(p, argc, argv, strict: false, keep: keep)
-          bind_keywords(p, kwargs_at, tab, count, given) if keywords?(p) && p.kwrest != :nokey
-          bind_block_param(p, call_block)
+          bind_given(p, argc, argv, kw, call_block, strict: false)
         end
 
-        # Binds a `&b` parameter to the block given. `&nil` raises for a
-        # block given, after the arity and keyword checks, as CRuby's
-        # setup_parameters_complex does.
+        # Checks the keywords and the block, then binds the parameters in
+        # CRuby's order. What the call gave goes to its locals first, which
+        # runs no Ruby code. Then the defaults run in order, and at last each
+        # pattern (`(a, b)`) takes its argument apart. So neither a default
+        # nor a `to_ary` can change what the call gave: not the Array that a
+        # block spreads over its parameters, nor the shape of the keywords.
+        # A default runs only if no optional argument after it was given, so
+        # those need no place of their own before it.
+        #: (Hir::Params p, String argc, String argv, KeywordArgs? kw, String blk, strict: bool) -> void
+        def bind_given(p, argc, argv, kw, blk, strict:)
+          check_keywords(p, kw) if kw && p.kwrest != :nokey
+          check_block(p, blk)
+          avail = bind_positional(p, argc, argv, strict: strict)
+          # Only `_` and names like `_x` can repeat. The first one is the
+          # local, and the optional ones stand before those that follow.
+          bound_names.concat(p.optional.map(&:first))
+          late = bind_keywords(p, kw)
+          bind_block_param(p, blk)
+          p.optional.each_with_index do |(name, default), i|
+            present = @f.icmp("slt", imm(i), avail)
+            write_local(slot_of(name), 0, arg_or_default(argv, imm(p.required.size + i), present) { expr(default) })
+          end
+          late.each { |name, present, default| default_only(present) { write_local(slot_of(name), 0, expr(default)) } }
+          p.patterns.each do |pattern|
+            whole = Hir::Params.local(pattern)
+            destructure(pattern, read_local(slot_of(whole), 0, whole), {})
+          end
+        end
+
+        # Raises if a block is given to a `&nil` parameter.
+        #: (Hir::Params p, String blk) -> void
+        def check_block(p, blk)
+          checked(kernel("zr_no_block", blk)) if p.no_block?
+        end
+
+        # Binds a `&b` parameter to the block given.
         #: (Hir::Params p, String blk) -> void
         def bind_block_param(p, blk)
-          if p.no_block?
-            checked(kernel("zr_no_block", blk))
-          elsif p.block
-            bind(p.block, block_param(blk))
-          end
+          name = p.block
+          bind(name, block_param(blk)) if name && !p.no_block?
         end
 
         # The value of a `&b` parameter. If the scope only calls, passes
@@ -244,11 +263,11 @@ module Zr
 
         # Removes the call's keywords from the positional arguments. A
         # flagged Hash goes into a record slot (nil if none). A table's
-        # values stay in place, and the table is the third return value
-        # (0 for a Hash), so `bind_keywords` reads them by column. The
-        # task's keyword word is cleared, so it cannot leak to a later send.
-        #: (String argc, String argv) -> [String, Integer, String]
-        def take_keywords(argc, argv)
+        # values stay in place, where `bind_keywords` reads them by column.
+        # The task's keyword word is cleared, so it cannot leak to a later
+        # send.
+        #: (Hir::Params p, String argc, String argv) -> KeywordArgs
+        def take_keywords(p, argc, argv)
           at = value_offset(reserve(1))
           kw = take_keyword_word
           # A Hash that the call built for this call alone (KW_MUT, 2) can
@@ -273,8 +292,12 @@ module Zr
           @f.jump(merge, [argc, @qnil, imm(0)])
           switch(merge)
           @f.store(hash, @rec, at)
-          [count, at, tab]
+          KeywordArgs.new(hash_at: at, table: tab, count: count, argv: argv, shape: @l.cache_cell("kw", 8 * (1 + p.keywords.size)))
         end
+
+        # The Hash of the keywords that a call gave, or nil.
+        #: (KeywordArgs kw) -> String
+        def keyword_hash(kw) = @f.fetch("i64", @rec, kw.hash_at)
 
         # A def or block that declares no keywords clears the task's word.
         # First, a table's values become one Hash argument, and a
@@ -351,34 +374,21 @@ module Zr
           switch(go)
         end
 
-        # Required, optional, rest and post parameters in order. A block
-        # (`strict` false) gets nil for missing arguments and discards
-        # extras. If there are too few arguments, its post parameters get
-        # what remains after the required ones. A block's spread Array stays
-        # in the record slot at `keep`. A destructured parameter runs Ruby
-        # that can change it, so the arguments are read again after each.
-        #: (Hir::Params p, String argc, String argv, strict: bool, ?keep: Integer?) -> void
-        def bind_positional(p, argc, argv, strict:, keep: nil)
+        # The required, rest and post parameters. A block (`strict` false)
+        # gets nil for missing arguments and discards extras. If there are
+        # too few arguments, its post parameters get what remains after the
+        # required ones. Returns how many arguments the optional parameters
+        # get, or more.
+        #: (Hir::Params p, String argc, String argv, strict: bool) -> String
+        def bind_positional(p, argc, argv, strict:)
           req = p.min_args
           argc = @f.csel(@f.icmp("sgt", argc, imm(req + p.optional.size)), imm(req + p.optional.size), argc) if !strict && !p.rest
-          p.required.each_with_index do |name, i|
-            v = strict ? arg_at(argv, imm(i)) : arg_or_nil(argc, argv, imm(i))
-            bind(name, v)
-            argc, argv = spread_again(keep, argc, argv) if keep && name.is_a?(Hir::MultiTarget)
-          end
+          p.required.each_with_index { |name, i| bind(name, strict ? arg_at(argv, imm(i)) : arg_or_nil(argc, argv, imm(i))) }
           avail = @f.isub(argc, imm(req))
           avail = @f.csel(@f.icmp("slt", avail, imm(0)), imm(0), avail) unless strict
-          p.optional.each_with_index do |(name, default), j|
-            present = @f.icmp("slt", imm(j), avail)
-            if repeated?(name)
-              default_only(present) { write_local(slot_of(name), 0, expr(default)) }
-            else
-              bind(name, arg_or_default(argv, imm(p.required.size + j), present) { expr(default) })
-            end
-          end
-          given_opt = @f.csel(@f.icmp("slt", avail, imm(p.optional.size)), avail, imm(p.optional.size))
           if p.rest?
             rest = p.rest #: Symbol
+            given_opt = @f.csel(@f.icmp("slt", avail, imm(p.optional.size)), avail, imm(p.optional.size))
             start = @f.iadd(imm(p.required.size), given_opt)
             count = @f.isub(avail, given_opt)
             bind(rest, checked(kernel(shared_rest?(rest) ? "zr_rest_of" : "zr_ary_of", count, @f.iadd(argv, @f.ishl(start, imm(3))))))
@@ -392,32 +402,17 @@ module Zr
               index = @f.csel(short, imm(p.required.size + i), index)
               bind(name, arg_or_nil(argc, argv, index))
             end
-            argc, argv = spread_again(keep, argc, argv) if keep && name.is_a?(Hir::MultiTarget)
           end
+          avail
         end
 
-        #: (Integer keep, String argc, String argv) -> [String, String]
-        def spread_again(keep, argc, argv)
-          kept = @f.fetch("i64", @rec, keep)
-          [kernel("zr_block_argc", kept, argc), kernel("zr_block_argv", kept, argv)]
-        end
-
-        # Whether `name` is already bound in this parameter list. Only `_`
-        # can repeat. Ruby refuses all other duplicate names.
-        #: (Hir::param name) -> bool
-        def repeated?(name)
-          !name.is_a?(Hir::MultiTarget) && bound_names.include?(name)
-        end
-
-        # The parameter names bound so far.
+        # The names of the parameters bound so far.
         #: () -> Array[Symbol]
         def bound_names
           @bound ||= [] #: Array[Symbol]
         end
 
-        # Ruby compiles an optional parameter's default as an assignment to
-        # the NAME, so a repeated `_`'s default writes the first `_`'s
-        # local. A given argument writes only a slot that nothing reads.
+        # Runs the block, a parameter's default, unless `present`.
         #: (String present) { () -> void } -> void
         def default_only(present)
           miss = @f.label
@@ -429,20 +424,16 @@ module Zr
           switch(done)
         end
 
-        # Binds `v` to the parameter `name`, or destructures it into a
-        # `(a, b)` target. A repeated name (`_`, `_x`) keeps its first binding.
+        # Binds `v` to the parameter `name`, or to the hidden local that
+        # keeps the argument of a pattern. A repeated name (`_`, `_x`) keeps
+        # its first binding.
         #: (Hir::param name, String v) -> void
         def bind(name, v)
-          if name.is_a?(Hir::MultiTarget)
-            whole = name.whole
-            write_local(slot_of(whole), 0, v) if whole
-            destructure(name, v, {})
-          elsif bound_names.include?(name)
-            v
-          else
-            bound_names << name
-            write_local(slot_of(name), 0, v)
-          end
+          name = Hir::Params.local(name)
+          return if bound_names.include?(name)
+
+          bound_names << name
+          write_local(slot_of(name), 0, v)
         end
 
         #: (String argv, String index) -> String
@@ -457,92 +448,95 @@ module Zr
 
         # `argv[index]` when `present`, else the block's value.
         #: (String argv, String index, String present) { () -> String } -> String
-        def arg_or_default(argv, index, present)
+        def arg_or_default(argv, index, present, &) = value_or(present, -> { arg_at(argv, index) }, &)
+
+        # `value` when `present`, else the block's value. A lambda for `value`
+        # runs only on its way.
+        #: (String present, String | ^() -> String value) { () -> String } -> String
+        def value_or(present, value)
           have = @f.label
           miss = @f.label
           merge, (v,) = @f.block(["i64"]) #: [String, [String]]
           @f.brif(present, have, miss)
           switch(have)
-          @f.jump(merge, [arg_at(argv, index)])
+          @f.jump(merge, [value.is_a?(Proc) ? value.call : value])
           switch(miss)
           @f.jump(merge, [yield])
           switch(merge)
           v
         end
 
-        # Checks required keywords first, then unknown keywords unless a
-        # `**rest` takes them. For a Hash, the kernel probes it. For a
-        # table, the check runs once per table and fills the def's shape
-        # cell with each declared keyword's column. Then each keyword
-        # binds, with defaults in order: from a Hash by a probe, from a
-        # table by its column in the values after the `count` positional
-        # arguments of `argv`.
-        #: (Hir::Params p, Integer kwargs_at, String tab, String count, String argv) -> void
-        def bind_keywords(p, kwargs_at, tab, count, argv)
-          hash = -> { @f.fetch("i64", @rec, kwargs_at) }
+        # Raises for a required keyword that the call did not give, then for
+        # an unknown one unless a `**rest` takes it. For a Hash, the kernel
+        # probes it. For a table, the check runs once per table and fills the
+        # def's shape cell with each declared keyword's column.
+        #: (Hir::Params p, KeywordArgs kw) -> void
+        def check_keywords(p, kw)
           required = p.required_keywords
-          declared = p.keywords.map(&:first)
-          ids, n = keyword_ids(declared)
-          shape = @f.symbol_value(@f.symbol(@l.cache_cell("kw", 8 * (1 + declared.size))))
-          by_table(tab) do |from_table|
+          req_ids, nreq = required.empty? ? [imm(0), imm(0)] : keyword_ids(required)
+          ids, n = keyword_ids(p.keywords.map(&:first))
+          by_table(kw.table) do |from_table|
             if from_table
               mode = { nokey: 2 }.fetch(p.kwrest, p.kwrest ? 1 : 0)
-              req_ids, nreq = required.empty? ? [imm(0), imm(0)] : keyword_ids(required)
-              checked(kernel("zr_kw_shape", shape, tab, ids, n, req_ids, nreq, imm(mode)))
+              checked(kernel("zr_kw_shape", keyword_shape(kw), kw.table, ids, n, req_ids, nreq, imm(mode)))
             else
-              unless required.empty?
-                given = hash.call
-                req_ids, nreq = keyword_ids(required)
-                checked(kernel("zr_kw_missing", given, req_ids, nreq))
-              end
-              checked(kernel("zr_kw_none", hash.call)) if p.kwrest == :nokey
-              checked(kernel("zr_kw_unknown", hash.call, ids, n)) if p.kwrest.nil?
+              checked(kernel("zr_kw_missing", keyword_hash(kw), req_ids, nreq)) unless required.empty?
+              checked(kernel("zr_kw_none", keyword_hash(kw))) if p.kwrest == :nokey
+              checked(kernel("zr_kw_unknown", keyword_hash(kw), ids, n)) if p.kwrest.nil?
             end
             @qnil
           end
-          return if p.kwrest == :nokey
+        end
+
+        #: (KeywordArgs kw) -> String
+        def keyword_shape(kw) = @f.symbol_value(@f.symbol(kw.shape))
+
+        # Binds each keyword to the value that the call gave, from a Hash by a
+        # probe, from a table by its column. An absent one gets its default if
+        # that is ready (`Hir::Params.ready?`). Else it gets nil for now, and
+        # is one of the rows that this returns: its name, whether the call
+        # gave it, and the default to run.
+        #: (Hir::Params p, KeywordArgs? kw) -> Array[[Symbol, String, Hir::node]]
+        def bind_keywords(p, kw)
+          late = [] #: Array[[Symbol, String, Hir::node]]
+          return late if kw.nil?
 
           p.keywords.each_with_index do |(name, default), k|
-            v = by_table(tab) do |from_table|
-              next kernel("zr_kw_get", hash.call, sym_word(name)) unless from_table
-
-              column = @f.fetch("i64", shape, 8 * (1 + k))
-              absent = @f.label
-              present = @f.label
-              merge, (found,) = @f.block(["i64"]) #: [String, [String]]
-              @f.brif(@f.icmp("slt", column, imm(0)), absent, present)
-              switch(absent)
-              @f.jump(merge, [qundef])
-              switch(present)
-              @f.jump(merge, [arg_at(argv, @f.iadd(count, column))])
-              switch(merge)
-              found
-            end
+            v = by_table(kw.table) { |from_table| from_table ? keyword_column(kw, k) : kernel("zr_kw_get", keyword_hash(kw), sym_word(name)) }
             if default
-              have = @f.label
-              miss = @f.label
-              merge, (bound,) = @f.block(["i64"]) #: [String, [String]]
-              @f.brif(@f.icmp("eq", v, qundef), miss, have)
-              switch(have)
-              @f.jump(merge, [v])
-              switch(miss)
-              @f.jump(merge, [expr(default)])
-              switch(merge)
-              v = bound
+              ready = Hir::Params.ready?(default)
+              present = @f.icmp("ne", v, qundef)
+              v = value_or(present, v) { ready ? expr(default) : @qnil }
+              late << [name, present, default] unless ready
             end
             bind(name, v)
           end
-          return unless p.kwrest
+          kwrest = p.kwrest
+          bind_keyword_rest(p, kw, kwrest) if kwrest && kwrest != :nokey
+          late
+        end
 
-          rest = by_table(tab) do |from_table|
+        # The value of the `k`th declared keyword in a table call, by its
+        # column in the def's shape, or undef.
+        #: (KeywordArgs kw, Integer k) -> String
+        def keyword_column(kw, k)
+          column = @f.fetch("i64", keyword_shape(kw), 8 * (1 + k))
+          value_or(@f.icmp("sge", column, imm(0)), -> { arg_at(kw.argv, @f.iadd(kw.count, column)) }) { qundef }
+        end
+
+        # Binds the `**name` parameter to the keywords that `p` does not declare.
+        #: (Hir::Params p, KeywordArgs kw, Symbol name) -> void
+        def bind_keyword_rest(p, kw, name)
+          ids, n = keyword_ids(p.keywords.map(&:first))
+          rest = by_table(kw.table) do |from_table|
             if from_table
-              checked(kernel("zr_kw_rest_tab", tab, @f.iadd(argv, @f.ishl(count, imm(3))), ids, n))
+              checked(kernel("zr_kw_rest_tab", kw.table, @f.iadd(kw.argv, @f.ishl(kw.count, imm(3))), ids, n))
             else
               mut = @kw_mut || imm(0)
-              checked(kernel(shared_rest?(p.kwrest) ? "zr_kw_rest_of_mut" : "zr_kw_rest_mut", hash.call, ids, n, mut))
+              checked(kernel(shared_rest?(name) ? "zr_kw_rest_of_mut" : "zr_kw_rest_mut", keyword_hash(kw), ids, n, mut))
             end
           end
-          bind(p.kwrest, rest)
+          bind(name, rest)
         end
 
         # The block's value for a table (`tab` not 0) or for a Hash, as the
