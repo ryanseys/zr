@@ -160,7 +160,7 @@ module Zr::Kern
       ptr = zr_symbol_name_ptr(id)
       len = zr_symbol_name_len(id)
       index = zr_symbol_encoding_index(id)
-      # The encoding is as in zr_sym_to_s. A name can be broken in US-ASCII,
+      # The encoding is as in zr_sym_string. A name can be broken in US-ASCII,
       # UTF-16 and UTF-32 (zr_str_to_sym). zr_piece_scan finds the coderange
       # of the last two.
       wide = !zr_enc_ascii_compat_p(index)

@@ -509,27 +509,6 @@ module Zr::Kern
     s
   end
 
-  # Appends the low `n` bytes of the 32 bits of `x` to the String `s`,
-  # least significant first.
-  #: (value, value, value) -> value
-  def zr_str_push_bits(s, x, n)
-    bits = zr_fix2long(x)
-    count = zr_fix2long(n)
-    len = RString[s].len
-    if !zr_str_room_p(s, len + count)
-      return zr_no_memory()
-    end
-    i = 0
-    while i < count
-      Machine.store8(RString[s].ptr + len + i, 0, Machine.i8((bits >> (i * 8)) & 255))
-      i += 1
-    end
-    RString[s].len = len + count
-    Machine.store8(RString[s].ptr + len + count, 0, Machine.i8(0))
-    zr_str_modified(s)
-    s
-  end
-
   module Top
     #: (ptr) -> value
     def self.call(fn) = Machine.indirect

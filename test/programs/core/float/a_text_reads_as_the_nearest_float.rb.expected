@@ -1,0 +1,151 @@
+"" [0.0, nil, 0, nil, "invalid value for Float(): \"\"", "invalid value for Integer(): \"\""]
+" " [0.0, nil, 0, nil, "invalid value for Float(): \" \"", "invalid value for Integer(): \" \""]
+"0" [0.0, 0.0, 0, 0, 0.0, 0]
+"-0" [-0.0, -0.0, 0, 0, -0.0, 0]
+"+0" [0.0, 0.0, 0, 0, 0.0, 0]
+"00" [0.0, 0.0, 0, 0, 0.0, 0]
+"-0.0" [-0.0, -0.0, 0, nil, -0.0, "invalid value for Integer(): \"-0.0\""]
+"1" [1.0, 1.0, 1, 1, 1.0, 1]
+"-1" [-1.0, -1.0, -1, -1, -1.0, -1]
+"+1" [1.0, 1.0, 1, 1, 1.0, 1]
+"1." [1.0, 1.0, 1, nil, 1.0, "invalid value for Integer(): \"1.\""]
+".5" [0.5, 0.5, 0, nil, 0.5, "invalid value for Integer(): \".5\""]
+"-.5" [-0.5, -0.5, 0, nil, -0.5, "invalid value for Integer(): \"-.5\""]
+"1.5" [1.5, 1.5, 1, nil, 1.5, "invalid value for Integer(): \"1.5\""]
+"1.e3" [1000.0, 1000.0, 1, nil, 1000.0, "invalid value for Integer(): \"1.e3\""]
+"1e" [1.0, nil, 1, nil, "invalid value for Float(): \"1e\"", "invalid value for Integer(): \"1e\""]
+"1e+" [1.0, nil, 1, nil, "invalid value for Float(): \"1e+\"", "invalid value for Integer(): \"1e+\""]
+"1e3" [1000.0, 1000.0, 1, nil, 1000.0, "invalid value for Integer(): \"1e3\""]
+"1E3" [1000.0, 1000.0, 1, nil, 1000.0, "invalid value for Integer(): \"1E3\""]
+"1e-3" [0.001, 0.001, 1, nil, 0.001, "invalid value for Integer(): \"1e-3\""]
+"1e+3" [1000.0, 1000.0, 1, nil, 1000.0, "invalid value for Integer(): \"1e+3\""]
+"1_000" [1000.0, 1000.0, 1000, 1000, 1000.0, 1000]
+"1__0" [1.0, nil, 1, nil, "invalid value for Float(): \"1__0\"", "invalid value for Integer(): \"1__0\""]
+"_1" [0.0, nil, 0, nil, "invalid value for Float(): \"_1\"", "invalid value for Integer(): \"_1\""]
+"1_" [1.0, nil, 1, nil, "invalid value for Float(): \"1_\"", "invalid value for Integer(): \"1_\""]
+"1_.5" [1.0, nil, 1, nil, "invalid value for Float(): \"1_.5\"", "invalid value for Integer(): \"1_.5\""]
+"1._5" [1.0, nil, 1, nil, "invalid value for Float(): \"1._5\"", "invalid value for Integer(): \"1._5\""]
+"1.5_5" [1.55, 1.55, 1, nil, 1.55, "invalid value for Integer(): \"1.5_5\""]
+"1e1_0" [10000000000.0, 10000000000.0, 1, nil, 10000000000.0, "invalid value for Integer(): \"1e1_0\""]
+"1e_1" [1.0, nil, 1, nil, "invalid value for Float(): \"1e_1\"", "invalid value for Integer(): \"1e_1\""]
+" 12 " [12.0, 12.0, 12, 12, 12.0, 12]
+"\t12\n" [12.0, 12.0, 12, 12, 12.0, 12]
+"\v12" [12.0, 12.0, 12, 12, 12.0, 12]
+"12\u0000" [12.0, nil, 12, nil, "string for Float contains null byte", "invalid value for Integer(): \"12\\u0000\""]
+"1 2" [1.0, nil, 1, nil, "invalid value for Float(): \"1 2\"", "invalid value for Integer(): \"1 2\""]
+"12x" [12.0, nil, 12, nil, "invalid value for Float(): \"12x\"", "invalid value for Integer(): \"12x\""]
+"x12" [0.0, nil, 0, nil, "invalid value for Float(): \"x12\"", "invalid value for Integer(): \"x12\""]
+"0x1A" [0.0, 26.0, 0, 26, 26.0, 26]
+"0x1.8p3" [0.0, 12.0, 0, nil, 12.0, "invalid value for Integer(): \"0x1.8p3\""]
+"-0x10" [-16.0, -16.0, 0, -16, -16.0, -16]
+"0x" [0.0, nil, 0, nil, "invalid value for Float(): \"0x\"", "invalid value for Integer(): \"0x\""]
+"0b11" [0.0, nil, 0, 3, "invalid value for Float(): \"0b11\"", 3]
+"0o17" [0.0, nil, 0, 15, "invalid value for Float(): \"0o17\"", 15]
+"017" [17.0, 17.0, 17, 15, 17.0, 15]
+"08" [8.0, 8.0, 8, nil, 8.0, "invalid value for Integer(): \"08\""]
+"1e400" [Infinity, Infinity, 1, nil, Infinity, "invalid value for Integer(): \"1e400\""]
+"-1e400" [-Infinity, -Infinity, -1, nil, -Infinity, "invalid value for Integer(): \"-1e400\""]
+"1e-400" [0.0, 0.0, 1, nil, 0.0, "invalid value for Integer(): \"1e-400\""]
+"2.2250738585072014e-308" [2.2250738585072014e-308, 2.2250738585072014e-308, 2, nil, 2.2250738585072014e-308, "invalid value for Integer(): \"2.2250738585072014e-308\""]
+"2.225073858507201e-308" [2.225073858507201e-308, 2.225073858507201e-308, 2, nil, 2.225073858507201e-308, "invalid value for Integer(): \"2.225073858507201e-308\""]
+"4.9e-324" [5.0e-324, 5.0e-324, 4, nil, 5.0e-324, "invalid value for Integer(): \"4.9e-324\""]
+"2.4703282292062327e-324" [0.0, 0.0, 2, nil, 0.0, "invalid value for Integer(): \"2.4703282292062327e-324\""]
+"2.4703282292062328e-324" [5.0e-324, 5.0e-324, 2, nil, 5.0e-324, "invalid value for Integer(): \"2.4703282292062328e-324\""]
+"1.7976931348623157e308" [1.7976931348623157e+308, 1.7976931348623157e+308, 1, nil, 1.7976931348623157e+308, "invalid value for Integer(): \"1.7976931348623157e308\""]
+"1.7976931348623159e308" [Infinity, Infinity, 1, nil, Infinity, "invalid value for Integer(): \"1.7976931348623159e308\""]
+"9007199254740993" [9.007199254740992e+15, 9.007199254740992e+15, 9007199254740993, 9007199254740993, 9.007199254740992e+15, 9007199254740993]
+"9007199254740992.5" [9.007199254740992e+15, 9.007199254740992e+15, 9007199254740992, nil, 9.007199254740992e+15, "invalid value for Integer(): \"9007199254740992.5\""]
+"9223372036854775807" [9.223372036854776e+18, 9.223372036854776e+18, 9223372036854775807, 9223372036854775807, 9.223372036854776e+18, 9223372036854775807]
+"9223372036854775808" [9.223372036854776e+18, 9.223372036854776e+18, 9223372036854775808, 9223372036854775808, 9.223372036854776e+18, 9223372036854775808]
+"4611686018427387903" [4.611686018427388e+18, 4.611686018427388e+18, 4611686018427387903, 4611686018427387903, 4.611686018427388e+18, 4611686018427387903]
+"4611686018427387904" [4.611686018427388e+18, 4.611686018427388e+18, 4611686018427387904, 4611686018427387904, 4.611686018427388e+18, 4611686018427387904]
+"-4611686018427387904" [-4.611686018427388e+18, -4.611686018427388e+18, -4611686018427387904, -4611686018427387904, -4.611686018427388e+18, -4611686018427387904]
+"-4611686018427387905" [-4.611686018427388e+18, -4.611686018427388e+18, -4611686018427387905, -4611686018427387905, -4.611686018427388e+18, -4611686018427387905]
+"18446744073709551615" [1.8446744073709552e+19, 1.8446744073709552e+19, 18446744073709551615, 18446744073709551615, 1.8446744073709552e+19, 18446744073709551615]
+"18446744073709551616" [1.8446744073709552e+19, 1.8446744073709552e+19, 18446744073709551616, 18446744073709551616, 1.8446744073709552e+19, 18446744073709551616]
+"0.1" [0.1, 0.1, 0, nil, 0.1, "invalid value for Integer(): \"0.1\""]
+"0.30000000000000004" [0.30000000000000004, 0.30000000000000004, 0, nil, 0.30000000000000004, "invalid value for Integer(): \"0.30000000000000004\""]
+"123456789012345678" [1.2345678901234568e+17, 1.2345678901234568e+17, 123456789012345678, 123456789012345678, 1.2345678901234568e+17, 123456789012345678]
+"1234567890123456789012" [1.2345678901234568e+21, 1.2345678901234568e+21, 1234567890123456789012, 1234567890123456789012, 1.2345678901234568e+21, 1234567890123456789012]
+"0.000000000000000000000000000001" [1.0e-30, 1.0e-30, 0, nil, 1.0e-30, "invalid value for Integer(): \"0.000000000000000000000000000001\""]
+"100000000000000000000000" [1.0e+23, 1.0e+23, 100000000000000000000000, 100000000000000000000000, 1.0e+23, 100000000000000000000000]
+"Infinity" [0.0, nil, 0, nil, "invalid value for Float(): \"Infinity\"", "invalid value for Integer(): \"Infinity\""]
+"NaN" [0.0, nil, 0, nil, "invalid value for Float(): \"NaN\"", "invalid value for Integer(): \"NaN\""]
+"1,5" [1.0, nil, 1, nil, "invalid value for Float(): \"1,5\"", "invalid value for Integer(): \"1,5\""]
+"1.5.5" [1.5, nil, 1, nil, "invalid value for Float(): \"1.5.5\"", "invalid value for Integer(): \"1.5.5\""]
+"--1" [0.0, nil, 0, nil, "invalid value for Float(): \"--1\"", "invalid value for Integer(): \"--1\""]
+"+-1" [0.0, nil, 0, nil, "invalid value for Float(): \"+-1\"", "invalid value for Integer(): \"+-1\""]
+"é1" [0.0, nil, 0, nil, "invalid value for Float(): \"é1\"", "invalid value for Integer(): \"é1\""]
+"1é" [1.0, nil, 1, nil, "invalid value for Float(): \"1é\"", "invalid value for Integer(): \"1é\""]
+"8.5e22" [8.5e+22, 8.5e+22, 8, nil, 8.5e+22, "invalid value for Integer(): \"8.5e22\""]
+"9.5e22" [9.5e+22, 9.5e+22, 9, nil, 9.5e+22, "invalid value for Integer(): \"9.5e22\""]
+"1e22" [1.0e+22, 1.0e+22, 1, nil, 1.0e+22, "invalid value for Integer(): \"1e22\""]
+"1e23" [1.0e+23, 1.0e+23, 1, nil, 1.0e+23, "invalid value for Integer(): \"1e23\""]
+"7.2057594037927933e16" [7.205759403792794e+16, 7.205759403792794e+16, 7, nil, 7.205759403792794e+16, "invalid value for Integer(): \"7.2057594037927933e16\""]
+"5e-324" [5.0e-324, 5.0e-324, 5, nil, 5.0e-324, "invalid value for Integer(): \"5e-324\""]
+"3e-324" [5.0e-324, 5.0e-324, 3, nil, 5.0e-324, "invalid value for Integer(): \"3e-324\""]
+"2e-324" [0.0, 0.0, 2, nil, 0.0, "invalid value for Integer(): \"2e-324\""]
+"1.00000000000000011102230246251565404" [1.0, 1.0, 1, nil, 1.0, "invalid value for Integer(): \"1.00000000000000011102230246251565404\""]
+"1.00000000000000011102230246251565405" [1.0000000000000002, 1.0000000000000002, 1, nil, 1.0000000000000002, "invalid value for Integer(): \"1.00000000000000011102230246251565405\""]
+[-16.0, 16.0, -12.0, -16.0, -160.0, -0.125, 0.0, 0.0, 0.0, 0.0, 0.0, -16.0, -16.5, -16.0, -16.0, -1.0, 0.0, -1024.0, -2.0, -256.0, -16.0, -16.0, -0.5, -0.0, -0.0, 0.0, -256.0, -0.0, -31.0, -31.0, -1.5, -16.0, 0.0, -0.0, -0.0, -31.0, -1.8446744073709552e+19, -2.0, -Infinity, -0.0, 0.0, -485.0, -0.0, 0.0, -2.0]
+#<Encoding::CompatibilityError: ASCII incompatible encoding: UTF-16LE>
+#<Encoding::CompatibilityError: ASCII incompatible encoding: UTF-16LE>
+#<Encoding::CompatibilityError: ASCII incompatible encoding: UTF-16LE>
+1.5
+0.0
+1.0
+"invalid value for Float(): \"1\\xFF\""
+5
+18
+35
+31
+42
+42
+"invalid radix 1"
+"invalid radix 37"
+12
+12
+nil
+"can't convert nil into Integer"
+3.0
+1.1805916207174113e+21
+"can't convert nil into Float"
+"invalid value for Float(): \"\""
+1.5
+15
+"can't convert Written into Float"
+"invalid value for Integer(): \"2.5\""
+7
+"can't convert Whole into Float"
+whole: 650345551
+whole: 105718560
+whole: 47077151
+whole: 804529603
+point: 165666020
+point: 79956033
+point: 540334027
+point: 305404263
+shortest: 941776084
+shortest: 538512025
+shortest: 617042517
+shortest: 661224103
+exponent: 135881699
+exponent: 596771578
+exponent: 497478209
+exponent: 822350319
+middle: 263700197
+middle: 365723885
+middle: 967305702
+middle: 452232054
+places: 281554789
+places: 747894726
+places: 465889276
+places: 502099965
+digits: 827213077
+digits: 21903582
+digits: 750228066
+digits: 991957854
+broken: 403849651
+broken: 714461148
+broken: 937482985
+broken: 338683018

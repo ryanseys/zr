@@ -380,10 +380,7 @@ module Zr::Kern
     if p == 0
       return zr_mr_bail(r)
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, p, n)
-    v = zr_float_new(zr_buf_strtod(b))
+    v = zr_float_new(zr_text_double(p, n))
     zr_ary_push(objects, v)
     v
   end

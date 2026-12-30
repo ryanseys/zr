@@ -74,6 +74,7 @@ module Zr
       [Obj::Datum.new("zr_symname_bytes", :text_const, all.empty? ? "\0".b : all, align: 1),
        Obj::Datum.new("zr_symbol_names", :data_const, table, relocs: relocs, align: 8, linkage: :export),
        Obj::Datum.new("zr_symbol_count", :data_const, [names.size].pack("Q<"), align: 8, linkage: :export),
+       Obj::Datum.new("zr_symbol_texts", :bss, [names.size * 8, 8].max, align: 8, linkage: :export),
        Obj::Datum.new("zr_site_count", :data_const, [symbols.sites].pack("Q<"), align: 8, linkage: :export)]
     end
   end

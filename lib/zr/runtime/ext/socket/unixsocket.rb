@@ -30,7 +30,7 @@ class UNIXSocket < BasicSocket
   # unix_send_io: one byte of data, and the descriptor in SCM_RIGHTS.
   def send_io(io)
     fd = if io.is_a?(IO) then io.fileno
-         elsif Primitive.zr_fixnum_p_m(io) then Integer.send(:int_operand, io)
+         elsif Primitive.zr_fixnum_p_m(io) then Primitive.zr_int_operand_m(io)
          else raise TypeError, "neither IO nor file descriptor"
          end
     own = descriptor

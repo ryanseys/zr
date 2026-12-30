@@ -15,7 +15,8 @@ module Zr::Kern
   # Symbols. The tagged word contains the id, and a table contains the
   # name. The compiler puts each static name in `zr_symbol_names`, a table
   # of `zr_symbol_count` entries of (bytes, length). Names interned at run
-  # time go in a table of the same shape outside the arena.
+  # time go in a table of the same shape outside the arena. A second table,
+  # `zr_symbol_texts`, has a word for each name's String.
   class Symtab < Layout
     attr_accessor :rows #: ptr
     attr_accessor :len #: word
@@ -52,6 +53,19 @@ module Zr::Kern
       Machine.extern(:zr_symbol_names) + (id * 16)
     else
       Symtab[zr_symtab()].rows + ((id - n) * 16)
+    end
+  end
+
+  # The word that holds the name of a Symbol as a String (zr_sym_text), or 0.
+  # The words of the names that come at run time are after their rows.
+  #: (word) -> ptr
+  def zr_symbol_text_cell(id)
+    n = zr_static_symbol_count()
+    if id < n
+      Machine.extern(:zr_symbol_texts) + (id * 8)
+    else
+      t = zr_symtab()
+      Symtab[t].rows + (Symtab[t].capa * 16) + ((id - n) * 8)
     end
   end
 
@@ -231,9 +245,11 @@ module Zr::Kern
       if cap < 64
         cap = 64
       end
-      rows = zr_xmalloc(cap * 16)
+      rows = zr_xmalloc(cap * 24)
+      Libc.memset(rows + (cap * 16), Machine.i32(0), cap * 8)
       if Symtab[t].rows != 0
         zr_memcpy(rows, Symtab[t].rows, k * 16)
+        zr_memcpy(rows + (cap * 16), Symtab[t].rows + (k * 16), k * 8)
         zr_xfree(Symtab[t].rows)
       end
       Symtab[t].rows = rows
@@ -250,9 +266,10 @@ module Zr::Kern
     total
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_sym_to_s(recv, argc, argv, cref, blk)
-    id = zr_sym2id(recv)
+  # A new String of the name of `sym`.
+  #: (value) -> value
+  def zr_sym_string(sym)
+    id = zr_sym2id(sym)
     s = zr_str_new(zr_symbol_name_ptr(id), zr_symbol_name_len(id))
     # An ASCII-only name is US-ASCII, as in ruby, when its encoding holds
     # ASCII text; a name in UTF-16, UTF-32 or a dummy encoding keeps it.
@@ -266,22 +283,32 @@ module Zr::Kern
     s
   end
 
-  # The frozen name String of `sym`, which Symbol#to_s caches: an fstring
-  # as rb_sym2str gives it, but not in the fstring table, so `-"name"` is
-  # another object.
+  # The name of `sym` as the one frozen String that ruby has for it, which
+  # `to_s` and `name` give (rb_sym2str). It is an fstring there, but it is not
+  # in the fstring table, so `-"name"` is another object.
   #: (value) -> value
-  def zr_sym_name_m(sym)
-    s = zr_sym_to_s(sym, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
-    RBasic[s].flags = RBasic[s].flags | FL_FREEZE | FL_FSTR
-    s
+  def zr_sym_text(sym)
+    text = Machine.load64(zr_symbol_text_cell(zr_sym2id(sym)), 0)
+    if text != 0
+      return Machine.value(text)
+    end
+    zr_sym_text_new(sym)
   end
+
+  # Makes that String at its first use, and keeps it.
+  #: (value) -> value
+  def zr_sym_text_new(sym)
+    s = zr_sym_string(sym)
+    RBasic[s].flags = RBasic[s].flags | FL_FREEZE | FL_FSTR
+    zr_literal_keep(zr_symbol_text_cell(zr_sym2id(sym)), s)
+  end
+  slow :zr_sym_text_new
 
   # `Symbol#<=>`: compares the names byte by byte, and returns nil for a
   # non-Symbol. The same bytes in two encodings sort by encoding index, as
   # in rb_str_cmp.
-  #: (value, word, ptr, value, value) -> value
-  def zr_sym_cmp(recv, argc, argv, cref, blk)
-    other = Machine.value(Machine.load64(argv, 0))
+  #: (value, value) -> value
+  def zr_sym_cmp(recv, other)
     if !zr_symbol_p(other)
       return Machine.value(QNIL)
     end

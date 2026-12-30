@@ -1,0 +1,583 @@
+UTF-8 "\u00E9@{".center(8) UTF-8 "  \u00E9@{   "
+UTF-8 "\u00E9@{".ljust(0) UTF-8 "\u00E9@{"
+UTF-8 "\u00E9@{".rjust(5, UTF-8 "\u00C9") UTF-8 "\u00C9\u00C9\u00E9@{"
+UTF-8 "\u00E9@{".casecmp(UTF-8 "\u65E5\u{1D11E}\u00E9") -1
+UTF-8 "\u00E9@{".casecmp?(UTF-8 "\u65E5\u{1D11E}\u00E9") false
+UTF-8 "k\u212A[\u00E9 ".casecmp(UTF-8 "k") 1
+UTF-8 "k\u212A[\u00E9 ".casecmp?(UTF-8 "k") false
+UTF-8 "\u212A\u00DF\xE3\u00DF\u{1D11E}".casecmp(UTF-8 "\u212A\u00DF\xE3") 1
+UTF-8 "\u212A\u00DF\xE3\u00DF\u{1D11E}".casecmp?(UTF-8 "\u212A\u00DF\xE3") ArgumentError: "input string invalid"
+UTF-8 "k[` [".center(4) UTF-8 "k[` ["
+UTF-8 "k[` [".ljust(11, UTF-8 "[`") UTF-8 "k[` [[`[`[`"
+UTF-8 "k[` [".rjust(10, UTF-8 "[") UTF-8 "[[[[[k[` ["
+UTF-8 "k[` [".casecmp(UTF-8 "K[`") 1
+UTF-8 "k[` [".casecmp?(UTF-8 "K[`") false
+UTF-8 "\u00E9k[\u00C9\x81\u00E9".casecmp(UTF-8 "\u00E9k[") 1
+UTF-8 "\u00E9k[\u00C9\x81\u00E9".casecmp?(UTF-8 "\u00E9k[") ArgumentError: "input string invalid"
+UTF-8 "\u212A{\u212A".casecmp(UTF-8 "{\x81") 1
+UTF-8 "\u212A{\u212A".casecmp?(UTF-8 "{\x81") ArgumentError: "input string invalid"
+UTF-8 "\u00DF\xE3Ka".center(0) UTF-8 "\u00DF\xE3Ka"
+UTF-8 "\u00DF\xE3Ka".ljust(10) UTF-8 "\u00DF\xE3Ka      "
+UTF-8 "\u00DF\xE3Ka".rjust(13, UTF-8 "`{") UTF-8 "`{`{`{`{`\u00DF\xE3Ka"
+UTF-8 "\u00DF\xE3Ka".casecmp(UTF-8 "\u00DF\xE3ka") 0
+UTF-8 "\u00DF\xE3Ka".casecmp?(UTF-8 "\u00DF\xE3ka") ArgumentError: "input string invalid"
+UTF-8 "a".casecmp(UTF-8 "aa") -1
+UTF-8 "a".casecmp?(UTF-8 "aa") false
+UTF-8 "\u00C9\x81K\xE3@".casecmp(UTF-8 "\u00C9\x81k\xE3@a") -1
+UTF-8 "\u00C9\x81K\xE3@".casecmp?(UTF-8 "\u00C9\x81k\xE3@a") ArgumentError: "input string invalid"
+UTF-8 "".center(6) UTF-8 "      "
+UTF-8 "".ljust(8) UTF-8 "        "
+UTF-8 "".rjust(11, UTF-8 "") ArgumentError: "zero width padding"
+UTF-8 "".casecmp(UTF-8 "K\u00C9") -1
+UTF-8 "".casecmp?(UTF-8 "K\u00C9") false
+UTF-8 "\u00C9K".casecmp(UTF-8 "\u00C9k") 0
+UTF-8 "\u00C9K".casecmp?(UTF-8 "\u00C9k") true
+UTF-8 "\u65E5\u00E9".casecmp(UTF-8 "\u65E5\u00E9") 0
+UTF-8 "\u65E5\u00E9".casecmp?(UTF-8 "\u65E5\u00E9") true
+UTF-8 "`\u65E5".center(1, UTF-8 "") ArgumentError: "zero width padding"
+UTF-8 "`\u65E5".ljust(9, UTF-8 "") ArgumentError: "zero width padding"
+UTF-8 "`\u65E5".rjust(0) UTF-8 "`\u65E5"
+UTF-8 "`\u65E5".casecmp(UTF-8 "`\u65E5") 0
+UTF-8 "`\u65E5".casecmp?(UTF-8 "`\u65E5") true
+UTF-8 "B\u212AB[\xE3".casecmp(UTF-8 "b\u212Ab") 1
+UTF-8 "B\u212AB[\xE3".casecmp?(UTF-8 "b\u212Ab") ArgumentError: "input string invalid"
+UTF-8 "{".casecmp(UTF-8 "{") 0
+UTF-8 "{".casecmp?(UTF-8 "{") true
+UTF-8 " \u{1D11E}\u00E9\u00C9\u65E5".center(11) UTF-8 "    \u{1D11E}\u00E9\u00C9\u65E5   "
+UTF-8 " \u{1D11E}\u00E9\u00C9\u65E5".ljust(6, UTF-8 "\x81B ") UTF-8 " \u{1D11E}\u00E9\u00C9\u65E5\x81"
+UTF-8 " \u{1D11E}\u00E9\u00C9\u65E5".rjust(13) UTF-8 "         \u{1D11E}\u00E9\u00C9\u65E5"
+UTF-8 " \u{1D11E}\u00E9\u00C9\u65E5".casecmp(UTF-8 "\u00E9K") -1
+UTF-8 " \u{1D11E}\u00E9\u00C9\u65E5".casecmp?(UTF-8 "\u00E9K") false
+UTF-8 "k a\u00C9".casecmp(UTF-8 "K A\u00C9a") -1
+UTF-8 "k a\u00C9".casecmp?(UTF-8 "K A\u00C9a") false
+UTF-8 "B[".casecmp(UTF-8 "B[a") -1
+UTF-8 "B[".casecmp?(UTF-8 "B[a") false
+UTF-8 "[ ".center(5, UTF-8 "{") UTF-8 "{[ {{"
+UTF-8 "[ ".ljust(3, UTF-8 "") ArgumentError: "zero width padding"
+UTF-8 "[ ".rjust(1) UTF-8 "[ "
+UTF-8 "[ ".casecmp(UTF-8 "@Kk") 1
+UTF-8 "[ ".casecmp?(UTF-8 "@Kk") false
+UTF-8 "\u00E9{K@{".casecmp(UTF-8 "\u00E9{k@{") 0
+UTF-8 "\u00E9{K@{".casecmp?(UTF-8 "\u00E9{k@{") true
+UTF-8 "{\u212Ak".casecmp(UTF-8 "{\u212Ak") 0
+UTF-8 "{\u212Ak".casecmp?(UTF-8 "{\u212Ak") true
+UTF-8 "kk\u00DF`B".center(7) UTF-8 " kk\u00DF`B "
+UTF-8 "kk\u00DF`B".ljust(7, EUC-JP "B\xA3\xE1") Encoding::CompatibilityError: "incompatible character encodings: UTF-8 and EUC-JP"
+UTF-8 "kk\u00DF`B".rjust(2) UTF-8 "kk\u00DF`B"
+UTF-8 "kk\u00DF`B".casecmp(UTF-8 "kk\u00DF`b") 0
+UTF-8 "kk\u00DF`B".casecmp?(UTF-8 "kk\u00DF`b") true
+UTF-8 "BB\u212Ak\u212A".casecmp(UTF-8 "BB\u212A") 1
+UTF-8 "BB\u212Ak\u212A".casecmp?(UTF-8 "BB\u212A") false
+UTF-8 "\u65E5[k\xE3".casecmp(UTF-8 "@@K") 1
+UTF-8 "\u65E5[k\xE3".casecmp?(UTF-8 "@@K") ArgumentError: "input string invalid"
+UTF-8 "".center(10, UTF-8 "\u00DF\u00C9") UTF-8 "\u00DF\u00C9\u00DF\u00C9\u00DF\u00DF\u00C9\u00DF\u00C9\u00DF"
+UTF-8 "".ljust(1, UTF-8 "`\u00C9@") UTF-8 "`"
+UTF-8 "".rjust(12, UTF-8 "") ArgumentError: "zero width padding"
+UTF-8 "".casecmp(UTF-8 "\x81") -1
+UTF-8 "".casecmp?(UTF-8 "\x81") ArgumentError: "input string invalid"
+UTF-8 "\u00C9{@K   a[k\u212A[\xE3\u65E5BB\u{1D11E}".casecmp(UTF-8 "\u00C9{@") 1
+UTF-8 "\u00C9{@K   a[k\u212A[\xE3\u65E5BB\u{1D11E}".casecmp?(UTF-8 "\u00C9{@") ArgumentError: "input string invalid"
+UTF-8 "\u00E9a`\u{1D11E}{\x81\u{1D11E} \u212AB\u00C9K\u00DFkBK`\u212A \u00DF\u00DF [\u{1D11E}".casecmp(UTF-8 "\u00E9A`\u{1D11E}{\x81\u{1D11E} \u212Ab\u00C9k\u00DFkBK`\u212A \u00DF\u00DF [\u{1D11E}") 0
+UTF-8 "\u00E9a`\u{1D11E}{\x81\u{1D11E} \u212AB\u00C9K\u00DFkBK`\u212A \u00DF\u00DF [\u{1D11E}".casecmp?(UTF-8 "\u00E9A`\u{1D11E}{\x81\u{1D11E} \u212Ab\u00C9k\u00DFkBK`\u212A \u00DF\u00DF [\u{1D11E}") ArgumentError: "input string invalid"
+UTF-8 "\u65E5a\xE3{KBkaaB{\u{1D11E}[k{\u00E9K\u{1D11E}\u65E5[B\u00E9[\u00C9k\u65E5@K\x81\x81`K\u00DF".center(0, UTF-8 "\u212A") UTF-8 "\u65E5a\xE3{KBkaaB{\u{1D11E}[k{\u00E9K\u{1D11E}\u65E5[B\u00E9[\u00C9k\u65E5@K\x81\x81`K\u00DF"
+UTF-8 "\u65E5a\xE3{KBkaaB{\u{1D11E}[k{\u00E9K\u{1D11E}\u65E5[B\u00E9[\u00C9k\u65E5@K\x81\x81`K\u00DF".ljust(0) UTF-8 "\u65E5a\xE3{KBkaaB{\u{1D11E}[k{\u00E9K\u{1D11E}\u65E5[B\u00E9[\u00C9k\u65E5@K\x81\x81`K\u00DF"
+UTF-8 "\u65E5a\xE3{KBkaaB{\u{1D11E}[k{\u00E9K\u{1D11E}\u65E5[B\u00E9[\u00C9k\u65E5@K\x81\x81`K\u00DF".rjust(11, UTF-8 "\x81\xE3") UTF-8 "\u65E5a\xE3{KBkaaB{\u{1D11E}[k{\u00E9K\u{1D11E}\u65E5[B\u00E9[\u00C9k\u65E5@K\x81\x81`K\u00DF"
+UTF-8 "\u65E5a\xE3{KBkaaB{\u{1D11E}[k{\u00E9K\u{1D11E}\u65E5[B\u00E9[\u00C9k\u65E5@K\x81\x81`K\u00DF".casecmp(UTF-8 "\xE3K\u65E5 ") 1
+UTF-8 "\u65E5a\xE3{KBkaaB{\u{1D11E}[k{\u00E9K\u{1D11E}\u65E5[B\u00E9[\u00C9k\u65E5@K\x81\x81`K\u00DF".casecmp?(UTF-8 "\xE3K\u65E5 ") ArgumentError: "input string invalid"
+UTF-8 "\u00E9[\x81Ba\u00E9\xE3\u00E9 a\u00DF\u00C9BB\u212A`Ba\xE3K".casecmp(UTF-8 "a") 1
+UTF-8 "\u00E9[\x81Ba\u00E9\xE3\u00E9 a\u00DF\u00C9BB\u212A`Ba\xE3K".casecmp?(UTF-8 "a") ArgumentError: "input string invalid"
+UTF-8 "[\u65E5{\u00DF{\u{1D11E}k\xE3`a\u00E9B\u00DF@\xE3\u00C9[[k\u{1D11E} aKK\u00C9\xE3[B\u00C9\u212Ak\u{1D11E}`".casecmp(UTF-8 "[\u65E5{\u00DF{\u{1D11E}K\xE3`a\u00E9B\u00DF@\xE3\u00C9[[k\u{1D11E} AkK\u00C9\xE3[B\u00C9\u212Ak\u{1D11E}`") 0
+UTF-8 "[\u65E5{\u00DF{\u{1D11E}k\xE3`a\u00E9B\u00DF@\xE3\u00C9[[k\u{1D11E} aKK\u00C9\xE3[B\u00C9\u212Ak\u{1D11E}`".casecmp?(UTF-8 "[\u65E5{\u00DF{\u{1D11E}K\xE3`a\u00E9B\u00DF@\xE3\u00C9[[k\u{1D11E} AkK\u00C9\xE3[B\u00C9\u212Ak\u{1D11E}`") ArgumentError: "input string invalid"
+ASCII-8BIT "Z[".center(9, UTF-16LE "\xC9\x004".dup.force_encoding("UTF-16LE")) Encoding::CompatibilityError: "incompatible character encodings: BINARY (ASCII-8BIT) and UTF-16LE"
+ASCII-8BIT "Z[".ljust(8, UTF-16LE "".dup.force_encoding("UTF-16LE")) ArgumentError: "zero width padding"
+ASCII-8BIT "Z[".rjust(13, UTF-16LE "".dup.force_encoding("UTF-16LE")) ArgumentError: "zero width padding"
+ASCII-8BIT "Z[".casecmp(UTF-16LE "\xE9\x00\xC9\x00\xC9\x00".dup.force_encoding("UTF-16LE")) nil
+ASCII-8BIT "Z[".casecmp?(UTF-16LE "\xE9\x00\xC9\x00\xC9\x00".dup.force_encoding("UTF-16LE")) nil
+ASCII-8BIT "\xFFZZ{a".casecmp(ASCII-8BIT "B") 1
+ASCII-8BIT "\xFFZZ{a".casecmp?(ASCII-8BIT "B") false
+ASCII-8BIT "z[[".casecmp(ASCII-8BIT "z[[a") -1
+ASCII-8BIT "z[[".casecmp?(ASCII-8BIT "z[[a") false
+ASCII-8BIT "\xE9".center(8, ASCII-8BIT "a") ASCII-8BIT "aaa\xE9aaaa"
+ASCII-8BIT "\xE9".ljust(12) ASCII-8BIT "\xE9           "
+ASCII-8BIT "\xE9".rjust(13) ASCII-8BIT "            \xE9"
+ASCII-8BIT "\xE9".casecmp(ASCII-8BIT "\xE9a") -1
+ASCII-8BIT "\xE9".casecmp?(ASCII-8BIT "\xE9a") false
+ASCII-8BIT "[\xFFB{".casecmp(ASCII-8BIT "[\xFFb") 1
+ASCII-8BIT "[\xFFB{".casecmp?(ASCII-8BIT "[\xFFb") false
+ASCII-8BIT "\xE9\xC9BB\xE9a".casecmp(ISO-8859-1 "") 1
+ASCII-8BIT "\xE9\xC9BB\xE9a".casecmp?(ISO-8859-1 "") false
+ASCII-8BIT "Z\xC9\xFF\xE9".center(3) ASCII-8BIT "Z\xC9\xFF\xE9"
+ASCII-8BIT "Z\xC9\xFF\xE9".ljust(10) ASCII-8BIT "Z\xC9\xFF\xE9      "
+ASCII-8BIT "Z\xC9\xFF\xE9".rjust(13, ASCII-8BIT "{\xFF") ASCII-8BIT "{\xFF{\xFF{\xFF{\xFF{Z\xC9\xFF\xE9"
+ASCII-8BIT "Z\xC9\xFF\xE9".casecmp(ASCII-8BIT "Z\xC9\xFF") 1
+ASCII-8BIT "Z\xC9\xFF\xE9".casecmp?(ASCII-8BIT "Z\xC9\xFF") false
+ASCII-8BIT "aaaaZB".casecmp(ASCII-8BIT "aaaAzb") 0
+ASCII-8BIT "aaaaZB".casecmp?(ASCII-8BIT "aaaAzb") true
+ASCII-8BIT "\xFF\xFF[B\xC9\xC9".casecmp(ASCII-8BIT "\xC9\xC9B[") 1
+ASCII-8BIT "\xFF\xFF[B\xC9\xC9".casecmp?(ASCII-8BIT "\xC9\xC9B[") false
+ASCII-8BIT "{".center(3, ASCII-8BIT "BZ\xC9") ASCII-8BIT "B{B"
+ASCII-8BIT "{".ljust(1, ASCII-8BIT "Z") ASCII-8BIT "{"
+ASCII-8BIT "{".rjust(4, ASCII-8BIT "\xC9Z") ASCII-8BIT "\xC9Z\xC9{"
+ASCII-8BIT "{".casecmp(ASCII-8BIT "\xC9") -1
+ASCII-8BIT "{".casecmp?(ASCII-8BIT "\xC9") false
+ASCII-8BIT "".casecmp(ASCII-8BIT "") 0
+ASCII-8BIT "".casecmp?(ASCII-8BIT "") true
+ASCII-8BIT "".casecmp(ASCII-8BIT "") 0
+ASCII-8BIT "".casecmp?(ASCII-8BIT "") true
+ASCII-8BIT "z{".center(1, ASCII-8BIT "\xE9zZ") ASCII-8BIT "z{"
+ASCII-8BIT "z{".ljust(2) ASCII-8BIT "z{"
+ASCII-8BIT "z{".rjust(4) ASCII-8BIT "  z{"
+ASCII-8BIT "z{".casecmp(ASCII-8BIT "Z{a") -1
+ASCII-8BIT "z{".casecmp?(ASCII-8BIT "Z{a") false
+ASCII-8BIT "Zaza".casecmp(ASCII-8BIT "ZaZaa") -1
+ASCII-8BIT "Zaza".casecmp?(ASCII-8BIT "ZaZaa") false
+ASCII-8BIT "".casecmp(ASCII-8BIT "") 0
+ASCII-8BIT "".casecmp?(ASCII-8BIT "") true
+ASCII-8BIT "z\xFFzB{".center(13) ASCII-8BIT "    z\xFFzB{    "
+ASCII-8BIT "z\xFFzB{".ljust(2) ASCII-8BIT "z\xFFzB{"
+ASCII-8BIT "z\xFFzB{".rjust(8, ASCII-8BIT "\xE9[") ASCII-8BIT "\xE9[\xE9z\xFFzB{"
+ASCII-8BIT "z\xFFzB{".casecmp(ASCII-8BIT "Z\xFFZb{a") -1
+ASCII-8BIT "z\xFFzB{".casecmp?(ASCII-8BIT "Z\xFFZb{a") false
+ASCII-8BIT "".casecmp(ASCII-8BIT "") 0
+ASCII-8BIT "".casecmp?(ASCII-8BIT "") true
+ASCII-8BIT "\xE9z\xE9".casecmp(ASCII-8BIT "{") 1
+ASCII-8BIT "\xE9z\xE9".casecmp?(ASCII-8BIT "{") false
+ASCII-8BIT "z".center(10, ASCII-8BIT "ZBa") ASCII-8BIT "ZBaZzZBaZB"
+ASCII-8BIT "z".ljust(4, ASCII-8BIT "aa") ASCII-8BIT "zaaa"
+ASCII-8BIT "z".rjust(11) ASCII-8BIT "          z"
+ASCII-8BIT "z".casecmp(ASCII-8BIT "z") 0
+ASCII-8BIT "z".casecmp?(ASCII-8BIT "z") true
+ASCII-8BIT "zZz\xC9\xC9".casecmp(ASCII-8BIT "ZZZ") 1
+ASCII-8BIT "zZz\xC9\xC9".casecmp?(ASCII-8BIT "ZZZ") false
+ASCII-8BIT "Z[B\xC9".casecmp(ASCII-8BIT "Z[b") 1
+ASCII-8BIT "Z[B\xC9".casecmp?(ASCII-8BIT "Z[b") false
+ASCII-8BIT "\xE9".center(1) ASCII-8BIT "\xE9"
+ASCII-8BIT "\xE9".ljust(7, ASCII-8BIT "{z") ASCII-8BIT "\xE9{z{z{z"
+ASCII-8BIT "\xE9".rjust(6, ASCII-8BIT "") ArgumentError: "zero width padding"
+ASCII-8BIT "\xE9".casecmp(ASCII-8BIT "\xE9") 0
+ASCII-8BIT "\xE9".casecmp?(ASCII-8BIT "\xE9") true
+ASCII-8BIT "B\xE9\xE9".casecmp(ASCII-8BIT "b\xE9\xE9") 0
+ASCII-8BIT "B\xE9\xE9".casecmp?(ASCII-8BIT "b\xE9\xE9") true
+ASCII-8BIT "\xFFa\xE9z\xC9\xC9".casecmp(ASCII-8BIT "\xFFa\xE9Z\xC9\xC9") 0
+ASCII-8BIT "\xFFa\xE9z\xC9\xC9".casecmp?(ASCII-8BIT "\xFFa\xE9Z\xC9\xC9") true
+ASCII-8BIT "[[B\xFFa".center(10, ASCII-8BIT "\xFF") ASCII-8BIT "\xFF\xFF[[B\xFFa\xFF\xFF\xFF"
+ASCII-8BIT "[[B\xFFa".ljust(7, ASCII-8BIT "\xFFa\xC9") ASCII-8BIT "[[B\xFFa\xFFa"
+ASCII-8BIT "[[B\xFFa".rjust(12, ASCII-8BIT "") ArgumentError: "zero width padding"
+ASCII-8BIT "[[B\xFFa".casecmp(ASCII-8BIT "[[B\xFFa") 0
+ASCII-8BIT "[[B\xFFa".casecmp?(ASCII-8BIT "[[B\xFFa") true
+ASCII-8BIT "\xC9BZ\xE9zzzZ\xC9\xFFBa\xFFza\xFF".casecmp(ASCII-8BIT "\xC9bz\xE9ZZZZ\xC9\xFFba\xFFza\xFF") 0
+ASCII-8BIT "\xC9BZ\xE9zzzZ\xC9\xFFBa\xFFza\xFF".casecmp?(ASCII-8BIT "\xC9bz\xE9ZZZZ\xC9\xFFba\xFFza\xFF") true
+ASCII-8BIT "\xC9\xC9B\xFF[[zBa[{\xFF{Ba\xFF[\xE9a\xFF{\xC9B\xC9\xE9B\xC9\xE9\xFF{".casecmp(ASCII-8BIT "\xC9\xC9b") 1
+ASCII-8BIT "\xC9\xC9B\xFF[[zBa[{\xFF{Ba\xFF[\xE9a\xFF{\xC9B\xC9\xE9B\xC9\xE9\xFF{".casecmp?(ASCII-8BIT "\xC9\xC9b") false
+ASCII-8BIT "[\xE9\xC9[[z\xC9aaa[\xFFB\xFF\xC9Ba\xFFz[\xC9".center(8, ASCII-8BIT "{") ASCII-8BIT "[\xE9\xC9[[z\xC9aaa[\xFFB\xFF\xC9Ba\xFFz[\xC9"
+ASCII-8BIT "[\xE9\xC9[[z\xC9aaa[\xFFB\xFF\xC9Ba\xFFz[\xC9".ljust(10) ASCII-8BIT "[\xE9\xC9[[z\xC9aaa[\xFFB\xFF\xC9Ba\xFFz[\xC9"
+ASCII-8BIT "[\xE9\xC9[[z\xC9aaa[\xFFB\xFF\xC9Ba\xFFz[\xC9".rjust(0) ASCII-8BIT "[\xE9\xC9[[z\xC9aaa[\xFFB\xFF\xC9Ba\xFFz[\xC9"
+ASCII-8BIT "[\xE9\xC9[[z\xC9aaa[\xFFB\xFF\xC9Ba\xFFz[\xC9".casecmp(ASCII-8BIT "[\xE9\xC9") 1
+ASCII-8BIT "[\xE9\xC9[[z\xC9aaa[\xFFB\xFF\xC9Ba\xFFz[\xC9".casecmp?(ASCII-8BIT "[\xE9\xC9") false
+ASCII-8BIT "\xC9\xC9[[z{B\xFFZ{Z\xE9{Z\xC9z\xFFB[Z[{\xC9[\xFFa[".casecmp(ASCII-8BIT "\xFF") -1
+ASCII-8BIT "\xC9\xC9[[z{B\xFFZ{Z\xE9{Z\xC9z\xFFB[Z[{\xC9[\xFFa[".casecmp?(ASCII-8BIT "\xFF") false
+ASCII-8BIT "[a[\xE9\xE9\xE9\xC9{B{{a{\xE9B\xC9Baaa\xFF[zZB\xE9\xE9{\xE9\xE9".casecmp(ASCII-8BIT "[A[\xE9\xE9\xE9\xC9{b{{a{\xE9B\xC9bAaa\xFF[ZzB\xE9\xE9{\xE9\xE9a") -1
+ASCII-8BIT "[a[\xE9\xE9\xE9\xC9{B{{a{\xE9B\xC9Baaa\xFF[zZB\xE9\xE9{\xE9\xE9".casecmp?(ASCII-8BIT "[A[\xE9\xE9\xE9\xC9{b{{a{\xE9B\xC9bAaa\xFF[ZzB\xE9\xE9{\xE9\xE9a") false
+US-ASCII "``@z`".center(7, US-ASCII "BZ") US-ASCII "B``@z`B"
+US-ASCII "``@z`".ljust(11) US-ASCII "``@z`      "
+US-ASCII "``@z`".rjust(8) US-ASCII "   ``@z`"
+US-ASCII "``@z`".casecmp(US-ASCII "``@") 1
+US-ASCII "``@z`".casecmp?(US-ASCII "``@") false
+US-ASCII "z@za".casecmp(US-ASCII "aZ") 1
+US-ASCII "z@za".casecmp?(US-ASCII "aZ") false
+US-ASCII "Z".casecmp(EUC-JP "") 1
+US-ASCII "Z".casecmp?(EUC-JP "") false
+US-ASCII "BBaaZ\xFF".center(3) US-ASCII "BBaaZ\xFF"
+US-ASCII "BBaaZ\xFF".ljust(11, US-ASCII "`BB") US-ASCII "BBaaZ\xFF`BB`B"
+US-ASCII "BBaaZ\xFF".rjust(11) US-ASCII "     BBaaZ\xFF"
+US-ASCII "BBaaZ\xFF".casecmp(US-ASCII "Ba`a") 1
+US-ASCII "BBaaZ\xFF".casecmp?(US-ASCII "Ba`a") false
+US-ASCII "\xFFZ`z@".casecmp(US-ASCII "\xFFZ`z@a") -1
+US-ASCII "\xFFZ`z@".casecmp?(US-ASCII "\xFFZ`z@a") false
+US-ASCII "B@".casecmp(US-ASCII "b@") 0
+US-ASCII "B@".casecmp?(US-ASCII "b@") true
+US-ASCII "\xFF".center(1, US-ASCII "") ArgumentError: "zero width padding"
+US-ASCII "\xFF".ljust(6) US-ASCII "\xFF     "
+US-ASCII "\xFF".rjust(10) US-ASCII "         \xFF"
+US-ASCII "\xFF".casecmp(US-ASCII "\xFFa") -1
+US-ASCII "\xFF".casecmp?(US-ASCII "\xFFa") false
+US-ASCII "BB".casecmp(US-ASCII "\xFFaz@a") -1
+US-ASCII "BB".casecmp?(US-ASCII "\xFFaz@a") false
+US-ASCII "zzB`B".casecmp(US-ASCII "ZZb`ba") -1
+US-ASCII "zzB`B".casecmp?(US-ASCII "ZZb`ba") false
+US-ASCII "@@zZ\xFF`".center(10, US-ASCII "B") US-ASCII "BB@@zZ\xFF`BB"
+US-ASCII "@@zZ\xFF`".ljust(11, US-ASCII "") ArgumentError: "zero width padding"
+US-ASCII "@@zZ\xFF`".rjust(8, US-ASCII "@") US-ASCII "@@@@zZ\xFF`"
+US-ASCII "@@zZ\xFF`".casecmp(US-ASCII "@@zZ\xFF`") 0
+US-ASCII "@@zZ\xFF`".casecmp?(US-ASCII "@@zZ\xFF`") true
+US-ASCII "z@@\xFFZ".casecmp(US-ASCII "Z@@") 1
+US-ASCII "z@@\xFFZ".casecmp?(US-ASCII "Z@@") false
+US-ASCII "`Z".casecmp(US-ASCII "`z") 0
+US-ASCII "`Z".casecmp?(US-ASCII "`z") true
+US-ASCII "@B".center(7, US-ASCII "\xFFZ\xFF") US-ASCII "\xFFZ@B\xFFZ\xFF"
+US-ASCII "@B".ljust(10) US-ASCII "@B        "
+US-ASCII "@B".rjust(5) US-ASCII "   @B"
+US-ASCII "@B".casecmp(US-ASCII "@b") 0
+US-ASCII "@B".casecmp?(US-ASCII "@b") true
+US-ASCII "@".casecmp(US-ASCII "@a") -1
+US-ASCII "@".casecmp?(US-ASCII "@a") false
+US-ASCII "@\xFF`\xFF".casecmp(US-ASCII "@\xFF`\xFF") 0
+US-ASCII "@\xFF`\xFF".casecmp?(US-ASCII "@\xFF`\xFF") true
+US-ASCII "BBa".center(5) US-ASCII " BBa "
+US-ASCII "BBa".ljust(4, US-ASCII "") ArgumentError: "zero width padding"
+US-ASCII "BBa".rjust(3) US-ASCII "BBa"
+US-ASCII "BBa".casecmp(US-ASCII "z") -1
+US-ASCII "BBa".casecmp?(US-ASCII "z") false
+US-ASCII "zzZZ@z".casecmp(US-ASCII "zzz") 1
+US-ASCII "zzZZ@z".casecmp?(US-ASCII "zzz") false
+US-ASCII "Z".casecmp(US-ASCII "@") 1
+US-ASCII "Z".casecmp?(US-ASCII "@") false
+US-ASCII "BaZ".center(1, US-ASCII "Z") US-ASCII "BaZ"
+US-ASCII "BaZ".ljust(11) US-ASCII "BaZ        "
+US-ASCII "BaZ".rjust(13) US-ASCII "          BaZ"
+US-ASCII "BaZ".casecmp(US-ASCII "BAZa") -1
+US-ASCII "BaZ".casecmp?(US-ASCII "BAZa") false
+US-ASCII "\xFFBaa".casecmp(US-ASCII "\xFFbA") 1
+US-ASCII "\xFFBaa".casecmp?(US-ASCII "\xFFbA") false
+US-ASCII "".casecmp(US-ASCII "") 0
+US-ASCII "".casecmp?(US-ASCII "") true
+US-ASCII "a`".center(8) US-ASCII "   a`   "
+US-ASCII "a`".ljust(12) US-ASCII "a`          "
+US-ASCII "a`".rjust(4, UTF-16LE "\xE9\x00".dup.force_encoding("UTF-16LE")) Encoding::CompatibilityError: "incompatible character encodings: US-ASCII and UTF-16LE"
+US-ASCII "a`".casecmp(US-ASCII "a`") 0
+US-ASCII "a`".casecmp?(US-ASCII "a`") true
+US-ASCII "az".casecmp(US-ASCII "AZa") -1
+US-ASCII "az".casecmp?(US-ASCII "AZa") false
+US-ASCII "``a@az".casecmp(US-ASCII "``a@aza") -1
+US-ASCII "``a@az".casecmp?(US-ASCII "``a@aza") false
+US-ASCII "".center(2) US-ASCII "  "
+US-ASCII "".ljust(10) US-ASCII "          "
+US-ASCII "".rjust(10, US-ASCII "`az") US-ASCII "`az`az`az`"
+US-ASCII "".casecmp(US-ASCII "a") -1
+US-ASCII "".casecmp?(US-ASCII "a") false
+US-ASCII "".casecmp(US-ASCII "a") -1
+US-ASCII "".casecmp?(US-ASCII "a") false
+US-ASCII "Z\xFFBz\xFFz`Z".casecmp(US-ASCII "Z\xFFbZ\xFFz`Za") -1
+US-ASCII "Z\xFFBz\xFFz`Z".casecmp?(US-ASCII "Z\xFFbZ\xFFz`Za") false
+US-ASCII "B\xFF`\xFFzZa\xFF".center(12) US-ASCII "  B\xFF`\xFFzZa\xFF  "
+US-ASCII "B\xFF`\xFFzZa\xFF".ljust(9) US-ASCII "B\xFF`\xFFzZa\xFF "
+US-ASCII "B\xFF`\xFFzZa\xFF".rjust(13, US-ASCII "Z@\xFF") US-ASCII "Z@\xFFZ@B\xFF`\xFFzZa\xFF"
+US-ASCII "B\xFF`\xFFzZa\xFF".casecmp(US-ASCII "B\xFF`") 1
+US-ASCII "B\xFF`\xFFzZa\xFF".casecmp?(US-ASCII "B\xFF`") false
+US-ASCII "Z\xFF`@`z@@zZ@BBBa".casecmp(US-ASCII "Z\xFF`") 1
+US-ASCII "Z\xFF`@`z@@zZ@BBBa".casecmp?(US-ASCII "Z\xFF`") false
+US-ASCII "B@za`Z`z\xFFa@Z@ZZBZBB\xFF`aZ".casecmp(US-ASCII "B@zA`z`Z\xFFa@z@zzBZbb\xFF`az") 0
+US-ASCII "B@za`Z`z\xFFa@Z@ZZBZBB\xFF`aZ".casecmp?(US-ASCII "B@zA`z`Z\xFFa@z@zzBZbb\xFF`az") true
+ISO-8859-1 "z\xDFZz".center(10, ISO-8859-1 "BZ") ISO-8859-1 "BZBz\xDFZzBZB"
+ISO-8859-1 "z\xDFZz".ljust(8, ISO-8859-1 "BZ\xE9") ISO-8859-1 "z\xDFZzBZ\xE9B"
+ISO-8859-1 "z\xDFZz".rjust(7) ISO-8859-1 "   z\xDFZz"
+ISO-8859-1 "z\xDFZz".casecmp(ISO-8859-1 "a\xE9z") 1
+ISO-8859-1 "z\xDFZz".casecmp?(ISO-8859-1 "a\xE9z") false
+ISO-8859-1 "z".casecmp(ISO-8859-1 "z") 0
+ISO-8859-1 "z".casecmp?(ISO-8859-1 "z") true
+ISO-8859-1 "BBa".casecmp(ISO-8859-1 "bBA") 0
+ISO-8859-1 "BBa".casecmp?(ISO-8859-1 "bBA") true
+ISO-8859-1 "BB\xDFaa".center(0) ISO-8859-1 "BB\xDFaa"
+ISO-8859-1 "BB\xDFaa".ljust(0, ISO-8859-1 "z\xC9Z") ISO-8859-1 "BB\xDFaa"
+ISO-8859-1 "BB\xDFaa".rjust(13, ISO-8859-1 "Z") ISO-8859-1 "ZZZZZZZZBB\xDFaa"
+ISO-8859-1 "BB\xDFaa".casecmp(ISO-8859-1 "z") -1
+ISO-8859-1 "BB\xDFaa".casecmp?(ISO-8859-1 "z") false
+ISO-8859-1 "\xDFZ\xDFza\xE9".casecmp(ISO-8859-1 "\xDFZ\xDF") 1
+ISO-8859-1 "\xDFZ\xDFza\xE9".casecmp?(ISO-8859-1 "\xDFZ\xDF") false
+ISO-8859-1 "\xDFB".casecmp(ISO-8859-1 "\xDFBa") -1
+ISO-8859-1 "\xDFB".casecmp?(ISO-8859-1 "\xDFBa") false
+ISO-8859-1 "\xE9B".center(7) ISO-8859-1 "  \xE9B   "
+ISO-8859-1 "\xE9B".ljust(12, ISO-8859-1 "\xDFz") ISO-8859-1 "\xE9B\xDFz\xDFz\xDFz\xDFz\xDFz"
+ISO-8859-1 "\xE9B".rjust(7, ISO-8859-1 "") ArgumentError: "zero width padding"
+ISO-8859-1 "\xE9B".casecmp(ISO-8859-1 "BB") 1
+ISO-8859-1 "\xE9B".casecmp?(ISO-8859-1 "BB") false
+ISO-8859-1 "Z".casecmp(ISO-8859-1 "z") 0
+ISO-8859-1 "Z".casecmp?(ISO-8859-1 "z") true
+ISO-8859-1 "".casecmp(ISO-8859-1 "") 0
+ISO-8859-1 "".casecmp?(ISO-8859-1 "") true
+ISO-8859-1 "\xE9B\xE9B\xC9\xC9".center(4) ISO-8859-1 "\xE9B\xE9B\xC9\xC9"
+ISO-8859-1 "\xE9B\xE9B\xC9\xC9".ljust(3, ISO-8859-1 "\xC9\xDF") ISO-8859-1 "\xE9B\xE9B\xC9\xC9"
+ISO-8859-1 "\xE9B\xE9B\xC9\xC9".rjust(4) ISO-8859-1 "\xE9B\xE9B\xC9\xC9"
+ISO-8859-1 "\xE9B\xE9B\xC9\xC9".casecmp(ISO-8859-1 "\xE9B\xE9B\xC9\xC9a") -1
+ISO-8859-1 "\xE9B\xE9B\xC9\xC9".casecmp?(ISO-8859-1 "\xE9B\xE9B\xC9\xC9a") false
+ISO-8859-1 "zZ\xDFzZ".casecmp(ISO-8859-1 "Zz\xDF") 1
+ISO-8859-1 "zZ\xDFzZ".casecmp?(ISO-8859-1 "Zz\xDF") false
+ISO-8859-1 "BZa".casecmp(ISO-8859-1 "bzaa") -1
+ISO-8859-1 "BZa".casecmp?(ISO-8859-1 "bzaa") false
+ISO-8859-1 "\xE9a".center(4, ISO-8859-1 "") ArgumentError: "zero width padding"
+ISO-8859-1 "\xE9a".ljust(0, ISO-8859-1 "z\xDF\xDF") ISO-8859-1 "\xE9a"
+ISO-8859-1 "\xE9a".rjust(7, ISO-8859-1 "") ArgumentError: "zero width padding"
+ISO-8859-1 "\xE9a".casecmp(ISO-8859-1 "\xE9aa") -1
+ISO-8859-1 "\xE9a".casecmp?(ISO-8859-1 "\xE9aa") false
+ISO-8859-1 "Za\xC9".casecmp(ISO-8859-1 "Za\xC9a") -1
+ISO-8859-1 "Za\xC9".casecmp?(ISO-8859-1 "Za\xC9a") false
+ISO-8859-1 "\xC9\xE9aZa".casecmp(ISO-8859-1 "\xC9\xE9AZa") 0
+ISO-8859-1 "\xC9\xE9aZa".casecmp?(ISO-8859-1 "\xC9\xE9AZa") true
+ISO-8859-1 "\xC9\xC9\xDF\xDFBB".center(3, ISO-8859-1 "Z") ISO-8859-1 "\xC9\xC9\xDF\xDFBB"
+ISO-8859-1 "\xC9\xC9\xDF\xDFBB".ljust(9) ISO-8859-1 "\xC9\xC9\xDF\xDFBB   "
+ISO-8859-1 "\xC9\xC9\xDF\xDFBB".rjust(4) ISO-8859-1 "\xC9\xC9\xDF\xDFBB"
+ISO-8859-1 "\xC9\xC9\xDF\xDFBB".casecmp(ISO-8859-1 "\xC9\xC9\xDF\xDFbB") 0
+ISO-8859-1 "\xC9\xC9\xDF\xDFBB".casecmp?(ISO-8859-1 "\xC9\xC9\xDF\xDFbB") true
+ISO-8859-1 "Zz\xC9\xC9".casecmp(ISO-8859-1 "ZZ\xC9\xC9") 0
+ISO-8859-1 "Zz\xC9\xC9".casecmp?(ISO-8859-1 "ZZ\xC9\xC9") true
+ISO-8859-1 "z".casecmp(ISO-8859-1 "Z") 0
+ISO-8859-1 "z".casecmp?(ISO-8859-1 "Z") true
+ISO-8859-1 "".center(12, ISO-8859-1 "z\xDF") ISO-8859-1 "z\xDFz\xDFz\xDFz\xDFz\xDFz\xDF"
+ISO-8859-1 "".ljust(5) ISO-8859-1 "     "
+ISO-8859-1 "".rjust(5, ISO-8859-1 "a\xC9") ISO-8859-1 "a\xC9a\xC9a"
+ISO-8859-1 "".casecmp(ISO-8859-1 "a") -1
+ISO-8859-1 "".casecmp?(ISO-8859-1 "a") false
+ISO-8859-1 "\xE9\xE9BZzB".casecmp(ISO-8859-1 "\xE9\xE9b") 1
+ISO-8859-1 "\xE9\xE9BZzB".casecmp?(ISO-8859-1 "\xE9\xE9b") false
+ISO-8859-1 "\xC9\xDFz".casecmp(ISO-8859-1 "\xC9\xDFZ") 0
+ISO-8859-1 "\xC9\xDFz".casecmp?(ISO-8859-1 "\xC9\xDFZ") true
+ISO-8859-1 "".center(4, US-ASCII "BzZ") ISO-8859-1 "BzBz"
+ISO-8859-1 "".ljust(13, US-ASCII "aa\xFF") US-ASCII "aa\xFFaa\xFFaa\xFFaa\xFFa"
+ISO-8859-1 "".rjust(11) ISO-8859-1 "           "
+ISO-8859-1 "".casecmp(ISO-8859-1 "") 0
+ISO-8859-1 "".casecmp?(ISO-8859-1 "") true
+ISO-8859-1 "zaZB\xC9\xDF".casecmp(ISO-8859-1 "") 1
+ISO-8859-1 "zaZB\xC9\xDF".casecmp?(ISO-8859-1 "") false
+ISO-8859-1 "\xDFa\xE9\xDF".casecmp(ISO-8859-1 "\xDF\xC9BB") -1
+ISO-8859-1 "\xDFa\xE9\xDF".casecmp?(ISO-8859-1 "\xDF\xC9BB") false
+ISO-8859-1 "".center(13) ISO-8859-1 "             "
+ISO-8859-1 "".ljust(13, ISO-8859-1 "") ArgumentError: "zero width padding"
+ISO-8859-1 "".rjust(0, ISO-8859-1 "") ArgumentError: "zero width padding"
+ISO-8859-1 "".casecmp(ISO-8859-1 "") 0
+ISO-8859-1 "".casecmp?(ISO-8859-1 "") true
+ISO-8859-1 "\xC9z\xC9aZzB\xC9z\xDFzB\xDFa\xDF\xE9\xDFzz\xE9Z".casecmp(ISO-8859-1 "\xC9z\xC9azZb\xC9Z\xDFzB\xDFa\xDF\xE9\xDFzZ\xE9Za") -1
+ISO-8859-1 "\xC9z\xC9aZzB\xC9z\xDFzB\xDFa\xDF\xE9\xDFzz\xE9Z".casecmp?(ISO-8859-1 "\xC9z\xC9azZb\xC9Z\xDFzB\xDFa\xDF\xE9\xDFzZ\xE9Za") false
+ISO-8859-1 "\xDF\xE9a\xDFa\xDFz\xDF\xC9aa\xE9z\xE9\xDF".casecmp(ISO-8859-1 "\xDF\xE9a\xDFA\xDFz\xDF\xC9Aa\xE9z\xE9\xDF") 0
+ISO-8859-1 "\xDF\xE9a\xDFa\xDFz\xDF\xC9aa\xE9z\xE9\xDF".casecmp?(ISO-8859-1 "\xDF\xE9a\xDFA\xDFz\xDF\xC9Aa\xE9z\xE9\xDF") true
+ISO-8859-1 "z\xDFza".center(0) ISO-8859-1 "z\xDFza"
+ISO-8859-1 "z\xDFza".ljust(12, ISO-8859-1 "\xC9a") ISO-8859-1 "z\xDFza\xC9a\xC9a\xC9a\xC9a"
+ISO-8859-1 "z\xDFza".rjust(13) ISO-8859-1 "         z\xDFza"
+ISO-8859-1 "z\xDFza".casecmp(ISO-8859-1 "z\xDFZ") 1
+ISO-8859-1 "z\xDFza".casecmp?(ISO-8859-1 "z\xDFZ") false
+ISO-8859-1 "Zaza\xC9zz\xC9\xDFazZBa\xDFa\xC9zazZ\xC9".casecmp(ISO-8859-1 "zAZa\xC9zz\xC9\xDFAzzBA\xDFa\xC9zAZz\xC9a") -1
+ISO-8859-1 "Zaza\xC9zz\xC9\xDFazZBa\xDFa\xC9zazZ\xC9".casecmp?(ISO-8859-1 "zAZa\xC9zz\xC9\xDFAzzBA\xDFa\xC9zAZz\xC9a") false
+ISO-8859-1 "\xDFB\xE9zZ\xDF\xE9z\xE9B\xDFB\xDF\xE9a\xC9zaZ".casecmp(ISO-8859-1 "\xDFB\xE9Zz\xDF\xE9z\xE9b\xDFb\xDF\xE9A\xC9ZAz") 0
+ISO-8859-1 "\xDFB\xE9zZ\xDF\xE9z\xE9B\xDFB\xDF\xE9a\xC9zaZ".casecmp?(ISO-8859-1 "\xDFB\xE9Zz\xDF\xE9z\xE9b\xDFb\xDF\xE9A\xC9ZAz") true
+EUC-JP "\xA3\xC1\xA4".center(13, US-ASCII "") ArgumentError: "zero width padding"
+EUC-JP "\xA3\xC1\xA4".ljust(3, US-ASCII "B\xFFa") Encoding::CompatibilityError: "incompatible character encodings: EUC-JP and US-ASCII"
+EUC-JP "\xA3\xC1\xA4".rjust(10) EUC-JP "        \xA3\xC1\xA4"
+EUC-JP "\xA3\xC1\xA4".casecmp(US-ASCII "ZZ`Z") 1
+EUC-JP "\xA3\xC1\xA4".casecmp?(US-ASCII "ZZ`Z") ArgumentError: "input string invalid"
+EUC-JP "Bz".casecmp(EUC-JP "BZa") -1
+EUC-JP "Bz".casecmp?(EUC-JP "BZa") false
+EUC-JP "\xA3\xE1\xA4\xA3\xC1B".casecmp(EUC-JP "\xA3\xE1\xA4\xA3\xC1Ba") -1
+EUC-JP "\xA3\xE1\xA4\xA3\xC1B".casecmp?(EUC-JP "\xA3\xE1\xA4\xA3\xC1Ba") ArgumentError: "input string invalid"
+EUC-JP "Bz\xA4Z\xA3\xE1".center(0) EUC-JP "Bz\xA4Z\xA3\xE1"
+EUC-JP "Bz\xA4Z\xA3\xE1".ljust(5) EUC-JP "Bz\xA4Z\xA3\xE1"
+EUC-JP "Bz\xA4Z\xA3\xE1".rjust(9) EUC-JP "    Bz\xA4Z\xA3\xE1"
+EUC-JP "Bz\xA4Z\xA3\xE1".casecmp(EUC-JP "zz") -1
+EUC-JP "Bz\xA4Z\xA3\xE1".casecmp?(EUC-JP "zz") ArgumentError: "input string invalid"
+EUC-JP "\xA4a\xA3\xC1\xA4\xA2".casecmp(EUC-JP "\xA4a\xA3\xC1") 1
+EUC-JP "\xA4a\xA3\xC1\xA4\xA2".casecmp?(EUC-JP "\xA4a\xA3\xC1") ArgumentError: "input string invalid"
+EUC-JP "ZB\xA3\xC1aB".casecmp(EUC-JP "Zb\xA3\xC1") 1
+EUC-JP "ZB\xA3\xC1aB".casecmp?(EUC-JP "Zb\xA3\xC1") false
+EUC-JP "ZZ\xA4\xA2a\xA3\xE1".center(6) EUC-JP "ZZ\xA4\xA2a\xA3\xE1 "
+EUC-JP "ZZ\xA4\xA2a\xA3\xE1".ljust(8, EUC-JP "a\xA3\xE1") EUC-JP "ZZ\xA4\xA2a\xA3\xE1a\xA3\xE1a"
+EUC-JP "ZZ\xA4\xA2a\xA3\xE1".rjust(0, EUC-JP "\xA4\xA3\xC1\xA3\xE1") EUC-JP "ZZ\xA4\xA2a\xA3\xE1"
+EUC-JP "ZZ\xA4\xA2a\xA3\xE1".casecmp(EUC-JP "zz\xA4\xA2a\xA3\xE1") 0
+EUC-JP "ZZ\xA4\xA2a\xA3\xE1".casecmp?(EUC-JP "zz\xA4\xA2a\xA3\xE1") true
+EUC-JP "Z\xA4\xA3\xE1\xA4\xA2BZ".casecmp(EUC-JP "z\xA4\xA3\xE1\xA4") 1
+EUC-JP "Z\xA4\xA3\xE1\xA4\xA2BZ".casecmp?(EUC-JP "z\xA4\xA3\xE1\xA4") ArgumentError: "input string invalid"
+EUC-JP "aB".casecmp(EUC-JP "Ab") 0
+EUC-JP "aB".casecmp?(EUC-JP "Ab") true
+EUC-JP "\xA3\xE1z\xA4\xA2\xA3\xC1\xA4\xA2B".center(9) EUC-JP " \xA3\xE1z\xA4\xA2\xA3\xC1\xA4\xA2B  "
+EUC-JP "\xA3\xE1z\xA4\xA2\xA3\xC1\xA4\xA2B".ljust(12) EUC-JP "\xA3\xE1z\xA4\xA2\xA3\xC1\xA4\xA2B      "
+EUC-JP "\xA3\xE1z\xA4\xA2\xA3\xC1\xA4\xA2B".rjust(12, EUC-JP "azB") EUC-JP "azBazB\xA3\xE1z\xA4\xA2\xA3\xC1\xA4\xA2B"
+EUC-JP "\xA3\xE1z\xA4\xA2\xA3\xC1\xA4\xA2B".casecmp(EUC-JP "\xA3\xE1Z\xA4\xA2\xA3\xC1\xA4\xA2B") 0
+EUC-JP "\xA3\xE1z\xA4\xA2\xA3\xC1\xA4\xA2B".casecmp?(EUC-JP "\xA3\xE1Z\xA4\xA2\xA3\xC1\xA4\xA2B") true
+EUC-JP "B".casecmp(EUC-JP "") 1
+EUC-JP "B".casecmp?(EUC-JP "") false
+EUC-JP "\xA4\xA2\xA4\xA2Z".casecmp(EUC-JP "\xA4\xA2\xA4\xA2Za") -1
+EUC-JP "\xA4\xA2\xA4\xA2Z".casecmp?(EUC-JP "\xA4\xA2\xA4\xA2Za") false
+EUC-JP "\xA3\xE1".center(0, UTF-16LE "\xC9\x00\xE9\x00\xE9\x00".dup.force_encoding("UTF-16LE")) Encoding::CompatibilityError: "incompatible character encodings: EUC-JP and UTF-16LE"
+EUC-JP "\xA3\xE1".ljust(11, UTF-16LE "4\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")) Encoding::CompatibilityError: "incompatible character encodings: EUC-JP and UTF-16LE"
+EUC-JP "\xA3\xE1".rjust(10) EUC-JP "         \xA3\xE1"
+EUC-JP "\xA3\xE1".casecmp(EUC-JP "\xA3\xE1") 0
+EUC-JP "\xA3\xE1".casecmp?(EUC-JP "\xA3\xE1") true
+EUC-JP "\xA4\xA4az".casecmp(EUC-JP "\xA4\xA4Az") 0
+EUC-JP "\xA4\xA4az".casecmp?(EUC-JP "\xA4\xA4Az") true
+EUC-JP "\xA3\xE1B\xA4".casecmp(EUC-JP "\xA3\xE1b\xA4") 0
+EUC-JP "\xA3\xE1B\xA4".casecmp?(EUC-JP "\xA3\xE1b\xA4") ArgumentError: "input string invalid"
+EUC-JP "".center(3, UTF-8 "a\x81") UTF-8 "aa\x81"
+EUC-JP "".ljust(13, UTF-8 "\u65E5k ") UTF-8 "\u65E5k \u65E5k \u65E5k \u65E5k \u65E5"
+EUC-JP "".rjust(2, UTF-8 "{") EUC-JP "{{"
+EUC-JP "".casecmp(UTF-8 "\u65E5`") -1
+EUC-JP "".casecmp?(UTF-8 "\u65E5`") false
+EUC-JP "ZB".casecmp(EUC-JP "zBa") -1
+EUC-JP "ZB".casecmp?(EUC-JP "zBa") false
+EUC-JP "zz\xA3\xC1".casecmp(EUC-JP "Zz\xA3\xC1") 0
+EUC-JP "zz\xA3\xC1".casecmp?(EUC-JP "Zz\xA3\xC1") true
+EUC-JP "z".center(3) EUC-JP " z "
+EUC-JP "z".ljust(2, EUC-JP "B\xA4\xA3\xE1") EUC-JP "zB"
+EUC-JP "z".rjust(11, EUC-JP "") ArgumentError: "zero width padding"
+EUC-JP "z".casecmp(EUC-JP "za") -1
+EUC-JP "z".casecmp?(EUC-JP "za") false
+EUC-JP "".casecmp(EUC-JP "a\xA3\xE1\xA3\xE1\xA3\xC1") -1
+EUC-JP "".casecmp?(EUC-JP "a\xA3\xE1\xA3\xE1\xA3\xC1") false
+EUC-JP "BZa".casecmp(EUC-JP "BZaa") -1
+EUC-JP "BZa".casecmp?(EUC-JP "BZaa") false
+EUC-JP "\xA4\xA2aaa\xA4".center(9) EUC-JP "  \xA4\xA2aaa\xA4  "
+EUC-JP "\xA4\xA2aaa\xA4".ljust(10) EUC-JP "\xA4\xA2aaa\xA4     "
+EUC-JP "\xA4\xA2aaa\xA4".rjust(13, ASCII-8BIT "") ArgumentError: "zero width padding"
+EUC-JP "\xA4\xA2aaa\xA4".casecmp(ASCII-8BIT "{Baa\xE9") nil
+EUC-JP "\xA4\xA2aaa\xA4".casecmp?(ASCII-8BIT "{Baa\xE9") nil
+EUC-JP "Z".casecmp(ISO-8859-1 "\xE9z\xE9\xE9Z") -1
+EUC-JP "Z".casecmp?(ISO-8859-1 "\xE9z\xE9\xE9Z") false
+EUC-JP "".casecmp(EUC-JP "") 0
+EUC-JP "".casecmp?(EUC-JP "") true
+EUC-JP "Z".center(13, EUC-JP "") ArgumentError: "zero width padding"
+EUC-JP "Z".ljust(1) EUC-JP "Z"
+EUC-JP "Z".rjust(9, EUC-JP "\xA3\xE1\xA4") EUC-JP "\xA3\xE1\xA4\xA3\xE1\xA4\xA3\xE1\xA4\xA3\xE1\xA4Z"
+EUC-JP "Z".casecmp(EUC-JP "za") -1
+EUC-JP "Z".casecmp?(EUC-JP "za") false
+EUC-JP "B\xA4\xA2\xA4\xA2\xA4\xA2BZZBZ\xA4\xA2\xA4z\xA3\xE1zz\xA3\xE1\xA3\xC1\xA4\xA2\xA4\xA4\xA2\xA4Z\xA3\xC1\xA3\xE1\xA4\xA2z".casecmp(EUC-JP "B\xA4\xA2\xA4\xA2\xA4\xA2BZZbZ\xA4\xA2\xA4z\xA3\xE1ZZ\xA3\xE1\xA3\xC1\xA4\xA2\xA4\xA4\xA2\xA4Z\xA3\xC1\xA3\xE1\xA4\xA2za") -1
+EUC-JP "B\xA4\xA2\xA4\xA2\xA4\xA2BZZBZ\xA4\xA2\xA4z\xA3\xE1zz\xA3\xE1\xA3\xC1\xA4\xA2\xA4\xA4\xA2\xA4Z\xA3\xC1\xA3\xE1\xA4\xA2z".casecmp?(EUC-JP "B\xA4\xA2\xA4\xA2\xA4\xA2BZZbZ\xA4\xA2\xA4z\xA3\xE1ZZ\xA3\xE1\xA3\xC1\xA4\xA2\xA4\xA4\xA2\xA4Z\xA3\xC1\xA3\xE1\xA4\xA2za") ArgumentError: "input string invalid"
+EUC-JP "\xA4\xA3\xC1\xA3\xE1\xA4Z\xA3\xC1ZZZzZ\xA3\xE1BB\xA4\xA4a\xA3\xE1\xA3\xE1\xA3\xE1\xA4\xA2az\xA3\xC1z\xA4B\xA3\xE1\xA3\xC1".casecmp(EUC-JP "\xA4\xA3\xC1\xA3\xE1\xA4z\xA3\xC1zZZzZ\xA3\xE1BB\xA4\xA4A\xA3\xE1\xA3\xE1\xA3\xE1\xA4\xA2Az\xA3\xC1Z\xA4B\xA3\xE1\xA3\xC1a") -1
+EUC-JP "\xA4\xA3\xC1\xA3\xE1\xA4Z\xA3\xC1ZZZzZ\xA3\xE1BB\xA4\xA4a\xA3\xE1\xA3\xE1\xA3\xE1\xA4\xA2az\xA3\xC1z\xA4B\xA3\xE1\xA3\xC1".casecmp?(EUC-JP "\xA4\xA3\xC1\xA3\xE1\xA4z\xA3\xC1zZZzZ\xA3\xE1BB\xA4\xA4A\xA3\xE1\xA3\xE1\xA3\xE1\xA4\xA2Az\xA3\xC1Z\xA4B\xA3\xE1\xA3\xC1a") ArgumentError: "input string invalid"
+EUC-JP "\xA3\xC1\xA4\xA2a\xA3\xE1\xA4\xA2\xA3\xE1B\xA4\xA3\xE1Z\xA3\xC1\xA3\xE1z\xA4\xA2\xA4ZZzBB\xA3\xE1\xA4\xA4\xA4\xA2\xA3\xE1a\xA3\xE1aBZ\xA3\xC1\xA3\xC1Z".center(13, EUC-JP "") ArgumentError: "zero width padding"
+EUC-JP "\xA3\xC1\xA4\xA2a\xA3\xE1\xA4\xA2\xA3\xE1B\xA4\xA3\xE1Z\xA3\xC1\xA3\xE1z\xA4\xA2\xA4ZZzBB\xA3\xE1\xA4\xA4\xA4\xA2\xA3\xE1a\xA3\xE1aBZ\xA3\xC1\xA3\xC1Z".ljust(5) EUC-JP "\xA3\xC1\xA4\xA2a\xA3\xE1\xA4\xA2\xA3\xE1B\xA4\xA3\xE1Z\xA3\xC1\xA3\xE1z\xA4\xA2\xA4ZZzBB\xA3\xE1\xA4\xA4\xA4\xA2\xA3\xE1a\xA3\xE1aBZ\xA3\xC1\xA3\xC1Z"
+EUC-JP "\xA3\xC1\xA4\xA2a\xA3\xE1\xA4\xA2\xA3\xE1B\xA4\xA3\xE1Z\xA3\xC1\xA3\xE1z\xA4\xA2\xA4ZZzBB\xA3\xE1\xA4\xA4\xA4\xA2\xA3\xE1a\xA3\xE1aBZ\xA3\xC1\xA3\xC1Z".rjust(4, EUC-JP "") ArgumentError: "zero width padding"
+EUC-JP "\xA3\xC1\xA4\xA2a\xA3\xE1\xA4\xA2\xA3\xE1B\xA4\xA3\xE1Z\xA3\xC1\xA3\xE1z\xA4\xA2\xA4ZZzBB\xA3\xE1\xA4\xA4\xA4\xA2\xA3\xE1a\xA3\xE1aBZ\xA3\xC1\xA3\xC1Z".casecmp(EUC-JP "\xA3\xC1\xA4\xA2a\xA3\xE1\xA4\xA2\xA3\xE1B\xA4\xA3\xE1z\xA3\xC1\xA3\xE1Z\xA4\xA2\xA4ZZZBB\xA3\xE1\xA4\xA4\xA4\xA2\xA3\xE1a\xA3\xE1ABz\xA3\xC1\xA3\xC1Z") 0
+EUC-JP "\xA3\xC1\xA4\xA2a\xA3\xE1\xA4\xA2\xA3\xE1B\xA4\xA3\xE1Z\xA3\xC1\xA3\xE1z\xA4\xA2\xA4ZZzBB\xA3\xE1\xA4\xA4\xA4\xA2\xA3\xE1a\xA3\xE1aBZ\xA3\xC1\xA3\xC1Z".casecmp?(EUC-JP "\xA3\xC1\xA4\xA2a\xA3\xE1\xA4\xA2\xA3\xE1B\xA4\xA3\xE1z\xA3\xC1\xA3\xE1Z\xA4\xA2\xA4ZZZBB\xA3\xE1\xA4\xA4\xA4\xA2\xA3\xE1a\xA3\xE1ABz\xA3\xC1\xA3\xC1Z") ArgumentError: "input string invalid"
+EUC-JP "\xA3\xC1Bz\xA4\xA3\xC1zBZBaZaa\xA3\xC1\xA4\xA2\xA3\xE1ZzB\xA3\xE1".casecmp(ASCII-8BIT "\xE9") nil
+EUC-JP "\xA3\xC1Bz\xA4\xA3\xC1zBZBaZaa\xA3\xC1\xA4\xA2\xA3\xE1ZzB\xA3\xE1".casecmp?(ASCII-8BIT "\xE9") nil
+EUC-JP "B\xA4zz\xA3\xE1\xA3\xE1\xA3\xC1".casecmp(EUC-JP "B\xA4Zz\xA3\xE1\xA3\xE1\xA3\xC1") 0
+EUC-JP "B\xA4zz\xA3\xE1\xA3\xE1\xA3\xC1".casecmp?(EUC-JP "B\xA4Zz\xA3\xE1\xA3\xE1\xA3\xC1") ArgumentError: "input string invalid"
+UTF-16LE "".dup.force_encoding("UTF-16LE").center(3, UTF-16LE "".dup.force_encoding("UTF-16LE")) ArgumentError: "zero width padding"
+UTF-16LE "".dup.force_encoding("UTF-16LE").ljust(3) UTF-16LE " \x00 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "".dup.force_encoding("UTF-16LE").rjust(11, UTF-16LE "".dup.force_encoding("UTF-16LE")) ArgumentError: "zero width padding"
+UTF-16LE "".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4\xE9\x00".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4\xE9\x00".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "\xC9\x00\xC9\x00\xE9\x00B\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "".dup.force_encoding("UTF-16LE")) 1
+UTF-16LE "\xC9\x00\xC9\x00\xE9\x00B\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "".dup.force_encoding("UTF-16LE")) false
+UTF-16LE "".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "".dup.force_encoding("UTF-16LE")) true
+UTF-16LE "\xC9\x00444".dup.force_encoding("UTF-16LE").center(6) UTF-16LE " \x00\xC9\x00444 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xC9\x00444".dup.force_encoding("UTF-16LE").ljust(13) UTF-16LE "\xC9\x00444 \x00 \x00 \x00 \x00 \x00 \x00 \x00 \x00 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xC9\x00444".dup.force_encoding("UTF-16LE").rjust(13) UTF-16LE " \x00 \x00 \x00 \x00 \x00 \x00 \x00 \x00 \x00 \x00\xC9\x00444".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xC9\x00444".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xE9\x00\xE9\x0044\xD8\x1E\xDDa\x00".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "\xC9\x00444".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xE9\x00\xE9\x0044\xD8\x1E\xDDa\x00".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "4\xD8\x1E\xDD\xC9\x004\xE9\x00a\x00\xC9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4\xD8\x1E\xDD\xC9\x004\xE9\x00a\x00\xC9\x00".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "4\xD8\x1E\xDD\xC9\x004\xE9\x00a\x00\xC9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4\xD8\x1E\xDD\xC9\x004\xE9\x00a\x00\xC9\x00".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "B\x00\xE9\x00\xE9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "".dup.force_encoding("UTF-16LE")) 1
+UTF-16LE "B\x00\xE9\x00\xE9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "".dup.force_encoding("UTF-16LE")) false
+UTF-16LE "4a\x004".dup.force_encoding("UTF-16LE").center(13) UTF-16LE " \x00 \x00 \x00 \x00 \x004a\x004 \x00 \x00 \x00 \x00 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "4a\x004".dup.force_encoding("UTF-16LE").ljust(8) UTF-16LE "4a\x004 \x00 \x00 \x00 \x00 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "4a\x004".dup.force_encoding("UTF-16LE").rjust(3, UTF-16LE "\xE9\x00a\x00".dup.force_encoding("UTF-16LE")) UTF-16LE "\xE9\x004a\x004".dup.force_encoding("UTF-16LE")
+UTF-16LE "4a\x004".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4a\x004".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "4a\x004".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4a\x004".dup.force_encoding("UTF-16LE")) true
+UTF-16LE "".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "".dup.force_encoding("UTF-16LE")) true
+UTF-16LE "\xC9\x00\xE9\x00B\x0044\xD8\x1E\xDDB\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xC9\x00\xE9\x00B\x0044\xD8\x1E\xDDB\x00".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "\xC9\x00\xE9\x00B\x0044\xD8\x1E\xDDB\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xC9\x00\xE9\x00B\x0044\xD8\x1E\xDDB\x00".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "4\xC9\x00\xE9\x00".dup.force_encoding("UTF-16LE").center(2) UTF-16LE "4\xC9\x00\xE9\x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "4\xC9\x00\xE9\x00".dup.force_encoding("UTF-16LE").ljust(10, UTF-16LE "".dup.force_encoding("UTF-16LE")) ArgumentError: "zero width padding"
+UTF-16LE "4\xC9\x00\xE9\x00".dup.force_encoding("UTF-16LE").rjust(13, UTF-16LE "4\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")) UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDD4\xD8\x1E\xDD4\xD8\x1E\xDD4\xD8\x1E\xDD4\xD8\x1E\xDD4\xD8\x1E\xDD4\xD8\x1E\xDD4\xD8\x1E\xDD4\xD8\x1E\xDD4\xC9\x00\xE9\x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "4\xC9\x00\xE9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4\xC9\x00\xE9\x00a".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "4\xC9\x00\xE9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4\xC9\x00\xE9\x00a".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "\xE9\x00B\x00\xE9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xE9\x00B\x00\xE9\x00a".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "\xE9\x00B\x00\xE9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xE9\x00B\x00\xE9\x00a".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "a\x0044".dup.force_encoding("UTF-16LE").casecmp(UTF-8 "\u212A{") nil
+UTF-16LE "a\x0044".dup.force_encoding("UTF-16LE").casecmp?(UTF-8 "\u212A{") nil
+UTF-16LE "a\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").center(1, UTF-16LE "\xE9\x00a\x00".dup.force_encoding("UTF-16LE")) UTF-16LE "a\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")
+UTF-16LE "a\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").ljust(10) UTF-16LE "a\x004\xD8\x1E\xDD \x00 \x00 \x00 \x00 \x00 \x00 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "a\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").rjust(9, UTF-16LE "4\xD8\x1E\xDD\xE9\x00".dup.force_encoding("UTF-16LE")) UTF-16LE "4\xD8\x1E\xDD\xE9\x004\xD8\x1E\xDD\xE9\x004\xD8\x1E\xDD\xE9\x004\xD8\x1E\xDDa\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")
+UTF-16LE "a\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "a\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "a\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "a\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")) true
+UTF-16LE "a\x00\xC9\x00B\x00\xC9\x00B\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "".dup.force_encoding("UTF-16LE")) 1
+UTF-16LE "a\x00\xC9\x00B\x00\xC9\x00B\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "".dup.force_encoding("UTF-16LE")) false
+UTF-16LE "4\xD8\x1E\xDD\xE9\x00a\x00a\x004\xC9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4\xD8\x1E\xDD\xE9\x00a\x00".dup.force_encoding("UTF-16LE")) 1
+UTF-16LE "4\xD8\x1E\xDD\xE9\x00a\x00a\x004\xC9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4\xD8\x1E\xDD\xE9\x00a\x00".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "\xE9\x0044\xD8\x1E\xDD\xE9\x00B\x00".dup.force_encoding("UTF-16LE").center(8) UTF-16LE " \x00\xE9\x0044\xD8\x1E\xDD\xE9\x00B\x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xE9\x0044\xD8\x1E\xDD\xE9\x00B\x00".dup.force_encoding("UTF-16LE").ljust(7) UTF-16LE "\xE9\x0044\xD8\x1E\xDD\xE9\x00B\x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xE9\x0044\xD8\x1E\xDD\xE9\x00B\x00".dup.force_encoding("UTF-16LE").rjust(11) UTF-16LE " \x00 \x00 \x00 \x00 \x00\xE9\x0044\xD8\x1E\xDD\xE9\x00B\x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xE9\x0044\xD8\x1E\xDD\xE9\x00B\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "a\x00\xE9\x00".dup.force_encoding("UTF-16LE")) 1
+UTF-16LE "\xE9\x0044\xD8\x1E\xDD\xE9\x00B\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "a\x00\xE9\x00".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "\xC9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xC9\x00".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "\xC9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xC9\x00".dup.force_encoding("UTF-16LE")) true
+UTF-16LE "4".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "4".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").center(3, UTF-16LE "4\xD8\x1E\xDD\xE9\x00".dup.force_encoding("UTF-16LE")) UTF-16LE "\xC9\x0044\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").ljust(2) UTF-16LE "\xC9\x0044\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").rjust(0) UTF-16LE "\xC9\x0044\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xC9\x0044\xD8\x1E\xDDa".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xC9\x0044\xD8\x1E\xDDa".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "\xC9\x00\xE9\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xC9\x00\xE9\x004\xD8\x1E\xDDa".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "\xC9\x00\xE9\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xC9\x00\xE9\x004\xD8\x1E\xDDa".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "4\xD8\x1E\xDD4B\x004\xD8\x1E\xDD4\xD8\x1E\xDD4".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4\xD8\x1E\xDD4B\x004\xD8\x1E\xDD4\xD8\x1E\xDD4a".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "4\xD8\x1E\xDD4B\x004\xD8\x1E\xDD4\xD8\x1E\xDD4".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4\xD8\x1E\xDD4B\x004\xD8\x1E\xDD4\xD8\x1E\xDD4a".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "".dup.force_encoding("UTF-16LE").center(3) UTF-16LE " \x00 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "".dup.force_encoding("UTF-16LE").ljust(8) UTF-16LE " \x00 \x00 \x00 \x00 \x00 \x00 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "".dup.force_encoding("UTF-16LE").rjust(9, UTF-16LE "".dup.force_encoding("UTF-16LE")) ArgumentError: "zero width padding"
+UTF-16LE "".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "".dup.force_encoding("UTF-16LE")) true
+UTF-16LE "a\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4".dup.force_encoding("UTF-16LE")) 1
+UTF-16LE "a\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "a\x00B\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "a\x00B\x00a".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "a\x00B\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "a\x00B\x00a".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDDB\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").center(11) UTF-16LE " \x00 \x00 \x004\xD8\x1E\xDD4\xD8\x1E\xDDB\x004\xD8\x1E\xDD \x00 \x00 \x00 \x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDDB\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").ljust(0) UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDDB\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")
+UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDDB\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").rjust(10, UTF-16LE "\xC9\x00\xE9\x00".dup.force_encoding("UTF-16LE")) UTF-16LE "\xC9\x00\xE9\x00\xC9\x00\xE9\x00\xC9\x00\xE9\x004\xD8\x1E\xDD4\xD8\x1E\xDDB\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE")
+UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDDB\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDDB\x00".dup.force_encoding("UTF-16LE")) 1
+UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDDB\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "4\xD8\x1E\xDD4\xD8\x1E\xDDB\x00".dup.force_encoding("UTF-16LE")) false
+UTF-16LE "\xE9\x00a\x004\xD8\x1E\xDDB\x00B\x00\xC9\x00\xE9\x004\xC9\x00\xE9\x004\xD8\x1E\xDDB\x00\xE9\x00\xE9\x004\xD8\x1E\xDD\xE9\x004\xD8\x1E\xDD44\xD8\x1E\xDDB\x00B\x00\xE9\x00B\x004\xD8\x1E\xDD4\xC9\x004B\x00B\x00a\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xE9\x00\xE9\x00a\x00\xE9\x00\xE9\x00".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "\xE9\x00a\x004\xD8\x1E\xDDB\x00B\x00\xC9\x00\xE9\x004\xC9\x00\xE9\x004\xD8\x1E\xDDB\x00\xE9\x00\xE9\x004\xD8\x1E\xDD\xE9\x004\xD8\x1E\xDD44\xD8\x1E\xDDB\x00B\x00\xE9\x00B\x004\xD8\x1E\xDD4\xC9\x004B\x00B\x00a\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xE9\x00\xE9\x00a\x00\xE9\x00\xE9\x00".dup.force_encoding("UTF-16LE")) false
+UTF-16LE "a\x00B\x00\xE9\x00\xC9\x00\xC9\x004B\x00a\x00a\x00\xE9\x0044\xE9\x00\xC9\x004\xD8\x1E\xDDB\x00a\x004\xD8\x1E\xDD\xE9\x004\xD8\x1E\xDD4\xE9\x00B\x004\xD8\x1E\xDD\xE9\x00B\x00\xC9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "B\x00".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "a\x00B\x00\xE9\x00\xC9\x00\xC9\x004B\x00a\x00a\x00\xE9\x0044\xE9\x00\xC9\x004\xD8\x1E\xDDB\x00a\x004\xD8\x1E\xDD\xE9\x004\xD8\x1E\xDD4\xE9\x00B\x004\xD8\x1E\xDD\xE9\x00B\x00\xC9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "B\x00".dup.force_encoding("UTF-16LE")) false
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00".dup.force_encoding("UTF-16LE").center(0, UTF-16LE "".dup.force_encoding("UTF-16LE")) ArgumentError: "zero width padding"
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00".dup.force_encoding("UTF-16LE").ljust(8) UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00".dup.force_encoding("UTF-16LE").rjust(9, UTF-16LE "4\xD8\x1E\xDD\xC9\x00".dup.force_encoding("UTF-16LE")) UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00".dup.force_encoding("UTF-16LE")
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00a".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xC9\x0044\xD8\x1E\xDD\xE9\x00\xC9\x00B\x00\xC9\x00\xE9\x00a\x004\xD8\x1E\xDDa\x00a\x00\xC9\x00a\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xE9\x00a\x00\xE9\x00\xC9\x004\xE9\x00\xE9\x00B\x004\xD8\x1E\xDD44\xD8\x1E\xDD4\xC9\x00a".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+UTF-16LE "\xC9\x004\xD8\x1E\xDD44\xE9\x00\xE9\x00\xC9\x00".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xC9\x004\xD8\x1E\xDD44\xE9\x00\xE9\x00\xC9\x00".dup.force_encoding("UTF-16LE")) 0
+UTF-16LE "\xC9\x004\xD8\x1E\xDD44\xE9\x00\xE9\x00\xC9\x00".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xC9\x004\xD8\x1E\xDD44\xE9\x00\xE9\x00\xC9\x00".dup.force_encoding("UTF-16LE")) true
+UTF-16LE "\xC9\x00\xE9\x00B\x004\xD8\x1E\xDD\xE9\x00a\x00a\x00B\x004a\x004\xC9\x00\xC9\x004\xD8\x1E\xDD44\xD8\x1E\xDD\xC9\x00\xC9\x00\xC9\x00\xE9\x00B\x00B\x0044\xD8\x1E\xDDB\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xC9\x00\xC9\x004a\x00\xE9\x00\xE9\x00\xC9\x00B\x00B\x00B\x00\xC9\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp(UTF-16LE "\xE9\x004\xD8\x1E\xDD44".dup.force_encoding("UTF-16LE")) -1
+UTF-16LE "\xC9\x00\xE9\x00B\x004\xD8\x1E\xDD\xE9\x00a\x00a\x00B\x004a\x004\xC9\x00\xC9\x004\xD8\x1E\xDD44\xD8\x1E\xDD\xC9\x00\xC9\x00\xC9\x00\xE9\x00B\x00B\x0044\xD8\x1E\xDDB\x004\xD8\x1E\xDD4\xD8\x1E\xDD\xC9\x00\xC9\x004a\x00\xE9\x00\xE9\x00\xC9\x00B\x00B\x00B\x00\xC9\x004\xD8\x1E\xDD".dup.force_encoding("UTF-16LE").casecmp?(UTF-16LE "\xE9\x004\xD8\x1E\xDD44".dup.force_encoding("UTF-16LE")) ArgumentError: "input string invalid"
+center 2 UTF-8 "*ab**"
+center 1 UTF-8 " ab "
+center 1 TypeError: "no implicit conversion of String into Integer"
+center 1 TypeError: "no implicit conversion of nil into Integer"
+center 2 ArgumentError: "zero width padding"
+center 2 TypeError: "no implicit conversion of nil into String"
+center 2 TypeError: "no implicit conversion of Integer into String"
+center 0 ArgumentError: "wrong number of arguments (given 0, expected 1..2)"
+center 3 ArgumentError: "wrong number of arguments (given 3, expected 1..2)"
+center 1 RangeError: "bignum too big to convert into 'long'"
+center 1 RangeError: "bignum too big to convert into 'long'"
+ljust 2 UTF-8 "ab***"
+ljust 1 UTF-8 "ab  "
+ljust 1 TypeError: "no implicit conversion of String into Integer"
+ljust 1 TypeError: "no implicit conversion of nil into Integer"
+ljust 2 ArgumentError: "zero width padding"
+ljust 2 TypeError: "no implicit conversion of nil into String"
+ljust 2 TypeError: "no implicit conversion of Integer into String"
+ljust 0 ArgumentError: "wrong number of arguments (given 0, expected 1..2)"
+ljust 3 ArgumentError: "wrong number of arguments (given 3, expected 1..2)"
+ljust 1 RangeError: "bignum too big to convert into 'long'"
+ljust 1 RangeError: "bignum too big to convert into 'long'"
+rjust 2 UTF-8 "***ab"
+rjust 1 UTF-8 "  ab"
+rjust 1 TypeError: "no implicit conversion of String into Integer"
+rjust 1 TypeError: "no implicit conversion of nil into Integer"
+rjust 2 ArgumentError: "zero width padding"
+rjust 2 TypeError: "no implicit conversion of nil into String"
+rjust 2 TypeError: "no implicit conversion of Integer into String"
+rjust 0 ArgumentError: "wrong number of arguments (given 0, expected 1..2)"
+rjust 3 ArgumentError: "wrong number of arguments (given 3, expected 1..2)"
+rjust 1 RangeError: "bignum too big to convert into 'long'"
+rjust 1 RangeError: "bignum too big to convert into 'long'"
+1 false
+nil nil
+nil nil
+nil nil
+0 true
+1 false
+String
+false
+false
+true

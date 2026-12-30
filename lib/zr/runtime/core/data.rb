@@ -138,6 +138,9 @@ class Data
   def with(**kwargs)
     return self if kwargs.empty?
 
+    quick = Primitive.zr_data_with(self, kwargs)
+    return quick if quick
+
     # rb_data_with: a new object of the class gets `initialize`, and the
     # class's own `new` is not called.
     copy = Primitive.zr_class_allocate(Primitive.zr_real_class(self))

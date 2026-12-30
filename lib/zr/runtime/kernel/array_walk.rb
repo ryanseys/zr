@@ -38,6 +38,31 @@ module Zr::Kern
     2
   end
 
+  # Whether nothing hears that `a <=> b` is compared with no send: ruby's
+  # OPTIMIZED_CMP sends it neither for two small Integers nor for two Floats
+  # or two Strings, and a TracePoint hears the send for any other pair.
+  #: (value, value) -> bool
+  def zr_order_quiet_p(a, b)
+    if zr_fixnum_p(a) && zr_fixnum_p(b)
+      return true
+    end
+    if !zr_trace_sends_p()
+      return true
+    end
+    (zr_float_p(a) && zr_float_p(b)) || (zr_plain_str_p(a) && zr_plain_str_p(b))
+  end
+
+  # OPTIMIZED_CMP: the sign of `a <=> b` as a small Integer.
+  #: (value, value) -> value
+  def zr_order_m(a, b)
+    if zr_fixnum_p(a) && zr_fixnum_p(b) && (Machine.gates & GATE_CMP) == 0
+      x = Machine.word(a)
+      y = Machine.word(b)
+      return zr_fix(x < y ? 0 - 1 : (x > y ? 1 : 0))
+    end
+    zr_order(a, b, zr_order_quiet_p(a, b))
+  end
+
   # `a <=> b` as rb_cmpint reads it: -1, 0 or 1 as a small Integer, or undef
   # after an error. If it is not `quiet`, a TracePoint hears the send.
   #: (value, value, bool) -> value

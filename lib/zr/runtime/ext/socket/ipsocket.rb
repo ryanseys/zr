@@ -199,7 +199,7 @@ class UDPSocket < IPSocket
     mesg, flags, host, port = args
     mesg = Primitive.zr_str_operand(mesg)
     fd = descriptor
-    flags = Integer.send(:int_operand, flags)
+    flags = Primitive.zr_int_operand_m(flags)
     rows = Socket.resolve(host, port, family: descriptor_family, socktype: Socket::SOCK_DGRAM, socktype_hack: true)
     error = nil
     i = -1

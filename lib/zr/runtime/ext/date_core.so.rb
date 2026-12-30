@@ -785,7 +785,7 @@ end
     seconds = offset * DAY
     whole = seconds.round
     warn("fraction of offset is ignored", uplevel: 1) if $VERBOSE && whole != seconds
-    whole = Integer.send(:int_operand, whole)
+    whole = Primitive.zr_int_operand_m(whole)
     start = implicit_float(start)
     unless whole.between?(-DAY, DAY)
       whole = 0
@@ -797,9 +797,9 @@ end
   # The six parts of a dump, each one checked, as [jd, df, sf, of, sg].
   private_class_method def self.loaded_parts(nth, jd, df, sf, of, sg)
     Primitive.attr! :hidden
-    jd = Integer.send(:int_operand, jd)
-    df = Integer.send(:int_operand, df)
-    of = Integer.send(:int_operand, of)
+    jd = Primitive.zr_int_operand_m(jd)
+    df = Primitive.zr_int_operand_m(df)
+    of = Primitive.zr_int_operand_m(of)
     sg = implicit_float(sg)
     raise TypeError, "invalid nth (expected an Integer)" unless nth.is_a?(Integer)
     raise Error, "invalid jd" unless jd.between?(-1, PERIOD + 38)

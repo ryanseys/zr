@@ -820,7 +820,7 @@ class MatchData
     return group unless false.equal?(group)
 
     range = Primitive.zr_range_duck_m(index)
-    range ? Primitive.zr_match_groups_m(self, 0)[range] : Primitive.zr_match_aref_m(self, Integer.send(:int_operand, index))
+    range ? Primitive.zr_match_groups_m(self, 0)[range] : Primitive.zr_match_aref_m(self, Primitive.zr_int_operand_m(index))
   end
 
   def values_at(*indexes)
@@ -831,7 +831,7 @@ class MatchData
       if !false.equal?(group)
         out << group
       elsif !Primitive.zr_ary_put_range_m(out, groups, index)
-        out << Primitive.zr_match_aref_m(self, Integer.send(:int_operand, index))
+        out << Primitive.zr_match_aref_m(self, Primitive.zr_int_operand_m(index))
       end
     end
     out
@@ -865,10 +865,10 @@ class MatchData
     size = Primitive.zr_match_size_m(self)
     raise ArgumentError, +"wrong number of arguments (given 0, expected 1..2)" if (given ||= 2) == 0
 
-    number = if Primitive.zr_fixnum_p_m(index) then Integer.send(:int_operand, index)
+    number = if Primitive.zr_fixnum_p_m(index) then Primitive.zr_int_operand_m(index)
              else Primitive.zr_match_number_m(self, index) || MatchData.send(:undefined_group, index)
              end
-    base = Integer.send(:int_operand, base) if given == 2
+    base = Primitive.zr_int_operand_m(base) if given == 2
     raise ArgumentError, "invalid radix #{base}" if base < 0
 
     number = size if number < 0 && number + size <= 0

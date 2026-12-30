@@ -15,7 +15,7 @@ class Socket < BasicSocket
   def initialize(domain, type, protocol = nil)
     domain = Socket.family_arg(domain)
     type = Socket.socktype_arg(type)
-    fd = Socket.socket_fd(domain, type, Integer.send(:int_operand, protocol.nil? ? 0 : protocol))
+    fd = Socket.socket_fd(domain, type, Primitive.zr_int_operand_m(protocol.nil? ? 0 : protocol))
     Socket.syserr_fail(-fd, "socket(2)") if fd.negative?
 
     Socket.init_sock(self, fd)
@@ -118,8 +118,8 @@ class Socket < BasicSocket
       rows = Socket.resolve(host, port,
                              family: family.nil? ? PF_UNSPEC : Socket.family_arg(family),
                              socktype: socktype.nil? ? 0 : Socket.socktype_arg(socktype),
-                             protocol: protocol.nil? ? 0 : Integer.send(:int_operand, protocol),
-                             flags: flags.nil? ? 0 : Integer.send(:int_operand, flags))
+                             protocol: protocol.nil? ? 0 : Primitive.zr_int_operand_m(protocol),
+                             flags: flags.nil? ? 0 : Primitive.zr_int_operand_m(flags))
       norevlookup = Socket.norevlookup_flag(reverse_lookup)
       norevlookup = BasicSocket.do_not_reverse_lookup if norevlookup.nil?
       rows.map do |af, kind, proto, sockaddr, canonical|
@@ -130,7 +130,7 @@ class Socket < BasicSocket
     end
 
     def getnameinfo(sockaddr, flags = nil)
-      flags = flags.nil? ? 0 : Integer.send(:int_operand, flags)
+      flags = flags.nil? ? 0 : Primitive.zr_int_operand_m(flags)
       text = sockaddr.is_a?(Addrinfo) ? sockaddr.to_sockaddr : String.try_convert(sockaddr)
       unless text.nil?
         raise TypeError, "sockaddr length too big" if text.bytesize > SOCKADDR_MAX
@@ -202,8 +202,7 @@ class Socket < BasicSocket
     # rsock_sock_listen, which Socket, TCPServer and UNIXServer share.
     def listen_on(socket, backlog)
       Primitive.attr! :hidden
-      backlog = Integer.send(:int_operand, backlog)
-      result = Primitive.zr_sock_listen(socket.__send__(:descriptor), backlog)
+      result = Primitive.zr_sock_listen(socket.__send__(:descriptor), Primitive.zr_int_operand_m(backlog))
       Socket.syserr_fail(-result, "listen(2)") if result.negative?
 
       0
@@ -215,7 +214,7 @@ class Socket < BasicSocket
       Primitive.attr! :hidden
       domain = Socket.family_arg(domain)
       type = Socket.socktype_arg(type)
-      protocol = Integer.send(:int_operand, protocol.nil? ? 0 : protocol)
+      protocol = Primitive.zr_int_operand_m(protocol.nil? ? 0 : protocol)
       fds = IO.send(:gc_for_fd) { Primitive.zr_sock_socketpair(domain, type, protocol) }
       Socket.syserr_fail(-fds, "socketpair(2)") if fds.is_a?(Integer)
 

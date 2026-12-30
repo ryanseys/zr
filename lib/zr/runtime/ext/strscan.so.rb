@@ -150,7 +150,7 @@ class StringScanner
   # did not take part, or lies past the end of a string that shrank.
   def integer_at(specifier, base = 10)
     Primitive.zr_scan_text_m(@scan)
-    base = Integer.send(:int_operand, base)
+    base = Primitive.zr_int_operand_m(base)
     text = Primitive.zr_scan_aref_m(@scan, specifier)
     text && !text.empty? ? text.send(:parsed_integer, base) : nil
   end

@@ -67,7 +67,7 @@ module Syslog
       raise RuntimeError, "must open syslog before setting log mask" unless @opened
 
       # NUM2INT: a Float is cut to an Integer, a String is refused.
-      @mask_bits = Integer.send(:int_operand, mask)
+      @mask_bits = Primitive.zr_int_operand_m(mask)
       Primitive.zr_syslog_mask(@mask_bits)
     end
 

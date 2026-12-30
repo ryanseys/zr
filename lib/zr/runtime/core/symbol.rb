@@ -5,11 +5,6 @@
 class Symbol
   include Comparable
 
-  # Ruby keeps one frozen name String per symbol (rb_sym2str), so `to_s`,
-  # `name` and `id2name` return the same object each time.
-  NAMES = Hash.new { |cache, symbol| cache[symbol] = Primitive.zr_sym_name_m(symbol) }
-  private_constant :NAMES
-
   # rb_to_id and rb_check_id: the Symbol of a method's, a variable's or a
   # member's name, which is a Symbol, a String or what to_str gives.
   def self.named(name)
@@ -26,7 +21,7 @@ class Symbol
   # the program writes changes interpolation, not Symbol's own methods.
   def own_text
     Primitive.attr! :hidden
-    NAMES[self]
+    Primitive.zr_sym_text(self)
   end
 
   # String's own methods on the name, as CRuby's sym_* functions call
@@ -55,23 +50,19 @@ class Symbol
   def [](index, length = (absent = true; nil)) = text_aref(index, length, absent)
   alias slice []
 
-  def length = Primitive.zr_str_length_m(own_text)
-  alias size length
-
   def =~(other) = own_text =~ other
   def match(*args, &block) = own_text.match(*args, &block)
   def match?(*args) = own_text.match?(*args)
 
-  def upcase(*options) = Primitive.zr_str_sym_m(on_text(:upcase, options))
-  def downcase(*options) = Primitive.zr_str_sym_m(on_text(:downcase, options))
-  def capitalize(*options) = Primitive.zr_str_sym_m(on_text(:capitalize, options))
-  def swapcase(*options) = Primitive.zr_str_sym_m(on_text(:swapcase, options))
-  def succ = Primitive.zr_str_sym_m(on_text(:succ, nil))
+  def upcase(*options) = Primitive.zr_str_to_sym(on_text(:upcase, options))
+  def downcase(*options) = Primitive.zr_str_to_sym(on_text(:downcase, options))
+  def capitalize(*options) = Primitive.zr_str_to_sym(on_text(:capitalize, options))
+  def swapcase(*options) = Primitive.zr_str_to_sym(on_text(:swapcase, options))
+  def succ = Primitive.zr_str_to_sym(on_text(:succ, nil))
   alias next succ
 
   def start_with?(*prefixes) = on_text(:start_with?, prefixes)
   def end_with?(*suffixes) = on_text(:end_with?, suffixes)
-  def empty? = Primitive.zr_str_bytesize(own_text) == 0
 
   # A name that contains a character outside ASCII. If all its
   # characters have a category of their own, it shows as the runtime
@@ -128,11 +119,10 @@ class Symbol
 
   def intern = self
 
-  def casecmp(other) = other.is_a?(Symbol) ? own_text.casecmp(other.own_text) : nil
+  def casecmp(other) = other.is_a?(Symbol) ? Primitive.zr_str_casecmp(own_text, other.own_text) : nil
 
   def casecmp?(other) = other.is_a?(Symbol) ? own_text.casecmp?(other.own_text) : nil
 
-  def to_s = NAMES[self]
   alias id2name to_s
   alias name to_s
 

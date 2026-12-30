@@ -73,7 +73,7 @@ class BigDecimal < Numeric
     # BigDecimal_mode: a selector with an exception bit reads or sets
     # those bits; ROUND_MODE reads or sets the rounding.
     def mode(selector, value = nil)
-      flags = Integer.send(:int_operand, selector)
+      flags = Primitive.zr_int_operand_m(selector)
       if flags.anybits?(EXCEPTION_ALL)
         word = exception_mode
         return word if value.nil?
@@ -94,7 +94,7 @@ class BigDecimal < Numeric
     def limit(digits = nil)
       was = precision_limit
       unless digits.nil?
-        digits = Integer.send(:int_operand, digits)
+        digits = Primitive.zr_int_operand_m(digits)
         raise ArgumentError, +"argument must be positive" if digits.negative?
 
         Thread.current[PRECISION_LIMIT_KEY] = digits
@@ -200,7 +200,7 @@ class BigDecimal < Numeric
         return ROUNDINGS.fetch(value) { raise ArgumentError, "invalid rounding mode (#{value})" }
       end
 
-      number = Integer.send(:int_operand, value)
+      number = Primitive.zr_int_operand_m(value)
       raise ArgumentError, "invalid rounding mode (#{value.inspect})" unless (ROUND_UP..ROUND_HALF_EVEN).cover?(number)
 
       number
@@ -563,7 +563,7 @@ align(them) { |mine, theirs, _| mine <=> theirs }
     end
     mode = BigDecimal.rounding_mode if mode.nil?
     mode = BigDecimal.send(:rounding, mode)
-    place = whole ? 0 : Integer.send(:int_operand, digits)
+    place = whole ? 0 : Primitive.zr_int_operand_m(digits)
     raise FloatDomainError, BigDecimal.send(:refused, self) if !finite? && whole && plain && plain_half
     return self unless finite?
 
@@ -616,7 +616,7 @@ align(them) { |mine, theirs, _| mine <=> theirs }
         groups = groups * 10 + c.to_i
       end
     elsif !none
-      groups = Integer.send(:int_operand, format)
+      groups = Primitive.zr_int_operand_m(format)
       raise ArgumentError, +"argument must be positive" unless groups.positive?
     end
     # VpToSpecialString: the sign mark goes only before a positive infinity.
@@ -978,7 +978,7 @@ end
   def shortened(digits, mode)
     raise FloatDomainError, BigDecimal.send(:refused, self) if !finite? && digits.nil?
     return self unless finite?
-    return round_to(Integer.send(:int_operand, digits), mode) if digits
+    return round_to(Primitive.zr_int_operand_m(digits), mode) if digits
 
     round_to(0, mode).whole_part
   end

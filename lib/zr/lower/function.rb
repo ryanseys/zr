@@ -155,16 +155,35 @@ module Zr
         @def
       end
 
-      # Whether a def uses the direct ABI (`ABI[:direct]`): only required
-      # positionals, four at most, and no pattern. A site that passes that
-      # many arguments proves the count, so the def reads them from
-      # registers with no keyword word and no count check
-      # (lib/zr/runtime/kernel/class.rb, MEntry.direct). A traced program's defs
-      # use the generic ABI, because its hooks read every frame the same way.
+      # Whether a def uses the direct ABI (`ABI[:direct0]` and so on): only
+      # leading and optional positionals, four at most, and no pattern. A
+      # site that passes a fixed number of arguments proves the count, so
+      # the def reads them from registers with no keyword word and no count
+      # check (lib/zr/runtime/kernel/class.rb, MEntry.direct). An optional one
+      # that the call does not give is undef. A traced program's defs use
+      # the generic ABI, because its hooks read every frame the same way.
       #: (Hir::Def node, Lower lower) -> bool
       def self.direct_def?(node, lower)
         p = node.params
-        !lower.traced? && p.plain? && p.required.size <= DIRECT_ARGS && p.required.none?(Hir::MultiTarget)
+        return false if lower.traced? || p.rest || p.post.any? || p.keywords.any? || p.kwrest
+        return false if direct_args(p) > DIRECT_ARGS || p.required.any?(Hir::MultiTarget)
+
+        # A `_` that comes two times has one local (`Params#default_only`).
+        p.optional.empty? || (names = p.required + p.optional.map(&:first)).uniq.size == names.size
+      end
+
+      # How many arguments the direct entry of a def with these parameters
+      # takes.
+      #: (Hir::Params p) -> Integer
+      def self.direct_args(p) = p.required.size + p.optional.size
+
+      # The same with the fewest that a call gives and with `more_args`, as
+      # the kernel reads them (MEntry.takes).
+      #: (Hir::Def node, Lower lower) -> Integer
+      def self.direct_takes(node, lower)
+        p = node.params
+        more = lower.internal? && Hir::CoreDef.attributes(node.body).include?(:more_args)
+        p.required.size | (direct_args(p) << 8) | (more ? lower.const("TAKES_MORE") : 0)
       end
 
       # A block can have a twin (`Lower#block`): `twin` names it in the
@@ -231,7 +250,7 @@ module Zr
         # The lines of the :line events that the scope fires, in the order
         # they are lowered (Lower#lines_table).
         @trace_lines = []
-        abi = if @direct then Function.direct_abi(own_params.required.size)
+        abi = if @direct then Function.direct_abi(Function.direct_args(own_params))
               elsif twin_of then :def
               else kind
               end

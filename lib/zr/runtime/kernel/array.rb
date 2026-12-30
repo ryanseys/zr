@@ -1181,16 +1181,6 @@ module Zr::Kern
     zr_bool(RArray[recv].len == 0)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_ary_first(recv, argc, argv, cref, blk)
-    zr_ary_at(recv, 0)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_ary_last(recv, argc, argv, cref, blk)
-    zr_ary_at(recv, 0 - 1)
-  end
-
   # `[1, 2]`: the inspect of each element can run Ruby, so the code reads
   # the buffer again by index. The text gets the encoding of the first
   # element, and each later element is appended to it, as inspect_ary
@@ -1518,6 +1508,27 @@ module Zr::Kern
     end
     zr_index_converted(v)
   end
+
+  # The same in the range of a C int, as NUM2INT converts. An undef result
+  # comes with the error.
+  #: (value) -> value
+  def zr_int_operand_m(v)
+    n = Machine.word(v) >> 1
+    if zr_fixnum_p(v) && Machine.sword(Machine.i32(n)) == n
+      return v
+    end
+    zr_int_converted(v)
+  end
+
+  # Any other operand of zr_int_operand_m: the core library converts it or
+  # raises.
+  #: (value) -> value
+  def zr_int_converted(v)
+    argv = Machine.slot(8)
+    Machine.store64(argv, 0, Machine.word(v))
+    zr_dispatch(0, zr_core_class(Machine.id(:Integer)), Machine.id(:int_operand), 1, argv, SEND_CORE, Machine.value(QNIL))
+  end
+  slow :zr_int_converted
 
   #: (value) -> value
   def zr_index_converted(v)

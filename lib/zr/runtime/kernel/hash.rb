@@ -201,18 +201,35 @@ module Zr::Kern
   end
   slow :zr_key_site_fill
 
-  # `fetch(key)`, `fetch(key, default)`, `fetch(key) { |key| }`.
-  #: (value, word, ptr, value, value) -> value
-  def zr_hash_fetch(recv, argc, argv, cref, blk)
-    if argc < 1 || argc > 2
-      return zr_wrong_arity_range(argc, 1, 2)
+  # `Hash#fetch` with no default. A key that the Hash has is found with no
+  # Ruby code for each usual kind of key.
+  #: (value, value) -> value
+  def zr_hash_fetch1(h, key)
+    e = zr_hash_quick(h, key)
+    if e > HASH_OTHER
+      return HEntry[e].value
     end
-    if blk != QNIL && argc == 2
-      r = zr_warn_here(Machine.bytes("block supersedes default value argument"), 39)
-      return r if r == QUNDEF
+    zr_hash_fetch(h, key, Machine.value(QUNDEF), zr_given_block(), e)
+  end
+
+  # The same with a default.
+  #: (value, value, value) -> value
+  def zr_hash_fetch2(h, key, default)
+    e = zr_hash_quick(h, key)
+    if e > HASH_OTHER
+      return HEntry[e].value
     end
-    key = Machine.value(Machine.load64(argv, 0))
-    found = zr_hash_entry(recv, key)
+    zr_hash_fetch(h, key, default, zr_given_block(), e)
+  end
+
+  # The value of `key`, or what the block `blk` gives for the key, or
+  # `default`. A KeyError when there is none of them: `blk` is nil then, and
+  # `default` is undef. `found` is what zr_hash_quick gave for the key.
+  #: (value, value, value, value, ptr) -> value
+  def zr_hash_fetch(h, key, default, blk, found)
+    if found == HASH_OTHER
+      found = zr_hash_entry_any(h, key)
+    end
     if found == HASH_RAISED
       return Machine.value(QUNDEF)
     end
@@ -222,9 +239,12 @@ module Zr::Kern
     if blk != QNIL
       return zr_yield1(blk, key)
     end
-    if argc == 2
-      return Machine.value(Machine.load64(argv, 8))
-    end
+    default == QUNDEF ? zr_hash_key_missing(h, key) : default
+  end
+
+  # The KeyError of `fetch`.
+  #: (value, value) -> value
+  def zr_hash_key_missing(h, key)
     s = zr_inspect(key)
     return s if s == QUNDEF
     b = Machine.slot(Buf.size)
@@ -240,29 +260,29 @@ module Zr::Kern
     end
     e = zr_exc_new(zr_global(G_KEY_ERROR), zr_buf_take_at(b, ENC_BINARY))
     zr_exc_detail(e, Machine.id(:key), key)
-    zr_exc_detail(e, Machine.id(:receiver), recv)
+    zr_exc_detail(e, Machine.id(:receiver), h)
     zr_exc_raise(e)
   end
+  slow :zr_hash_key_missing
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_hash_key_p(recv, argc, argv, cref, blk)
-    e = zr_hash_entry(recv, Machine.value(Machine.load64(argv, 0)))
+  # `Hash#key?`.
+  #: (value, value) -> value
+  def zr_hash_key_p_m(h, key)
+    e = zr_hash_quick(h, key)
+    if e != HASH_OTHER
+      return zr_bool(e != 0)
+    end
+    zr_hash_key_p_any(h, key)
+  end
+
+  # The same for a key whose own methods answer.
+  #: (value, value) -> value
+  def zr_hash_key_p_any(h, key)
+    e = zr_hash_entry_any(h, key)
     if e == HASH_RAISED
       return Machine.value(QUNDEF)
     end
     zr_bool(e != 0)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_hash_delete(recv, argc, argv, cref, blk)
-    if zr_modify_frozen_p(recv)
-      return zr_frozen_error(recv)
-    end
-    e = zr_hash_entry_asked(recv, Machine.value(Machine.load64(argv, 0)))
-    if e == HASH_RAISED
-      return Machine.value(QUNDEF)
-    end
-    e == 0 ? Machine.value(QNIL) : zr_hash_remove(recv, e)
   end
 
   # Takes `key` out of `h`, a frozen one too, as rb_get_kwargs takes an option
@@ -290,11 +310,6 @@ module Zr::Kern
     pair
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_hash_size(recv, argc, argv, cref, blk)
-    zr_fix(RHash[recv].live)
-  end
-
   # Returns the live count as a fixnum, for core code that must not
   # dispatch.
   #: (value) -> value
@@ -302,9 +317,9 @@ module Zr::Kern
     zr_fix(RHash[h].live)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_hash_empty_p(recv, argc, argv, cref, blk)
-    zr_bool(RHash[recv].live == 0)
+  #: (value) -> value
+  def zr_hash_empty_p_m(h)
+    zr_bool(RHash[h].live == 0)
   end
 
   # A Symbol key prints as `key: value`, with quotes when its name is not
@@ -1269,6 +1284,19 @@ module Zr::Kern
     zr_hash_copy_from(h, other)
   end
 
+  # Takes `key` out of `h`: its value, or nil when it is not there.
+  #: (value, value) -> value
+  def zr_hash_delete_m(h, key)
+    if zr_modify_frozen_p(h)
+      return zr_frozen_error(h)
+    end
+    e = zr_hash_entry_asked(h, key)
+    if e == HASH_RAISED
+      return Machine.value(QUNDEF)
+    end
+    e == 0 ? Machine.value(QNIL) : zr_hash_remove(h, e)
+  end
+
   # `Hash#delete`. The block of the method gives the answer for a key that is
   # not there.
   #: (value, value) -> value
@@ -1285,13 +1313,5 @@ module Zr::Kern
     end
     blk = zr_given_block()
     blk == QNIL ? blk : zr_yield1(blk, key)
-  end
-
-  # `delete(key)` for the core. Returns the value, or nil.
-  #: (value, value) -> value
-  def zr_hash_delete_m(h, key)
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(key))
-    zr_hash_delete(h, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
   end
 end

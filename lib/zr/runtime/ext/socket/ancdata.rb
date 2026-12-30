@@ -14,11 +14,11 @@ class Socket < BasicSocket
       assign(family, level, Socket.cmsg_type_arg(family, level, type), data)
     end
 
-    def family = Integer.send(:int_operand, @family)
+    def family = Primitive.zr_int_operand_m(@family)
 
-    def level = Integer.send(:int_operand, @level)
+    def level = Primitive.zr_int_operand_m(@level)
 
-    def type = Integer.send(:int_operand, @type)
+    def type = Primitive.zr_int_operand_m(@type)
 
     def data = Primitive.zr_str_operand(@data)
 
@@ -93,7 +93,7 @@ class Socket < BasicSocket
       def int(family, level, type, integer)
         family = Socket.family_arg(family)
         level = Socket.level_arg(family, level)
-        build(family, level, Socket.cmsg_type_arg(family, level, type), [Integer.send(:int_operand, integer)].pack("i"))
+        build(family, level, Socket.cmsg_type_arg(family, level, type), [Primitive.zr_int_operand_m(integer)].pack("i"))
       end
 
       def unix_rights(*ios)
@@ -105,7 +105,7 @@ class Socket < BasicSocket
 
       def ip_pktinfo(addr, ifindex, spec_dst = nil)
         addr, = Socket.sockaddr_string(addr)
-        ifindex = Integer.send(:int_operand, ifindex) & 0xffffffff
+        ifindex = Primitive.zr_int_operand_m(ifindex) & 0xffffffff
         spec_dst = spec_dst.nil? ? addr : Socket.sockaddr_string(spec_dst)[0]
         raise ArgumentError, "addr size different to AF_INET sockaddr" unless addr.bytesize == 16
         raise ArgumentError, "addr is not AF_INET sockaddr" unless Socket.sockaddr_family(addr) == AF_INET
@@ -117,7 +117,7 @@ class Socket < BasicSocket
 
       def ipv6_pktinfo(addr, ifindex)
         addr, = Socket.sockaddr_string(addr)
-        ifindex = Integer.send(:int_operand, ifindex) & 0xffffffff
+        ifindex = Primitive.zr_int_operand_m(ifindex) & 0xffffffff
         raise ArgumentError, "addr size different to AF_INET6 sockaddr" unless addr.bytesize == 28
         raise ArgumentError, "addr is not AF_INET6 sockaddr" unless Socket.sockaddr_family(addr) == AF_INET6
 
@@ -276,7 +276,7 @@ class BasicSocket < IO
         control << Socket.cmsg(level, type, data)
       end
     end
-    flags = flags.nil? ? 0 : Integer.send(:int_operand, flags)
+    flags = flags.nil? ? 0 : Primitive.zr_int_operand_m(flags)
     flags |= Socket::MSG_DONTWAIT if nonblock
     dest_sockaddr, = Socket.sockaddr_string(dest_sockaddr) unless dest_sockaddr.nil?
     check_open
@@ -311,7 +311,7 @@ class BasicSocket < IO
     Primitive.attr! :hidden
     maxdatlen = dlen.nil? ? 4096 : Primitive.zr_index_operand_m(dlen)
     maxctllen = clen.nil? ? 4096 : Primitive.zr_index_operand_m(clen)
-    flags = Integer.send(:int_operand, flags) | CMSG_CLOEXEC
+    flags = Primitive.zr_int_operand_m(flags) | CMSG_CLOEXEC
     flags |= Socket::MSG_DONTWAIT if nonblock
     original = flags
     grow = dlen.nil? || clen.nil?

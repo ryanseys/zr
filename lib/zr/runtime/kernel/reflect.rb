@@ -16,7 +16,7 @@ module Zr::Kern
     # A name is its bytes and their encoding, as String#to_sym interns it;
     # bytes that are invalid in it raise EncodingError (sym_check_asciionly).
     if zr_cell_p(name, T_STRING)
-      name = zr_str_to_sym(name, 0, 0, Machine.value(QNIL), Machine.value(QNIL))
+      name = zr_str_to_sym(name)
       return name if name == QUNDEF
     end
     unless zr_symbol_p(name)
@@ -107,13 +107,33 @@ module Zr::Kern
     out
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_obj_instance_variable_get(recv, argc, argv, cref, blk)
+  # `instance_variable_get`. A variable that has a value has a good name, so
+  # only another one is looked at.
+  #: (value, value) -> value
+  def zr_obj_ivar_get_m(recv, name)
+    if zr_symbol_p(name) && zr_ivar_name_p(zr_sym2id(name))
+      v = zr_ivar_get(recv, zr_sym2id(name))
+      if v != QNIL
+        return v
+      end
+    end
+    zr_obj_ivar_get_named(recv, name)
+  end
+
+  # Whether the name of a Symbol starts as the one of an instance variable.
+  #: (word) -> bool
+  def zr_ivar_name_p(id)
+    p = zr_symbol_name_ptr(id)
+    Machine.u8(Machine.load8(p, 0)) == 64 && Machine.u8(Machine.load8(p, 1)) != 64
+  end
+
+  #: (value, value) -> value
+  def zr_obj_ivar_get_named(recv, name)
     slot = Machine.slot(8)
-    r = zr_name_id(Machine.value(Machine.load64(argv, 0)), slot)
+    r = zr_name_id(name, slot)
     return r if r == QUNDEF
     id = Machine.load64(slot, 0)
-    r = zr_check_ivar_name(recv, Machine.value(Machine.load64(argv, 0)), id)
+    r = zr_check_ivar_name(recv, name, id)
     return r if r == QUNDEF
     zr_ivar_get(recv, id)
   end
@@ -397,7 +417,8 @@ module Zr::Kern
     if e == 0 || MEntry[e].kind == KIND_UNDEF
       return zr_fix(0)
     end
-    zr_fix(Machine.word(MEntry[e].fn))
+    # All defs with a direct entry share a few generic functions.
+    zr_fix(Machine.word(zr_entry_body(e)))
   end
 
   # `Method#super_method`: the method after this method's owner in the

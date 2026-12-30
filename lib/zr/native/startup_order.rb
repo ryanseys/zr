@@ -447,7 +447,7 @@ module Zr
           zr_core_string_def_broken_tail zr_core_string_def_dummy_check zr_core_string_def_lstrip_start zr_core_string_def_strip~2
           zr_core_thread_def_initialized zr_core_thread_def_initialize~3 zr_core_thread_def_new zr_core_thread_def_next_serial
           zr_core_thread_def_priority zr_core_thread_def_start~2 zr_core_thread_def_storage zr_fiber_alloc zr_fiber_make zr_fiber_rehome
-          zr_finalizers zr_finalizers_m zr_flo_plus zr_frame_defined zr_int_to_f zr_math_call zr_method_meta_of zr_obj_id_code
+          zr_finalizers zr_finalizers_m zr_flo_plus zr_frame_defined zr_int_float zr_math_call zr_method_meta_of zr_obj_id_code
           zr_preempt_arm zr_str_cat_range zr_str_modify_marked_p zr_str_space_end zr_str_space_start zr_super zr_super_above_check
           zr_super_call zr_super_from zr_super_self_check zr_thread_spawn zr_thread_start zr_thread_state zr_threads_native
           zr_weak_list_push zr_weak_table_new zr_arena_pages zr_ary_at zr_ary_inspect zr_ary_subseq zr_backref_get zr_big_divmod_mag

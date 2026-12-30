@@ -366,6 +366,7 @@ module Zr
           Memory.write(words, ([0, empty] + ([empty, 0] * 14)).pack("Q<*"))
           {
             "zr_symbol_names" => table, "zr_symbol_count" => word(names.size), "zr_site_count" => word(0),
+            "zr_symbol_texts" => Memory.zeroed([names.size * 8, 8].max),
             "zr_load_tables" => word(words), "environ" => Fiddle::Handle::DEFAULT["environ"]
           }
         end

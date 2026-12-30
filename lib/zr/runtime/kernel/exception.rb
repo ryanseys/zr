@@ -1680,11 +1680,6 @@ end
     bt
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_exc_set_backtrace(recv, argc, argv, cref, blk)
-    zr_exc_set_backtrace_value(recv, Machine.value(Machine.load64(argv, 0)))
-  end
-
   # Whether a raise set the cause (to nil too), as CRuby's cause ivar is
   # defined. Marshal writes the cause only then.
   #: (value) -> value

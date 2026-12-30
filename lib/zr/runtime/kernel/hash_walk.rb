@@ -20,8 +20,8 @@ module Zr::Kern
 
   # The table can be a weak one, which loses pairs when the new Array makes
   # the collector run. So `live` is read after that.
-  #: (value, word, ptr, value, value) -> value
-  def zr_hash_keys(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_hash_keys(recv)
     out = zr_ary_made(RHash[recv].live)
     return out if out == QUNDEF
     n = RHash[recv].live
@@ -39,8 +39,8 @@ module Zr::Kern
     out
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_hash_values(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_hash_values(recv)
     out = zr_ary_made(RHash[recv].live)
     return out if out == QUNDEF
     n = RHash[recv].live
@@ -64,8 +64,8 @@ module Zr::Kern
     zr_assoc_new(HEntry[e].key, HEntry[e].value)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_hash_to_a(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_hash_to_a(recv)
     out = zr_ary_made(RHash[recv].live)
     return out if out == QUNDEF
     i = 0
@@ -724,7 +724,8 @@ module Zr::Kern
     out = zr_ary_new(argc)
     i = 0
     while i < argc
-      v = zr_hash_fetch(recv, 1, argv + (i * 8), cref, blk)
+      key = Machine.value(Machine.load64(argv + (i * 8), 0))
+      v = zr_hash_fetch(recv, key, Machine.value(QUNDEF), blk, zr_hash_quick(recv, key))
       return v if v == QUNDEF
       zr_ary_push(out, v)
       i += 1

@@ -16,7 +16,7 @@ class Addrinfo
 
     pfamily = family.nil? ? Socket::PF_UNSPEC : Socket.family_arg(family)
     socktype = socktype.nil? ? 0 : Socket.socktype_arg(socktype)
-    protocol = protocol.nil? ? 0 : Integer.send(:int_operand, protocol)
+    protocol = protocol.nil? ? 0 : Primitive.zr_int_operand_m(protocol)
     list = Array.try_convert(sockaddr)
     if list.nil?
       assign(Primitive.zr_str_operand(sockaddr), pfamily, socktype, protocol, nil, nil)
@@ -27,7 +27,7 @@ class Addrinfo
     af = Socket.names(/\A(AF_|PF_)/, "AF_").fetch(name) { raise SocketError, "unknown address family: #{name}" }
     case af
     when Socket::AF_INET, Socket::AF_INET6
-      service = Integer.send(:int_operand, list[1])
+      service = Primitive.zr_int_operand_m(list[1])
       nodename = list[2].nil? ? nil : Primitive.zr_str_operand(list[2])
       numericnode = Primitive.zr_str_operand(list[3])
       rows = Addrinfo.call_getaddrinfo(numericnode, service, pfamily.nonzero? || af, socktype, protocol,
@@ -91,7 +91,7 @@ class Addrinfo
 
   def getnameinfo(flags = nil)
     bytes = sockaddr_bytes
-    flags = flags.nil? ? 0 : Integer.send(:int_operand, flags)
+    flags = flags.nil? ? 0 : Primitive.zr_int_operand_m(flags)
     flags |= Socket::NI_DGRAM if @socktype == Socket::SOCK_DGRAM
     Socket.nameinfo(bytes, flags)
   end
@@ -281,8 +281,8 @@ class Addrinfo
       Socket.resolve(node, service,
                      family: family.nil? ? Socket::PF_UNSPEC : Socket.family_arg(family),
                      socktype: socktype.nil? ? 0 : Socket.socktype_arg(socktype),
-                     protocol: protocol.nil? ? 0 : Integer.send(:int_operand, protocol),
-                     flags: flags.nil? ? 0 : Integer.send(:int_operand, flags),
+                     protocol: protocol.nil? ? 0 : Primitive.zr_int_operand_m(protocol),
+                     flags: flags.nil? ? 0 : Primitive.zr_int_operand_m(flags),
                      socktype_hack: socktype_hack)
     end
 
@@ -304,14 +304,14 @@ class Addrinfo
         node = nil if node.is_a?(String) && host == node.b.sub(/\0.*/m, "")
         if service.is_a?(String)
           service = nil if port == service.b.sub(/\0.*/m, "")
-        elsif Primitive.zr_fixnum_p_m(service) && Socket.send(:atoi, port) == Integer.send(:int_operand, service)
+        elsif Primitive.zr_fixnum_p_m(service) && Socket.send(:atoi, port) == Primitive.zr_int_operand_m(service)
           service = nil
         end
       end
       name = node.is_a?(String) ? node.dup : nil
       if service.is_a?(String)
         name = name.nil? ? ":#{Socket.cstr(service)}" : name << ":#{Socket.cstr(service)}"
-      elsif Primitive.zr_fixnum_p_m(service) && Integer.send(:int_operand, service).nonzero?
+      elsif Primitive.zr_fixnum_p_m(service) && Primitive.zr_int_operand_m(service).nonzero?
         name = name.nil? ? ":#{service}" : name << ":#{service}"
       end
       name&.freeze

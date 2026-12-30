@@ -133,6 +133,16 @@ can change the command line or the environment variables.
 - `uniq`, `|`, `&`, `-`, `union`, `difference` and `intersect?` of an Array
   compare the elements in the runtime's own loops too, and take from 0.15 to
   0.65 of the time.
+- A call of a method with optional parameters passes its arguments in
+  registers too. The small methods of the core, such as `size`, `empty?`,
+  `key?`, `fetch`, `to_s`, `to_sym`, `hash`, `abs` and `nan?`, are Ruby with
+  the runtime's code in it, and write no frame record. A Symbol's `to_s` and
+  `size` read a String that is in the binary.
+- `round`, `floor`, `ceil` and `truncate` of a Float or an Integer,
+  `Float("1.5")`, `Integer("12")`, `to_f`, `Data#with`, `center`, `ljust`,
+  `rjust`, `casecmp`, the questions that a Range answers about a value, and
+  Random's generator run in the runtime's own code. They take from a twentieth
+  to a half of the time.
 
 ### Fixed
 
@@ -326,6 +336,15 @@ can change the command line or the environment variables.
   of `h`.
 - The copy of a Set whose class has an `initialize_copy` that does not call
   `super` is empty. It shared its members with the original.
+- `"-0x10".to_f` is -16.0, since a hexadecimal text with a sign is read as
+  C's `strtod` reads it. `floor`, `ceil` and `truncate` of an infinity or a
+  NaN raise FloatDomainError for 15 to 17 digits too, and `1.5.ceil(-2**31)`
+  raises ArgumentError. It ran for minutes.
+- `Float(r)` and the functions of Math take a Rational as the quotient of its
+  numerator and its denominator, each made a Float first.
+- `Method#original_name` and `inspect` of a core method with two names say
+  what ruby says: `append` is an alias of `push`, and `detect` is no alias of
+  `find`.
 - `split` with a Regexp and `s[/re/] = v` set `$~`. The MatchData that a
   block of `scan` or `gsub` got stays as it is after the call.
 - `sub` and `gsub` with a String as the pattern give the block that String,

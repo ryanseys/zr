@@ -22,7 +22,7 @@ class BasicSocket < IO
 
     # bsock_s_for_fd: a socket over a descriptor that must be one.
     def for_fd(descriptor)
-      fd = Integer.send(:int_operand, descriptor)
+      fd = Primitive.zr_int_operand_m(descriptor)
       rows = Primitive.zr_fstat_m(fd)
       Socket.syserr_fail(-rows, "fstat(2)") if rows.is_a?(Integer)
       Socket.syserr_fail(Errno::EBADF::Errno, "not a socket file descriptor") unless rows[2] & 0o170000 == 0o140000
@@ -81,7 +81,7 @@ class BasicSocket < IO
     bytes = case value
             when true then [1].pack("i")
             when false then [0].pack("i")
-            else Primitive.zr_fixnum_p_m(value) ? [Integer.send(:int_operand, value)].pack("i") : Primitive.zr_str_operand(value)
+            else Primitive.zr_fixnum_p_m(value) ? [Primitive.zr_int_operand_m(value)].pack("i") : Primitive.zr_str_operand(value)
             end
     check_open
     result = Primitive.zr_sock_setsockopt(fd, level, optname, bytes)
@@ -122,7 +122,7 @@ class BasicSocket < IO
     mesg = Primitive.zr_str_operand(mesg)
     to, = Socket.sockaddr_string(to) unless to.nil?
     fd = descriptor
-    flags = Integer.send(:int_operand, flags)
+    flags = Primitive.zr_int_operand_m(flags)
     loop do
       sent = Primitive.zr_sock_send(fd, mesg, flags, to)
       return sent unless sent.negative?
@@ -152,7 +152,7 @@ class BasicSocket < IO
   # with recv(2) and MSG_DONTWAIT, so the descriptor stays blocking. Bytes
   # that the buffer holds come first.
   def __read_nonblock(length, str, exception)
-    len = Integer.send(:int_operand, length)
+    len = Primitive.zr_int_operand_m(length)
     return IO.instance_method(:read_nonblock).bind_call(self, len, str, exception: exception) if buffered?
 
     buffer = receive_buffer(str, 0)
@@ -259,8 +259,8 @@ class BasicSocket < IO
   # rsock_s_recvfrom.
   def receive(from, len, flags, str)
     Primitive.attr! :hidden
-    flags = flags.nil? ? 0 : Integer.send(:int_operand, flags)
-    length = Integer.send(:int_operand, len)
+    flags = flags.nil? ? 0 : Primitive.zr_int_operand_m(flags)
+    length = Primitive.zr_int_operand_m(len)
     buffer = receive_buffer(str, length)
     descriptor
     raise IOError, "recv for buffered IO" if buffered?
@@ -283,8 +283,8 @@ class BasicSocket < IO
   # rsock_s_recvfrom_nonblock.
   def receive_nonblock(from, len, flags, str, exception)
     Primitive.attr! :hidden
-    flags = Integer.send(:int_operand, flags) | Socket::MSG_DONTWAIT
-    length = Integer.send(:int_operand, len)
+    flags = Primitive.zr_int_operand_m(flags) | Socket::MSG_DONTWAIT
+    length = Primitive.zr_int_operand_m(len)
     buffer = receive_buffer(str, length)
     descriptor
     raise IOError, "recvfrom for buffered IO" if buffered?

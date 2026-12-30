@@ -524,19 +524,21 @@ module Zr::Kern
     zr_str_exact_copy(recv, src)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_initialize(recv, argc, argv, cref, blk)
-    if argc > 1
-      return zr_wrong_arity_range(argc, 0, 1)
+  # rb_str_to_s: a String of a subclass gives one of class String.
+  #: (value) -> value
+  def zr_str_to_s_m(s)
+    if RBasic[s].klass == zr_global(G_STRING)
+      return s
     end
-    zr_str_initialize_m(recv, argc == 1 ? Machine.value(Machine.load64(argv, 0)) : Machine.value(QNIL))
+    zr_str_to_s_other(s)
   end
 
-  # rb_str_to_s: a String of a subclass gives one of class String.
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_to_s(recv, argc, argv, cref, blk)
-    zr_real_class(recv) == zr_global(G_STRING) ? recv : zr_str_copy_m(recv)
+  # The same for a String with a singleton class, or one of a subclass.
+  #: (value) -> value
+  def zr_str_to_s_other(s)
+    zr_real_class(s) == zr_global(G_STRING) ? s : zr_str_copy_m(s)
   end
+  slow :zr_str_to_s_other
 
   G_FROZEN_ERROR = 27
 
@@ -1155,9 +1157,10 @@ module Zr::Kern
     zr_str_valid_scan(s) == QTRUE ? FL_CR_VALID : FL_CR_BROKEN
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_plus(recv, argc, argv, cref, blk)
-    other = zr_str_operand(Machine.value(Machine.load64(argv, 0)))
+  # `String#+`.
+  #: (value, value) -> value
+  def zr_str_plus(recv, other)
+    other = zr_str_operand(other)
     return other if other == QUNDEF
     if zr_str_join_incompatible_p(recv, other)
       return zr_str_join_incompatible(recv, other)
@@ -1184,10 +1187,11 @@ module Zr::Kern
     b == FL_CR_7BIT ? FL_CR_VALID : b
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_times(recv, argc, argv, cref, blk)
+  # `String#*`.
+  #: (value, value) -> value
+  def zr_str_times(recv, count)
     out = Machine.slot(8)
-    r = zr_index_operand(Machine.value(Machine.load64(argv, 0)), out)
+    r = zr_index_operand(count, out)
     return r if r == QUNDEF
     n = Machine.load64(out, 0)
     if n < 0
@@ -1526,9 +1530,8 @@ module Zr::Kern
   end
 
   # `String#<=>`: bytewise, and nil for any other type.
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_cmp(recv, argc, argv, cref, blk)
-    other = Machine.value(Machine.load64(argv, 0))
+  #: (value, value) -> value
+  def zr_str_cmp(recv, other)
     if !zr_cell_p(other, T_STRING)
       return zr_str_cmp_other(recv, other)
     end
@@ -1557,8 +1560,7 @@ module Zr::Kern
       s = zr_send(other, Machine.id(:to_str), 0, 0)
       return s if s == QUNDEF
       if zr_cell_p(s, T_STRING)
-        Machine.store64(slot, 0, Machine.word(s))
-        return zr_str_cmp(recv, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
+        return zr_str_cmp(recv, s)
       end
       # rb_check_string_type: a to_str that gives neither a String nor
       # nil is an error.
@@ -1634,14 +1636,18 @@ module Zr::Kern
     zr_eq_by_conversion(recv, other, Machine.id(:to_str), Machine.id(:==))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_length(recv, argc, argv, cref, blk)
-    zr_fix(zr_str_char_count(recv))
-  end
-
-  # Returns the character count, for core code that must not dispatch.
+  # The count of characters. A text known as ASCII, the usual one, has as
+  # many as bytes.
   #: (value) -> value
   def zr_str_length_m(s)
+    if zr_str_known_ascii_p(s)
+      return zr_fix(RString[s].len)
+    end
+    zr_str_length_counted(s)
+  end
+
+  #: (value) -> value
+  def zr_str_length_counted(s)
     zr_fix(zr_str_char_count(s))
   end
 
@@ -1727,6 +1733,10 @@ module Zr::Kern
     # is valid, and the flag then keeps that result.
     if zr_str_encoding_index(s) == ENC_UTF8 && zr_str_valid_p(s) == QTRUE
       return zr_utf8_char_count(RString[s].ptr, n)
+    end
+    # The count of a UTF-16 text tells whether it is valid (rb_enc_strlen_cr).
+    if zr_str_unit(s) == 2
+      zr_str_coderange(s)
     end
     count = 0
     i = 0
@@ -2093,21 +2103,40 @@ module Zr::Kern
     zr_str_map_case(s, zr_fix2long(how))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_reverse(recv, argc, argv, cref, blk)
-    # The code finds the characters from the front, where they start, and
-    # puts each one in its place from the back. An invalid byte is one
-    # character.
+  # `String#reverse`. It finds the characters from the front, where they
+  # start, and puts each one in its place from the back. An invalid byte is
+  # one character.
+  #: (value) -> value
+  def zr_str_reverse(recv)
     n = RString[recv].len
-    out = zr_str_copied(RString[recv].ptr, n)
+    if n < 2
+      return zr_str_copy_m(recv)
+    end
+    known = RBasic[recv].flags & FL_CR_MASK
+    out = zr_str_made(n)
     return out if out == QUNDEF
+    from = RString[recv].ptr
+    to = RString[out].ptr + n
     i = 0
-    while i < n
-      len = zr_str_char_len_at(recv, i)
-      zr_memmove(RString[out].ptr + n - i - len, RString[recv].ptr + i, len)
-      i += len
+    if zr_str_single_byte_p(recv)
+      while i + 8 <= n
+        Machine.store64(to - i, -8, Machine.bswap(Machine.load64(from + i, 0)))
+        i += 8
+      end
+      while i < n
+        Machine.store8(to - i, -1, Machine.load8(from + i, 0))
+        i += 1
+      end
+    else
+      while i < n
+        len = zr_str_char_len_at(recv, i)
+        i += len
+        zr_copy_bytes(to - i, from + i - len, len)
+      end
     end
     zr_str_copy_encoding(out, recv)
+    zr_str_set_coderange(out, known == FL_CR_BROKEN ? 0 : known)
+    out
   end
 
   # Returns the byte index of `needle` in `hay` from `from`, or -1. A
@@ -2145,42 +2174,17 @@ module Zr::Kern
     b == 32 || (b >= 9 && b <= 13)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_include_p(recv, argc, argv, cref, blk)
-    other = zr_str_operand(Machine.value(Machine.load64(argv, 0)))
-    return other if other == QUNDEF
-    zr_bool(zr_str_find(recv, other, 0) >= 0)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_index(recv, argc, argv, cref, blk)
-    other = zr_str_operand(Machine.value(Machine.load64(argv, 0)))
-    return other if other == QUNDEF
-    i = zr_str_find(recv, other, 0)
-    if i < 0
-      return Machine.value(QNIL)
-    end
-    zr_str_byte_to_char(recv, zr_fix(i))
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_empty_p(recv, argc, argv, cref, blk)
-    zr_bool(RString[recv].len == 0)
-  end
-
-  # rb_str_intern for the core: the Symbol of a String, which no
-  # program's String#to_sym answers (Symbol#upcase and the others).
   #: (value) -> value
-  def zr_str_sym_m(s)
-    zr_str_to_sym(s, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
+  def zr_str_empty_p_m(s)
+    zr_bool(RString[s].len == 0)
   end
 
   # `to_sym`: a Symbol is its bytes and their encoding, the key that
   # rb_str_intern uses. ASCII text gives the same Symbol in every encoding.
   # Broken text raises an error, but ruby does not look for it in US-ASCII,
   # UTF-16 and UTF-32 (sym_check_asciionly).
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_to_sym(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_str_to_sym(recv)
     if RString[recv].len == 0 || zr_str_ascii_bytes_p(recv)
       return zr_sym(zr_intern(RString[recv].ptr, RString[recv].len))
     end
@@ -2196,8 +2200,8 @@ module Zr::Kern
   # `+str`: returns the string itself unless it is frozen or chilled.
   # Otherwise it returns a copy that is not, with its encoding and class,
   # as rb_str_dup makes it.
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_uplus(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_str_uplus(recv)
     if zr_frozen_p(recv) || zr_str_chilled_p(recv)
       copy = zr_str_copied(RString[recv].ptr, RString[recv].len)
       return copy if copy == QUNDEF
@@ -2212,8 +2216,8 @@ module Zr::Kern
   # ivars) is interned: itself when it is frozen, else a copy of its bytes
   # and encoding. Any other String is not interned: a frozen one returns
   # itself, and an unfrozen one returns a frozen copy of its class.
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_uminus(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_str_uminus(recv)
     bare = RBasic[recv].klass == zr_global(G_STRING) && (RBasic[recv].flags & FL_EXIVAR) == 0
     if zr_frozen_p(recv)
       return bare ? zr_str_intern(recv) : recv
@@ -2693,6 +2697,15 @@ module Zr::Kern
   #: (value) -> value
   def zr_str_copy_m(src)
     zr_str_exact_copy(zr_str_piece(src, RString[src].ptr, RString[src].len), src)
+  end
+
+  # rb_str_dup_m: no `initialize_copy` hears of the copy of a plain String.
+  #: (value) -> value
+  def zr_str_dup_m(s)
+    if RBasic[s].klass == zr_global(G_STRING) && (RBasic[s].flags & FL_EXIVAR) == 0
+      return zr_str_copy_m(s)
+    end
+    zr_obj_dup(s, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
   end
 
   # str_new_empty_String: an empty String in the encoding of `src`. ruby

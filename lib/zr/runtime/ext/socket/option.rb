@@ -15,9 +15,9 @@ class Socket < BasicSocket
 
     def family = @family
 
-    def level = Integer.send(:int_operand, @level)
+    def level = Primitive.zr_int_operand_m(@level)
 
-    def optname = Integer.send(:int_operand, @optname)
+    def optname = Primitive.zr_int_operand_m(@optname)
 
     def data = Primitive.zr_str_operand(@data)
 
@@ -53,7 +53,7 @@ class Socket < BasicSocket
     def ipv4_multicast_ttl = ipv4_int(IP_MULTICAST_TTL, "ipv4_multicast_ttl")
 
     def inspect
-      family = Integer.send(:int_operand, self.family)
+      family = Primitive.zr_int_operand_m(self.family)
       level = self.level
       optname = self.optname
       bytes = data
@@ -74,20 +74,20 @@ class Socket < BasicSocket
     end
 
     class << self
-      def int(family, level, optname, value) = packed(family, level, optname, [Integer.send(:int_operand, value)].pack("i"))
+      def int(family, level, optname, value) = packed(family, level, optname, [Primitive.zr_int_operand_m(value)].pack("i"))
 
-      def byte(family, level, optname, value) = packed(family, level, optname, [Integer.send(:int_operand, value) & 0xff].pack("C"))
+      def byte(family, level, optname, value) = packed(family, level, optname, [Primitive.zr_int_operand_m(value) & 0xff].pack("C"))
 
       def bool(family, level, optname, value) = packed(family, level, optname, [value ? 1 : 0].pack("i"))
 
       def linger(onoff, secs)
         onoff = Integer.try_convert(onoff) || (onoff ? 1 : 0)
-        build(AF_UNSPEC, SOL_SOCKET, SO_LINGER, [Integer.send(:int_operand, onoff), Integer.send(:int_operand, secs)].pack("ii"))
+        build(AF_UNSPEC, SOL_SOCKET, SO_LINGER, [Primitive.zr_int_operand_m(onoff), Primitive.zr_int_operand_m(secs)].pack("ii"))
       end
 
-      def ipv4_multicast_loop(value) = build(AF_INET, IPPROTO_IP, IP_MULTICAST_LOOP, [Integer.send(:int_operand, value)].pack("i"))
+      def ipv4_multicast_loop(value) = build(AF_INET, IPPROTO_IP, IP_MULTICAST_LOOP, [Primitive.zr_int_operand_m(value)].pack("i"))
 
-      def ipv4_multicast_ttl(value) = build(AF_INET, IPPROTO_IP, IP_MULTICAST_TTL, [Integer.send(:int_operand, value)].pack("i"))
+      def ipv4_multicast_ttl(value) = build(AF_INET, IPPROTO_IP, IP_MULTICAST_TTL, [Primitive.zr_int_operand_m(value)].pack("i"))
 
       private
 
@@ -234,7 +234,7 @@ class Socket < BasicSocket
 
     def ipv4_int(name, spelled)
       Primitive.attr! :hidden
-      raise TypeError, "#{spelled} socket option expected" unless Integer.send(:int_operand, family) == AF_INET && level == IPPROTO_IP && optname == name
+      raise TypeError, "#{spelled} socket option expected" unless Primitive.zr_int_operand_m(family) == AF_INET && level == IPPROTO_IP && optname == name
 
       int
     end

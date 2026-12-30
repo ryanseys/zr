@@ -656,10 +656,15 @@ module Zr::Kern
     zr_sym(RMethod[recv].entry.mid)
   end
 
-  # The name in the method's definition. For an alias, it is the name of
-  # the original def.
+  # The name in the method's definition: for an alias, the name of the
+  # original def. A core alias that CRuby defines apart is no alias there,
+  # and its label has its own name (zr_alias).
   #: (ptr) -> word
   def zr_method_original_id(e)
+    label = MEntry[e].label
+    if label != 0
+      return FrameMeta[label].name
+    end
     if MEntry[e].kind == KIND_DEF
       return FrameMeta[MEntry[e].meta].name
     end

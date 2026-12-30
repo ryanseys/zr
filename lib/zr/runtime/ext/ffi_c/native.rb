@@ -11,7 +11,7 @@ module FFI
     # NUM2INT.
     def int_value(value)
       Primitive.attr! :hidden
-      Integer.send(:int_operand, value)
+      Primitive.zr_int_operand_m(value)
     end
 
     # NUM2LONG.

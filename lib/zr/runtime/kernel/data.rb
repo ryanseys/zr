@@ -88,6 +88,30 @@ module Zr::Kern
     done
   end
 
+  # `Data#with` while `initialize` is the core's: a copy of `data` with the
+  # values of the Hash `given`. Returns nil for any other call, and when
+  # `given` has a key that is no member.
+  #: (value, value) -> value
+  def zr_data_with(data, given)
+    klass = zr_real_class(data)
+    if !zr_data_core_init_p(klass)
+      return Machine.value(QNIL)
+    end
+    members = zr_struct_members(klass)
+    copy = zr_struct_take(zr_struct_made(klass, 0, Machine.ptr(0), FL_FREEZE), data)
+    found = 0
+    i = 0
+    while i < RArray[members].len
+      e = zr_hash_entry(given, zr_ary_at(members, i))
+      if e != 0
+        zr_struct_put(copy, i, HEntry[e].value)
+        found += 1
+      end
+      i += 1
+    end
+    found == RHash[given].live ? copy : Machine.value(QNIL)
+  end
+
   # `Data#initialize`, as rb_data_initialize_m: the keywords name each
   # member once. That call fills the members here. All others (a missing or
   # an unknown keyword, a value by position) go to the core's

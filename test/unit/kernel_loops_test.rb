@@ -22,7 +22,7 @@ class KernelLoopsTest < Minitest::Test
     # One boot of the runtime serves all tests.
     @k = Zr::Session.current.memo(:kernel_loops_test) do
       # No frame is on the stack, so no method was given a block.
-      Zr::Machine::Host::Boot.new.kern.tap { |k| k.define_singleton_method(:zr_given_block) { k::QNIL } }
+      KernelValues.basic_kernel.tap { |k| k.define_singleton_method(:zr_given_block) { k::QNIL } }
     end
     @k::Heap[@k.zr_heap].disabled = 1
     @random = Random.new(41)

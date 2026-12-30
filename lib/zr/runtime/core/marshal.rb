@@ -17,7 +17,7 @@ module Marshal
     if given == 2 && Primitive.zr_fixnum_p_m(io)
       io, limit = nil, io
     elsif given == 3
-      limit = limit.nil? ? -1 : Integer.send(:int_operand, limit)
+      limit = limit.nil? ? -1 : Primitive.zr_int_operand_m(limit)
     end
     limit = -1 if limit.nil?
     # marshal_dump: a port must write, and is put in binmode first.
@@ -1295,7 +1295,7 @@ module Marshal
       if missing == 1 && @readable <= 0 && @io.respond_to?(:getbyte)
         # r_byte: NUM2CHR of what getbyte gives.
         b = @io.getbyte
-        @bytes << (b.is_a?(String) && !b.empty? ? b.getbyte(0) : Integer.send(:int_operand, b) & 0xff).chr unless b.nil?
+        @bytes << (b.is_a?(String) && !b.empty? ? b.getbyte(0) : Primitive.zr_int_operand_m(b) & 0xff).chr unless b.nil?
       else
         # r_bytes: StringValue of what read gives.
         more = @io.read([missing, @readable].max)

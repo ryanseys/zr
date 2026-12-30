@@ -18,18 +18,23 @@ class Range
   def end = @end
 
   # range_first: a beginless range raises before the count is read, then
-  # CRuby counts the arguments itself, and says it wants one. `first(n)`
-  # sends `each` by name, as range_first does, and stops at the element
-  # after the nth, as first_i does. Two optional parameters and `given`;
-  # more go to more_args.
+  # CRuby counts the arguments itself, and says it wants one. Two optional
+  # parameters and `given`; more go to more_args.
   def first(n = (given = 0; nil), _extra = (given ||= 1; nil))
-    Primitive.attr! :sends_each
     Primitive.attr! :more_args
     given ||= 2
     raise RangeError, +"cannot get the first element of beginless range" if @begin.nil?
     return @begin if given == 0
     raise ArgumentError, wrong_arity(2, 1) if given == 2
 
+    first_of(n)
+  end
+
+  # range_first sends `each` by name, and stops at the element after the
+  # nth, as first_i does.
+  def first_of(n)
+    Primitive.attr! :hidden
+    Primitive.attr! :sends_each
     n = Primitive.zr_index_operand_m(n)
     raise ArgumentError, +"negative array size (or size too big)" if n < 0
     raise ArgumentError, +"array size too big" if n > Primitive.zr_ary_max_size
@@ -75,29 +80,29 @@ class Range
 
   # range_min: a block goes to Enumerable#min, and a count, nil too, to
   # first, which checks the arity.
-  def min(n = (given = 0; nil), extra = (given ||= 1; nil), &block)
+  def min(n = (given = 0; nil), extra = (given ||= 1; nil))
     Primitive.attr! :more_args
     given ||= 2
     raise RangeError, +"cannot get the minimum of beginless range" if @begin.nil?
-    if block
+    if block_given?
       raise RangeError, +"cannot get the minimum of endless range with custom comparison method" if @end.nil?
 
       return given == 0 ? super() : (given == 1 ? super(n) : super(n, extra))
     end
     return given == 1 ? first(n) : first(n, extra) unless given == 0
 
-    c = @end.nil? ? -1 : Primitive.zr_cmpint(@begin <=> @end, @begin, @end)
+    c = @end.nil? ? -1 : Primitive.zr_order_m(@begin, @end)
     c > 0 || (c == 0 && @excl) ? nil : @begin
   end
 
   # range_max: a block, or an exclusive end that is not a Number, goes to
   # Enumerable#max. A count, nil too, converts to an Integer first, then
   # takes that many values from the end.
-  def max(n = (given = 0; nil), extra = (given ||= 1; nil), &block)
+  def max(n = (given = 0; nil), extra = (given ||= 1; nil))
     Primitive.attr! :more_args
     given ||= 2
     raise RangeError, +"cannot get the maximum of endless range" if @end.nil?
-    if block || (@excl && !@end.is_a?(Numeric))
+    if block_given? || (@excl && !@end.is_a?(Numeric))
       raise RangeError, +"cannot get the maximum of beginless range with custom comparison method" if @begin.nil?
 
       return given == 0 ? super() : (given == 1 ? super(n) : super(n, extra))
@@ -120,7 +125,7 @@ class Range
       return top
     end
 
-    c = @begin.nil? ? -1 : Primitive.zr_cmpint(@begin <=> @end, @begin, @end)
+    c = @begin.nil? ? -1 : Primitive.zr_order_m(@begin, @end)
     return nil if c > 0
     if @excl
       raise TypeError, +"cannot exclude non Integer end value" unless @end.is_a?(Integer)
@@ -192,29 +197,29 @@ class Range
 
       min, max, excl = range.send(:bounds)
     end
-    raise ArgumentError, +"min argument must be less than or equal to max argument" if !min.nil? && !max.nil? && clamp_cmp(min, max) > 0
+    raise ArgumentError, +"min argument must be less than or equal to max argument" if !min.nil? && !max.nil? && Primitive.zr_order_m(min, max) > 0
 
     low = @begin
     high = @end
     high_excl = @excl
     low_side = high_side = 0
     unless min.nil?
-      if low.nil? || clamp_cmp(low, min) < 0
+      if low.nil? || Primitive.zr_order_m(low, min) < 0
         low_side = -1
         low = min
       end
-      if !high.nil? && clamp_cmp(high, min) < 0
+      if !high.nil? && Primitive.zr_order_m(high, min) < 0
         high_side = -1
         high = min
       end
     end
     unless max.nil?
-      if low_side == 0 && !low.nil? && clamp_cmp(low, max) > 0
+      if low_side == 0 && !low.nil? && Primitive.zr_order_m(low, max) > 0
         low_side = 1
         low = max
       end
       if high_side == 0
-        c = high.nil? ? 1 : clamp_cmp(high, max)
+        c = high.nil? ? 1 : Primitive.zr_order_m(high, max)
         if c > 0
           high_side = 1
           high = max
@@ -227,12 +232,6 @@ class Range
     # The range is wholly outside the bounds.
     high_excl = true if low_side != 0 && low_side == high_side
     high_excl ? (low...high) : (low..high)
-  end
-
-  # r_cmp: `a <=> b` as rb_cmpint reads it, which fails for nil.
-  def clamp_cmp(a, b)
-    Primitive.attr! :hidden
-    Primitive.zr_cmpint(a <=> b, a, b)
   end
 
   def minmax(&block)
@@ -280,12 +279,12 @@ class Range
         end
       end
       if @excl
-        while r_less(v, @end) < 0
+        while Primitive.zr_range_order(v, @end) < 0
           yield v
           v = v.send(:succ)
         end
       else
-        while (c = r_less(v, @end)) <= 0
+        while (c = Primitive.zr_range_order(v, @end)) <= 0
           yield v
           break if c == 0
 
@@ -294,19 +293,6 @@ class Range
       end
     end
     self
-  end
-
-  # r_less: the sign of `a <=> b` as rb_cmpint reads it (-1, 0 or 1), or
-  # INT_MAX, which no direction equals, when the two do not compare.
-  def r_less(a, b)
-    Primitive.attr! :hidden
-    c = a <=> b
-    return Primitive.zr_cmpint(c, a, b) unless c.nil?
-    # OPTIMIZED_CMP compares two Floats with rb_float_cmp, which refuses
-    # a NaN.
-    return Primitive.zr_cmperr(a, b) if a.is_a?(Float) && b.is_a?(Float)
-
-    2_147_483_647
   end
 
   # Integer ends count down without an Array, which a beginless range
@@ -368,6 +354,9 @@ class Range
   # Any other range has none, and one whose begin has no `succ` cannot
   # be counted at all.
   def size
+    count = Primitive.zr_range_count(@begin, @end, @excl)
+    return count unless count.nil?
+
     unless @begin.is_a?(Integer) && (@end.nil? || @end.is_a?(Numeric))
       raise TypeError, "can't iterate from #{@begin.class}" unless @begin.respond_to?(:succ)
 
@@ -405,33 +394,23 @@ class Range
   def cover?(v)
     return covers_range?(v) if v.is_a?(Range)
 
-    covers_value?(v)
+    Primitive.zr_range_cover(@begin, @end, @excl, v)
   end
 
-  # r_cover_p: `begin <=> v`, then `v <=> end`, each sent once.
-  def covers_value?(v)
-    Primitive.attr! :hidden
-    return false unless @begin.nil? || r_less(@begin, v) <= 0
+  def ===(v) = Primitive.zr_range_cover(@begin, @end, @excl, v)
 
-    @end.nil? || r_less(v, @end) <= (@excl ? -1 : 0)
-  end
-
-  # A String range covers single characters by order and walks the rest.
-  # range_include_internal: a range of numbers (or of values that
-  # convert with to_int) covers; a range of Strings compares single
-  # ASCII bytes, else walks; any other range walks, as
-  # Enumerable#include? does.
   # range_include_internal: a range of numbers or of Times covers, a range
   # of two Strings compares the Strings, and any other range iterates
   # (Enumerable#include?), except that a beginless and endless range takes
   # any number or Time, and refuses anything else, as does a range with
-  # one open end.
+  # one open end. A range of two Strings compares single ASCII bytes, and
+  # walks for any other text (rb_str_include_range_p).
   def include?(v)
-    if linear?(@begin) || linear?(@end) || Integer.try_convert(@begin) || Integer.try_convert(@end)
-      return covers_value?(v)
+    if Primitive.zr_linear_p(@begin) || Primitive.zr_linear_p(@end) || Integer.try_convert(@begin) || Integer.try_convert(@end)
+      return Primitive.zr_range_cover(@begin, @end, @excl, v)
     end
     unless @begin.is_a?(String) && @end.is_a?(String)
-      return true if @begin.nil? && @end.nil? && linear?(v)
+      return true if @begin.nil? && @end.nil? && Primitive.zr_linear_p(v)
       raise TypeError, +"cannot determine inclusion in beginless/endless ranges" if @begin.nil? || @end.nil?
 
       return super
@@ -442,19 +421,13 @@ class Range
 
     if @begin.bytesize == 1 && @end.bytesize == 1 && @begin.ascii_only? && @end.ascii_only?
       return false unless v.bytesize == 1
-      return covers_value?(v) if v.ascii_only?
+      return Primitive.zr_range_cover(@begin, @end, @excl, v) if v.ascii_only?
     end
     each { |x| return true if x == v }
     false
   end
 
-  # linear_object_p: a number, or a Time.
-  def linear?(value)
-    Primitive.attr! :hidden
-    value.is_a?(Numeric) || value.is_a?(Time)
-  end
   alias member? include?
-  def ===(v) = covers_value?(v)
 
   def step(*args, &block)
     raise ArgumentError, wrong_arity(args.size, 0..1) if args.size > 1
@@ -531,17 +504,17 @@ class Range
         yield v
         v = v.__send__(:+, n)
       end
-    elsif @begin.is_a?(Numeric) && n.is_a?(Numeric) && r_less(n, 0) < 0
-      while (c = r_less(@end, v)) < 0 || (c.zero? && !@excl)
+    elsif @begin.is_a?(Numeric) && n.is_a?(Numeric) && Primitive.zr_range_order(n, 0) < 0
+      while (c = Primitive.zr_range_order(@end, v)) < 0 || (c.zero? && !@excl)
         yield v
         break if c.zero?
 
         v = v.__send__(:+, n)
       end
-    elsif (dir = r_less(@begin, @end)).zero?
+    elsif (dir = Primitive.zr_range_order(@begin, @end)).zero?
       yield v unless @excl
-    elsif dir == r_less(@begin, @begin.__send__(:+, n))
-      while (c = r_less(v, @end)) == dir || (c.zero? && !@excl)
+    elsif dir == Primitive.zr_range_order(@begin, @begin.__send__(:+, n))
+      while (c = Primitive.zr_range_order(v, @end)) == dir || (c.zero? && !@excl)
         yield v
         break if c.zero?
 
@@ -675,7 +648,7 @@ class Range
     Primitive.attr! :hidden
     return false if !@end.nil? && v.end.nil?
     return false if !@begin.nil? && v.begin.nil?
-    return false if !v.begin.nil? && !v.end.nil? && r_less(v.begin, v.end) > (v.exclude_end? ? -1 : 0)
+    return false if !v.begin.nil? && !v.end.nil? && Primitive.zr_range_order(v.begin, v.end) > (v.exclude_end? ? -1 : 0)
     return false if !v.begin.nil? && !cover?(v.begin)
 
     # Two ends that do not compare: no cover.
@@ -685,7 +658,7 @@ class Range
 
       cmp_end = Primitive.zr_cmpint(c, @end, v.end)
     else
-      cmp_end = r_less(@end, v.end)
+      cmp_end = Primitive.zr_range_order(@end, v.end)
     end
     return cmp_end >= 0 if @excl == v.exclude_end?
     return cmp_end > 0 if @excl
@@ -698,7 +671,7 @@ class Range
     end
     return false if v_max.nil?
 
-    r_less(@end, v_max) >= 0
+    Primitive.zr_range_order(@end, v_max) >= 0
   end
 
   def bounds
@@ -711,7 +684,7 @@ class Range
     Primitive.attr! :hidden
     return false if low.nil? || high.nil?
 
-    less = r_less(low, high)
+    less = Primitive.zr_range_order(low, high)
     less > 0 || (excl && less == 0)
   end
 
