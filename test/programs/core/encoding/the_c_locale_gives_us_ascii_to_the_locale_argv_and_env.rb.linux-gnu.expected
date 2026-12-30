@@ -5,3 +5,5 @@
 "US-ASCII"
 #<Encoding:US-ASCII>
 #<Encoding:US-ASCII>
+"\xC3\xA9"
+#<Encoding:BINARY (ASCII-8BIT)>

@@ -21,6 +21,8 @@ class RubyModeTest < Minitest::Test
   FILES = {
     "in.txt" => "a b\nc d\n",
     "x.rb" => "p [:x, $VERBOSE, ARGV]\n",
+    "~nobody.rb" => "p __FILE__, __dir__ == Dir.pwd, eval('binding.eval(%(__FILE__))', nil, '~nobody/x'), File.read(__FILE__).size\n" \
+                    "begin; require '~'; rescue LoadError => e; p e.message; end\n",
     "sh.rb" => "#!/usr/bin/env ruby -w\np $VERBOSE\n",
     "s.rb" => "p [$x, $foo, $a_b, ARGV]\n",
     "xs.txt" => "garbage\n#!ruby -l\np __LINE__\nputs 'hi'\n",
@@ -48,6 +50,8 @@ class RubyModeTest < Minitest::Test
   def test_a_script_and_its_arguments
     same_as_ruby("x.rb", "a", "-b")
     same_as_ruby("--", "x.rb", "q")
+    # No home directory: only `require` expands a leading "~".
+    same_as_ruby("~nobody.rb")
   end
 
   def test_standard_input_is_the_program_without_a_script
@@ -99,7 +103,8 @@ class RubyModeTest < Minitest::Test
   end
 
   def test_include_directories_split_and_expand_as_ruby
-    same_as_ruby("-I", "./\u3042:./b:c", "-e", "p $LOAD_PATH.first(3).map { _1.sub(Dir.pwd, %(PWD)) }")
+    same_as_ruby("-I", "./\u3042:./b:c", "-C", "sub", "-Id", "-e", "p $LOAD_PATH.first(4).map { _1.sub(File.dirname(Dir.pwd), %(PWD)) }")
+    same_as_ruby("-I", "~nobody", "-e", "1")
   end
 
   def test_load_path_and_required_libraries
@@ -161,6 +166,8 @@ class RubyModeTest < Minitest::Test
     same_as_ruby("-c", "-e", "p 1")
     same_as_ruby("-c", "bad.rb")
     same_as_ruby("-e", "p (")
+    # An encoding that ruby does not know is an ArgumentError.
+    same_as_ruby("-e", "# encoding: nope\np 1")
     # The -r libraries load before the report, and their exit handlers run.
     same_as_ruby("-r./handler.rb", "-e", "{")
     # The report goes through SyntaxError#detailed_message, which a library
@@ -172,6 +179,12 @@ class RubyModeTest < Minitest::Test
     same_as_ruby("-w", "unparsed.rb")
     same_as_ruby("-W0", "unparsed.rb")
     same_as_ruby("--disable-gems", "unparsed.rb")
+  end
+
+  # ruby's parser takes code that nests 10,000 deep. The compile of such a
+  # program starts again with more stack (`GcTuning#deeper!`).
+  def test_a_program_nests_as_deep_as_ruby_takes
+    same_as_ruby("-e", "p #{"(" * 3000}1#{")" * 3000}; p ENV.keys.grep(/STACK|GC_/)")
   end
 
   # A program with no file warns as it parses too: -e, and a script on

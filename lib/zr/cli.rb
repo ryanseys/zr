@@ -147,7 +147,7 @@ module Zr
       run = command("run") #: Commands::Compile
       run.ruby(argv)
     rescue RubyOptions::Invalid => e
-      warn "zr: #{e.message} (RuntimeError)"
+      warn "zr: #{e.message} (#{e.kind})"
       exit 1
     end
 

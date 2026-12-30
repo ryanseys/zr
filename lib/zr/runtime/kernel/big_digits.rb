@@ -478,8 +478,8 @@ module Zr::Kern
   # The Integer at the start of `s`, as rb_int_parse_cstr reads one that text
   # may follow: blanks, a sign, the prefix of the base, then digits with
   # single underscores between them. A `radix` below zero is the base of a
-  # number that has no prefix, where any prefix gives the base; after -10, a
-  # zero in front is one, of base 8.
+  # number that has no prefix, where any prefix gives the base, and a zero in
+  # front is one, of base 8.
   #: (value, value) -> value
   def zr_str_to_int(s, radix)
     p = RString[s].ptr
@@ -501,7 +501,7 @@ module Zr::Kern
       if named != 0 && (base < 0 || named == base)
         base = named
         p += 2
-      elsif base == -10
+      elsif base < 0
         base = 8
       end
     end

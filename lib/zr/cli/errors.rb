@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../error"
+require_relative "../gc_tuning"
 
 module Zr
   module CLI
@@ -31,14 +32,16 @@ module Zr
       # and an exit status (`status`): 130 for Ctrl-C. An error that zr did
       # not expect is a defect: the line says so, names zr's version and
       # where to report it, and writes a crash log. --backtrace or
-      # ZR_DEBUG=1 shows the backtrace.
+      # ZR_DEBUG=1 shows the backtrace. A compile that ran out of stack
+      # starts again with more (`GcTuning.deeper!`).
       #: [T] () { () -> T } -> T
-      def guard
-        yield
+      def guard(&)
+        GcTuning.run(&)
       rescue Interrupt
         # The `ensure` clauses of the build have removed its temp files.
         exit 130
       rescue *CAUGHT => e
+        GcTuning.deeper! if e.is_a?(SystemStackError)
         raise if Config.debug?
 
         exit report(e)

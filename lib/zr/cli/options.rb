@@ -39,7 +39,7 @@ module Zr
         opts = { args: [], link: [] } #: Hash[Symbol, untyped]
         until args.empty?
           word = args.shift
-          if opts[:input] && command == "run"
+          if opts[:input] && %w[run diff].include?(command)
             opts[:args] << word
             next
           end
@@ -103,7 +103,7 @@ module Zr
         end
         Errors.usage_error("--path-root needs an absolute path", command) if opts[:root] && !opts[:root].start_with?("/")
         Errors.usage_error("--print-gems applies only to 'zr build'", command) if opts[:print_gems] && command != "build"
-        if command == "run"
+        if %w[run diff].include?(command)
           Errors.usage_error("-o does not apply; use 'zr build' to keep the output", command) if opts[:output]
           Errors.usage_error("cannot run an object file; use 'zr build --emit obj'", command) if opts[:emit] == "obj"
         else
@@ -114,6 +114,7 @@ module Zr
           end
           dir = File.dirname(opts[:output])
           Errors.usage_error("-o #{opts[:output]}: the directory #{dir} does not exist", command) unless File.directory?(dir)
+          Errors.usage_error("-o #{opts[:output]} is the program itself", command) if File.identical?(opts[:output], opts[:input])
           Errors.usage_error("unexpected argument '#{opts[:args].first}'", command) unless opts[:args].empty?
         end
         opts[:emit] = EMITS[opts[:emit]]

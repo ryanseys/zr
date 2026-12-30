@@ -5,7 +5,8 @@ require_relative "config"
 require_relative "paths"
 
 module Zr
-  # The collector limits and YJIT for a compile that allocates much.
+  # The collector limits and YJIT for a compile that allocates much, and
+  # the stacks for one that recurses deep.
   #
   # A cold build lowers the kernel, the core and eval support: tens of
   # millions of objects. Ruby reads the collector's malloc limits only
@@ -26,12 +27,21 @@ module Zr
   # 1.7 s) would be built twice. A test tier and the tools tune fully at
   # once (`now`). `ZR_TUNE=0` keeps ruby's limits and leaves YJIT off.
   #
+  # A compile recurses as deep as the program's code nests: a hundred
+  # `elsif`s are a hundred levels. Ruby's stacks have room for about 500;
+  # its parser, which is C, takes up to 10,000. Ruby reads the sizes of
+  # its stacks at startup too, so a compile that ran out of stack starts
+  # again with larger ones (`deeper!`), in a thread (`run`): the system
+  # gives the main thread its C stack.
+  #
   # One process has one tuning (`current`). The class methods are the
   # entry points of the callers.
   class GcTuning
     # @rbs @added: bool
+    # @rbs @deep: bool
     # @rbs @pending: bool
-    # @rbs @restart: [String?, Array[String], Hash[String, String]]?
+    # @rbs @command: [String, Array[String], Hash[String, String]]?
+    # @rbs @restart: [String, Array[String], Hash[String, String]]?
 
     # Ruby caps each malloc limit at its `_MAX` (32 MiB and 128 MiB unless
     # set), so each limit has its cap too, or the first collection takes
@@ -52,8 +62,13 @@ module Zr
       "RUBY_GC_HEAP_INIT_BYTES" => "4096"
     }.freeze #: Hash[String, String]
 
-    # Set with the limits when zr starts itself again, so that the new
-    # process knows that the limits are zr's, not the user's.
+    # The stacks for code that nests deep, for Ruby's frames and for C's.
+    # The system gives them memory only as they fill.
+    STACK_ENV = { "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }.freeze #: Hash[String, String]
+
+    # Set when zr starts itself again, so that the new process knows that
+    # the limits are zr's, not the user's: "1", or "deep" for one that has
+    # the larger stacks too.
     ADDED = "ZR_GC_ADDED"
 
     # The tuning of this process.
@@ -69,6 +84,12 @@ module Zr
     #: (?restart: bool) -> void
     def self.heavy!(restart: true) = current.heavy!(restart: restart)
 
+    #: () -> void
+    def self.deeper! = current.deeper!
+
+    #: [T] () { () -> T } -> T
+    def self.run(&) = current.run(&)
+
     #: () -> Hash[String, String?]
     def self.program_env = current.program_env
 
@@ -76,9 +97,13 @@ module Zr
     def initialize
       # Whether the limits are zr's own: this process started again with them.
       @added = false
+      # Whether it did so with the larger stacks.
+      @deep = ENV[ADDED] == "deep"
       # Whether the first `heavy!` turns YJIT on.
       @pending = false
-      # The script, arguments and environment for a start again, or nil.
+      # The script, arguments and environment for a start again, or nil:
+      # for more stack, and for the limits.
+      @command = nil
       @restart = nil
     end
 
@@ -97,7 +122,8 @@ module Zr
     def later(script, argv = ARGV, env: {})
       @added ||= !ENV.delete(ADDED).nil?
       @pending = Config.current.tune?
-      @restart = @pending && !limited? ? [script, argv.dup, env] : nil
+      @command = [script, argv.dup, env] if script
+      @restart = @command if @pending && !limited?
     end
 
     # Called before heavy work: the lowering of the kernel, the core, eval
@@ -106,28 +132,47 @@ module Zr
     # directory is open (a start again would leave it behind).
     #: (?restart: bool) -> void
     def heavy!(restart: true)
-      if restart && @restart && !Paths.tmpdir_open?
-        script, argv, env = @restart #: [String, Array[String], Hash[String, String]]
-        ENV.update(GC_ENV) { |_name, own, _zr| own }
-        exec(env.merge(ADDED => "1"), RbConfig.ruby, script, *argv)
-      end
+      start_again(@restart, GC_ENV) if restart && !Paths.tmpdir_open?
       yjit if @pending
+    end
+
+    # Called for a compile that ran out of stack, when its `ensure` clauses
+    # have run: starts it again with larger stacks. Does nothing in a
+    # process that has them, when the user set the sizes, and for a program
+    # from standard input, which was read (`CLI.compiles?`).
+    #: () -> void
+    def deeper!
+      return if @deep || Binary.running? || STACK_ENV.any? { |name, _| ENV.key?(name) }
+
+      start_again(@command, Config.current.tune? ? GC_ENV.merge(STACK_ENV) : STACK_ENV, added: "deep")
+    end
+
+    # Runs a command, in a thread in a process with the larger stacks.
+    #: [T] () { () -> T } -> T
+    def run
+      return yield unless @deep
+
+      Thread.new do
+        Thread.current.report_on_exception = false
+        yield
+      end.value
     end
 
     # The environment changes for a program that zr runs: without the
     # limits that zr set for itself, so the program sees the environment
     # that the user gave zr. A value that is not zr's is the user's.
     #: () -> Hash[String, String?]
-    def program_env = @added ? GC_ENV.select { |name, value| ENV[name] == value }.transform_values { nil } : {}
+    def program_env = @added ? GC_ENV.merge(STACK_ENV).select { |name, value| ENV[name] == value }.transform_values { nil } : {}
 
     #: (String? script, Array[String] argv, Hash[String, String] env) -> void
     def limits(script, argv, env)
       @added ||= !ENV.delete(ADDED).nil?
+      @command = [script, argv.dup, env] if script
       return unless Config.current.tune?
       return if limited?
 
+      start_again(@command, GC_ENV)
       ENV.update(GC_ENV) { |_name, own, _zr| own }
-      exec(env.merge(ADDED => "1"), RbConfig.ruby, script, *argv) if script
     end
 
     #: () -> void
@@ -137,6 +182,17 @@ module Zr
     end
 
     private
+
+    # Starts ruby again for `command`, if there is one, with each of the
+    # `settings` that the user did not set.
+    #: ([String, Array[String], Hash[String, String]]? command, Hash[String, String] settings, ?added: String) -> void
+    def start_again(command, settings, added: "1")
+      return unless command
+
+      script, argv, env = command
+      ENV.update(settings) { |_name, own, _zr| own }
+      exec(env.merge(ADDED => added), RbConfig.ruby, script, *argv)
+    end
 
     #: () -> bool
     def limited? = ENV.key?("RUBY_GC_MALLOC_LIMIT") || Binary.running?

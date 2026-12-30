@@ -130,6 +130,44 @@ can change the command line or the environment variables.
 
 ### Fixed
 
+- `zr` compiles a program that nests more than about 500 deep: `if`,
+  `case`, blocks, parentheses, arrays. It ran out of stack and ended with
+  an internal error. Now it starts again with a larger stack.
+- A magic comment that names no encoding, or one that ruby cannot read
+  (`# encoding: utf-16le`), gives ruby's error, in the program and in a
+  file that it requires. `zr` ended with an internal error.
+- A name that starts with `~` is a home directory only where ruby takes it
+  for one. `zr '~a.rb'` ended with an internal error, and
+  `eval(code, nil, "~a.rb")` raised ArgumentError. `-I ~nobody` ends with
+  ruby's message, and `-I lib -C dir` finds `lib` from the directory before
+  the `-C`.
+- `require "./digest/md5"` finds only a file there. It found zr's own
+  digest/md5.
+- `zr build -o /dev/null` writes into the device, and `-o` with a pipe or
+  `/dev/stdout` into that. Run by root, it put the binary in the place of
+  the device. `-o` with the program's own name is an error; it replaced
+  the program.
+- `zr gems FILE` prints the syntax error of a file that does not parse. It
+  ended with an internal error.
+- An `eval` does not ask for the working directory. On macOS that takes a
+  free file descriptor, so an `eval` raised Errno::EMFILE when the program
+  had none left.
+- `casecmp`, `casecmp?`, `succ`, `crypt`, `scrub`, `upcase`, `downcase`,
+  `swapcase` and `capitalize` give ruby's result or ruby's error for text
+  in each encoding, and for text with broken characters.
+- `Pathname`, `File.join`, `File.extname`, `File.expand_path`,
+  `File.realpath`, `ENV` and `ARGV` take names whose bytes are no text in
+  their encoding. Some raised ArgumentError.
+- The C functions `rb_reg_new`, `rb_exc_new`, `rb_str_subseq`,
+  `rb_str_modify_expand`, `rb_ary_subseq`, `rb_ary_resize` and
+  `rb_hash_new_capa` check their lengths. A negative one could read past
+  the text. `rb_integer_pack` and `rb_integer_unpack` check the format, and
+  pack a negative power of 256 in two's complement. `rb_str_to_inum` and
+  `rb_cstr_to_inum` read the number's prefix for the bases 0 and below.
+- `Date.valid_civil?`, `Date.valid_ordinal?` and `Date.valid_commercial?`
+  take a start of the Gregorian calendar outside the years of the reform
+  as ruby does.
+- `Enumerator::Lazy#each_with_index` with a block runs at once.
 - A signal's command, a finalizer, `Thread#raise`, `Timeout` and the other
   threads wait while zr compiles an `eval`; the compile of a long file has
   a pause for them after each function. In the middle of a compile, a

@@ -127,6 +127,7 @@ module Zr::Kern
   # The bytes can be some of `str`, whose buffer can move here.
   #: (value, ptr, word) -> value
   def zr_capi_str_cat(str, bytes, len)
+    return str if len == 0
     zr_capi_str_size(len)
     from = -1
     if bytes >= RString[str].ptr && bytes <= RString[str].ptr + RString[str].len
@@ -567,21 +568,12 @@ module Zr::Kern
     zr_capi_call1(fix, Machine.id(:to_s), zr_fix(Machine.sword(base)))
   end
 
-  # rb_cstr2inum: the Integer that the C string `text` writes in `base`,
-  # as String#to_i reads it. Base 0 is ruby's strict base 10: no
-  # prefix, and text that is not a number raises, as Integer(text, 10).
+  # rb_cstr2inum: rb_cstr_to_inum, strict for base 0.
   #: (ptr, i32) -> value
   def rb_cstr2inum(text, base)
     Machine.gates_enter
     zr_c_entered()
-    str = zr_str_new(text, zr_cstr_len(text))
-    if Machine.sword(base) == 0
-      args = Machine.slot(16)
-      Machine.store64(args, 0, Machine.word(str))
-      Machine.store64(args, 8, Machine.word(zr_fix(10)))
-      return zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:Integer), 2, args))
-    end
-    zr_capi_call1(str, Machine.id(:to_i), zr_fix(Machine.sword(base)))
+    zr_capi_cstr_to_inum(text, Machine.sword(base), Machine.sword(base) == 0)
   end
 
   # rb_sym_to_s: `sym.to_s`, a new String.
@@ -598,9 +590,10 @@ module Zr::Kern
   def rb_str_subseq(str, beg, len)
     Machine.gates_enter
     zr_c_entered()
-    args = Machine.slot(16)
-    Machine.store64(args, 0, Machine.word(zr_fix(beg)))
-    Machine.store64(args, 8, Machine.word(zr_fix(len)))
+    zr_capi_str_size(len)
+    args = Machine.roots(2)
+    Machine.store64(args, 0, Machine.word(zr_int_from_word(beg)))
+    Machine.store64(args, 8, Machine.word(zr_int_from_word(len)))
     zr_c_result(zr_core_send(str, Machine.id(:byteslice), 2, args))
   end
 
@@ -756,13 +749,13 @@ module Zr::Kern
     zr_ary_at(found, 0)
   end
 
-  # rb_cstr_to_inum: rb_cstr2inum with `badcheck` given: with it, text
-  # that is not a whole number raises, as Integer(text, base) does.
+  # rb_cstr_to_inum: the Integer that the C string `text` writes in
+  # `base`.
   #: (ptr, i32, i32) -> value
   def rb_cstr_to_inum(text, base, badcheck)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_str_to_inum(zr_str_new(text, zr_cstr_len(text)), base, badcheck)
+    zr_capi_cstr_to_inum(text, Machine.sword(base), Machine.sword(badcheck) != 0)
   end
 
   # rb_str_to_inum: the same for the String `str`.
@@ -770,19 +763,33 @@ module Zr::Kern
   def rb_str_to_inum(str, base, badcheck)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_str_to_inum(str, base, badcheck)
+    zr_capi_str_to_inum(str, Machine.sword(base), Machine.sword(badcheck) != 0)
   end
 
-  #: (value, i32, i32) -> value
+  # A C string takes no prefix for base 0, which is 10.
+  #: (ptr, word, bool) -> value
+  def zr_capi_cstr_to_inum(text, base, badcheck)
+    zr_capi_str_to_inum(zr_str_new(text, zr_cstr_len(text)), base == 0 ? 10 : base, badcheck)
+  end
+
+  # With `badcheck`, text that is not one whole number raises, as in
+  # Integer(str, base). Without it, `str` can go on after the number, as
+  # in str.to_i(base). A base of 0 or -1 is that of the number's prefix,
+  # such as 0x, or 10, and one below is for a number with no prefix.
+  #: (value, word, bool) -> value
   def zr_capi_str_to_inum(str, base, badcheck)
-    b = Machine.sword(base)
-    if Machine.sword(badcheck) != 0
+    text = zr_c_result(zr_str_operand(str))
+    if badcheck
       args = Machine.slot(16)
-      Machine.store64(args, 0, Machine.word(str))
-      Machine.store64(args, 8, Machine.word(zr_fix(b == 0 ? 10 : b)))
+      Machine.store64(args, 0, Machine.word(text))
+      Machine.store64(args, 8, Machine.word(zr_fix(base)))
       return zr_c_result(zr_core_send(zr_global(G_KERNEL), Machine.id(:Integer), 2, args))
     end
-    zr_capi_call1(str, Machine.id(:to_i), zr_fix(b == 0 ? 10 : b))
+    if base < 0 && base >= -36
+      zr_capi_ascii_text(text)
+      return zr_c_result(zr_str_to_int(text, zr_fix(base == -1 ? -10 : base)))
+    end
+    zr_capi_call1(text, Machine.id(:to_i), zr_fix(base < 0 ? 0 - base : base))
   end
 
   # rb_str_equal: String#== of `a` and `b`, as Qtrue or Qfalse.
@@ -892,10 +899,13 @@ module Zr::Kern
   def rb_str_modify_expand(str, expand)
     Machine.gates_enter
     zr_c_entered()
+    zr_capi_str_modify(str)
     if expand < 0
       zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative expanding string size"), 30)
     end
-    zr_capi_str_modify(str)
+    if expand > 9223372036854775806 - RString[str].len
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("string size too big"), 19)
+    end
     zr_capi_str_room(str, RString[str].len + expand)
   end
 
@@ -919,14 +929,12 @@ module Zr::Kern
     zr_float_value(zr_c_result(zr_core_send(str, Machine.id(:to_f), 0, Machine.ptr(0))))
   end
 
-  # rb_str2inum: the Integer that `str` starts with, in `base`, as
-  # String#to_i reads it.
+  # rb_str2inum: rb_str_to_inum, strict for base 0.
   #: (value, i32) -> value
   def rb_str2inum(str, base)
     Machine.gates_enter
     zr_c_entered()
-    b = Machine.sword(base)
-    zr_capi_call1(str, Machine.id(:to_i), zr_fix(b == 0 ? 10 : b))
+    zr_capi_str_to_inum(str, Machine.sword(base), Machine.sword(base) == 0)
   end
 
   # rb_must_asciicompat: Encoding::CompatibilityError for a String whose
@@ -935,6 +943,11 @@ module Zr::Kern
   def rb_must_asciicompat(str)
     Machine.gates_enter
     zr_c_entered()
+    zr_capi_ascii_text(str)
+  end
+
+  #: (value) -> void
+  def zr_capi_ascii_text(str)
     index = zr_symbol_p(str) ? zr_symbol_encoding_index(zr_sym2id(str)) : zr_str_encoding_index(str)
     if !zr_enc_ascii_compat_p(index)
       zr_c_result(zr_ascii_incompatible(str))

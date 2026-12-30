@@ -19,7 +19,7 @@ module Zr
         def run(argv)
           require_relative "../../diff"
           words = argv.dup
-          opts = Options.parse("run", words)
+          opts = Options.parse(name, words)
           usage_error("--emit does not apply; zr diff runs a binary for this host") if opts[:emit]
           input = opts[:input]
           Errors.file!(input)

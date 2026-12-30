@@ -690,6 +690,7 @@ module Zr
         # @rbs line: Integer
         # @rbs scopes: Array[Array[Symbol]]?
         # @rbs method: Array[[Symbol, Symbol?]]?
+        # @rbs &: ? (Exception) -> Unit -- gives the unit in place of a source that does not parse
         # @rbs return: Unit
         def unit(file, source = File.read(file), line = 1, scopes = nil, method: nil)
           options = @switches.parse_options(main?(file) && scopes.nil?)
@@ -707,7 +708,9 @@ module Zr
             # ruby's parser prints its warnings also for code that does not
             # parse; an eval prints them before it raises (Eval#warned).
             error.instance_variable_set(:@zr_warnings, warnings(result, file)) if scopes
-            raise error
+            raise error unless block_given?
+
+            return yield(error)
           end
           if (marker = result.data_loc) && !(@switches.inline && main?(file))
             @data[file] = source.byteindex("\n", marker.start_offset)&.succ || source.bytesize
@@ -967,14 +970,23 @@ module Zr
         end
 
         # A required file, or, when it does not parse, a unit that raises
-        # its SyntaxError where the require runs, as ruby's require does.
+        # its error where the require runs, as ruby's require does.
         #: (String path) -> Unit
         def parsed_unit(path)
-          unit(path)
-        rescue SyntaxError => e
-          raise if main?(path)
+          return unit(path) if main?(path)
 
-          unit(path, "raise ::SyntaxError.new(#{e.message.inspect}).tap { |error| error.instance_variable_set(:@path, #{path.inspect}) }\n")
+          unit(path) { |error| unit(path, "#{Loader.unparsed(error, path)}error.set_backtrace(caller)\nraise error\n") }
+        end
+
+        # Ruby that makes `error` again, the one for the file at `path`,
+        # which does not parse. It is a SyntaxError, or an ArgumentError for
+        # an encoding that ruby does not know. The message has the
+        # encoding of the file, and is written here as bytes.
+        #: (Exception error, String path) -> String
+        def self.unparsed(error, path)
+          text = "error = ::#{error.class}.new(::String.new(#{error.message.b.inspect}, encoding: \"#{error.message.encoding}\"))\n"
+          text << "error.instance_variable_set(:@path, #{path.inspect})\n" if error.is_a?(SyntaxError)
+          text
         end
 
         # A unit that stops with a message when it runs. An autoload of a
@@ -995,9 +1007,15 @@ module Zr
         # them reaches by `require_relative` or by a path. A file that a
         # require finds in a root is a library's.
         #: (String path) -> bool
-        def own!(path) = @own[File.expand_path(path)] = true
+        def own!(path) = @own[place(path)] = true
         #: (String path) -> bool
-        def own?(path) = @own.key?(File.expand_path(path))
+        def own?(path) = @own.key?(place(path))
+
+        # The name that tells `path` from other files. An eval has one file,
+        # which is often none, and asks the system nothing about it: macOS
+        # needs a free descriptor to name the working directory.
+        #: (String path) -> String
+        def place(path) = @eval ? path : File.absolute_path(path)
 
         # Whether `path` is a file of one of the build's gems (`--gem` or
         # the Gemfile.lock), not of zr's standard library.
@@ -1008,11 +1026,11 @@ module Zr
         #: (String path) -> void
         def main!(path)
           own!(path)
-          @main = File.expand_path(path)
+          @main = place(path)
         end
 
         #: (String path) -> bool
-        def main?(path) = @main == File.expand_path(path)
+        def main?(path) = @main == place(path)
 
         # The gem of the GemSet that holds the file at `path` when zr cannot
         # compile it (a C extension). Nil otherwise.

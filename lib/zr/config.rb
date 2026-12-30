@@ -158,17 +158,17 @@ module Zr
       @host_ruby = text("ZR_HOST_RUBY") || running_ruby
       # `ZR_LINK_ARGS`: words for the system linker, as `--link` gives
       # them, split as a shell splits them.
-      @link = words(value("ZR_LINK_ARGS")).freeze
+      @link = words("ZR_LINK_ARGS").freeze
       # `ZR_EXT_OBJECTS`: shell words, each `bundle=object,object`.
-      @ext_objects = words(value("ZR_EXT_OBJECTS")).to_h { |word| ext_object(word) }.freeze
+      @ext_objects = words("ZR_EXT_OBJECTS").to_h { |word| ext_object(word) }.freeze
       @ext_mode = choice("ZR_EXT", EXT_MODES, "static")
       # `ZR_NATIVE_EXT`: gem names, split at commas and spaces, each
       # `name`, `name=version` or `-name`.
       @native_ext = value("ZR_NATIVE_EXT").to_s.split(/[\s,]+/).reject(&:empty?).to_h { |word| native_gem(word) }.freeze
       # `ZR_EXT_CONFIG`: shell words, each `gem=argument`; a gem's
       # arguments in their order.
-      @ext_config = words(value("ZR_EXT_CONFIG")).map { |word| ext_argument(word) }
-                                                 .group_by(&:first).transform_values { |pairs| pairs.map(&:last) }.freeze
+      @ext_config = words("ZR_EXT_CONFIG").map { |word| ext_argument(word) }
+                                          .group_by(&:first).transform_values { |pairs| pairs.map(&:last) }.freeze
       @run_cache = switch?("ZR_RUN_CACHE", default: true)
       @trace = switch?("ZR_TRACE")
       @code_cache = choice("ZR_CODE_CACHE", CODE_CACHES, "1")
@@ -201,19 +201,20 @@ module Zr
     def switch?(name, default: false) = Config.on?(value(name), default)
     private :switch?
 
-    # The words of `line` as Shellwords.split gives them. The compiler does
-    # not require shellwords: the compiler goes into a program with eval,
-    # and a require of shellwords there would give the program
-    # String#shellsplit, String#shellescape and Array#shelljoin before the
-    # program asks for them.
-    #: (String line) -> Array[String]
-    def words(line)
+    # The words of the value of `name`, as Shellwords.split gives them. The
+    # compiler does not require shellwords: the compiler goes into a
+    # program with eval, and a require of shellwords there would give the
+    # program String#shellsplit, String#shellescape and Array#shelljoin
+    # before the program asks for them.
+    #: (String name) -> Array[String]
+    def words(name)
+      line = value(name)
       words = [] #: Array[String]
       field = +""
       line.scan(/\G\s*(?>([^\0\s\\'"]+)|'([^\0']*)'|"((?:[^\0"\\]|\\[^\0])*)"|(\\[^\0]?)|(\S))(\s|\z)?/m) do |groups|
         # The pattern has groups, so `scan` yields an Array of them.
         word, sq, dq, esc, garbage, sep = groups #: Array[String?]
-        raise Invalid, "#{source("ZR_LINK_ARGS")} has a quote with no end: #{line.inspect}. Close the quote, or put a \\ before it." if garbage
+        raise Invalid, "#{source(name)} has a quote with no end: #{line.inspect}. Close the quote, or put a \\ before it." if garbage
 
         # One of the five groups matches; the last is an escape.
         field << (word || sq || dq&.gsub(/\\([$`"\\\n])/, '\\1') || esc.to_s.gsub(/\\(.)/, '\\1'))

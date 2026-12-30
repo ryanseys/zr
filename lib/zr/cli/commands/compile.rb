@@ -290,7 +290,7 @@ module Zr
               end
             end
             # `zr build` puts its output in place in one rename (`Paths.publish`).
-            name == "run" ? write.call(File.join(work, "program")) : Paths.publish(File.expand_path(opts[:output]), &write)
+            name == "run" ? write.call(File.join(work, "program")) : Paths.publish(File.absolute_path(opts[:output]), &write)
           end
           print Gems.table(program.gems) if opts[:print_gems]
           require_relative "../../cache/janitor"
@@ -383,12 +383,15 @@ module Zr
           # A backend refuses code that the front end let through: a limit or
           # a defect in zr, not a form of Ruby that the program must avoid.
           raise BuildError, "zr cannot compile this program: #{e.message}. This is a limit or a defect in zr. Report it at #{ISSUES_URL}."
-        rescue SyntaxError => e
+        rescue SyntaxError, ArgumentError, EncodingError => e
           # For a program that does not parse, ruby prints the parse's
           # warnings and a report, and exits 1. The binary does the same
           # (`Refusals.syntax_error_program`). A required file that does not
-          # parse raises when the require runs (`Loader#parsed_unit`).
+          # parse raises when the require runs (`Loader#parsed_unit`). The
+          # parse of a file with an encoding that ruby does not know gives
+          # an ArgumentError; one from elsewhere is a defect in zr.
           warned = Refusals.syntax_warnings(input, source, options.switches)
+          raise unless warned || e.is_a?(SyntaxError)
           raise InvalidProgram, "a required file does not parse: #{e.message.lines.first.chomp}" unless warned
           raise InvalidProgram.new(e.message.lines.first.chomp, file: input) if invalid == :raise
 
@@ -408,7 +411,7 @@ module Zr
           return Program.build(text, input, options) unless assemble
 
           program = Native::Build.lower(text, input, options, sources: name == "run")
-          path = File.expand_path(input)
+          path = File.absolute_path(input)
           sources = program.sources
           return program if text.equal?(source) || sources.nil? || !sources.key?(path)
 
@@ -441,7 +444,7 @@ module Zr
         #: (Program program, String out, Array[String] rest, ?output: String?) -> Process::Status?
         def wasm(program, out, rest, output: nil)
           if Config.current.wasm_split?
-            split = name == "run" || output.nil? ? File.join(Paths.cache, "wasm-split") : File.dirname(File.expand_path(output))
+            split = name == "run" || output.nil? ? File.join(Paths.cache, "wasm-split") : File.dirname(File.absolute_path(output))
           end
           why = program.write_wasm(out, split: split)
           abort "zr: #{why}" if why

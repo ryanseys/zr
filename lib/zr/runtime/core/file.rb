@@ -60,7 +60,7 @@ class File < IO
     lead = 0
     lead += 1 while lead < name.size && name[lead] == +"."
     dot = name.rindex(".")
-    return +"" if dot.nil? || dot < lead
+    return name[0, 0] if dot.nil? || dot < lead
 
     name[dot..]
   end
@@ -116,7 +116,7 @@ class File < IO
       if i.zero?
         out.force_encoding(part.encoding)
       elsif part.start_with?("/")
-        out.sub!(%r{/+\z}, "")
+        out.chop! while out.end_with?("/")
       elsif !out.end_with?("/")
         out << "/"
       end
@@ -179,14 +179,13 @@ class File < IO
     Primitive.attr! :hidden
     return path unless path.start_with?("~")
 
-    name = path[1..].split("/", 2).first
-    home = name.nil? || name.empty? ? Dir.home : Dir.home(name)
+    slash = path.byteindex("/") || path.bytesize
+    name = path.byteslice(1, slash - 1)
+    home = name.empty? ? Dir.home : Dir.home(name)
     # rb_default_home_dir: a home that is not absolute is refused.
-    unless home.start_with?("/")
-      raise ArgumentError, name.nil? || name.empty? ? +"non-absolute home" : "non-absolute home of #{name}"
-    end
-    rest = path[(name.nil? ? 1 : name.size + 1)..]
-    rest.nil? || rest.empty? ? home : "#{home}#{rest}"
+    raise ArgumentError, name.empty? ? +"non-absolute home" : "non-absolute home of #{name}" unless home.start_with?("/")
+
+    slash == path.bytesize ? home : "#{home}#{path.byteslice(slash..)}"
   end
   private_class_method :expand_home
 
@@ -249,7 +248,7 @@ class File < IO
     Primitive.attr! :hidden
     return nil if embedded.empty?
 
-    path = File.expand_path(path_of(path))
+    path = File.absolute_path(path)
     bytes = embedded[path] || embedded[Kernel.as_built(path)]
     bytes if bytes && Primitive.zr_path_kind(os_path(path)) == 0
   end
@@ -873,19 +872,22 @@ class File < IO
   # path it was given (`wanted`): converted back where os_path converted
   # it (macOS), else its bytes as they are, which the system kept; and its
   # bytes under that encoding where they do not convert. The walk where
-  # the system has no realpath (WASI) answers the same way.
+  # the system has no realpath (WASI) answers the same way. A name that is
+  # broken in its encoding gets the system's, or is BINARY.
   def self.in_encoding_of(result, given, wanted)
     Primitive.attr! :hidden
-    return result if result.encoding == wanted || wanted == Encoding::US_ASCII
-
     result = +result
-    return result.force_encoding(wanted) if given.encoding == wanted
-
-    begin
-      result.encode(wanted)
-    rescue EncodingError
-      result.force_encoding(wanted)
+    if result.encoding != wanted && wanted != Encoding::US_ASCII
+      begin
+        result = given.encoding == wanted ? result.force_encoding(wanted) : result.encode(wanted)
+      rescue EncodingError
+        result.force_encoding(wanted)
+      end
     end
+    return result if result.valid_encoding?
+
+    result.force_encoding(Encoding.find("filesystem"))
+    result.valid_encoding? ? result : result.force_encoding(Encoding::BINARY)
   end
   private_class_method :in_encoding_of
 
@@ -904,7 +906,8 @@ class File < IO
     # does not show to this user, is its own real path: no link leads to
     # it. Under WASI (ENOSYS) the walk below would stat each name of a path
     # that only the program holds, such as eval support's /zr/... files.
-    return File.expand_path(path) if compiled_in?(File.expand_path(path))
+    full = File.absolute_path(path)
+    return full if compiled_in?(full)
 
     # ENOSYS: the system has no realpath (WASI), so the path is walked. A
     # path that is not there fails first as realpath(3) fails, which
@@ -927,18 +930,24 @@ class File < IO
   # rb_check_realpath_emulate and realpath_rec: each name in turn from
   # the working directory or the root, a link followed where it points.
   # A name that is missing is an error, which names the path resolved so
-  # far, except the last name for realdirpath.
+  # far, except the last name for realdirpath, with no slash after it.
   def self.realpath_walk(path, last_may_miss)
     Primitive.attr! :hidden
-    resolved = path.start_with?("/") ? +"" : realpath_names(+"", Dir.send(:cwd).split("/"), false, {})
-    resolved = realpath_names(resolved, path.split("/"), last_may_miss, {})
+    resolved = path.start_with?("/") ? +"" : realpath_names(+"", names(Dir.send(:cwd)), false, {})
+    resolved = realpath_names(resolved, names(path), last_may_miss && !path.end_with?("/"), {})
     resolved.empty? ? +"/" : resolved
+  end
+
+  # The names of a path, without the slashes. A path is bytes: a name that
+  # is broken in its encoding is no error.
+  def self.names(path)
+    Primitive.attr! :hidden
+    path.b.split("/").reject(&:empty?).each { |name| name.force_encoding(path.encoding) }
   end
 
   # The names resolved onto `resolved`, where "" is the root.
   def self.realpath_names(resolved, names, last_may_miss, seen)
     Primitive.attr! :hidden
-    names = names.reject(&:empty?)
     names.each_index do |i|
       name = names[i]
       next if name == +"."
@@ -961,7 +970,7 @@ class File < IO
 
         seen[candidate] = true
         target = readlink(candidate)
-        resolved = realpath_names(target.start_with?("/") ? +"" : resolved, target.split("/"), last_may_miss && i == names.size - 1, seen)
+        resolved = realpath_names(target.start_with?("/") ? +"" : resolved, names(target), last_may_miss && i == names.size - 1, seen)
         seen.delete(candidate)
       else
         resolved = candidate
@@ -969,7 +978,7 @@ class File < IO
     end
     resolved
   end
-  private_class_method :realpath_walk, :realpath_names
+  private_class_method :realpath_walk, :names, :realpath_names
 
   def self.chmod(mode, *paths)
     mode = mode_operand(mode)
@@ -1752,14 +1761,16 @@ class Dir
 
   # rb_external_str_new_with_enc: a name in the given encoding, else the
   # file system's, transcoded to Encoding.default_internal when that is
-  # set. A name that does not transcode stays as it is.
+  # set. A name that does not transcode stays as it is, and one that is not
+  # ASCII is BINARY where the encoding is US-ASCII (LC_ALL=C).
   def self.external_name(name, encoding)
     Primitive.attr! :hidden
     text = name.dup.force_encoding(encoding || Encoding.find("filesystem"))
     own = text.encoding
+    return text.force_encoding(Encoding::BINARY) if own == Encoding::US_ASCII && !text.ascii_only?
+
     internal = Encoding.default_internal
     return text if internal.nil? || internal == own || own == Encoding::BINARY
-    return text if own == Encoding::US_ASCII && !text.ascii_only?
     return text.force_encoding(internal) if text.ascii_only? && internal.ascii_compatible?
 
     begin

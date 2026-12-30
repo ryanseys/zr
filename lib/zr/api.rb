@@ -50,6 +50,7 @@ module Zr
   # @rbs return: Result
   def self.build(file = nil, source: nil, out:, target: nil, emit: :binary, settings: {}, diagnostics: $stderr)
     raise ArgumentError, "give a file, or source:" if file.nil? && source.nil?
+    raise ArgumentError, "out: is the program itself" if file && File.identical?(file, out)
 
     kind = EMITS.fetch(emit) { raise ArgumentError, "emit: is :binary, :obj or :wasm, not #{emit.inspect}" }
     config = Config.new(API.given(settings), {})

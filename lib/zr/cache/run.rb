@@ -65,7 +65,7 @@ module Zr
       # @rbs trace: bool
       # @rbs return: void
       def initialize(input, target:, digest:, link:, source: nil, switches: nil, gems: nil, gate: true, trace: false)
-        @input = File.expand_path(input)
+        @input = File.absolute_path(input)
         config = Config.current
         @digest = digest
         @target = target

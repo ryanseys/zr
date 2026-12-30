@@ -68,10 +68,20 @@ class Date
       e <= 13 ? [c - 4716, e - 1, day] : [c - 4715, e - 13, day]
     end
 
+    # guess_style: a year before every reform is Julian and one after them
+    # Gregorian, so that the days that `start` skips in 1581 are valid.
+    def style(year, start)
+      Primitive.attr! :hidden
+      return start if year.between?(1582, 1930) || start.infinite?
+
+      year < 1582 ? JULIAN : GREGORIAN
+    end
+
     # The Julian day number of a valid civil date, or nil. A negative
     # month or day counts back from the end of the year or the month.
     def valid_civil_jd(year, month, day, start)
       Primitive.attr! :hidden
+      start = style(year, start)
       month += 13 if month.negative?
       return nil unless (1..12).cover?(month)
 
@@ -105,6 +115,7 @@ class Date
 
     def valid_ordinal_jd(year, yday, start)
       Primitive.attr! :hidden
+      start = style(year, start)
       first = first_day_jd(year, start) or return nil
       if yday.negative?
         last = first_day_jd(year + 1, start) or return nil
@@ -126,6 +137,7 @@ class Date
 
     def valid_commercial_jd(cwyear, cweek, cwday, start)
       Primitive.attr! :hidden
+      start = style(cwyear, start)
       cwday += 8 if cwday.negative?
       if cweek.negative?
         year, cweek, = jd_commercial(commercial_jd(cwyear + 1, 1, 1, start) + (cweek * 7), start)
@@ -150,7 +162,7 @@ class Date
       (jd + 1) % 7
     end
 
-    private :civil_jd, :jd_civil, :valid_civil_jd, :last_day_jd, :first_day_jd,
+    private :civil_jd, :jd_civil, :style, :valid_civil_jd, :last_day_jd, :first_day_jd,
             :valid_ordinal_jd, :commercial_jd, :valid_commercial_jd, :jd_commercial, :jd_wday
   end
 
@@ -256,7 +268,8 @@ class Date
   def self.valid_civil?(year, month, day, start = ITALY)
     return false unless [year, month, day].all?(Numeric)
 
-    !send(:valid_civil_jd, integer(year), month.to_i, day.to_i, valid_start(start)).nil?
+    year = integer(year)
+    !send(:valid_civil_jd, year, month.to_i, day.to_i, valid_start(start, year)).nil?
   end
 
   class << self
@@ -266,13 +279,15 @@ class Date
   def self.valid_ordinal?(year, yday, start = ITALY)
     return false unless [year, yday].all?(Numeric)
 
-    !send(:valid_ordinal_jd, integer(year), yday.to_i, valid_start(start)).nil?
+    year = integer(year)
+    !send(:valid_ordinal_jd, year, yday.to_i, valid_start(start, year)).nil?
   end
 
   def self.valid_commercial?(cwyear, cweek, cwday, start = ITALY)
     return false unless [cwyear, cweek, cwday].all?(Numeric)
 
-    !send(:valid_commercial_jd, integer(cwyear), cweek.to_i, cwday.to_i, valid_start(start)).nil?
+    cwyear = integer(cwyear)
+    !send(:valid_commercial_jd, cwyear, cweek.to_i, cwday.to_i, valid_start(start, cwyear)).nil?
   end
 
   def self.gregorian_leap?(year)
@@ -302,15 +317,17 @@ class Date
     value.to_i
   end
 
-  # val2sg: the day the Gregorian calendar starts, as NUM2DBL reads it.
-  # A day outside the years of the reform is ignored for ITALY.
-  def self.valid_start(start)
+  # val2sg and valid_sg: the day the Gregorian calendar starts, as NUM2DBL
+  # reads it. A day outside the years of the reform is ignored, as if it
+  # were ITALY. A test of a date in `tested`, the year of ITALY, takes 0:
+  # the days that Italy skipped are valid then.
+  def self.valid_start(start, tested = nil)
     Primitive.attr! :hidden
     sg = implicit_float(start)
     return sg if sg.infinite? || !sg.nan? && sg.between?(REFORM_BEGIN_JD, REFORM_END_JD)
 
     warn("invalid start is ignored", uplevel: 1) if $VERBOSE
-    Primitive.zr_int_float(ITALY)
+    tested == 1582 ? 0.0 : Primitive.zr_int_float(ITALY)
   end
 
   private_class_method :numeric, :integer, :valid_start

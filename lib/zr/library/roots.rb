@@ -112,13 +112,16 @@ module Zr
       #: (?Target target) -> Array[String]
       def native(target = Target.default) = [Layout.ext_os(target), Layout::EXT, *Ports.roots]
 
+      # Whether `file` is one of zr's own, whose names are absolute: an
+      # eval asks for each piece of code, and has no use for the working
+      # directory.
       #: (String file) -> bool
-      def runtime_file?(file) = File.expand_path(file).start_with?("#{Paths::RUNTIME}/") || given?(file)
+      def runtime_file?(file) = file.start_with?("#{Paths::RUNTIME}/") || given?(file)
 
       # Whether `file` is Ruby in place of ruby's C: the core library or
       # an extension's C half (ext/).
       #: (String file) -> bool
-      def stands_in_for_c?(file) = File.expand_path(file).start_with?("#{Paths::RUNTIME}/core/", "#{Layout::EXT}/")
+      def stands_in_for_c?(file) = file.start_with?("#{Paths::RUNTIME}/core/", "#{Layout::EXT}/")
 
       #: (String file) -> bool
       def description?(file) = file == DESCRIPTION

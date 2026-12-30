@@ -205,7 +205,7 @@ module Packing
     shown = byte.between?(32, 126) ? byte.chr : format("\\x%02x", byte)
     # A template in an encoding that a message cannot show is quoted too.
     foreign = !template.ascii_only? && template.encoding != (Encoding.default_internal || Encoding.default_external)
-    if foreign || template.each_char.any? { |ch| !ch.match?(/[[:print:]]/) }
+    if foreign || !template.valid_encoding? || template.each_char.any? { |ch| !ch.match?(/[[:print:]]/) }
       template = template.inspect[1..-2].split("\\u0000", -1).join("\\0").split("\\u007F", -1).join("\\c?")
     end
     message = "unknown #{kind} directive '#{shown}' in '#{template}'"

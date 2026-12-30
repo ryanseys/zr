@@ -79,14 +79,13 @@ module Zr
       #: (Integer line, String message) -> String
       def summary(line, message) = "#{@file}:#{line}: ".b << message.b
 
-      # An error that stops the parse, shown alone. Its message is bytes,
-      # as CRuby's `rb_exc_new` makes it.
+      # An error that stops the parse, shown alone.
       #: (singleton(Exception) type, Prism::ParseError e) -> Exception
       def snippet_error(type, e)
         text = summary(e.location.start_line, e.message)
         rows = sorted([e])
         text << "\n" << annotated(rows, inline: false) if utf8?(rows)
-        type.new(text)
+        type.new(text.force_encoding(@result.encoding))
       end
 
       # The number that line `index` of the source, from 0, shows.

@@ -31,3 +31,11 @@ puts
 p "straße éÀ ǆ ŉ".upcase, "ÀÉ İ Σ ΑΣ".downcase, "ǆabC éÀ".capitalize, "aÉß".swapcase, "éa".upcase(:ascii), "I".downcase(:turkic), "ß".downcase(:fold), "aÉ\xFF".b.upcase
 p "aé".encode("ISO-8859-1").upcase.bytes, "aé".encode("US-ASCII", undef: :replace).upcase.encoding, "ab".encode("UTF-16LE").upcase.bytes, try { "a\xFF".upcase }, try { "\xFFa".capitalize }, try { "a".upcase(:bad) }
 p :"éa".upcase, :Ab.swapcase, :aB.capitalize, "ÉA".casecmp("éa"), "ÉA".casecmp?("éa")
+
+# casecmp compares characters, not bytes: "A" is less than "あ" in UTF-16 too, and broken text has an order.
+wide = ->(s) { s.encode("UTF-16LE") }
+p wide["A"].casecmp(wide["\u3050"]), wide["aB"].casecmp(wide["Ab"]), wide["ab"].casecmp(wide["a"]), "a\xFFb".dup.force_encoding("UTF-16LE").casecmp(wide["a"]), "\xC3\xC2\x80".casecmp("É")
+# An encoding with no dotless i maps an i as with no option. Broken text has no case, unless ruby maps its bytes.
+p %w[ISO-8859-1 ISO-8859-3 ISO-8859-9 Windows-1254].map { |name| "iI".encode(name).swapcase(:turkic).bytes }, "\xA9".dup.force_encoding("ISO-8859-3").downcase(:ascii).bytes
+p %w[UTF-8 US-ASCII EUC-JP UTF-16LE UTF8-MAC].map { |name| %i[upcase swapcase].map { |m| try { "a\xFF\xFF".dup.force_encoding(name).send(m, :ascii).bytes } } }
+p "\x7F".succ, "\x7F".b.succ, "a\x7F".succ, "\xE3\x81".dup.force_encoding("UTF8-MAC").scrub

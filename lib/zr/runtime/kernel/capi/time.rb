@@ -108,9 +108,9 @@ module Zr::Kern
   # `Time.at(sec, sub, unit, in: zone)`, without `in:` for a nil zone.
   #: (word, word, word, value) -> value
   def zr_capi_time_at(sec, sub, unit, zone)
-    args = Machine.slot(32)
-    Machine.store64(args, 0, Machine.word(zr_fix(sec)))
-    Machine.store64(args, 8, Machine.word(zr_fix(sub)))
+    args = Machine.roots(4)
+    Machine.store64(args, 0, Machine.word(zr_int_from_word(sec)))
+    Machine.store64(args, 8, Machine.word(zr_int_from_word(sub)))
     Machine.store64(args, 16, Machine.word(zr_sym(unit)))
     if zone == QNIL
       return zr_c_result(zr_core_send(zr_core_class(Machine.id(:Time)), Machine.id(:at), 3, args))

@@ -148,7 +148,8 @@ module Zr::Kern
   end
 
   # rb_ary_resize: cuts `ary` to `len` elements or fills it with nil up
-  # to them, and returns it.
+  # to them, and returns it. A length past the longest Array is the index
+  # that the error names.
   #: (value, word) -> value
   def rb_ary_resize(ary, len)
     Machine.gates_enter
@@ -156,11 +157,11 @@ module Zr::Kern
     if zr_modify_frozen_p(ary)
       zr_c_result(zr_frozen_error(ary))
     end
-    if len < RArray[ary].len
+    if len > RArray[ary].len
+      zr_c_result(zr_ary_store(ary, len > ARY_MAX_SIZE ? len : len - 1, Machine.value(QNIL)))
+    else
+      zr_capi_ary_check_capa(len)
       RArray[ary].len = len
-    end
-    while RArray[ary].len < len
-      zr_ary_push(ary, Machine.value(QNIL))
     end
     ary
   end
@@ -207,15 +208,12 @@ module Zr::Kern
     one
   end
 
-  # rb_ary_subseq: `ary[beg, len]`.
+  # rb_ary_subseq: `ary[beg, len]`, and nil for a `beg` from the end.
   #: (value, word, word) -> value
   def rb_ary_subseq(ary, beg, len)
     Machine.gates_enter
     zr_c_entered()
-    args = Machine.slot(16)
-    Machine.store64(args, 0, Machine.word(zr_fix(beg)))
-    Machine.store64(args, 8, Machine.word(zr_fix(len)))
-    zr_c_result(zr_core_send(ary, Machine.id(:[]), 2, args))
+    zr_c_result(zr_ary_subseq(ary, beg, len))
   end
 
   # rb_ary_aref: `ary[*args]`.

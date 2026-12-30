@@ -168,6 +168,7 @@ class CliParseTest < Minitest::Test
   def test_usage_errors_print_one_line_and_exit_2
     {
       %w[run] => "zr run: missing <file.rb>",
+      %w[diff] => "zr diff: missing <file.rb>",
       %w[run -o x app.rb] => "zr run: -o does not apply; use 'zr build' to keep the output",
       %w[run --emit obj app.rb] => "zr run: cannot run an object file; use 'zr build --emit obj'",
       %w[build app.rb -o app extra] => "zr build: unexpected argument 'extra'",
@@ -176,7 +177,8 @@ class CliParseTest < Minitest::Test
       %w[build --bogus app.rb -o app] => "zr build: unknown option '--bogus'",
       %w[build app.rb -o] => "zr build: -o needs a path",
       %w[build app.rb -o app --link] => "zr build: --link needs an argument",
-      %w[build app.rb -o no/such/dir/app] => "zr build: -o no/such/dir/app: the directory no/such/dir does not exist"
+      %w[build app.rb -o no/such/dir/app] => "zr build: -o no/such/dir/app: the directory no/such/dir does not exist",
+      ["build", __FILE__, "-o", __FILE__] => "zr build: -o #{__FILE__} is the program itself"
     }.each do |(command, *args), line|
       _, err = assert_exit(2) { Options.parse(command, args) }
       assert_equal "#{line}\nRun 'zr help #{command}' for usage.\n", err, args.inspect
@@ -377,11 +379,15 @@ end
     end
   end
 
+  # A stack overflow is one in a process that does not start again with
+  # more stack.
   def test_a_stack_overflow_and_a_load_error_are_defects
-    stub_method(CLI::Errors, :crash_log, nil) do
-      [SystemStackError, LoadError, NotImplementedError].each do |error|
-        _, err = assert_exit(70) { CLI.guard { raise error, "x" } }
-        assert_includes err, "with the output of 'zr doctor'"
+    stub_method(Zr::GcTuning, :deeper!, nil) do
+      stub_method(CLI::Errors, :crash_log, nil) do
+        [SystemStackError, LoadError, NotImplementedError].each do |error|
+          _, err = assert_exit(70) { CLI.guard { raise error, "x" } }
+          assert_includes err, "with the output of 'zr doctor'"
+        end
       end
     end
   end

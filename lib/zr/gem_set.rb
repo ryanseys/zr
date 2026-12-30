@@ -297,6 +297,8 @@ module Zr
         Marshal.dump(request, io)
         io.close_write
         io.read
+      rescue Errno::EPIPE
+        "" # it ended before it read, and has no answer
       end
       answer = begin
         Marshal.load(out)

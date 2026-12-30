@@ -11,6 +11,9 @@ absolute_path "\xFF": "/r/\xFF" (UTF-8)
 absolute_path? "\xFF": false
 exist? "\xFF": false
 fnmatch "\xFF": true
+join before / "\xFF": "\xFF/e" (UTF-8)
+Pathname "\xFF": ["\xFF/\xFF", ".", "\xFF", "\xFF.c", "\xFF", "\xFF"]
+Pathname root? "\xFF": [false, 1]
 basename "a\xFF/b\xFE.r\xFFb": "b\xFE.r\xFFb" (UTF-8)
 basename .* "a\xFF/b\xFE.r\xFFb": "b\xFE" (UTF-8)
 basename .rb "a\xFF/b\xFE.r\xFFb": "b\xFE.r\xFFb" (UTF-8)
@@ -24,6 +27,9 @@ absolute_path "a\xFF/b\xFE.r\xFFb": "/r/a\xFF/b\xFE.r\xFFb" (UTF-8)
 absolute_path? "a\xFF/b\xFE.r\xFFb": false
 exist? "a\xFF/b\xFE.r\xFFb": false
 fnmatch "a\xFF/b\xFE.r\xFFb": true
+join before / "a\xFF/b\xFE.r\xFFb": "a\xFF/b\xFE.r\xFFb/e" (UTF-8)
+Pathname "a\xFF/b\xFE.r\xFFb": ["a\xFF/b\xFE.r\xFFb/a\xFF/b\xFE.r\xFFb", "a\xFF", "a\xFF/b\xFE.r\xFFb", "a\xFF/b\xFE.c", "a\xFF", "b\xFE.r\xFFb", "a\xFF/b\xFE.r\xFFb", "a\xFF"]
+Pathname root? "a\xFF/b\xFE.r\xFFb": [false, 1]
 basename "/\xFF/": "\xFF" (UTF-8)
 basename .* "/\xFF/": "\xFF" (UTF-8)
 basename .rb "/\xFF/": "\xFF" (UTF-8)
@@ -37,6 +43,9 @@ absolute_path "/\xFF/": "/\xFF" (UTF-8)
 absolute_path? "/\xFF/": true
 exist? "/\xFF/": false
 fnmatch "/\xFF/": true
+join before / "/\xFF/": "/\xFF/e" (UTF-8)
+Pathname "/\xFF/": ["/\xFF/", "/", "/\xFF", "/\xFF/.c", "\xFF", "/\xFF/", "/"]
+Pathname root? "/\xFF/": [false, -1]
 basename "\xFF.": "\xFF." (UTF-8)
 basename .* "\xFF.": "\xFF" (UTF-8)
 basename .rb "\xFF.": "\xFF." (UTF-8)
@@ -50,6 +59,9 @@ absolute_path "\xFF.": "/r/\xFF." (UTF-8)
 absolute_path? "\xFF.": false
 exist? "\xFF.": false
 fnmatch "\xFF.": true
+join before / "\xFF.": "\xFF./e" (UTF-8)
+Pathname "\xFF.": ["\xFF./\xFF.", ".", "\xFF.", "\xFF.c", "\xFF.", "\xFF."]
+Pathname root? "\xFF.": [false, 1]
 basename ".\xFF": ".\xFF" (UTF-8)
 basename .* ".\xFF": ".\xFF" (UTF-8)
 basename .rb ".\xFF": ".\xFF" (UTF-8)
@@ -63,6 +75,9 @@ absolute_path ".\xFF": "/r/.\xFF" (UTF-8)
 absolute_path? ".\xFF": false
 exist? ".\xFF": false
 fnmatch ".\xFF": false
+join before / ".\xFF": ".\xFF/e" (UTF-8)
+Pathname ".\xFF": [".\xFF/.\xFF", ".", ".\xFF", ".\xFF.c", ".\xFF", ".\xFF"]
+Pathname root? ".\xFF": [false, -1]
 basename "a/\xFF\xFE/": "\xFF\xFE" (UTF-8)
 basename .* "a/\xFF\xFE/": "\xFF\xFE" (UTF-8)
 basename .rb "a/\xFF\xFE/": "\xFF\xFE" (UTF-8)
@@ -76,6 +91,9 @@ absolute_path "a/\xFF\xFE/": "/r/a/\xFF\xFE" (UTF-8)
 absolute_path? "a/\xFF\xFE/": false
 exist? "a/\xFF\xFE/": false
 fnmatch "a/\xFF\xFE/": true
+join before / "a/\xFF\xFE/": "a/\xFF\xFE/e" (UTF-8)
+Pathname "a/\xFF\xFE/": ["a/\xFF\xFE/a/\xFF\xFE/", "a", "a/\xFF\xFE", "a/\xFF\xFE/.c", "a", "\xFF\xFE", "a/\xFF\xFE/", "a"]
+Pathname root? "a/\xFF\xFE/": [false, 1]
 basename "\xFF//\xFE": "\xFE" (UTF-8)
 basename .* "\xFF//\xFE": "\xFE" (UTF-8)
 basename .rb "\xFF//\xFE": "\xFE" (UTF-8)
@@ -89,6 +107,9 @@ absolute_path "\xFF//\xFE": "/r/\xFF/\xFE" (UTF-8)
 absolute_path? "\xFF//\xFE": false
 exist? "\xFF//\xFE": false
 fnmatch "\xFF//\xFE": true
+join before / "\xFF//\xFE": "\xFF//\xFE/e" (UTF-8)
+Pathname "\xFF//\xFE": ["\xFF//\xFE/\xFF//\xFE", "\xFF", "\xFF/\xFE", "\xFF//\xFE.c", "\xFF", "\xFE", "\xFF//\xFE", "\xFF"]
+Pathname root? "\xFF//\xFE": [false, 1]
 basename "\xE9t\xE9.txt": "\xE9t\xE9.txt" (ASCII-8BIT)
 basename .* "\xE9t\xE9.txt": "\xE9t\xE9" (ASCII-8BIT)
 basename .rb "\xE9t\xE9.txt": "\xE9t\xE9.txt" (ASCII-8BIT)
@@ -102,5 +123,8 @@ absolute_path "\xE9t\xE9.txt": "/r/\xE9t\xE9.txt" (ASCII-8BIT)
 absolute_path? "\xE9t\xE9.txt": false
 exist? "\xE9t\xE9.txt": false
 fnmatch "\xE9t\xE9.txt": true
+join before / "\xE9t\xE9.txt": "\xE9t\xE9.txt/e" (ASCII-8BIT)
+Pathname "\xE9t\xE9.txt": ["\xE9t\xE9.txt/\xE9t\xE9.txt", ".", "\xE9t\xE9.txt", "\xE9t\xE9.c", "\xE9t\xE9.txt", "\xE9t\xE9.txt"]
+Pathname root? "\xE9t\xE9.txt": [false, 1]
 basename suffix with a bad byte: "\xFF" (UTF-8)
 basename UTF-16 suffix: Encoding::CompatibilityError: path name must be ASCII-compatible (UTF-16LE): ".rb"
