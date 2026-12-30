@@ -342,7 +342,7 @@ module Zr::Kern
   # free again at once.
   #: (value) -> value
   def zr_ary_table_end(table)
-    out = zr_hash_keys(table, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
+    out = zr_hash_keys(table)
     zr_hash_release(table)
     out
   end

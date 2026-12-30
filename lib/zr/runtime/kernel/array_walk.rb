@@ -38,6 +38,31 @@ module Zr::Kern
     2
   end
 
+  # Whether nothing hears that `a <=> b` is compared with no send: ruby's
+  # OPTIMIZED_CMP sends it neither for two small Integers nor for two Floats
+  # or two Strings, and a TracePoint hears the send for any other pair.
+  #: (value, value) -> bool
+  def zr_order_quiet_p(a, b)
+    if zr_fixnum_p(a) && zr_fixnum_p(b)
+      return true
+    end
+    if !zr_trace_sends_p()
+      return true
+    end
+    (zr_float_p(a) && zr_float_p(b)) || (zr_plain_str_p(a) && zr_plain_str_p(b))
+  end
+
+  # OPTIMIZED_CMP: the sign of `a <=> b` as a small Integer.
+  #: (value, value) -> value
+  def zr_order_m(a, b)
+    if zr_fixnum_p(a) && zr_fixnum_p(b) && (Machine.gates & GATE_CMP) == 0
+      x = Machine.word(a)
+      y = Machine.word(b)
+      return zr_fix(x < y ? 0 - 1 : (x > y ? 1 : 0))
+    end
+    zr_order(a, b, zr_order_quiet_p(a, b))
+  end
+
   # `a <=> b` as rb_cmpint reads it: -1, 0 or 1 as a small Integer, or undef
   # after an error. If it is not `quiet`, a TracePoint hears the send.
   #: (value, value, bool) -> value
@@ -256,6 +281,107 @@ module Zr::Kern
       k += 1
     end
     zr_float_new(f)
+  end
+
+  # `[a, b].max` for a `flip` of 0 and `[a, b].min` for -1, on the `n`
+  # values at `argv` (vm_opt_newarray_max): each one is compared with the
+  # best so far, which is the other order than Array#max compares in.
+  #: (word, ptr, word) -> value
+  def zr_literal_extreme(n, argv, flip)
+    best = Machine.value(Machine.load64(argv, 0))
+    i = 1
+    while i < n
+      v = Machine.value(Machine.load64(argv + (i * 8), 0))
+      if zr_flonum_p(v) && zr_flonum_p(best) && (Machine.gates & GATE_FLO_CMP) == 0
+        if flip == 0 ? zr_float_value(v) > zr_float_value(best) : zr_float_value(v) < zr_float_value(best)
+          best = v
+        end
+      else
+        c = zr_order_m(v, best)
+        return c if c == QUNDEF
+        if flip == 0 ? zr_fix2long(c) > 0 : zr_fix2long(c) < 0
+          best = v
+        end
+      end
+      i += 1
+    end
+    best
+  end
+
+  # `[a, b].include?(x)` on the `n` values at `argv` and `x` after them
+  # (vm_opt_newarray_include_p).
+  #: (word, ptr) -> value
+  def zr_literal_include(n, argv)
+    x = Machine.value(Machine.load64(argv + (n * 8), 0))
+    i = 0
+    while i < n
+      r = zr_item_equal(Machine.value(Machine.load64(argv + (i * 8), 0)), x)
+      return r if r != QFALSE
+      i += 1
+    end
+    Machine.value(QFALSE)
+  end
+
+  # The same for a literal of nothing but literals, whose Array `ary` the
+  # site keeps. Nil when it has Strings (`texts`) and `x` could get one of
+  # them, through a `to_str`: each run gives it new ones.
+  #: (value, value, word) -> value
+  def zr_literal_among(ary, x, texts)
+    if texts != 0 && !zr_special_p(x) && zr_type(x) != T_STRING
+      return Machine.value(QNIL)
+    end
+    i = 0
+    while i < RArray[ary].len
+      r = zr_item_equal(zr_ary_at(ary, i), x)
+      return r if r != QFALSE
+      i += 1
+    end
+    Machine.value(QFALSE)
+  end
+
+  # `ary.max`, or another of the four methods by its name `mid`, for a site
+  # with an Array literal that has not found the answer: a program has
+  # redefined one of the four, or a value needs its own `hash`. While
+  # `ary` has ruby's own method, that answers with no send.
+  #: (word, value, word, ptr) -> value
+  def zr_literal_sent(mid, ary, argc, argv)
+    args = Machine.slot(16)
+    Machine.store64(args, 0, Machine.word(zr_sym(mid)))
+    own = zr_core_send(zr_global(G_ARRAY), Machine.id(:newarray_optimized?), 1, args)
+    return own if own == QUNDEF
+    if own == QFALSE
+      return zr_send(ary, mid, argc, argv)
+    end
+    helper = Machine.id(:newarray_include?)
+    if mid == Machine.id(:max)
+      helper = Machine.id(:newarray_max)
+    elsif mid == Machine.id(:min)
+      helper = Machine.id(:newarray_min)
+    elsif mid == Machine.id(:hash)
+      helper = Machine.id(:newarray_hash)
+    end
+    Machine.store64(args, 0, Machine.word(ary))
+    if argc > 0
+      Machine.store64(args, 8, Machine.load64(argv, 0))
+    end
+    zr_core_send(zr_global(G_ARRAY), helper, 1 + argc, args)
+  end
+
+  # Whether the element `e` of an Array equals `v`, as rb_equal tells, or
+  # undef after an error.
+  #: (value, value) -> value
+  def zr_item_equal(e, v)
+    if e == v
+      return Machine.value(QTRUE)
+    end
+    if zr_symbol_p(e)
+      return Machine.value(QFALSE) if (Machine.gates & GATE_SYM_EQ) == 0
+    elsif zr_fixnum_p(e)
+      return Machine.value(QFALSE) if zr_fixnum_p(v) && (Machine.gates & GATE_EQ) == 0
+    elsif zr_plain_str_p(e) && zr_cell_p(v, T_STRING) && (Machine.gates & GATE_STR_EQ) == 0
+      return RString[e].len == RString[v].len ? zr_str_same(e, v) : Machine.value(QFALSE)
+    end
+    zr_rb_equal_to(e, v)
   end
 
   # The index of the first element of `ary` from `i` on that equals `v`

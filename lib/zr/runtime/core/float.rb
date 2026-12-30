@@ -27,29 +27,32 @@ class Float
   def zero? = self == 0.0
   def positive? = self > 0.0
   def negative? = self < 0.0
-  # A negative count of digits rounds the Integer the value becomes.
-  def floor(digits = 0) = floored(digits)
-  def ceil(digits = 0) = ceiled(digits)
 
-  # flo_truncate calls flo_floor or flo_ceil in C: no frame of either.
-  def truncate(digits = 0) = self > 0 ? floored(digits) : ceiled(digits)
-
-  def floored(digits)
-    Primitive.attr! :hidden
-    digits = Primitive.zr_index_operand_m(digits)
-    return Primitive.zr_flo_floor_m(self, 0).floor(digits) if digits < 0
-
-    Primitive.zr_flo_floor_m(self, digits) || exactly(digits, :floor)
+  def floor(digits = 0)
+    digits = Primitive.zr_int_operand_m(digits)
+    Primitive.zr_flo_rounded(self, digits, :floor) || exactly(digits, :floor)
   end
 
-  def ceiled(digits)
-    Primitive.attr! :hidden
-    digits = Primitive.zr_index_operand_m(digits)
-    return Primitive.zr_flo_ceil_m(self, 0).ceil(digits) if digits < 0
-
-    Primitive.zr_flo_ceil_m(self, digits) || exactly(digits, :ceil)
+  def ceil(digits = 0)
+    digits = Primitive.zr_int_operand_m(digits)
+    Primitive.zr_flo_rounded(self, digits, :ceil) || exactly(digits, :ceil)
   end
-  private :floored, :ceiled
+
+  # flo_truncate calls flo_floor or flo_ceil.
+  def truncate(digits = 0)
+    digits = Primitive.zr_int_operand_m(digits)
+    how = self > 0 ? :floor : :ceil
+    Primitive.zr_flo_rounded(self, digits, how) || exactly(digits, how)
+  end
+
+  # `half:` decides a tie: :up (the default), :even, or :down. A tie is a
+  # scaled value whose fraction is exactly one half in the double.
+  def round(digits = 0, half: nil)
+    digits = Primitive.zr_int_operand_m(digits)
+    how = half.nil? ? :up : Numeric.send(:half_mode, half)
+    Primitive.zr_flo_rounded(self, digits, how) || exactly(digits, how)
+  end
+
   def fdiv(other) = self / other
 
   # flo_quo: `/` under a guard, as num_funcall1 sends it, so a `/` that
@@ -91,10 +94,14 @@ module Kernel
   # strictly.
   def Float(arg, exception: true)
     Primitive.attr! :ruby
-    exception = exception_flag(exception)
-    value = arg
+    exception = exception_flag(exception) unless exception.equal?(true)
+    Primitive.zr_whole_float(arg) || convert_to_float(arg, exception)
+  end
+
+  # What zr_whole_float leaves.
+  def convert_to_float(value, exception)
+    Primitive.attr! :hidden
     case value
-    when Float then value
     when Integer then Primitive.zr_int_float(value)
     when Rational then implicit_float(value)
     when String
@@ -131,16 +138,14 @@ module Kernel
     end
   end
 
-  private :Float
+  private :Float, :convert_to_float
   module_function :Float
 end
 
 class String
   # rb_str_to_dbl: the text must be ASCII-compatible.
   def to_f
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    raise Encoding::CompatibilityError, "ASCII incompatible encoding: #{enc}" unless enc.ascii_compatible?
-
+    ascii_compatible!
     Primitive.zr_str_to_f(self)
   end
 end
@@ -300,7 +305,7 @@ module Math
 
   def ldexp(fraction, exponent)
     fraction = check(fraction)
-    exponent = Numeric.send(:int_operand, exponent)
+    exponent = Primitive.zr_int_operand_m(exponent)
     Primitive.zr_math_call(23, fraction, exponent)
   end
 
@@ -312,6 +317,7 @@ module Math
     return x if Primitive.zr_float_p_m(x)
     return Primitive.zr_int_float(x) if Primitive.zr_integer_p_m(x) && Primitive.zr_basic_method_m(x, :to_f)
     raise TypeError, cant_convert(x, "Float") unless x.is_a?(Numeric)
+    return implicit_float(x) if x.is_a?(Rational) && Primitive.zr_basic_method_m(x, :to_f)
 
     Primitive.zr_convert_type(x, Float, :to_f)
   end
@@ -328,101 +334,19 @@ module Math
 end
 
 class Float
-  # `half:` decides a tie: :up (the default), :even, or :down. A tie is
-  # a scaled value whose fraction is exactly one half in the double.
-  def round(digits = 0, half: nil)
-    digits = Numeric.send(:int_operand, digits)
-    mode = Numeric.send(:half_mode, half)
-    if digits != 0 && finite? && !zero?
-      # CRuby's float_round_overflow and float_round_underflow, with C's
-      # truncating division: past these the scaled value is whole
-      # already, or rounds to zero.
-      binexp = Primitive.zr_math_frexp(self)[1]
-      return self if digits > 0 && digits >= 17 - (binexp > 0 ? binexp / 4 : -(-binexp / 3) - 1)
-      return digits > 0 ? 0.0 : 0 if digits < -(binexp > 0 ? binexp / 3 + 1 : -(-binexp / 4))
-    end
-    # flo_round: zero keeps its sign past the point; a negative count
-    # rounds the truncated Integer.
-    return digits > 0 ? self : 0 if zero?
-    return to_i.round(digits, half: mode) if digits < 0
-    # ROUND_CALL(mode, round, (number, 1.0)), then dbl2ival: half_down
-    # takes 2**53 one down, and half_even makes an infinity NaN.
-    if digits == 0
-      return Primitive.zr_flo_round_m(self, 0) if mode == :up
-
-      return (mode == :even ? half_even(self, 1.0) : half_down(self, 1.0)).to_i
-    end
-
-    plain = Primitive.zr_flo_round_m(self, digits)
-    return exactly(digits, :round, half: mode) if plain.nil?
-    return plain if mode == :up || !finite?
-
-    s = 10.0**digits
-    (mode == :even ? half_even(self, s) : half_down(self, s)) / s
-  end
-
-  # numeric.c's round_half_down and round_half_even: `x` scaled by `s`,
-  # rounded, and checked against `x` once more after the division.
-  def half_down(x, s)
-    Primitive.attr! :hidden
-    xs = x * s
-    f = c_whole(xs.round, xs)
-    if x > 0
-      f -= 1 if (f - 0.5) / s >= x
-    elsif (f + 0.5) / s <= x
-      f += 1
-    end
-    f
-  end
-
-  # A whole number that C's round, floor, ceil or modf gives for `x`:
-  # a zero keeps the sign of `x`, which the Integer `n` has lost.
-  def c_whole(n, x)
-    Primitive.attr! :hidden
-    return Primitive.zr_int_float(n) unless n == 0 && (x < 0 || (x == 0 && 1.0 / x < 0))
-
-    -0.0
-  end
-
-  def half_even(x, s)
-    Primitive.attr! :hidden
-    # modf: an infinity is all whole part, with a zero of its sign for
-    # the fraction; NaN is NaN in both.
-    u = x.finite? ? c_whole(x.truncate, x) : x
-    fraction = if x.finite? || x.nan? then x - u
-               else x > 0 ? 0.0 : -0.0
-               end
-    us = u * s
-    vs = fraction * s
-    if x > 0.0
-      f = c_whole(vs.floor, vs)
-      uf = us + f
-      d = vs - f
-      d = if d > 0.5 then 1.0
-          elsif d == 0.5 || (uf + 0.5) / s <= x then uf.remainder(2.0)
-          else 0.0
-          end
-      us + (f + d)
-    elsif x < 0.0
-      f = c_whole(vs.ceil, vs)
-      uf = us + f
-      d = f - vs
-      d = if d > 0.5 then 1.0
-          elsif d == 0.5 || (uf - 0.5) / s >= x then (-uf).remainder(2.0)
-          else 0.0
-          end
-      us + (f - d)
-    else
-      us + x
-    end
-  end
-
   # Past DBL_DIG places the power of ten that the scaling needs is not
   # exact, so ruby works from the exact value of the double. The kernel
   # returns nil to request this.
-  def exactly(digits, verb, **options)
+  def exactly(digits, how)
     Primitive.attr! :hidden
     scale = Rational(10)**digits
-    implicit_float((to_r * scale).public_send(verb, **options) / scale)
+    scaled = to_r * scale
+    whole = case how
+            when :floor then scaled.floor
+            when :ceil then scaled.ceil
+            else scaled.round(half: how)
+            end
+    value = whole / scale
+    value.numerator.fdiv(value.denominator)
   end
 end

@@ -1347,7 +1347,7 @@ class Dir
   # A directory reached through a descriptor: the path it was opened
   # under is not knowable, so the names come from the descriptor.
   def self.for_fd(fd)
-    fd = Integer.send(:int_operand, fd)
+    fd = Primitive.zr_int_operand_m(fd)
     names = IO.send(:gc_for_fd) { Primitive.zr_io_dir_names_fd(fd) }
     raise SystemCallError.new(+"fdopendir", -names) if names.is_a?(Integer)
 
@@ -1357,7 +1357,7 @@ class Dir
   # With a block, the directory changes back afterwards, as it does
   # for Dir.chdir.
   def self.fchdir(fd)
-    fd = Integer.send(:int_operand, fd)
+    fd = Primitive.zr_int_operand_m(fd)
     check_chdir(block_given?)
     unless block_given?
       move_to_fd(fd)
@@ -2455,7 +2455,7 @@ module Kernel
   def test(command, file, other = nil)
     # NUM2CHR: a String's first byte, else the low byte of the C int
     # that the value converts to.
-    command = (command.is_a?(String) && !command.empty? ? command.getbyte(0) : Integer.send(:int_operand, command) & 0xff).chr
+    command = (command.is_a?(String) && !command.empty? ? command.getbyte(0) : Primitive.zr_int_operand_m(command) & 0xff).chr
     case command
     when "b" then File.blockdev?(file)
     when "c" then File.chardev?(file)

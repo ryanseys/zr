@@ -245,9 +245,7 @@ module Zr::Kern
   # NUM2INT, or MATCH_NO_INDEX after an error.
   #: (value) -> word
   def zr_int_operand(v)
-    argv = Machine.slot(8)
-    Machine.store64(argv, 0, Machine.word(v))
-    n = zr_dispatch(0, zr_core_class(Machine.id(:Integer)), Machine.id(:int_operand), 1, argv, SEND_CORE, Machine.value(QNIL))
+    n = zr_int_converted(v)
     n == QUNDEF ? MATCH_NO_INDEX : zr_fix2long(n)
   end
   slow :zr_int_operand

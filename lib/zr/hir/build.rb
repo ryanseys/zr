@@ -1328,9 +1328,9 @@ module Zr
         end
       end
 
-      # The program itself sends the method when it is redefined, so the
-      # send sees what the program sees.
-      #: (Prism::CallNode node) -> Seq
+      # Under `using`, the program itself sends the method when it is
+      # redefined, so the send sees the refinements that the program sees.
+      #: (Prism::CallNode node) -> LiteralSend
       def newarray_send(node)
         line = node.location.start_line
         items = temp("items")
@@ -1342,7 +1342,11 @@ module Zr
         end
         optimized = send_to(core(:Array, line), :newarray_optimized?, [Literal.new(node.name, line)], line)
         fast = send_to(core(:Array, line), :"newarray_#{node.name}", [read(items, line), *args], line)
-        Seq.new([*steps, If.new(optimized, fast, send_to(read(items, line), node.name, args, line), line)], line)
+        slow = if @using then send_to(read(items, line), node.name, args, line)
+               else send_to(core(:Array, line), :newarray_sent, [read(items, line), Literal.new(node.name, line), *args], line)
+               end
+        general = Seq.new([*steps, If.new(optimized, fast, slow, line)], line)
+        LiteralSend.new(node.name, general, line)
       end
 
       # A file of the program uses rubygems' API. rubygems' own files and

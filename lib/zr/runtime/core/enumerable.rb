@@ -392,7 +392,7 @@ module Enumerable
     # after the end (cmpint_reenter_check).
     done = [false]
     cmp = lambda do |a, b|
-      order = Primitive.zr_cmpint(by || block.nil? ? (a <=> b) : block.call(a, b), a, b)
+      order = by || block.nil? ? Primitive.zr_order_m(a, b) : Primitive.zr_cmpint(block.call(a, b), a, b)
       raise RuntimeError, "#{rev ? 'max' : 'min'}#{'_by' if by} reentered" if done[0] && !(by && Primitive.zr_fixnum_p_m(a))
 
       order
@@ -514,7 +514,7 @@ module Enumerable
     best = nil
     Primitive.zr_enum_each(self, []) do |x|
       if found
-        best = x if Primitive.zr_cmpint(x <=> best, x, best) * sign > 0
+        best = x if Primitive.zr_order_m(x, best) * sign > 0
       else
         found = true
         best = x
@@ -594,7 +594,7 @@ module Enumerable
   # fails as ruby's comparison does.
   def compared(a, b, block = nil)
     Primitive.attr! :hidden
-    Primitive.zr_cmpint(block ? block.call(a, b) : (a <=> b), a, b)
+    block ? Primitive.zr_cmpint(block.call(a, b), a, b) : Primitive.zr_order_m(a, b)
   end
 
   def one?(pattern = (bare = true; nil), &blk)

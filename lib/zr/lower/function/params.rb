@@ -45,12 +45,18 @@ module Zr
         end
 
         # The direct ABI: the arguments are in registers, as many as the
-        # def declares. The site or zr_direct_fn has proved the count.
+        # def declares, with undef for each optional one that the call does
+        # not give. The site or zr_direct_fn has proved the count.
         #: (Hir::Params p) -> void
         def bind_direct(p)
           check_block(p, @blk)
-          p.required.each_with_index { |name, i| bind(name, @f.args[3 + i]) }
+          given = @f.args.drop(3)
+          p.required.each { |name| bind(name, given.shift) }
           bind_block_param(p, @blk)
+          p.optional.each do |name, default|
+            v = given.shift #: String
+            bind(name, value_or(@f.icmp("ne", v, qundef), v) { expr(default) })
+          end
         end
 
         #: (Hir::Params p, String argc, String argv) -> void

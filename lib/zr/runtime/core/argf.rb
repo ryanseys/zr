@@ -71,7 +71,7 @@ stream = Class.new do
   # argf_set_lineno: `$.` is the program's ARGF's last line number, so
   # another ARGF leaves it alone.
   def lineno=(n)
-    @lineno = Integer.send(:int_operand, n)
+    @lineno = Primitive.zr_int_operand_m(n)
     $. = @lineno if equal?(ARGF)
   end
 

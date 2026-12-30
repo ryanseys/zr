@@ -1,0 +1,758 @@
+max2(1, 1) 1
+min2(1, 1) 1
+max2(1, 2) 2
+min2(1, 2) 1
+max2(1, -7) 1
+min2(1, -7) -7
+max2(1, 1180591620717411303424) 1180591620717411303424
+min2(1, 1180591620717411303424) 1
+max2(1, -1180591620717411303424) 1
+min2(1, -1180591620717411303424) -1180591620717411303424
+max2(1, 1.5) 1.5
+min2(1, 1.5) 1
+max2(1, -2.25) 1
+min2(1, -2.25) -2.25
+max2(1, NaN) ArgumentError: comparison of Float with 1 failed: comparator returned nil
+min2(1, NaN) ArgumentError: comparison of Float with 1 failed: comparator returned nil
+max2(1, 1.0e+300) 1.0e+300
+min2(1, 1.0e+300) 1
+max2(1, "b") ArgumentError: comparison of String with 1 failed: comparator returned nil
+min2(1, "b") ArgumentError: comparison of String with 1 failed: comparator returned nil
+max2(1, "a") ArgumentError: comparison of String with 1 failed: comparator returned nil
+min2(1, "a") ArgumentError: comparison of String with 1 failed: comparator returned nil
+max2(1, :s) ArgumentError: comparison of Symbol with 1 failed: comparator returned nil
+min2(1, :s) ArgumentError: comparison of Symbol with 1 failed: comparator returned nil
+max2(1, nil) ArgumentError: comparison of NilClass with 1 failed: comparator returned nil
+min2(1, nil) ArgumentError: comparison of NilClass with 1 failed: comparator returned nil
+max2(1, O1) ArgumentError: comparison of Ordered with 1 failed: comparator returned nil 1<=>1
+min2(1, O1) ArgumentError: comparison of Ordered with 1 failed: comparator returned nil 1<=>1
+max2(1, O2) ArgumentError: comparison of Ordered with 1 failed: comparator returned nil 2<=>1
+min2(1, O2) ArgumentError: comparison of Ordered with 1 failed: comparator returned nil 2<=>1
+max2(2, 1) 2
+min2(2, 1) 1
+max2(2, 2) 2
+min2(2, 2) 2
+max2(2, -7) 2
+min2(2, -7) -7
+max2(2, 1180591620717411303424) 1180591620717411303424
+min2(2, 1180591620717411303424) 2
+max2(2, -1180591620717411303424) 2
+min2(2, -1180591620717411303424) -1180591620717411303424
+max2(2, 1.5) 2
+min2(2, 1.5) 1.5
+max2(2, -2.25) 2
+min2(2, -2.25) -2.25
+max2(2, NaN) ArgumentError: comparison of Float with 2 failed: comparator returned nil
+min2(2, NaN) ArgumentError: comparison of Float with 2 failed: comparator returned nil
+max2(2, 1.0e+300) 1.0e+300
+min2(2, 1.0e+300) 2
+max2(2, "b") ArgumentError: comparison of String with 2 failed: comparator returned nil
+min2(2, "b") ArgumentError: comparison of String with 2 failed: comparator returned nil
+max2(2, "a") ArgumentError: comparison of String with 2 failed: comparator returned nil
+min2(2, "a") ArgumentError: comparison of String with 2 failed: comparator returned nil
+max2(2, :s) ArgumentError: comparison of Symbol with 2 failed: comparator returned nil
+min2(2, :s) ArgumentError: comparison of Symbol with 2 failed: comparator returned nil
+max2(2, nil) ArgumentError: comparison of NilClass with 2 failed: comparator returned nil
+min2(2, nil) ArgumentError: comparison of NilClass with 2 failed: comparator returned nil
+max2(2, O1) ArgumentError: comparison of Ordered with 2 failed: comparator returned nil 1<=>2
+min2(2, O1) ArgumentError: comparison of Ordered with 2 failed: comparator returned nil 1<=>2
+max2(2, O2) ArgumentError: comparison of Ordered with 2 failed: comparator returned nil 2<=>2
+min2(2, O2) ArgumentError: comparison of Ordered with 2 failed: comparator returned nil 2<=>2
+max2(-7, 1) 1
+min2(-7, 1) -7
+max2(-7, 2) 2
+min2(-7, 2) -7
+max2(-7, -7) -7
+min2(-7, -7) -7
+max2(-7, 1180591620717411303424) 1180591620717411303424
+min2(-7, 1180591620717411303424) -7
+max2(-7, -1180591620717411303424) -7
+min2(-7, -1180591620717411303424) -1180591620717411303424
+max2(-7, 1.5) 1.5
+min2(-7, 1.5) -7
+max2(-7, -2.25) -2.25
+min2(-7, -2.25) -7
+max2(-7, NaN) ArgumentError: comparison of Float with -7 failed: comparator returned nil
+min2(-7, NaN) ArgumentError: comparison of Float with -7 failed: comparator returned nil
+max2(-7, 1.0e+300) 1.0e+300
+min2(-7, 1.0e+300) -7
+max2(-7, "b") ArgumentError: comparison of String with -7 failed: comparator returned nil
+min2(-7, "b") ArgumentError: comparison of String with -7 failed: comparator returned nil
+max2(-7, "a") ArgumentError: comparison of String with -7 failed: comparator returned nil
+min2(-7, "a") ArgumentError: comparison of String with -7 failed: comparator returned nil
+max2(-7, :s) ArgumentError: comparison of Symbol with -7 failed: comparator returned nil
+min2(-7, :s) ArgumentError: comparison of Symbol with -7 failed: comparator returned nil
+max2(-7, nil) ArgumentError: comparison of NilClass with -7 failed: comparator returned nil
+min2(-7, nil) ArgumentError: comparison of NilClass with -7 failed: comparator returned nil
+max2(-7, O1) ArgumentError: comparison of Ordered with -7 failed: comparator returned nil 1<=>-7
+min2(-7, O1) ArgumentError: comparison of Ordered with -7 failed: comparator returned nil 1<=>-7
+max2(-7, O2) ArgumentError: comparison of Ordered with -7 failed: comparator returned nil 2<=>-7
+min2(-7, O2) ArgumentError: comparison of Ordered with -7 failed: comparator returned nil 2<=>-7
+max2(1180591620717411303424, 1) 1180591620717411303424
+min2(1180591620717411303424, 1) 1
+max2(1180591620717411303424, 2) 1180591620717411303424
+min2(1180591620717411303424, 2) 2
+max2(1180591620717411303424, -7) 1180591620717411303424
+min2(1180591620717411303424, -7) -7
+max2(1180591620717411303424, 1180591620717411303424) 1180591620717411303424
+min2(1180591620717411303424, 1180591620717411303424) 1180591620717411303424
+max2(1180591620717411303424, -1180591620717411303424) 1180591620717411303424
+min2(1180591620717411303424, -1180591620717411303424) -1180591620717411303424
+max2(1180591620717411303424, 1.5) 1180591620717411303424
+min2(1180591620717411303424, 1.5) 1.5
+max2(1180591620717411303424, -2.25) 1180591620717411303424
+min2(1180591620717411303424, -2.25) -2.25
+max2(1180591620717411303424, NaN) ArgumentError: comparison of Float with Integer failed: comparator returned nil
+min2(1180591620717411303424, NaN) ArgumentError: comparison of Float with Integer failed: comparator returned nil
+max2(1180591620717411303424, 1.0e+300) 1.0e+300
+min2(1180591620717411303424, 1.0e+300) 1180591620717411303424
+max2(1180591620717411303424, "b") ArgumentError: comparison of String with Integer failed: comparator returned nil
+min2(1180591620717411303424, "b") ArgumentError: comparison of String with Integer failed: comparator returned nil
+max2(1180591620717411303424, "a") ArgumentError: comparison of String with Integer failed: comparator returned nil
+min2(1180591620717411303424, "a") ArgumentError: comparison of String with Integer failed: comparator returned nil
+max2(1180591620717411303424, :s) ArgumentError: comparison of Symbol with Integer failed: comparator returned nil
+min2(1180591620717411303424, :s) ArgumentError: comparison of Symbol with Integer failed: comparator returned nil
+max2(1180591620717411303424, nil) ArgumentError: comparison of NilClass with Integer failed: comparator returned nil
+min2(1180591620717411303424, nil) ArgumentError: comparison of NilClass with Integer failed: comparator returned nil
+max2(1180591620717411303424, O1) ArgumentError: comparison of Ordered with Integer failed: comparator returned nil 1<=>1180591620717411303424
+min2(1180591620717411303424, O1) ArgumentError: comparison of Ordered with Integer failed: comparator returned nil 1<=>1180591620717411303424
+max2(1180591620717411303424, O2) ArgumentError: comparison of Ordered with Integer failed: comparator returned nil 2<=>1180591620717411303424
+min2(1180591620717411303424, O2) ArgumentError: comparison of Ordered with Integer failed: comparator returned nil 2<=>1180591620717411303424
+max2(-1180591620717411303424, 1) 1
+min2(-1180591620717411303424, 1) -1180591620717411303424
+max2(-1180591620717411303424, 2) 2
+min2(-1180591620717411303424, 2) -1180591620717411303424
+max2(-1180591620717411303424, -7) -7
+min2(-1180591620717411303424, -7) -1180591620717411303424
+max2(-1180591620717411303424, 1180591620717411303424) 1180591620717411303424
+min2(-1180591620717411303424, 1180591620717411303424) -1180591620717411303424
+max2(-1180591620717411303424, -1180591620717411303424) -1180591620717411303424
+min2(-1180591620717411303424, -1180591620717411303424) -1180591620717411303424
+max2(-1180591620717411303424, 1.5) 1.5
+min2(-1180591620717411303424, 1.5) -1180591620717411303424
+max2(-1180591620717411303424, -2.25) -2.25
+min2(-1180591620717411303424, -2.25) -1180591620717411303424
+max2(-1180591620717411303424, NaN) ArgumentError: comparison of Float with Integer failed: comparator returned nil
+min2(-1180591620717411303424, NaN) ArgumentError: comparison of Float with Integer failed: comparator returned nil
+max2(-1180591620717411303424, 1.0e+300) 1.0e+300
+min2(-1180591620717411303424, 1.0e+300) -1180591620717411303424
+max2(-1180591620717411303424, "b") ArgumentError: comparison of String with Integer failed: comparator returned nil
+min2(-1180591620717411303424, "b") ArgumentError: comparison of String with Integer failed: comparator returned nil
+max2(-1180591620717411303424, "a") ArgumentError: comparison of String with Integer failed: comparator returned nil
+min2(-1180591620717411303424, "a") ArgumentError: comparison of String with Integer failed: comparator returned nil
+max2(-1180591620717411303424, :s) ArgumentError: comparison of Symbol with Integer failed: comparator returned nil
+min2(-1180591620717411303424, :s) ArgumentError: comparison of Symbol with Integer failed: comparator returned nil
+max2(-1180591620717411303424, nil) ArgumentError: comparison of NilClass with Integer failed: comparator returned nil
+min2(-1180591620717411303424, nil) ArgumentError: comparison of NilClass with Integer failed: comparator returned nil
+max2(-1180591620717411303424, O1) ArgumentError: comparison of Ordered with Integer failed: comparator returned nil 1<=>-1180591620717411303424
+min2(-1180591620717411303424, O1) ArgumentError: comparison of Ordered with Integer failed: comparator returned nil 1<=>-1180591620717411303424
+max2(-1180591620717411303424, O2) ArgumentError: comparison of Ordered with Integer failed: comparator returned nil 2<=>-1180591620717411303424
+min2(-1180591620717411303424, O2) ArgumentError: comparison of Ordered with Integer failed: comparator returned nil 2<=>-1180591620717411303424
+max2(1.5, 1) 1.5
+min2(1.5, 1) 1
+max2(1.5, 2) 2
+min2(1.5, 2) 1.5
+max2(1.5, -7) 1.5
+min2(1.5, -7) -7
+max2(1.5, 1180591620717411303424) 1180591620717411303424
+min2(1.5, 1180591620717411303424) 1.5
+max2(1.5, -1180591620717411303424) 1.5
+min2(1.5, -1180591620717411303424) -1180591620717411303424
+max2(1.5, 1.5) 1.5
+min2(1.5, 1.5) 1.5
+max2(1.5, -2.25) 1.5
+min2(1.5, -2.25) -2.25
+max2(1.5, NaN) ArgumentError: comparison of Float with 1.5 failed: comparator returned nil
+min2(1.5, NaN) ArgumentError: comparison of Float with 1.5 failed: comparator returned nil
+max2(1.5, 1.0e+300) 1.0e+300
+min2(1.5, 1.0e+300) 1.5
+max2(1.5, "b") ArgumentError: comparison of String with 1.5 failed: comparator returned nil
+min2(1.5, "b") ArgumentError: comparison of String with 1.5 failed: comparator returned nil
+max2(1.5, "a") ArgumentError: comparison of String with 1.5 failed: comparator returned nil
+min2(1.5, "a") ArgumentError: comparison of String with 1.5 failed: comparator returned nil
+max2(1.5, :s) ArgumentError: comparison of Symbol with 1.5 failed: comparator returned nil
+min2(1.5, :s) ArgumentError: comparison of Symbol with 1.5 failed: comparator returned nil
+max2(1.5, nil) ArgumentError: comparison of NilClass with 1.5 failed: comparator returned nil
+min2(1.5, nil) ArgumentError: comparison of NilClass with 1.5 failed: comparator returned nil
+max2(1.5, O1) ArgumentError: comparison of Ordered with 1.5 failed: comparator returned nil 1<=>1.5
+min2(1.5, O1) ArgumentError: comparison of Ordered with 1.5 failed: comparator returned nil 1<=>1.5
+max2(1.5, O2) ArgumentError: comparison of Ordered with 1.5 failed: comparator returned nil 2<=>1.5
+min2(1.5, O2) ArgumentError: comparison of Ordered with 1.5 failed: comparator returned nil 2<=>1.5
+max2(-2.25, 1) 1
+min2(-2.25, 1) -2.25
+max2(-2.25, 2) 2
+min2(-2.25, 2) -2.25
+max2(-2.25, -7) -2.25
+min2(-2.25, -7) -7
+max2(-2.25, 1180591620717411303424) 1180591620717411303424
+min2(-2.25, 1180591620717411303424) -2.25
+max2(-2.25, -1180591620717411303424) -2.25
+min2(-2.25, -1180591620717411303424) -1180591620717411303424
+max2(-2.25, 1.5) 1.5
+min2(-2.25, 1.5) -2.25
+max2(-2.25, -2.25) -2.25
+min2(-2.25, -2.25) -2.25
+max2(-2.25, NaN) ArgumentError: comparison of Float with -2.25 failed: comparator returned nil
+min2(-2.25, NaN) ArgumentError: comparison of Float with -2.25 failed: comparator returned nil
+max2(-2.25, 1.0e+300) 1.0e+300
+min2(-2.25, 1.0e+300) -2.25
+max2(-2.25, "b") ArgumentError: comparison of String with -2.25 failed: comparator returned nil
+min2(-2.25, "b") ArgumentError: comparison of String with -2.25 failed: comparator returned nil
+max2(-2.25, "a") ArgumentError: comparison of String with -2.25 failed: comparator returned nil
+min2(-2.25, "a") ArgumentError: comparison of String with -2.25 failed: comparator returned nil
+max2(-2.25, :s) ArgumentError: comparison of Symbol with -2.25 failed: comparator returned nil
+min2(-2.25, :s) ArgumentError: comparison of Symbol with -2.25 failed: comparator returned nil
+max2(-2.25, nil) ArgumentError: comparison of NilClass with -2.25 failed: comparator returned nil
+min2(-2.25, nil) ArgumentError: comparison of NilClass with -2.25 failed: comparator returned nil
+max2(-2.25, O1) ArgumentError: comparison of Ordered with -2.25 failed: comparator returned nil 1<=>-2.25
+min2(-2.25, O1) ArgumentError: comparison of Ordered with -2.25 failed: comparator returned nil 1<=>-2.25
+max2(-2.25, O2) ArgumentError: comparison of Ordered with -2.25 failed: comparator returned nil 2<=>-2.25
+min2(-2.25, O2) ArgumentError: comparison of Ordered with -2.25 failed: comparator returned nil 2<=>-2.25
+max2(NaN, 1) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+min2(NaN, 1) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+max2(NaN, 2) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+min2(NaN, 2) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+max2(NaN, -7) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+min2(NaN, -7) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+max2(NaN, 1180591620717411303424) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+min2(NaN, 1180591620717411303424) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+max2(NaN, -1180591620717411303424) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+min2(NaN, -1180591620717411303424) ArgumentError: comparison of Integer with NaN failed: comparator returned nil
+max2(NaN, 1.5) ArgumentError: comparison of Float with NaN failed: comparator returned nil
+min2(NaN, 1.5) ArgumentError: comparison of Float with NaN failed: comparator returned nil
+max2(NaN, -2.25) ArgumentError: comparison of Float with NaN failed: comparator returned nil
+min2(NaN, -2.25) ArgumentError: comparison of Float with NaN failed: comparator returned nil
+max2(NaN, NaN) ArgumentError: comparison of Float with NaN failed: comparator returned nil
+min2(NaN, NaN) ArgumentError: comparison of Float with NaN failed: comparator returned nil
+max2(NaN, 1.0e+300) ArgumentError: comparison of Float with NaN failed: comparator returned nil
+min2(NaN, 1.0e+300) ArgumentError: comparison of Float with NaN failed: comparator returned nil
+max2(NaN, "b") ArgumentError: comparison of String with NaN failed: comparator returned nil
+min2(NaN, "b") ArgumentError: comparison of String with NaN failed: comparator returned nil
+max2(NaN, "a") ArgumentError: comparison of String with NaN failed: comparator returned nil
+min2(NaN, "a") ArgumentError: comparison of String with NaN failed: comparator returned nil
+max2(NaN, :s) ArgumentError: comparison of Symbol with NaN failed: comparator returned nil
+min2(NaN, :s) ArgumentError: comparison of Symbol with NaN failed: comparator returned nil
+max2(NaN, nil) ArgumentError: comparison of NilClass with NaN failed: comparator returned nil
+min2(NaN, nil) ArgumentError: comparison of NilClass with NaN failed: comparator returned nil
+max2(NaN, O1) ArgumentError: comparison of Ordered with NaN failed: comparator returned nil 1<=>NaN
+min2(NaN, O1) ArgumentError: comparison of Ordered with NaN failed: comparator returned nil 1<=>NaN
+max2(NaN, O2) ArgumentError: comparison of Ordered with NaN failed: comparator returned nil 2<=>NaN
+min2(NaN, O2) ArgumentError: comparison of Ordered with NaN failed: comparator returned nil 2<=>NaN
+max2(1.0e+300, 1) 1.0e+300
+min2(1.0e+300, 1) 1
+max2(1.0e+300, 2) 1.0e+300
+min2(1.0e+300, 2) 2
+max2(1.0e+300, -7) 1.0e+300
+min2(1.0e+300, -7) -7
+max2(1.0e+300, 1180591620717411303424) 1.0e+300
+min2(1.0e+300, 1180591620717411303424) 1180591620717411303424
+max2(1.0e+300, -1180591620717411303424) 1.0e+300
+min2(1.0e+300, -1180591620717411303424) -1180591620717411303424
+max2(1.0e+300, 1.5) 1.0e+300
+min2(1.0e+300, 1.5) 1.5
+max2(1.0e+300, -2.25) 1.0e+300
+min2(1.0e+300, -2.25) -2.25
+max2(1.0e+300, NaN) ArgumentError: comparison of Float with 1.0e+300 failed: comparator returned nil
+min2(1.0e+300, NaN) ArgumentError: comparison of Float with 1.0e+300 failed: comparator returned nil
+max2(1.0e+300, 1.0e+300) 1.0e+300
+min2(1.0e+300, 1.0e+300) 1.0e+300
+max2(1.0e+300, "b") ArgumentError: comparison of String with 1.0e+300 failed: comparator returned nil
+min2(1.0e+300, "b") ArgumentError: comparison of String with 1.0e+300 failed: comparator returned nil
+max2(1.0e+300, "a") ArgumentError: comparison of String with 1.0e+300 failed: comparator returned nil
+min2(1.0e+300, "a") ArgumentError: comparison of String with 1.0e+300 failed: comparator returned nil
+max2(1.0e+300, :s) ArgumentError: comparison of Symbol with 1.0e+300 failed: comparator returned nil
+min2(1.0e+300, :s) ArgumentError: comparison of Symbol with 1.0e+300 failed: comparator returned nil
+max2(1.0e+300, nil) ArgumentError: comparison of NilClass with 1.0e+300 failed: comparator returned nil
+min2(1.0e+300, nil) ArgumentError: comparison of NilClass with 1.0e+300 failed: comparator returned nil
+max2(1.0e+300, O1) ArgumentError: comparison of Ordered with 1.0e+300 failed: comparator returned nil 1<=>1.0e+300
+min2(1.0e+300, O1) ArgumentError: comparison of Ordered with 1.0e+300 failed: comparator returned nil 1<=>1.0e+300
+max2(1.0e+300, O2) ArgumentError: comparison of Ordered with 1.0e+300 failed: comparator returned nil 2<=>1.0e+300
+min2(1.0e+300, O2) ArgumentError: comparison of Ordered with 1.0e+300 failed: comparator returned nil 2<=>1.0e+300
+max2("b", 1) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("b", 1) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("b", 2) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("b", 2) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("b", -7) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("b", -7) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("b", 1180591620717411303424) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("b", 1180591620717411303424) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("b", -1180591620717411303424) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("b", -1180591620717411303424) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("b", 1.5) ArgumentError: comparison of Float with String failed: comparator returned nil
+min2("b", 1.5) ArgumentError: comparison of Float with String failed: comparator returned nil
+max2("b", -2.25) ArgumentError: comparison of Float with String failed: comparator returned nil
+min2("b", -2.25) ArgumentError: comparison of Float with String failed: comparator returned nil
+max2("b", NaN) ArgumentError: comparison of Float with String failed: comparator returned nil
+min2("b", NaN) ArgumentError: comparison of Float with String failed: comparator returned nil
+max2("b", 1.0e+300) ArgumentError: comparison of Float with String failed: comparator returned nil
+min2("b", 1.0e+300) ArgumentError: comparison of Float with String failed: comparator returned nil
+max2("b", "b") "b"
+min2("b", "b") "b"
+max2("b", "a") "b"
+min2("b", "a") "a"
+max2("b", :s) ArgumentError: comparison of Symbol with String failed: comparator returned nil
+min2("b", :s) ArgumentError: comparison of Symbol with String failed: comparator returned nil
+max2("b", nil) ArgumentError: comparison of NilClass with String failed: comparator returned nil
+min2("b", nil) ArgumentError: comparison of NilClass with String failed: comparator returned nil
+max2("b", O1) ArgumentError: comparison of Ordered with String failed: comparator returned nil 1<=>"b"
+min2("b", O1) ArgumentError: comparison of Ordered with String failed: comparator returned nil 1<=>"b"
+max2("b", O2) ArgumentError: comparison of Ordered with String failed: comparator returned nil 2<=>"b"
+min2("b", O2) ArgumentError: comparison of Ordered with String failed: comparator returned nil 2<=>"b"
+max2("a", 1) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("a", 1) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("a", 2) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("a", 2) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("a", -7) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("a", -7) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("a", 1180591620717411303424) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("a", 1180591620717411303424) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("a", -1180591620717411303424) ArgumentError: comparison of Integer with String failed: comparator returned nil
+min2("a", -1180591620717411303424) ArgumentError: comparison of Integer with String failed: comparator returned nil
+max2("a", 1.5) ArgumentError: comparison of Float with String failed: comparator returned nil
+min2("a", 1.5) ArgumentError: comparison of Float with String failed: comparator returned nil
+max2("a", -2.25) ArgumentError: comparison of Float with String failed: comparator returned nil
+min2("a", -2.25) ArgumentError: comparison of Float with String failed: comparator returned nil
+max2("a", NaN) ArgumentError: comparison of Float with String failed: comparator returned nil
+min2("a", NaN) ArgumentError: comparison of Float with String failed: comparator returned nil
+max2("a", 1.0e+300) ArgumentError: comparison of Float with String failed: comparator returned nil
+min2("a", 1.0e+300) ArgumentError: comparison of Float with String failed: comparator returned nil
+max2("a", "b") "b"
+min2("a", "b") "a"
+max2("a", "a") "a"
+min2("a", "a") "a"
+max2("a", :s) ArgumentError: comparison of Symbol with String failed: comparator returned nil
+min2("a", :s) ArgumentError: comparison of Symbol with String failed: comparator returned nil
+max2("a", nil) ArgumentError: comparison of NilClass with String failed: comparator returned nil
+min2("a", nil) ArgumentError: comparison of NilClass with String failed: comparator returned nil
+max2("a", O1) ArgumentError: comparison of Ordered with String failed: comparator returned nil 1<=>"a"
+min2("a", O1) ArgumentError: comparison of Ordered with String failed: comparator returned nil 1<=>"a"
+max2("a", O2) ArgumentError: comparison of Ordered with String failed: comparator returned nil 2<=>"a"
+min2("a", O2) ArgumentError: comparison of Ordered with String failed: comparator returned nil 2<=>"a"
+max2(:s, 1) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+min2(:s, 1) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+max2(:s, 2) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+min2(:s, 2) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+max2(:s, -7) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+min2(:s, -7) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+max2(:s, 1180591620717411303424) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+min2(:s, 1180591620717411303424) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+max2(:s, -1180591620717411303424) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+min2(:s, -1180591620717411303424) ArgumentError: comparison of Integer with :s failed: comparator returned nil
+max2(:s, 1.5) ArgumentError: comparison of Float with :s failed: comparator returned nil
+min2(:s, 1.5) ArgumentError: comparison of Float with :s failed: comparator returned nil
+max2(:s, -2.25) ArgumentError: comparison of Float with :s failed: comparator returned nil
+min2(:s, -2.25) ArgumentError: comparison of Float with :s failed: comparator returned nil
+max2(:s, NaN) ArgumentError: comparison of Float with :s failed: comparator returned nil
+min2(:s, NaN) ArgumentError: comparison of Float with :s failed: comparator returned nil
+max2(:s, 1.0e+300) ArgumentError: comparison of Float with :s failed: comparator returned nil
+min2(:s, 1.0e+300) ArgumentError: comparison of Float with :s failed: comparator returned nil
+max2(:s, "b") ArgumentError: comparison of String with :s failed: comparator returned nil
+min2(:s, "b") ArgumentError: comparison of String with :s failed: comparator returned nil
+max2(:s, "a") ArgumentError: comparison of String with :s failed: comparator returned nil
+min2(:s, "a") ArgumentError: comparison of String with :s failed: comparator returned nil
+max2(:s, :s) :s
+min2(:s, :s) :s
+max2(:s, nil) ArgumentError: comparison of NilClass with :s failed: comparator returned nil
+min2(:s, nil) ArgumentError: comparison of NilClass with :s failed: comparator returned nil
+max2(:s, O1) ArgumentError: comparison of Ordered with :s failed: comparator returned nil 1<=>:s
+min2(:s, O1) ArgumentError: comparison of Ordered with :s failed: comparator returned nil 1<=>:s
+max2(:s, O2) ArgumentError: comparison of Ordered with :s failed: comparator returned nil 2<=>:s
+min2(:s, O2) ArgumentError: comparison of Ordered with :s failed: comparator returned nil 2<=>:s
+max2(nil, 1) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+min2(nil, 1) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+max2(nil, 2) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+min2(nil, 2) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+max2(nil, -7) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+min2(nil, -7) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+max2(nil, 1180591620717411303424) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+min2(nil, 1180591620717411303424) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+max2(nil, -1180591620717411303424) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+min2(nil, -1180591620717411303424) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+max2(nil, 1.5) ArgumentError: comparison of Float with nil failed: comparator returned nil
+min2(nil, 1.5) ArgumentError: comparison of Float with nil failed: comparator returned nil
+max2(nil, -2.25) ArgumentError: comparison of Float with nil failed: comparator returned nil
+min2(nil, -2.25) ArgumentError: comparison of Float with nil failed: comparator returned nil
+max2(nil, NaN) ArgumentError: comparison of Float with nil failed: comparator returned nil
+min2(nil, NaN) ArgumentError: comparison of Float with nil failed: comparator returned nil
+max2(nil, 1.0e+300) ArgumentError: comparison of Float with nil failed: comparator returned nil
+min2(nil, 1.0e+300) ArgumentError: comparison of Float with nil failed: comparator returned nil
+max2(nil, "b") ArgumentError: comparison of String with nil failed: comparator returned nil
+min2(nil, "b") ArgumentError: comparison of String with nil failed: comparator returned nil
+max2(nil, "a") ArgumentError: comparison of String with nil failed: comparator returned nil
+min2(nil, "a") ArgumentError: comparison of String with nil failed: comparator returned nil
+max2(nil, :s) ArgumentError: comparison of Symbol with nil failed: comparator returned nil
+min2(nil, :s) ArgumentError: comparison of Symbol with nil failed: comparator returned nil
+max2(nil, nil) nil
+min2(nil, nil) nil
+max2(nil, O1) ArgumentError: comparison of Ordered with nil failed: comparator returned nil 1<=>nil
+min2(nil, O1) ArgumentError: comparison of Ordered with nil failed: comparator returned nil 1<=>nil
+max2(nil, O2) ArgumentError: comparison of Ordered with nil failed: comparator returned nil 2<=>nil
+min2(nil, O2) ArgumentError: comparison of Ordered with nil failed: comparator returned nil 2<=>nil
+max2(O1, 1) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O1, 1) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O1, 2) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O1, 2) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O1, -7) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O1, -7) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O1, 1180591620717411303424) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O1, 1180591620717411303424) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O1, -1180591620717411303424) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O1, -1180591620717411303424) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O1, 1.5) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+min2(O1, 1.5) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+max2(O1, -2.25) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+min2(O1, -2.25) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+max2(O1, NaN) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+min2(O1, NaN) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+max2(O1, 1.0e+300) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+min2(O1, 1.0e+300) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+max2(O1, "b") ArgumentError: comparison of String with Ordered failed: comparator returned nil 1<=>"b"
+min2(O1, "b") ArgumentError: comparison of String with Ordered failed: comparator returned nil 1<=>"b"
+max2(O1, "a") ArgumentError: comparison of String with Ordered failed: comparator returned nil 1<=>"a"
+min2(O1, "a") ArgumentError: comparison of String with Ordered failed: comparator returned nil 1<=>"a"
+max2(O1, :s) ArgumentError: comparison of Symbol with Ordered failed: comparator returned nil
+min2(O1, :s) ArgumentError: comparison of Symbol with Ordered failed: comparator returned nil
+max2(O1, nil) ArgumentError: comparison of NilClass with Ordered failed: comparator returned nil
+min2(O1, nil) ArgumentError: comparison of NilClass with Ordered failed: comparator returned nil
+max2(O1, O1) O1 1<=>1
+min2(O1, O1) O1 1<=>1
+max2(O1, O2) O2 2<=>1
+min2(O1, O2) O1 2<=>1
+max2(O2, 1) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O2, 1) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O2, 2) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O2, 2) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O2, -7) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O2, -7) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O2, 1180591620717411303424) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O2, 1180591620717411303424) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O2, -1180591620717411303424) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+min2(O2, -1180591620717411303424) ArgumentError: comparison of Integer with Ordered failed: comparator returned nil
+max2(O2, 1.5) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+min2(O2, 1.5) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+max2(O2, -2.25) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+min2(O2, -2.25) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+max2(O2, NaN) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+min2(O2, NaN) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+max2(O2, 1.0e+300) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+min2(O2, 1.0e+300) ArgumentError: comparison of Float with Ordered failed: comparator returned nil
+max2(O2, "b") ArgumentError: comparison of String with Ordered failed: comparator returned nil 2<=>"b"
+min2(O2, "b") ArgumentError: comparison of String with Ordered failed: comparator returned nil 2<=>"b"
+max2(O2, "a") ArgumentError: comparison of String with Ordered failed: comparator returned nil 2<=>"a"
+min2(O2, "a") ArgumentError: comparison of String with Ordered failed: comparator returned nil 2<=>"a"
+max2(O2, :s) ArgumentError: comparison of Symbol with Ordered failed: comparator returned nil
+min2(O2, :s) ArgumentError: comparison of Symbol with Ordered failed: comparator returned nil
+max2(O2, nil) ArgumentError: comparison of NilClass with Ordered failed: comparator returned nil
+min2(O2, nil) ArgumentError: comparison of NilClass with Ordered failed: comparator returned nil
+max2(O2, O1) O2 1<=>2
+min2(O2, O1) O1 1<=>2
+max2(O2, O2) O2 2<=>2
+min2(O2, O2) O2 2<=>2
+max3(3, 1, 2) 3
+max3(1, 2, 3) 3
+max3(1, 2.5, 1180591620717411303424) 1180591620717411303424
+max3("x", "z", "y") "z"
+max3(1, nil, 2) ArgumentError: comparison of NilClass with 1 failed: comparator returned nil
+max3(O2, O3, O1) O3 3<=>2 1<=>3
+min4(4, 3, 2, 1) 1
+min4(1, 1.0, 1, 1.0) 1
+min4(1.0, 1, 1.0, 1) 1.0
+min4(O1, O1, O0, O0) O0 1<=>1 0<=>1 0<=>0
+max5(1, 5, 3, 4, 2) 5
+max5(1.0, 5.0, 3.0, 4.0, 2.0) 5.0
+max5(1, 5, 3, "4", 2) ArgumentError: comparison of String with 5 failed: comparator returned nil
+least(3) 3
+least(5) 5
+least(7) 5
+least(5.0) 5.0
+least(4.5) 4.5
+least(1180591620717411303424) 5
+least(nil) ArgumentError: comparison of Integer with nil failed: comparator returned nil
+most(0) 0.5
+most(0.5) 0.5
+most(1) 1
+most(0.25) 0.5
+most(NaN) ArgumentError: comparison of Float with 0.5 failed: comparator returned nil
+most(1180591620717411303424) 1180591620717411303424
+one(1) 1
+one(2) 2
+one(-7) -7
+one(1180591620717411303424) 1180591620717411303424
+one(-1180591620717411303424) -1180591620717411303424
+one(1.5) 1.5
+one(-2.25) -2.25
+one(NaN) NaN
+one(1.0e+300) 1.0e+300
+one("b") "b"
+one("a") "a"
+one(:s) :s
+one(nil) nil
+one(O1) O1
+one(O2) O2
+-0.0
+0.0
+0.0
+true
+true
+false
+true
+in_two?(1, 2, 1) true
+in_two?(1, 2, 2) true
+in_two?(1, 2, 2.0) true
+in_two?(1, 2, 1180591620717411303424) false
+in_two?(1, 2, nil) false
+in_two?(1, 2, O1) false 1==1 1==2
+in_two?(1, 2, "1") false
+in_two?(1, 2, (1/1)) true
+in_two?(NaN, 1, NaN) true
+in_two?(NaN, 1, NaN) false
+in_two?("a", "b", "b") true
+in_two?(O1, O2, O2) true 1==2 2==2
+in_two?(O1, O2, 3) false 1==3 2==3
+in_two?(3, 4, O3) false 3==3 3==4
+in_symbols?(:red) true
+in_symbols?(:blue) true
+in_symbols?(:pink) false
+in_symbols?("red") false
+in_symbols?(1) false
+in_symbols?(3) false
+in_symbols?(4) false
+in_symbols?(3.0) false
+in_symbols?((1/1)) false
+in_symbols?(18446744073709551616) false
+in_symbols?(nil) false
+in_symbols?(true) false
+in_symbols?("get") false
+in_symbols?("GET") false
+in_symbols?("post") false
+in_symbols?("two") false
+in_symbols?(:three) false
+in_symbols?(4) false
+in_symbols?(4.0) false
+in_symbols?(:a) false
+in_symbols?(:l) false
+in_symbols?(:m) false
+in_symbols?("a") false
+in_symbols?("b") false
+in_symbols?(O3) false
+in_numbers?(:red) false
+in_numbers?(:blue) false
+in_numbers?(:pink) false
+in_numbers?("red") false
+in_numbers?(1) true
+in_numbers?(3) true
+in_numbers?(4) false
+in_numbers?(3.0) true
+in_numbers?((1/1)) true
+in_numbers?(18446744073709551616) false
+in_numbers?(nil) false
+in_numbers?(true) false
+in_numbers?("get") false
+in_numbers?("GET") false
+in_numbers?("post") false
+in_numbers?("two") false
+in_numbers?(:three) false
+in_numbers?(4) false
+in_numbers?(4.0) false
+in_numbers?(:a) false
+in_numbers?(:l) false
+in_numbers?(:m) false
+in_numbers?("a") false
+in_numbers?("b") false
+in_numbers?(O3) false 3==1 3==2 3==3
+in_words?(:red) false
+in_words?(:blue) false
+in_words?(:pink) false
+in_words?("red") false
+in_words?(1) false
+in_words?(3) false
+in_words?(4) false
+in_words?(3.0) false
+in_words?((1/1)) false
+in_words?(18446744073709551616) false
+in_words?(nil) false
+in_words?(true) false
+in_words?("get") true
+in_words?("GET") false
+in_words?("post") true
+in_words?("two") false
+in_words?(:three) false
+in_words?(4) false
+in_words?(4.0) false
+in_words?(:a) false
+in_words?(:l) false
+in_words?(:m) false
+in_words?("a") false
+in_words?("b") false
+in_words?(O3) false
+in_mixed?(:red) false
+in_mixed?(:blue) false
+in_mixed?(:pink) false
+in_mixed?("red") false
+in_mixed?(1) true
+in_mixed?(3) false
+in_mixed?(4) true
+in_mixed?(3.0) false
+in_mixed?((1/1)) true
+in_mixed?(18446744073709551616) false
+in_mixed?(nil) true
+in_mixed?(true) false
+in_mixed?("get") false
+in_mixed?("GET") false
+in_mixed?("post") false
+in_mixed?("two") true
+in_mixed?(:three) true
+in_mixed?(4) true
+in_mixed?(4.0) true
+in_mixed?(:a) false
+in_mixed?(:l) false
+in_mixed?(:m) false
+in_mixed?("a") false
+in_mixed?("b") false
+in_mixed?(O3) false 3==1 3==4.0
+in_frozen?(:red) false
+in_frozen?(:blue) false
+in_frozen?(:pink) false
+in_frozen?("red") false
+in_frozen?(1) false
+in_frozen?(3) false
+in_frozen?(4) false
+in_frozen?(3.0) false
+in_frozen?((1/1)) false
+in_frozen?(18446744073709551616) false
+in_frozen?(nil) false
+in_frozen?(true) false
+in_frozen?("get") false
+in_frozen?("GET") false
+in_frozen?("post") false
+in_frozen?("two") false
+in_frozen?(:three) false
+in_frozen?(4) false
+in_frozen?(4.0) false
+in_frozen?(:a) false
+in_frozen?(:l) false
+in_frozen?(:m) false
+in_frozen?("a") true
+in_frozen?("b") true
+in_frozen?(O3) false
+in_many?(:red) false
+in_many?(:blue) false
+in_many?(:pink) false
+in_many?("red") false
+in_many?(1) false
+in_many?(3) false
+in_many?(4) false
+in_many?(3.0) false
+in_many?((1/1)) false
+in_many?(18446744073709551616) false
+in_many?(nil) false
+in_many?(true) false
+in_many?("get") false
+in_many?("GET") false
+in_many?("post") false
+in_many?("two") false
+in_many?(:three) false
+in_many?(4) false
+in_many?(4.0) false
+in_many?(:a) true
+in_many?(:l) true
+in_many?(:m) false
+in_many?("a") false
+in_many?("b") false
+in_many?(O3) false
+in_none?(:red) false
+in_none?(:blue) false
+in_none?(:pink) false
+in_none?("red") false
+in_none?(1) false
+in_none?(3) false
+in_none?(4) false
+in_none?(3.0) false
+in_none?((1/1)) false
+in_none?(18446744073709551616) false
+in_none?(nil) false
+in_none?(true) false
+in_none?("get") false
+in_none?("GET") false
+in_none?("post") false
+in_none?("two") false
+in_none?(:three) false
+in_none?(4) false
+in_none?(4.0) false
+in_none?(:a) false
+in_none?(:l) false
+in_none?(:m) false
+in_none?("a") false
+in_none?("b") false
+in_none?(O3) false
+branch(:red) "yes"
+branch(:blue) "no"
+branch(:pink) "no"
+branch("red") "no"
+branch(1) "no"
+branch(3) "no"
+branch(4) "no"
+branch(3.0) "no"
+branch((1/1)) "no"
+branch(18446744073709551616) "no"
+branch(nil) "no"
+branch(true) "no"
+branch("get") "no"
+branch("GET") "no"
+branch("post") "no"
+branch("two") "no"
+branch(:three) "no"
+branch(4) "no"
+branch(4.0) "no"
+branch(:a) "no"
+branch(:l) "no"
+branch(:m) "no"
+branch("a") "no"
+branch("b") "no"
+branch(O3) "no"
+["get!", "put!", "post!", "get!", "put!", "post!", "get!", "put!", "post!"]
+[false, false, false, false, false, false, false, false, false]
+9
+true
+false
+comparison of String with 1 failed: comparator returned nil
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:114:in 'Object#failing'
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:119:in '<main>'
+comparison of Integer with Raising failed: comparator returned nil
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:23:in 'Sites.max2'
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:129:in 'block in <main>'
+comparison of Integer with Raising failed: comparator returned nil
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:24:in 'Sites.min2'
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:129:in 'block in <main>'
+no hash
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:125:in 'Raising#hash'
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:31:in 'Sites.same_hash?'
+no ==
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:124:in 'Raising#=='
+lang/literals/max_min_hash_and_include_of_an_array_literal_make_no_array.rb:32:in 'Sites.in_two?'
+false
+O3
+true
+true
+[[:call, :max2], [:call, :max2], [:call, :<=>], [:c_call, :n], [:c_call, :respond_to?], [:c_call, :n], [:c_call, :<<], [:c_call, :respond_to?], [:c_call, :n], [:c_call, :n], [:c_call, :<=>], [:call, :max2], [:c_call, :<=>], [:call, :in_symbols?], [:call, :in_two?], [:c_call, :==], [:c_call, :==]]
+[0.0, 0.25, 1.0, 1.0, 0.0]
+3
+3
+3
+9
+2.5
+36893488147419103232
+"c"
+49.5
+max2(1, 2) "my max of [1, 2]"
+max3(1, 2, 3) "my max of [1, 2, 3]"
+min2(1, 2) 1
+in_numbers?(2) true
+max2(1, 2) 2
+in_numbers?(2) "my include? of 2 in [1, 2, 3]"
+in_symbols?(:red) "my include? of :red in [:red, :green, :blue]"
+in_words?("put") "my include? of \"put\" in [\"get\", \"put\", \"post\"]"
+in_two?(1, 2, 3) "my include? of 3 in [1, 2]"
+same_hash?(1, 2) true
+min2(1, 2) 0
+max2(3, 4) 4

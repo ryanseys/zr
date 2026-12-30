@@ -323,15 +323,22 @@ module Zr::Kern
   # The function that a site with `argc` arguments, four at most, calls for
   # the method entry `e` with the arguments in registers (Direct0 to
   # Direct4): the def's direct entry when it takes that many, a function
-  # that makes the frame of a builtin, or one that puts the arguments in
-  # memory for any other method. The last is also for a wrong count, which
-  # the method itself raises for.
+  # that gives it undef for the optional ones, one that makes the frame of
+  # a builtin, or one that puts the arguments in memory for any other
+  # method. The last is also for a wrong count, which the method itself
+  # raises for.
   #: (ptr, word) -> ptr
   def zr_entry_call(e, argc)
     kind = MEntry[e].kind
     arity = MEntry[e].arity
-    if kind == KIND_DEF && arity == argc && MEntry[e].direct != 0
-      return MEntry[e].direct
+    if kind == KIND_DEF && MEntry[e].direct != 0
+      most = zr_takes_most(MEntry[e].takes)
+      if argc == most
+        return MEntry[e].direct
+      end
+      if argc < most && argc >= zr_takes_least(MEntry[e].takes)
+        return zr_fill_call(argc, most)
+      end
     end
     builtin = kind == KIND_BUILTIN && (arity < 0 || arity == argc)
     if argc == 0
@@ -348,6 +355,88 @@ module Zr::Kern
     end
     builtin ? Machine.addr(:zr_builtin_call4) : Machine.addr(:zr_method_call4)
   end
+
+  # The function that calls the direct entry of the def in a cache entry,
+  # which takes `most` arguments, with `argc` of them.
+  #: (word, word) -> ptr
+  def zr_fill_call(argc, most)
+    if most == 1
+      return Machine.addr(:zr_fill0_1)
+    end
+    if most == 2
+      return argc == 0 ? Machine.addr(:zr_fill0_2) : Machine.addr(:zr_fill1_2)
+    end
+    if most == 3
+      if argc == 0
+        return Machine.addr(:zr_fill0_3)
+      end
+      return argc == 1 ? Machine.addr(:zr_fill1_3) : Machine.addr(:zr_fill2_3)
+    end
+    if argc == 0
+      return Machine.addr(:zr_fill0_4)
+    end
+    if argc == 1
+      return Machine.addr(:zr_fill1_4)
+    end
+    argc == 2 ? Machine.addr(:zr_fill2_4) : Machine.addr(:zr_fill3_4)
+  end
+
+  #: (value, ptr, value) -> value
+  def zr_fill0_1(recv, cc, blk)
+    Direct1.call(zr_cell_direct(cc), recv, cc, blk, Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value) -> value
+  def zr_fill0_2(recv, cc, blk)
+    Direct2.call(zr_cell_direct(cc), recv, cc, blk, Machine.value(QUNDEF), Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value, value) -> value
+  def zr_fill1_2(recv, cc, blk, a)
+    Direct2.call(zr_cell_direct(cc), recv, cc, blk, a, Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value) -> value
+  def zr_fill0_3(recv, cc, blk)
+    Direct3.call(zr_cell_direct(cc), recv, cc, blk, Machine.value(QUNDEF), Machine.value(QUNDEF), Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value, value) -> value
+  def zr_fill1_3(recv, cc, blk, a)
+    Direct3.call(zr_cell_direct(cc), recv, cc, blk, a, Machine.value(QUNDEF), Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value, value, value) -> value
+  def zr_fill2_3(recv, cc, blk, a, b)
+    Direct3.call(zr_cell_direct(cc), recv, cc, blk, a, b, Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value) -> value
+  def zr_fill0_4(recv, cc, blk)
+    Direct4.call(zr_cell_direct(cc), recv, cc, blk, Machine.value(QUNDEF), Machine.value(QUNDEF), Machine.value(QUNDEF), Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value, value) -> value
+  def zr_fill1_4(recv, cc, blk, a)
+    Direct4.call(zr_cell_direct(cc), recv, cc, blk, a, Machine.value(QUNDEF), Machine.value(QUNDEF), Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value, value, value) -> value
+  def zr_fill2_4(recv, cc, blk, a, b)
+    Direct4.call(zr_cell_direct(cc), recv, cc, blk, a, b, Machine.value(QUNDEF), Machine.value(QUNDEF))
+  end
+
+  #: (value, ptr, value, value, value, value) -> value
+  def zr_fill3_4(recv, cc, blk, a, b, c)
+    Direct4.call(zr_cell_direct(cc), recv, cc, blk, a, b, c, Machine.value(QUNDEF))
+  end
+
+  # The direct entry of the def in the cache entry `cc`.
+  #: (ptr) -> ptr
+  def zr_cell_direct(cc)
+    MEntry[CallCache[cc].entry].direct
+  end
+  inline :zr_cell_direct
 
   # Links the frame `rec` of a builtin that a site calls with its arguments
   # in registers, as zr_builtin_fn does for arguments in memory. The `n`
@@ -497,27 +586,59 @@ module Zr::Kern
   end
 
   # The generic entry of a def that has a direct entry. It checks the
-  # keyword word and the argument count, as the def's prologue does, then
-  # calls the body with the arguments in registers. A wrong count raises
-  # under a frame of the def, as the prologue's check does, so the
+  # keyword word and the argument count, as the prologue of another def
+  # does, then calls the body with the arguments in registers. A wrong
+  # count raises under a frame of the def, as that check does, so the
   # backtrace shows the def.
   #: (value, word, ptr, ptr, value, value) -> value
   def zr_direct_fn(recv, argc, argv, e, blk, found)
-    t = zr_task()
-    kw = zr_kw_own(Task[t].kw)
-    if kw != 0
-      Task[t].kw = 0
-      argc = zr_kw_undeclared(kw, argc, argv, 0)
+    if Task[zr_task()].kw != 0
+      argc = zr_direct_keywords(argc, argv)
     end
-    if argc != MEntry[e].arity
-      return zr_direct_arity(recv, argc, e, blk, found)
+    takes = MEntry[e].takes
+    most = zr_takes_most(takes)
+    if argc < zr_takes_least(takes) || argc > most
+      return zr_direct_refuse(recv, argc, argv, e, blk, found)
     end
     # The def reads its entry and its node from a cache entry.
     cc = Machine.slot(CallCache.size)
     CallCache[cc].entry = e
     CallCache[cc].found = found
-    zr_call_with(MEntry[e].direct, recv, cc, blk, argc, argv)
+    if argc == most
+      zr_call_with(MEntry[e].direct, recv, cc, blk, argc, argv)
+    else
+      zr_call_filled(MEntry[e].direct, recv, cc, blk, argc, argv, most)
+    end
   end
+
+  # The keywords of a call of a def that declares none: they are one more
+  # argument, if there are any. Returns the count of arguments.
+  #: (word, ptr) -> word
+  def zr_direct_keywords(argc, argv)
+    t = zr_task()
+    kw = zr_kw_own(Task[t].kw)
+    Task[t].kw = 0
+    zr_kw_undeclared(kw, argc, argv, 0)
+  end
+
+  # Calls `fn`, which takes `most` arguments in registers, with the `argc`
+  # ones at `argv`, fewer than that, and undef for the others.
+  #: (ptr, value, ptr, value, word, ptr, word) -> value
+  def zr_call_filled(fn, recv, cc, blk, argc, argv, most)
+    a = argc > 0 ? zr_arg_at(argv, 0) : Machine.value(QUNDEF)
+    b = argc > 1 ? zr_arg_at(argv, 1) : Machine.value(QUNDEF)
+    c = argc > 2 ? zr_arg_at(argv, 2) : Machine.value(QUNDEF)
+    if most == 1
+      Direct1.call(fn, recv, cc, blk, a)
+    elsif most == 2
+      Direct2.call(fn, recv, cc, blk, a, b)
+    elsif most == 3
+      Direct3.call(fn, recv, cc, blk, a, b, c)
+    else
+      Direct4.call(fn, recv, cc, blk, a, b, c, Machine.value(QUNDEF))
+    end
+  end
+  inline :zr_call_filled
 
   # The argument `i` of the ones at `argv`.
   #: (ptr, word) -> value
@@ -543,10 +664,11 @@ module Zr::Kern
   end
   inline :zr_call_with
 
-  # Raises the arity error of a def with a direct entry, under a frame of
-  # the def: its meta, its line, its self and its block.
-  #: (value, word, ptr, value, value) -> value
-  def zr_direct_arity(recv, argc, e, blk, found)
+  # A call of a def with a direct entry with a count that it does not take.
+  # It raises, or gives the arguments to `more_args` (TAKES_MORE), under a
+  # frame of the def: its meta, its line, its self and its block.
+  #: (value, word, ptr, ptr, value, value) -> value
+  def zr_direct_refuse(recv, argc, argv, e, blk, found)
     t = zr_task()
     rec = Machine.slot(Frame.size)
     if Machine.word(rec) < Machine.word(Task[t].stack_limit)
@@ -565,7 +687,12 @@ module Zr::Kern
     Frame[rec].svars = Machine.value(QNIL)
     Frame[rec].defined = found
     Task[t].top = rec
-    r = zr_wrong_arity(argc, MEntry[e].arity)
+    takes = MEntry[e].takes
+    if argc > zr_takes_most(takes) && (takes & TAKES_MORE) != 0
+      r = zr_more_args(recv, zr_sym(FrameMeta[meta].name), argc, argv, blk)
+    else
+      r = zr_wrong_arity_range(argc, zr_takes_least(takes), zr_takes_most(takes))
+    end
     Task[t].top = Frame[rec].prev
     r
   end

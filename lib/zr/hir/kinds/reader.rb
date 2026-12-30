@@ -101,6 +101,7 @@ module Zr
           when Yield then yielded(node)
           when Super then superclass_call(node)
           when ArrayLit then holding(node.elements)
+          when LiteralSend then literal_send(node)
           when HashLit then holding(node.pairs.each_slice(2).map { |key, value| read(key) && value })
           when RangeLit then holding([node.low, node.high])
           when Lambda then method_body(:call, node.block)
@@ -170,6 +171,13 @@ module Zr
           place = Place.new
           nodes.each { |node| flow(node.is_a?(Splat) ? elements(read(node.value)) : read(node), place.elements) }
           place
+        end
+
+        # `max` and `min` give one of the elements.
+        #: (LiteralSend node) -> value
+        def literal_send(node)
+          items, *rest = node.general.stmts.map { |step| read(step) }
+          %i[max min].include?(node.name) ? elements(items) : rest.last
         end
 
         #: (value value) -> Place?

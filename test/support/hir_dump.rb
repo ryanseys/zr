@@ -115,6 +115,10 @@ module Zr
           node(n.pairs, depth + 1, lines)
           lines[-1] += ")"
         when RegexpLit then lines << "#{pad}(regexp #{n.source.inspect} #{n.options})"
+        when LiteralSend
+          lines << "#{pad}(literal-send #{n.name}"
+          node(n.general, depth + 1, lines)
+          lines[-1] += ")"
         when RegexpOnce
           lines << "#{pad}(regexp-once"
           node(n.value, depth + 1, lines)

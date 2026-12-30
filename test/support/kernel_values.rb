@@ -8,6 +8,19 @@ module KernelValues
   ENCODINGS = { Encoding::BINARY => 0, Encoding::UTF_8 => 1, Encoding::US_ASCII => 2 }.freeze
   MEMORY = Zr::Machine::Host::Memory
 
+  # A kernel with the first file of the core library, the methods that all
+  # others need (core/basic.rb): `nil.to_s`, `Float#eql?` and their like.
+  def self.basic_kernel
+    require_relative "../../lib/zr/machine/host/walk"
+    boot = Zr::Machine::Host::Boot.new
+    target = Zr::Target.default
+    path = Zr::RuntimeSources.for(target).core_files.first
+    hir = Zr::Hir.build(File.read(path), path, Zr::BuildOptions.new(target: target), program: false)
+    unit = Zr::Machine::Host::Walk::Unit.new(path, true, hir.units, nil, true)
+    Zr::Machine::Host::Walk.new(boot).send(:toplevel, hir, unit, boot.kern::KIND_MAIN)
+    boot.kern
+  end
+
   private
 
   def values(*list) = list.map { |x| value(x) }

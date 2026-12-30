@@ -588,9 +588,9 @@ class Integer
   end
   private_class_method :negative_int?
 
-  def ceil(digits = 0) = round_to(Numeric.send(:int_operand, digits), :ceil)
+  def ceil(digits = 0) = Primitive.zr_int_rounded(self, Primitive.zr_int_operand_m(digits), :ceil)
 
-  def truncate(digits = 0) = round_to(Numeric.send(:int_operand, digits), :truncate)
+  def truncate(digits = 0) = Primitive.zr_int_rounded(self, Primitive.zr_int_operand_m(digits), :truncate)
 
   # int_chr: rb_num_to_uint first, as a code point is an unsigned int,
   # before the count of arguments (`more_args`).
@@ -634,7 +634,7 @@ class Integer
     -div(0 - other)
   end
 
-  def floor(digits = 0) = round_to(Numeric.send(:int_operand, digits), :floor)
+  def floor(digits = 0) = Primitive.zr_int_rounded(self, Primitive.zr_int_operand_m(digits), :floor)
 
   # int_round: with no digits the keywords are not read, so the common
   # call takes no Hash.
@@ -646,21 +646,11 @@ class Integer
   # rb_get_kwargs reads them: an unknown one first, then the mode.
   def round_digits(digits, **opts)
     Primitive.attr! :hidden
-    digits = Numeric.send(:int_operand, digits)
+    digits = Primitive.zr_int_operand_m(digits)
     unknown = opts.keys - [:half]
     raise ArgumentError, "unknown keyword#{"s" if unknown.size > 1}: #{unknown.map(&:inspect).join(", ")}" unless unknown.empty?
 
-    mode = Numeric.send(:half_mode, opts.fetch(:half, nil))
-    return self if digits >= 0
-    return 0 if round_zero?(digits)
-
-    unit = 10**-digits
-    rem = abs % unit
-    nearest = abs - rem
-    if rem * 2 > unit || (rem * 2 == unit && (mode == :up || (mode == :even && (nearest / unit).odd?)))
-      nearest += unit
-    end
-    negative? ? -nearest : nearest
+    Primitive.zr_int_rounded(self, digits, Numeric.send(:half_mode, opts.fetch(:half, nil)))
   end
 
   # An Integer through `to_int` alone, or nil: `String` is not a form
@@ -710,29 +700,29 @@ class Integer
     -0.415241 * digits - 0.125 > size
   end
 
-  # Rounding to a negative number of digits; a non-negative count
-  # leaves an Integer as it is.
-  def round_to(digits, how)
+  # The Integer nearest to this one that is a multiple of 10**n, in the way
+  # that `how` names, where a Bignum takes part (zr_int_places).
+  def places(n, how)
     Primitive.attr! :hidden
-    return self if digits >= 0
-    return 0 if round_zero?(digits) && !(how == :floor && negative?) && !(how == :ceil && positive?)
+    return 0 if round_zero?(-n) && !(how == :floor && negative?) && !(how == :ceil && positive?)
+    # The least C int has no negative, so ruby raises 10 to a power that no
+    # computer reaches.
+    raise ArgumentError, +"exponent is too large" if n > 0x7FFF_FFFF
 
-    unit = 10**-digits
+    unit = 10**n
     low = self - self % unit
-    return low if how == :floor
-    return low == self ? self : low + unit if how == :ceil
-    if how == :truncate
-      return low unless negative?
-
-      # rb_int_truncate: where a Bignum takes part, a multiple of the unit
-      # below zero goes up by one unit too.
-      return Primitive.zr_fixnum_p_m(self) && Primitive.zr_fixnum_p_m(unit) && low == self ? self : low + unit
+    case how
+    when :floor then low
+    when :ceil then low == self ? self : low + unit
+    # rb_int_truncate: a multiple of the unit below zero goes up by one unit
+    # too.
+    when :truncate then negative? ? low + unit : low
+    else
+      rem = abs % unit
+      nearest = abs - rem
+      nearest += unit if rem * 2 > unit || (rem * 2 == unit && (how == :up || (how == :even && (nearest / unit).odd?)))
+      negative? ? -nearest : nearest
     end
-
-    rem = abs % unit
-    nearest = abs - rem
-    nearest += unit if rem * 2 >= unit
-    negative? ? -nearest : nearest
   end
 end
 
@@ -920,18 +910,28 @@ class Numeric
   def self.half_mode(half)
     Primitive.attr! :hidden
     return :up if half.nil?
+    return half if half == :up || half == :even || half == :down
 
     # rb_num_get_rounding_option: a Symbol's name, a String, or what
     # to_str gives, read without regard to case.
     name = half.is_a?(Symbol) ? half.name : String.try_convert(half)
-    raise ArgumentError, "invalid rounding mode: #{half}" if name.nil?
+    raise ArgumentError, "invalid rounding mode: #{half_shown(half)}" if name.nil?
     # rb_must_asciicompat: a String in a wide encoding is no name.
     raise Encoding::CompatibilityError, "ASCII incompatible encoding: #{name.encoding}" unless name.encoding.ascii_compatible?
 
     mode = %i[up even down].find { |m| m.name.casecmp?(name.b) }
     return mode if mode
 
-    raise ArgumentError, "invalid rounding mode: #{half}"
+    raise ArgumentError, "invalid rounding mode: #{half_shown(half)}"
+  end
+
+  # A wrong `half:` as rb_raise shows it: a name as it is, and anything else
+  # with what is not printable escaped.
+  def self.half_shown(half)
+    Primitive.attr! :hidden
+    return Primitive.zr_obj_as_string(half).send(:quote_unprintable) unless half.is_a?(Symbol)
+
+    half.inspect.start_with?(":\"") ? half.name.send(:escape) : half.name
   end
 
   # CRuby's NUM2INT: an operand as an Integer that fits in a C int, with
@@ -962,7 +962,7 @@ class Numeric
 
     n
   end
-  private_class_method :half_mode, :int_operand, :uint_operand
+  private_class_method :half_mode, :half_shown, :int_operand, :uint_operand
 
   # num_step: `step(limit, step)` or `step(to:, by:)`. Without a block,
   # an ArithmeticSequence over numbers, else an Enumerator; with one,

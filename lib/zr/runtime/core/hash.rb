@@ -280,7 +280,7 @@ class Hash
   end
 
   def flatten(depth = 1)
-    depth = Integer.send(:int_operand, depth)
+    depth = Primitive.zr_int_operand_m(depth)
     return to_a if depth.zero?
 
     out = Primitive.zr_hash_flat_m(self)

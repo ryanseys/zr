@@ -37,27 +37,27 @@ module Kernel
     end
   end
 
-# rb_hash of one element inside outer_hash: a `hash` that may call
-# back runs under a guard of the element, as obj_any_hash runs it
-# under rb_exec_recursive_outer, so two objects whose own `hash`
-# methods hash each other end the walk. The guard has its own key,
-# so an Array element still meets its own outer_hash.
-def self.element_hash(x)
-  Primitive.attr! :hidden
-  return Primitive.zr_rb_hash(x) if Integer === x || String === x || Symbol === x || Float === x || NilClass === x
+  # rb_hash of one element inside outer_hash: a `hash` that may call
+  # back runs under a guard of the element, as obj_any_hash runs it
+  # under rb_exec_recursive_outer, so two objects whose own `hash`
+  # methods hash each other end the walk. The guard has its own key,
+  # so an Array element still meets its own outer_hash.
+  def self.element_hash(x)
+    Primitive.attr! :hidden
+    return Primitive.zr_rb_hash(x) if Integer === x || String === x || Symbol === x || Float === x || NilClass === x
 
-  tag = Primitive.zr_hidden_get(Fiber.current, :__hash_outer__)
-  return Primitive.zr_rb_hash(x) unless tag
-  throw tag if Primitive.zr_recursive_enter(x, :hash_element)
+    tag = Primitive.zr_hidden_get(Fiber.current, :__hash_outer__)
+    return Primitive.zr_rb_hash(x) unless tag
+    throw tag if Primitive.zr_recursive_enter(x, :hash_element)
 
-  begin
-    Primitive.zr_rb_hash(x)
-  ensure
-    Primitive.zr_recursive_leave(x, :hash_element)
+    begin
+      Primitive.zr_rb_hash(x)
+    ensure
+      Primitive.zr_recursive_leave(x, :hash_element)
+    end
   end
-end
 
-def <=>(other) = equal?(other) || self == other ? 0 : nil
+  def <=>(other) = equal?(other) || self == other ? 0 : nil
 
   def loop
     return to_enum(:loop) { Float::INFINITY } unless block_given?
@@ -947,8 +947,13 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
 
   def Integer(arg, base = 0, exception: true)
     Primitive.attr! :ruby
-    exception = exception_flag(exception)
-    value = arg
+    exception = exception_flag(exception) unless exception.equal?(true)
+    whole = Primitive.zr_str_whole_fixnum(arg) if base.equal?(0)
+    whole || convert_to_integer(arg, base, exception)
+  end
+
+  def convert_to_integer(value, base, exception)
+    Primitive.attr! :hidden
     base = implicit_integer(base)
     # rb_convert_to_integer, step by step.
     unless base.zero? || value.is_a?(String)
@@ -994,6 +999,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
 
     raise TypeError, cant_convert_gives(value, "Integer", :to_i, converted)
   end
+  private :convert_to_integer
 
   # rb_str_convert_to_inum for Integer(): the whole text in `base`.
   # rb_must_asciicompat comes first, so a wide String raises whatever
@@ -1002,7 +1008,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     Primitive.attr! :hidden
     raise Encoding::CompatibilityError, "ASCII incompatible encoding: #{text.encoding}" unless text.encoding.ascii_compatible?
 
-    base = Integer.send(:int_operand, base) unless base.zero?
+    base = Primitive.zr_int_operand_m(base) unless base.zero?
     n = Primitive.zr_str_whole_int(text, base.zero? || base == -1 ? -10 : base)
     raise ArgumentError, "invalid radix #{base.abs}" if n == false
     return n if n
@@ -1132,7 +1138,9 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     case value
     when Float then value
     when Integer then Primitive.zr_int_float(value)
-    when Rational then value.numerator.fdiv(value.denominator)
+    # rat2dbl_without_to_f divides two doubles, where Rational#to_f rounds
+    # once.
+    when Rational then Primitive.zr_int_float(value.numerator) / Primitive.zr_int_float(value.denominator)
     when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(value, "Float")
     else Primitive.zr_convert_type(value, Float, :to_f)
     end
@@ -1158,7 +1166,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
 
     # NUM2INT: a Float truncates, anything else goes through to_int, and
     # the status must fit a C int.
-    Integer.send(:int_operand, status)
+    Primitive.zr_int_operand_m(status)
   end
 end
 
@@ -1334,7 +1342,7 @@ module Kernel
         ARGF.inplace_mode = value
       when :$.
         # argf_lineno_setter: the line number of ARGF changes with `$.`.
-        n = Integer.send(:int_operand, value)
+        n = Primitive.zr_int_operand_m(value)
         ARGF.send(:lineno_assigned, n)
         return n
       end

@@ -22,3 +22,15 @@ Math::DomainError
 ["can't convert Lost into Float (Lost#to_f gives nil)"]
 "can't convert Lost into Float (Lost#to_f gives nil)"
 "can't convert Lost into Float (Lost#to_f gives nil)"
+-Infinity
+Infinity
+634803334273.5972
+1.5707963267948966
+0.0
+0.8414709848078966
+1.3956124250860895
+[1, (4/3), (5/3)]
+0.5
+-1.3862943611198906
+0.24497866312686414
+0.6299605249474366

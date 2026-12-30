@@ -1,21 +1,20 @@
 # frozen_string_literal: true
 
-# Derived from MT19937 (BSD-3-Clause); see THIRD_PARTY_NOTICES.md.
+# Random: seeded and drawn as CRuby does it, so a seeded stream returns the
+# same numbers. The kernel has the generator (kernel/random.rb); its state
+# is a String in the hidden slot `stream`.
 #
-# Random: CRuby's MT19937, seeded and drawn as CRuby does it, so a
-# seeded stream returns the same numbers.
-#
-# CRuby keeps the generator's words in a struct of its own and puts the
-# draws on Random::Base, which leaves Random itself with only `==`. The
-# words are in hidden slots here for the same reason: a program sees no
-# instance variable on a generator.
+# CRuby puts the draws on Random::Base, which leaves Random itself with
+# only `==`.
 random_base = Class.new
 
 class Random < random_base
-  # Two generators are equal when they are at the same position in the
-  # same seeded stream.
+  # rand_mt_equal: two generators of one class at the same place in the
+  # same stream.
   def ==(other)
-    other.is_a?(Random) && seed == other.seed && mti == other.send(:mti) && mt == other.send(:mt)
+    return false unless Primitive.zr_real_class(self).equal?(Primitive.zr_real_class(other))
+
+    Primitive.zr_hidden_get(other, :stream) == @stream && Primitive.zr_rb_equal(@seed, Primitive.zr_hidden_get(other, :seed))
   end
 
   # random_seed: DEFAULT_SEED_CNT words of 32 bits from the system, 128
@@ -28,29 +27,25 @@ class Random < random_base
   # would have drawn next.
   def initialize_copy(other)
     super
-    %i[__seed__ __mt__ __mti__].each do |part|
-      value = Primitive.zr_hidden_get(other, part)
-      Primitive.zr_hidden_set(self, part, value.is_a?(Array) ? value.dup : value)
-    end
+    stream = Primitive.zr_hidden_get(other, :stream)
+    @stream = stream && Primitive.zr_mt_copy(stream)
+    @seed = Primitive.zr_hidden_get(other, :seed)
     self
   end
 
   # The generator's 624 words as one Integer, the first word lowest.
-  def state
-    all = 0
-    mt.reverse_each { |word| all = (all << 32) | word }
-    all
-  end
+  def state = Primitive.zr_mt_state(stream)
 
   # How many draws are left before the words are made again, counting
   # the one that makes them, as CRuby's MT counts `left`.
-  def left = N - mti + 1
+  def left = Primitive.zr_mt_left(stream)
 
   def marshal_dump = [state, left, seed]
 
   # rand_mt_load: the words, the position in them, and the seed. The
   # last two are optional.
   def marshal_load(dump)
+    Primitive.zr_frozen_error(self) if frozen?
     raise TypeError, "wrong argument type #{dump.class} (expected Array)" unless dump.is_a?(Array)
     raise ArgumentError, +"wrong dump data" unless dump.size.between?(1, 3)
 
@@ -58,13 +53,11 @@ class Random < random_base
     words = to_integer(words)
     rest = 1 if dump.size < 2
     seed = 0 if dump.size < 3
-    mask = 0xffff_ffff
-    Primitive.zr_hidden_set(self, :__mt__, Array.new(N) { |i| (words >> (32 * i)) & mask })
     rest = Primitive.zr_index_operand_m(rest)
-    raise ArgumentError, +"wrong value" unless rest.between?(1, N)
+    raise ArgumentError, +"wrong value" unless rest.between?(1, 624)
 
-    set_mti(N - rest + 1)
-    Primitive.zr_hidden_set(self, :__seed__, to_integer(seed))
+    @stream = Primitive.zr_mt_load(words, rest)
+    @seed = to_integer(seed)
     self
   end
 
@@ -91,7 +84,7 @@ class Random < random_base
   private_class_method :reseed
 
   # random_s_rand
-  def self.rand(*args) = Random.send(:checked, Random.send(:rand_random, Random, args), args)
+  def self.rand(limit = (none = true; nil)) = Random.default.send(:draw, Random, none, limit)
   def self.bytes(size) = default.bytes(size)
 
   # random_raw_seed: bytes from the system's own source, not the seeded
@@ -120,10 +113,11 @@ Random::Base = random_base
 # generator and for any object that responds to `bytes`, SecureRandom
 # included. A Random draws from its stream, any other object from its bytes.
 module Random::Formatter
-  def random_number(*args)
-    value = Random.send(:rand_random, self, args)
-    value = Random.send(:rand_random, self, []) if value.nil?
-    raise ArgumentError, "invalid argument - #{args[0]}" if value == false
+  def random_number(limit = (none = true; nil))
+    rnd = Random.send(:stream_of, self)
+    value = none ? nil : Random.send(:rand_random, self, rnd, limit)
+    value = Random.send(:random_real, self, rnd, true) if value.nil?
+    raise ArgumentError, "invalid argument - #{limit}" if value == false
 
     value
   end
@@ -133,7 +127,8 @@ Random::Base.include(Random::Formatter)
 Random::Base.extend(Random::Formatter)
 
 # random.c's draws over a generator or over an object's bytes. `rnd` is
-# the stream a draw reads, as try_get_rnd finds it, or nil.
+# the state of the generator that a draw reads, as try_get_rnd finds it, or
+# nil.
 class Random
   class << self
     # The 32-bit words of a non-negative Integer, the lowest first, none
@@ -153,11 +148,11 @@ class Random
 
     private
 
-    def generator_of(obj)
+    def stream_of(obj)
       Primitive.attr! :hidden
-      return default if obj.equal?(Random)
+      return default.send(:stream) if obj.equal?(Random)
 
-      obj.is_a?(Random) ? obj : nil
+      obj.is_a?(Random) ? obj.send(:stream) : nil
     end
 
     # obj_random_bytes: `n` bytes that the object's public `bytes` returns.
@@ -171,29 +166,16 @@ class Random
       bytes
     end
 
-    # rb_int_pair_to_real: 53 random bits as [0, 1), or the 64 bits of
-    # the pair scaled into [0, 1].
-    def int_pair_to_real(a, b, excl)
-      Primitive.attr! :hidden
-      return ((a >> 5) * 67108864.0 + (b >> 6)) * (1.0 / 9007199254740992.0) if excl
-
-      high = (a << 21) | (b >> 11)
-      low = b & 0x7FF
-      high += 1 if (a >> 21) >= 2048 - low
-      high / 9007199254740992.0
-    end
-
     def random_real(obj, rnd, excl)
       Primitive.attr! :hidden
-      a, b = rnd ? [rnd.send(:next_int32), rnd.send(:next_int32)] : bytes_of(obj, 8).unpack("VV")
-      int_pair_to_real(a, b, excl)
+      rnd ? Primitive.zr_mt_real(rnd, excl) : Primitive.zr_bytes_to_real(bytes_of(obj, 8), excl)
     end
 
     # random_ulong_limited: a draw in 0..limit.
     def ulong_limited(obj, rnd, limit)
       Primitive.attr! :hidden
       return 0 if limit.zero?
-      return rnd.send(:limited, limit) if rnd
+      return Primitive.zr_mt_limited(rnd, limit) if rnd
 
       width = limit.bit_length
       n = width > 32 ? 8 : 4
@@ -214,7 +196,7 @@ class Random
 
     def ulong_limited_big(obj, rnd, limit)
       Primitive.attr! :hidden
-      return rnd.send(:big_limited, limit) if rnd
+      return big_limited(rnd, limit) if rnd
 
       words = (limit.bit_length + 31) / 32
       mask = 0xffffffff >> ((words * 32) - limit.bit_length)
@@ -238,12 +220,43 @@ class Random
       end
     end
 
+    # A draw in 0..limit past 64 bits, as CRuby's limited_big_rand makes
+    # it: one word at a time from the top, redrawn while the words drawn
+    # still sit on the limit's own, taken once one falls below.
+    def big_limited(rnd, limit)
+      Primitive.attr! :hidden
+      words = words32(limit)
+      while true
+        mask = 0
+        boundary = true
+        val = 0
+        again = false
+        i = words.size - 1
+        while i >= 0
+          top = words[i]
+          mask = mask == 0 ? (1 << top.bit_length) - 1 : 0xffffffff
+          if mask != 0
+            r = Primitive.zr_mt_int32(rnd) & mask
+            if boundary
+              if top < r
+                again = true
+                break
+              end
+              boundary = false if r < top
+            end
+            val |= r << (32 * i)
+          end
+          i -= 1
+        end
+        return val unless again
+      end
+    end
+
     # rb_random_ulong_limited: what Array#shuffle and #sample draw, from
     # an object's own `rand` where it has no stream.
-    def limited_for(obj, limit)
+    def limited_for(obj, rnd, limit)
       Primitive.attr! :hidden
-      rnd = generator_of(obj)
-      return rnd.send(:limited, limit) if rnd
+      return Primitive.zr_mt_limited(rnd, limit) if rnd
 
       value = Primitive.zr_public_call1_m(obj, :rand, limit + 1)
       value = Integer.try_convert(value) || raise(TypeError, no_implicit_conversion(value, "Integer"))
@@ -331,14 +344,8 @@ class Random
 
     # rand_random: a draw of the kind that the argument selects; nil for
     # a bound with nothing under it, false for a value that selects no draw.
-    def rand_random(obj, args)
+    def rand_random(obj, rnd, max)
       Primitive.attr! :hidden
-      raise ArgumentError, wrong_arity(args.size, 0..1) if args.size > 1
-
-      rnd = generator_of(obj)
-      return random_real(obj, rnd, true) if args.empty?
-
-      max = args[0]
       return nil if max.nil?
       if !max.is_a?(Float) && (whole = Integer.try_convert(max))
         return rand_int(obj, rnd, whole, true)
@@ -354,10 +361,10 @@ class Random
     end
 
     # check_random_number
-    def checked(value, args)
+    def checked(value, limit)
       Primitive.attr! :hidden
-      Primitive.zr_index_operand_m(args[0]) if value == false
-      raise ArgumentError, "invalid argument - #{args[0]}" if value.nil?
+      Primitive.zr_index_operand_m(limit) if value == false
+      raise ArgumentError, "invalid argument - #{limit}" if value.nil?
 
       value
     end
@@ -388,13 +395,6 @@ end
 # `bytes` and `seed` from Random::Base, and the words of the state never
 # leave this class.
 class Random::Base
-  N = 624
-  M = 397
-  MATRIX_A = 0x9908b0df
-  UPPER = 0x80000000
-  LOWER = 0x7fffffff
-  private_constant :N, :M, :MATRIX_A, :UPPER, :LOWER
-
   def initialize(seed = Random.new_seed)
     # rand_init: a frozen generator takes no seed (rb_check_copyable).
     Primitive.zr_frozen_error(self) if frozen?
@@ -406,218 +406,48 @@ class Random::Base
 
     seed = Primitive.zr_index_operand_m(seed) unless seed.is_a?(Integer)
 
-    Primitive.zr_hidden_set(self, :__seed__, seed)
-    key = Random.send(:words32, seed.abs)
-    # CRuby decides by the words the seed packs into: one or none seed
-    # init_genrand, more seed init_by_array, less a top word of one, its
-    # packer's leading-zero guard.
-    words = key.size
-    key.pop if words > 1 && key.last == 1
-    words <= 1 ? init_genrand(key[0] || 0) : init_by_array(key)
+    @seed = seed
+    @stream = Primitive.zr_mt_new(seed)
+    nil
   end
 
-  def seed = Primitive.zr_hidden_get(self, :__seed__)
+  def seed
+    stream
+    @seed
+  end
 
   # random_rand: rand_random, where a bound with nothing under it is an
   # ArgumentError and a value that selects no draw fails as NUM2LONG does.
-  def rand(*args) = Random.send(:checked, Random.send(:rand_random, self, args), args)
+  def rand(limit = (none = true; nil)) = draw(self, none, limit)
 
-  # `n` random bytes, four per draw, least significant first.
-  # random_bytes: the size is a C long (NUM2LEN), as urandom reads it.
-  # random_bytes: the size is rb_to_int's, so a Float goes through its
-  # to_int, and then a long.
+  # `n` random bytes, four per draw, least significant first. The size is
+  # rb_to_int's, so a Float goes through its to_int, and then a long.
   def bytes(size)
     size = Primitive.zr_index_operand_m(implicit_integer(size))
     raise ArgumentError, +"negative string size (or size too big)" if size < 0
 
     Primitive.zr_no_memory unless Primitive.zr_memory_for_p(size)
-    out = Primitive.zr_str_reserve_m("".b, size)
-    while size > 0
-      Primitive.zr_str_push_bits(out, next_int32, size < 4 ? size : 4)
-      size -= 4
-    end
-    out
+    Primitive.zr_mt_bytes(stream, size)
   end
 
   private
 
-  # A draw in 0..limit, by rejection from as many 32-bit words as the
-  # limit spans.
-  def limited(limit)
+  # get_rnd: the generator's state. One that was only allocated takes a
+  # seed when it is used first.
+  def stream
     Primitive.attr! :hidden
-    return 0 if limit == 0
-    return big_limited(limit) unless Primitive.zr_fixnum_p_m(limit) || limit <= 0xffff_ffff_ffff_ffff
-
-    mask = limit
-    mask |= mask >> 1
-    mask |= mask >> 2
-    mask |= mask >> 4
-    mask |= mask >> 8
-    mask |= mask >> 16
-    mask |= mask >> 32
-    while true
-      val = 0
-      retry_draw = false
-      i = 1
-      while i >= 0
-        part = (mask >> (i * 32)) & 0xffffffff
-        if part != 0
-          val |= (next_int32 & part) << (i * 32)
-          if limit < val
-            retry_draw = true
-            i = -1
-          end
-        end
-        i -= 1
-      end
-      return val unless retry_draw
-    end
+    @stream || initialize
+    @stream
   end
 
-  # A draw in 0..limit past 64 bits, as CRuby's limited_big_rand makes
-  # it: one word at a time from the top, redrawn while the words drawn
-  # still sit on the limit's own, taken once one falls below.
-  def big_limited(limit)
+  # The draw of `rand` for the generator, or for Random itself, which has
+  # the default one.
+  def draw(obj, none, limit)
     Primitive.attr! :hidden
-    words = Random.send(:words32, limit)
-    while true
-      mask = 0
-      boundary = true
-      val = 0
-      again = false
-      i = words.size - 1
-      while i >= 0
-        top = words[i]
-        if mask.zero?
-          mask = top
-          mask |= mask >> 1
-          mask |= mask >> 2
-          mask |= mask >> 4
-          mask |= mask >> 8
-          mask |= mask >> 16
-        else
-          mask = 0xffffffff
-        end
-        if mask != 0
-          r = next_int32 & mask
-          if boundary
-            if top < r
-              again = true
-              break
-            end
-            boundary = false if r < top
-          end
-          val |= r << (32 * i)
-        end
-        i -= 1
-      end
-      return val unless again
-    end
-  end
+    rnd = @stream || stream
+    return Primitive.zr_mt_real(rnd, true) if none
 
-  # The generator's words, and the position in them: CRuby keeps this
-  # state in a struct, so no instance variable contains it here.
-  def mt
-    Primitive.attr! :hidden
-    Primitive.zr_hidden_get(self, :__mt__)
-  end
-
-  def mti
-    Primitive.attr! :hidden
-    Primitive.zr_hidden_get(self, :__mti__)
-  end
-
-  def set_mti(v)
-    Primitive.attr! :hidden
-    Primitive.zr_hidden_set(self, :__mti__, v)
-  end
-
-  def init_genrand(s)
-    Primitive.attr! :hidden
-    words = Array.new(N, 0)
-    words[0] = s & 0xffffffff
-    i = 1
-    while i < N
-      prev = words[i - 1]
-      words[i] = (mul32(1812433253, prev ^ (prev >> 30)) + i) & 0xffffffff
-      i += 1
-    end
-    Primitive.zr_hidden_set(self, :__mt__, words)
-    set_mti(N)
-  end
-
-  def init_by_array(key)
-    Primitive.attr! :hidden
-    init_genrand(19650218)
-    words = mt
-    i = 1
-    j = 0
-    k = N > key.size ? N : key.size
-    while k > 0
-      prev = words[i - 1]
-      words[i] = ((words[i] ^ mul32(1664525, prev ^ (prev >> 30))) + key[j] + j) & 0xffffffff
-      i += 1
-      j += 1
-      if i >= N
-        words[0] = words[N - 1]
-        i = 1
-      end
-      j = 0 if j >= key.size
-      k -= 1
-    end
-    k = N - 1
-    while k > 0
-      prev = words[i - 1]
-      words[i] = ((words[i] ^ mul32(1566083941, prev ^ (prev >> 30))) - i) & 0xffffffff
-      i += 1
-      if i >= N
-        words[0] = words[N - 1]
-        i = 1
-      end
-      k -= 1
-    end
-    words[0] = 0x80000000
-    set_mti(N)
-  end
-
-  # `a * b` modulo 2**32 for a below 2**31 and b below 2**32, in
-  # halves, so the product stays a fixnum.
-  def mul32(a, b)
-    Primitive.attr! :hidden
-    ((a * (b & 0xffff)) + (((a * (b >> 16)) & 0xffff) << 16)) & 0xffffffff
-  end
-
-  def next_int32
-    Primitive.attr! :hidden
-    reload if mti >= N
-    words = mt
-    at = mti
-    y = words[at]
-    set_mti(at + 1)
-    y ^= y >> 11
-    y ^= (y << 7) & 0x9d2c5680
-    y ^= (y << 15) & 0xefc60000
-    y ^= y >> 18
-    y & 0xffffffff
-  end
-
-  def reload
-    Primitive.attr! :hidden
-    words = mt
-    kk = 0
-    while kk < N - M
-      y = (words[kk] & UPPER) | (words[kk + 1] & LOWER)
-      words[kk] = words[kk + M] ^ (y >> 1) ^ (y.odd? ? MATRIX_A : 0)
-      kk += 1
-    end
-    while kk < N - 1
-      y = (words[kk] & UPPER) | (words[kk + 1] & LOWER)
-      words[kk] = words[kk + (M - N)] ^ (y >> 1) ^ (y.odd? ? MATRIX_A : 0)
-      kk += 1
-    end
-    y = (words[N - 1] & UPPER) | (words[0] & LOWER)
-    words[N - 1] = words[M - 1] ^ (y >> 1) ^ (y.odd? ? MATRIX_A : 0)
-    set_mti(0)
+    Primitive.zr_mt_pick(rnd, limit) || Random.send(:checked, Random.send(:rand_random, obj, rnd, limit), limit)
   end
 end
 
@@ -625,8 +455,11 @@ module Kernel
   # rb_f_rand: a range as Random draws it, else the bound's Integer, its
   # sign dropped, and a Float where either leaves nothing to draw.
   def rand(max = nil)
-    rnd = Random.send(:default)
+    rnd = Random.send(:default).send(:stream)
     unless max.nil?
+      value = Primitive.zr_mt_pick(rnd, max)
+      return value unless value.nil?
+
       value = Random.send(:rand_range, Random, rnd, max)
       return value unless value == false
 
@@ -636,7 +469,7 @@ module Kernel
         return value unless value.nil?
       end
     end
-    Random.send(:random_real, Random, rnd, true)
+    Primitive.zr_mt_real(rnd, true)
   end
   def srand(seed = Random.new_seed) = Random.srand(seed)
   private :rand, :srand
@@ -662,9 +495,12 @@ class Array
   def shuffled!(random)
     Primitive.attr! :hidden
     Primitive.zr_frozen_error(self) if frozen?
+    rnd = Random.send(:stream_of, random)
+    return Primitive.zr_ary_shuffle(self, rnd) if rnd
+
     len = i = Primitive.zr_ary_len_m(self)
     while i > 1
-      j = Random.send(:limited_for, random, i - 1)
+      j = Random.send(:limited_for, random, nil, i - 1)
       i -= 1
       raise RuntimeError, +"modified during shuffle" if Primitive.zr_ary_len_m(self) != len
 
@@ -681,12 +517,13 @@ class Array
   def sample(n = (none = true), random: Random.default)
     Primitive.attr! :ruby
     len = Primitive.zr_ary_len_m(self)
+    rnd = Random.send(:stream_of, random)
     if none
       return nil if len == 0
 
       # rb_ary_sample draws only for two or more, and reads the element
       # with a bounds check, as the draw may change the Array.
-      return Primitive.zr_ary_aref1_m(self, len < 2 ? 0 : Random.send(:limited_for, random, len - 1))
+      return Primitive.zr_ary_aref1_m(self, len < 2 ? 0 : Random.send(:limited_for, random, rnd, len - 1))
     end
     n = Primitive.zr_index_operand_m(n)
     raise ArgumentError, +"negative sample number" if n < 0
@@ -698,7 +535,7 @@ class Array
     if n <= 10
       i = 0
       while i < n
-        draws << Random.send(:limited_for, random, len - i - 1)
+        draws << Random.send(:limited_for, random, rnd, len - i - 1)
         i += 1
       end
       # A conversion that shrank the Array: the i-th draw past what is left
@@ -756,7 +593,7 @@ class Array
       return idx.map { |x| Primitive.zr_ary_aref1_m(self, x) }
     end
     if n <= memo_threshold / 2
-      picks = Array.new(n) { |i| Random.send(:limited_for, random, len - i - 1) + i }
+      picks = Array.new(n) { |i| Random.send(:limited_for, random, rnd, len - i - 1) + i }
       memo = {}
       result = []
       i = 0
@@ -770,10 +607,12 @@ class Array
       end
       return result
     end
-    result = dup
+    return Primitive.zr_ary_sample_many(self, rnd, n) if rnd
+
+    result = Array.new(self)
     i = 0
     while i < n
-      j = Random.send(:limited_for, random, len - i - 1) + i
+      j = Random.send(:limited_for, random, nil, len - i - 1) + i
       result[i], result[j] = result[j], result[i]
       i += 1
     end

@@ -373,178 +373,42 @@ module Zr::Kern
 
   # --- conversions ------------------------------------------------------
 
-  # Converts a double to an Integer, truncated. NaN and the infinities
-  # raise FloatDomainError. A value past the fixnum range becomes a bignum.
+  # Converts a double to an Integer, truncated.
   #: (f64) -> value
   def zr_float_to_int(d)
+    # No number compares with a NaN.
+    if Machine.fabs(d) < Machine.f64(4886405595696988160)
+      return zr_fix(Machine.to_int(d))
+    end
+    zr_float_to_big(d)
+  end
+
+  # The same for a value past the fixnum range, which becomes a bignum. NaN
+  # and the infinities raise FloatDomainError.
+  #: (f64) -> value
+  def zr_float_to_big(d)
     if zr_nan_p(d) || zr_inf_p(d)
       b = Machine.slot(Buf.size)
       zr_buf_init(b)
       zr_buf_float(b, d)
       return zr_raise_buf(zr_core_class(Machine.id(:FloatDomainError)), b)
     end
-    t = Machine.trunc(d)
-    if Machine.fabs(t) >= Machine.f64(4886405595696988160)
-      return zr_big_from_double(t)
-    end
-    zr_fix(Machine.to_int(t))
+    zr_big_from_double(Machine.trunc(d))
   end
+  slow :zr_float_to_big
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_to_i(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_flo_to_i(recv)
     zr_float_to_int(zr_float_value(recv))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_floor(recv, argc, argv, cref, blk)
-    if argc > 0 && zr_fix2long(Machine.value(Machine.load64(argv, 0))) > 0
-      return zr_float_round_digits(zr_float_value(recv), zr_fix2long(Machine.value(Machine.load64(argv, 0))), 1)
-    end
-    zr_float_to_int(Machine.floor(zr_float_value(recv)))
-  end
-
-  # `floor`, `ceil` and `round` to `digits` places, for the Float
-  # methods. Returns nil when the double cannot give an exact result.
-  #: (value, value) -> value
-  def zr_flo_floor_m(recv, digits)
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(digits))
-    zr_flo_floor(recv, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
-  end
-
-  #: (value, value) -> value
-  def zr_flo_ceil_m(recv, digits)
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(digits))
-    zr_flo_ceil(recv, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
-  end
-
-  #: (value, value) -> value
-  def zr_flo_round_m(recv, digits)
-    slot = Machine.slot(8)
-    Machine.store64(slot, 0, Machine.word(digits))
-    zr_flo_round(recv, 1, slot, Machine.value(QNIL), Machine.value(QNIL))
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_ceil(recv, argc, argv, cref, blk)
-    if argc > 0 && zr_fix2long(Machine.value(Machine.load64(argv, 0))) > 0
-      return zr_float_round_digits(zr_float_value(recv), zr_fix2long(Machine.value(Machine.load64(argv, 0))), 2)
-    end
-    zr_float_to_int(Machine.ceil(zr_float_value(recv)))
-  end
-
-  # CRuby's round_half_up: round(x * s) / s, with a correction when the
-  # scaled value is just below a half.
-  #: (f64, f64) -> f64
-  def zr_round_half_up(x, s)
-    xs = x * s
-    f = Machine.nearest(xs)
-    if Machine.fabs(xs - Machine.trunc(xs)) == Machine.f64(4602678819172646912)
-      f = Machine.trunc(xs) + (xs > Machine.f64(0) ? Machine.f64(4607182418800017408) : -Machine.f64(4607182418800017408))
-    end
-    if s == Machine.f64(4607182418800017408)
-      return f
-    end
-    if x > Machine.f64(0)
-      if (f + Machine.f64(4602678819172646912)) / s <= x
-        f = f + Machine.f64(4607182418800017408)
-      end
-      return f
-    end
-    if (f - Machine.f64(4602678819172646912)) / s >= x
-      f = f - Machine.f64(4607182418800017408)
-    end
-    f
-  end
-
-  # `round(n)`, `floor(n)` and `ceil(n)` for n > 0 (`how` is 0, 1 or 2),
-  # as CRuby's rb_float_round, rb_float_floor and rb_float_ceil do them.
-  # A number with fewer digits than `n` returns itself. A number too
-  # small for the digits gives zero. floor corrects a scaled result that
-  # went past the number.
-  #: (f64, word, word) -> value
-  def zr_float_round_digits(d, digits, how)
-    if d == Machine.f64(0) || zr_nan_p(d) || zr_inf_p(d) || zr_float_round_overflow(d, digits)
-      return zr_float_new(d)
-    end
-    if zr_float_round_underflow(d, digits) && (how == 0 || (how == 1 && d > Machine.f64(0)) || (how == 2 && d < Machine.f64(0)))
-      return zr_float_new(Machine.f64(0))
-    end
-    # CRuby's ACCURATE_POW10: after DBL_DIG places, the power of ten is
-    # not exact. nil tells the caller to use the exact calculation.
-    if digits > 14
-      return Machine.value(QNIL)
-    end
-    s = Libc.pow(Machine.f64(4621819117588971520), Machine.to_f64(digits))
-    if how == 0
-      return zr_float_new(zr_round_half_up(d, s) / s)
-    end
-    if how == 1
-      mul = Machine.floor(d * s)
-      res = (mul + Machine.f64(4607182418800017408)) / s
-      if res > d
-        res = mul / s
-      end
-      return zr_float_new(res)
-    end
-    zr_float_new(Machine.ceil(d * s) / s)
-  end
-
-  # The binary exponent that frexp returns: the number is f * 2**e with
-  # f in [0.5, 1).
-  #: (f64) -> word
-  def zr_float_binexp(d)
-    bits = Machine.ptr(Machine.bits(d))
-    Machine.word((bits >> 52) & 2047) - 1022
-  end
-
-  # CRuby's float_round_overflow: for `digits` places, a number whose
-  # exponent leaves nothing to round returns itself.
-  #: (f64, word) -> bool
-  def zr_float_round_overflow(d, digits)
-    e = zr_float_binexp(d)
-    digits >= 17 - (e > 0 ? e / 4 : Machine.sdiv(e, 3) - 1)
-  end
-
-  # CRuby's float_round_underflow: all the digits requested are above
-  # the number.
-  #: (f64, word) -> bool
-  def zr_float_round_underflow(d, digits)
-    e = zr_float_binexp(d)
-    digits < 0 - (e > 0 ? (e / 3) + 1 : Machine.sdiv(e, 4))
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_round(recv, argc, argv, cref, blk)
-    d = zr_float_value(recv)
-    digits = 0
-    if argc > 0
-      if !zr_fixnum_p(Machine.value(Machine.load64(argv, 0)))
-        zr_bug(Machine.bytes("Float#round with a half: mode is not implemented yet\n"), 53)
-      end
-      digits = zr_fix2long(Machine.value(Machine.load64(argv, 0)))
-    end
-    if digits > 0
-      return zr_float_round_digits(d, digits, 0)
-    end
-    if digits < 0
-      n = zr_float_to_int(Machine.trunc(d))
-      return n if n == QUNDEF
-      slot = Machine.slot(8)
-      Machine.store64(slot, 0, Machine.word(zr_fix(digits)))
-      return zr_core_send(n, Machine.id(:round), 1, slot)
-    end
-    zr_float_to_int(zr_round_half_up(d, Machine.f64(4607182418800017408)))
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_nan_p(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_flo_nan_p(recv)
     zr_bool(zr_nan_p(zr_float_value(recv)))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_infinite_p(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_flo_infinite_p(recv)
     d = zr_float_value(recv)
     if zr_inf_p(d)
       return zr_fix(d < Machine.f64(0) ? 0 - 1 : 1)
@@ -552,35 +416,34 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_finite_p(recv, argc, argv, cref, blk)
+  #: (value) -> value
+  def zr_flo_finite_p(recv)
     d = zr_float_value(recv)
     zr_bool(!zr_nan_p(d) && !zr_inf_p(d))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_abs(recv, argc, argv, cref, blk)
-    zr_float_new(Machine.fabs(zr_float_value(recv)))
+  # `Float#abs`. An immediate Float has its sign in the third bit.
+  #: (value) -> value
+  def zr_flo_abs(v)
+    if zr_flonum_p(v)
+      return Machine.value(Machine.word(v) & (0 - 5))
+    end
+    zr_float_new(Machine.fabs(zr_float_value(v)))
   end
 
-  # `hash`: the bits, with -0.0 as 0.0, so equal Floats have the same hash.
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_hash(recv, argc, argv, cref, blk)
-    zr_value_hash(recv)
+  # `Float#hash`: the bits, with -0.0 as 0.0, so equal Floats have the same
+  # hash.
+  #: (value) -> value
+  def zr_flo_hash(v)
+    zr_hash_of_code(zr_value_code(v))
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_flo_eql_p(recv, argc, argv, cref, blk)
-    other = Machine.value(Machine.load64(argv, 0))
+  #: (value, value) -> value
+  def zr_flo_eql_p(v, other)
     if !zr_float_p(other)
       return Machine.value(QFALSE)
     end
-    zr_bool(zr_float_value(recv) == zr_float_value(other))
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_int_to_f(recv, argc, argv, cref, blk)
-    zr_int_float(recv)
+    zr_bool(zr_float_value(v) == zr_float_value(other))
   end
 
   # The Float of an Integer as ruby's C makes it, with no send of `to_f`,
@@ -1021,9 +884,25 @@ module Zr::Kern
     d
   end
 
-  # `String#to_f`: the number at the start of the text, or 0.0.
+  # The number that is all of the `n` bytes at `p`, as Marshal writes a Float.
+  #: (ptr, word) -> f64
+  def zr_text_double(p, n)
+    number = Machine.slot(DecimalText.size)
+    if zr_decimal_scan(p, n, number) && DecimalText[number].stop == n
+      bits = zr_decimal_bits(number)
+      if bits != DECIMAL_UNSURE
+        return Machine.f64(bits)
+      end
+    end
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_push(b, p, n)
+    zr_buf_strtod(b)
+  end
+
+  # `String#to_f` for the text that zr_str_to_f does not read itself.
   #: (value) -> value
-  def zr_str_to_f(s)
+  def zr_str_to_f_any(s)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     n = zr_float_scan(s, b)
@@ -1031,8 +910,91 @@ module Zr::Kern
       zr_buf_free(b)
       return zr_float_new(Machine.f64(0))
     end
+    if n < RString[s].len && zr_signed_zero_p(b) && (Machine.u8(Machine.load8(RString[s].ptr + n, 0)) | 32) == 120
+      return zr_signed_hex_to_f(s, n + 1, b)
+    end
     zr_float_second_pass(s, n, b)
     zr_float_new(zr_buf_strtod(b))
+  end
+
+  # Whether the number in `b` is a sign and one zero.
+  #: (ptr) -> bool
+  def zr_signed_zero_p(b)
+    if Buf[b].len != 2
+      return false
+    end
+    sign = Machine.u8(Machine.load8(Buf[b].ptr, 0))
+    (sign == 45 || sign == 43) && Machine.u8(Machine.load8(Buf[b].ptr, 1)) == 48
+  end
+
+  # `"-0x1F".to_f` is -31.0: to_f gives 0.0 for a hexadecimal number only
+  # when no sign is in front of it. `b` has the sign and the zero, and `i`
+  # is the offset of the byte after the `x`. An `x` or a `p` without a digit
+  # after it gives 0.0, as ruby_strtod then reads nothing.
+  #: (value, word, ptr) -> value
+  def zr_signed_hex_to_f(s, i, b)
+    p = RString[s].ptr
+    n = RString[s].len
+    read = zr_hex_digit_at(p, i, n) || (i < n && Machine.u8(Machine.load8(p + i, 0)) == 46)
+    if read
+      zr_buf_byte(b, 120)
+      i = zr_hex_digits(p, i, n, b)
+      if i < n && Machine.u8(Machine.load8(p + i, 0)) == 46
+        i += 1
+        if zr_hex_digit_at(p, i, n)
+          zr_buf_byte(b, 46)
+          i = zr_hex_digits(p, i, n, b)
+        end
+      end
+      if i < n && (Machine.u8(Machine.load8(p + i, 0)) | 32) == 112
+        read = zr_hex_exponent(p, i + 1, n, b)
+      end
+    end
+    zr_buf_byte(b, 0)
+    d = read ? Libc.strtod(Buf[b].ptr, 0) : Machine.f64(0)
+    zr_buf_free(b)
+    zr_float_new(d)
+  end
+
+  #: (ptr, word, word) -> bool
+  def zr_hex_digit_at(p, i, n)
+    i < n && zr_hex_digit_p(Machine.u8(Machine.load8(p + i, 0)))
+  end
+
+  # Copies the hexadecimal digits from offset `i`, with single underscores
+  # between them, and returns the offset after them.
+  #: (ptr, word, word, ptr) -> word
+  def zr_hex_digits(p, i, n, b)
+    while zr_hex_digit_at(p, i, n)
+      zr_buf_byte(b, Machine.u8(Machine.load8(p + i, 0)))
+      i += 1
+      if i < n && Machine.u8(Machine.load8(p + i, 0)) == 95 && zr_hex_digit_at(p, i + 1, n)
+        i += 1
+      end
+    end
+    i
+  end
+
+  # Copies the decimal exponent after the `p` of a hexadecimal number.
+  # Returns false when it has no digit.
+  #: (ptr, word, word, ptr) -> bool
+  def zr_hex_exponent(p, i, n, b)
+    zr_buf_byte(b, 112)
+    if i < n && (Machine.u8(Machine.load8(p + i, 0)) == 45 || Machine.u8(Machine.load8(p + i, 0)) == 43)
+      zr_buf_byte(b, Machine.u8(Machine.load8(p + i, 0)))
+      i += 1
+    end
+    if i >= n || !zr_digit_at(p, i)
+      return false
+    end
+    while i < n && zr_digit_at(p, i)
+      zr_buf_byte(b, Machine.u8(Machine.load8(p + i, 0)))
+      i += 1
+      if i + 1 < n && Machine.u8(Machine.load8(p + i, 0)) == 95 && zr_digit_at(p, i + 1)
+        i += 1
+      end
+    end
+    true
   end
 
   # The length of a mantissa that rb_cstr_to_dbl's buffer holds,

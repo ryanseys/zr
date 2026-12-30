@@ -10,7 +10,6 @@ module Zr::Kern
   # 2^63 and 2^64 as doubles: the bounds of a Float that a long and an
   # unsigned long take (LONG_MAX_PLUS_ONE, ULONG_MAX_PLUS_ONE).
   F64_TWO_63 = 4890909195324358656
-  F64_TWO_64 = 4895412794951729152
 
   # rb_num2long: an Integer, a Float that fits, or what to_int gives, as a
   # long.
@@ -308,9 +307,13 @@ module Zr::Kern
     if (zr_special_p(v) && !zr_fixnum_p(v)) || (zr_cell_p(v, T_STRING))
       zr_c_result(zr_raise_no_conversion(v, Machine.bytes("Float"), 5))
     end
-    # big2dbl_without_to_f and rat2dbl_without_to_f: the core's own to_f.
-    if zr_fixnum_p(v) || zr_type(v) == T_BIGNUM || zr_capi_ruby_type(v) == T_RATIONAL
-      return zr_float_value(zr_c_result(zr_core_send(v, Machine.id(:to_f), 0, Machine.ptr(0))))
+    # big2dbl_without_to_f and rat2dbl_without_to_f.
+    if zr_fixnum_p(v) || zr_type(v) == T_BIGNUM
+      return zr_int_double(v)
+    end
+    if zr_capi_ruby_type(v) == T_RATIONAL
+      return zr_int_double(zr_core_send(v, Machine.id(:numerator), 0, Machine.ptr(0))) /
+             zr_int_double(zr_core_send(v, Machine.id(:denominator), 0, Machine.ptr(0)))
     end
     # rb_convert_type_with_id: an object with no to_f cannot convert.
     if zr_c_result(zr_check_funcall(v, Machine.id(:to_f))) != QTRUE

@@ -1460,7 +1460,7 @@ class IO
   # as a file lock reads and fills.
   def fcntl(command, argument = 0)
     check_open
-    command = Numeric.send(:int_operand, command)
+    command = Primitive.zr_int_operand_m(command)
     result = if argument.is_a?(String)
                # rb_io_ctl: the String is the struct, written in place.
                Primitive.zr_frozen_error(argument) if argument.frozen?
@@ -1470,7 +1470,7 @@ class IO
                value = case argument
                        when nil, false then 0
                        when true then 1
-                       else Numeric.send(:int_operand, argument)
+                       else Primitive.zr_int_operand_m(argument)
                        end
                Primitive.zr_io_fcntl(@fd, command, value)
              end
@@ -2258,7 +2258,7 @@ class IO
   # the command, with one byte after it that the result must not reach.
   def ioctl(command, argument = 0)
     check_open
-    command = Numeric.send(:int_operand, command)
+    command = Primitive.zr_int_operand_m(command)
     buffer = ioctl_buffer(command, argument)
     result = if buffer.nil?
                Primitive.zr_io_ioctl(@fd, command, ioctl_narg(argument))
@@ -2282,7 +2282,7 @@ class IO
     return 0 if argument.nil? || argument.equal?(false)
     return 1 if argument.equal?(true)
 
-    Numeric.send(:int_operand, argument)
+    Primitive.zr_int_operand_m(argument)
   end
 
   # The String a command fills, as long as the command names plus the
@@ -2899,7 +2899,7 @@ class IO
     if ready == false
       raise IO::TimeoutError, "Timed out waiting for IO to become #{event == WRITABLE ? "writable" : "readable"}!"
     end
-    raise yield if ready.nil? || Integer.send(:int_operand, ready).zero?
+    raise yield if ready.nil? || Primitive.zr_int_operand_m(ready).zero?
   end
 
   # io_bufread: `length` bytes, or fewer at the end. With nothing buffered
@@ -3998,7 +3998,7 @@ class IO
   # (rb_io_read_pending): true for the named form, READABLE for a mask.
   def wait(*args)
     if args.size == 2 && args.none?(Symbol)
-      events = Integer.send(:int_operand, args[0])
+      events = Primitive.zr_int_operand_m(args[0])
       raise ArgumentError, +"Events must be positive integer!" unless events.positive?
 
       timeout = args[1]
@@ -4066,7 +4066,7 @@ class IO
     Primitive.attr! :hidden
     ready = ready_events(events, timeout)
     return nil unless ready
-    return false unless Integer.send(:int_operand, ready).anybits?(events)
+    return false unless Primitive.zr_int_operand_m(ready).anybits?(events)
 
     as_io ? self : ready
   end

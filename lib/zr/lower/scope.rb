@@ -108,6 +108,11 @@ module Zr
           parts = node.args + keyword_parts(node.kwargs)
           spread?(parts) ? [base + 2, *parts.map { |p| staging(p, base + 2) }].max : row(parts, base)
         when Hir::ArrayLit then spread?(node.elements) ? gathered(node.elements, base) : literal(Literals.array_parts(node.elements), base)
+        # The elements and the argument keep slots, and the way that makes
+        # an Array of them stages above.
+        when Hir::LiteralSend
+          values = Literals.sent_values(node)
+          [row(values, base), staging(node.general, base + values.size)].max
         when Hir::HashLit then literal(Literals.hash_parts(node.pairs), base)
         when Hir::AliasValue then row([node.new_name, node.old_name], base)
         when Hir::UndefValue then row(node.names, base)

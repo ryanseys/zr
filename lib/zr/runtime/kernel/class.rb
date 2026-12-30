@@ -88,42 +88,45 @@ module Zr::Kern
   # wrote before the program started.
   # `ivar` is the word that a kind keeps next to its function: the cache
   # entry of an accessor (cache.rb), or the cref of a `define_method` body,
-  # made at the first call (eval.rb, `zr_bmethod_cref`). An entry is
-  # 88 bytes: a Method's cell embeds one after three Values, and a 128-byte
-  # cell has no more room.
-  # `direct` is the second entry point of a compiled def with only
-  # required positional parameters (Zr::Lower::Function). It is the same
-  # body, but takes its arguments in registers with no count to check. A
-  # call site that gives exactly that many arguments calls it through its
-  # cache entry (CallCache.place). The `fn` of such a def is
+  # made at the first call (eval.rb, `zr_bmethod_cref`).
+  # `direct` is the second entry point of a compiled def with four
+  # positional parameters at most and no other kind but a block
+  # (Zr::Lower::Function). It is the same body, but takes its arguments in
+  # registers with no count to check, and undef for each optional one that
+  # the call does not give. A call site with a fixed number of arguments
+  # calls it through its cache entry (CallCache.place). `takes` tells how
+  # many it takes (zr_takes_least). The `fn` of such a def is
   # `zr_direct_fn`, which takes the generic arguments and checks what the
   # site proved.
+  # The fields of four bytes hold small numbers and ids of names. A program
+  # has thousands of entries, so an entry has no word more than it needs.
   class MEntry < Layout
-    attr_accessor :mid #: word
+    attr_accessor :mid #: u32
+    attr_accessor :orig #: u32
     attr_accessor :fn #: ptr
     attr_accessor :arity #: word
-    attr_accessor :kind #: word
+    attr_accessor :kind #: u32
+    attr_accessor :vis #: u32
     attr_accessor :meta #: ptr
     attr_accessor :cref #: value
-    attr_accessor :vis #: word
-    attr_accessor :orig #: word
     attr_accessor :from #: value
-    attr_accessor :core #: word
     attr_reader :ivar #: IvarCache
-    attr_accessor :cover #: word
     attr_accessor :direct #: ptr
-    attr_accessor :concealed #: word
     attr_accessor :body #: ptr
-    # 1 on a method that Refinement#import_methods copied (zr_imported_invoke).
-    attr_accessor :imported #: word
-    # The `using` entry plus one of a def that a toplevel defined after an
-    # eval's `using` there, else 0 (zr_using_toplevel_m).
-    attr_accessor :using #: word
     # The meta that a backtrace labels this method's frames with, or 0 for
     # the frame's own: a core alias's copy with its own name (zr_alias),
     # FileTest's copy of a File method (zr_method_share), or a module's
     # method that define_method put on the module's singleton class.
     attr_accessor :label #: ptr
+    attr_accessor :takes #: u32
+    attr_accessor :core #: u32
+    attr_accessor :cover #: u32
+    attr_accessor :concealed #: u32
+    # 1 on a method that Refinement#import_methods copied (zr_imported_invoke).
+    attr_accessor :imported #: u32
+    # The `using` entry plus one of a def that a toplevel defined after an
+    # eval's `using` there, else 0 (zr_using_toplevel_m).
+    attr_accessor :using #: u32
   end
 
   class CEntry < Layout
@@ -1504,6 +1507,8 @@ module Zr::Kern
       GATE_MAP
     elsif klass == zr_global(G_ARRAY) && mid == Machine.id(:select)
       GATE_SELECT
+    elsif klass == zr_global(G_ARRAY) && (mid == Machine.id(:max) || mid == Machine.id(:min) || mid == Machine.id(:hash) || mid == Machine.id(:include?))
+      GATE_LITERAL_SEND
     elsif klass == zr_global(G_RANGE) && mid == Machine.id(:each)
       GATE_RANGE_EACH
     elsif klass == zr_global(G_SYMBOL) && mid == Machine.id(:===)
@@ -1536,7 +1541,7 @@ module Zr::Kern
     attr_accessor :vis #: word
   end
 
-  GATE_ROWS = 66
+  GATE_ROWS = 70
 
   #: (word, word, word, word) -> word
   def zr_gate_row(i, klass, mid, bit)
@@ -1552,15 +1557,16 @@ module Zr::Kern
     i + 1
   end
 
+  # Whether the runtime's own definitions are complete (zr_gates_snapshot).
+  #: () -> bool
+  def zr_gates_taken_p
+    Machine.load64(Machine.static(:gates_taken, 8), 0) != 0
+  end
+
   # Runs at program start, after the runtime's own definitions. From now
   # on, a change to what an entry's class finds closes that entry's gate.
-  # A gate that is closed now is a mistake of the runtime: it has two
-  # definitions of the method, and each site of it makes the call.
   #: () -> void
   def zr_gates_snapshot
-    if Machine.gates != 0
-      zr_bug(Machine.bytes("the runtime defines a method that has a gate two times\n"), 55)
-    end
     zr_set_global(G_MATH_META, zr_singleton_class(zr_core_class(Machine.id(:Math))))
     i = zr_gate_row(0, G_INTEGER, Machine.id(:+), GATE_PLUS)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:-), GATE_MINUS)
@@ -1609,6 +1615,10 @@ module Zr::Kern
     i = zr_gate_row(i, G_ARRAY, Machine.id(:each), GATE_EACH)
     i = zr_gate_row(i, G_ARRAY, Machine.id(:map), GATE_MAP)
     i = zr_gate_row(i, G_ARRAY, Machine.id(:select), GATE_SELECT)
+    i = zr_gate_row(i, G_ARRAY, Machine.id(:max), GATE_LITERAL_SEND)
+    i = zr_gate_row(i, G_ARRAY, Machine.id(:min), GATE_LITERAL_SEND)
+    i = zr_gate_row(i, G_ARRAY, Machine.id(:hash), GATE_LITERAL_SEND)
+    i = zr_gate_row(i, G_ARRAY, Machine.id(:include?), GATE_LITERAL_SEND)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:times), GATE_TIMES)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:upto), GATE_UPTO)
     i = zr_gate_row(i, G_MATH_META, Machine.id(:sqrt), GATE_MATH)
@@ -1639,7 +1649,7 @@ module Zr::Kern
   # that called it left it.
   #: (word) -> void
   def zr_gates_recheck(mid)
-    if Machine.load64(Machine.static(:gates_taken, 8), 0) == 0
+    if !zr_gates_taken_p()
       return
     end
     found = Task[zr_task()].found
@@ -1672,15 +1682,17 @@ module Zr::Kern
   # zr_define_method_as reads and clears it before any hook runs, because
   # `method_added` can call the method.
   #: (value, word, ptr, ptr, word, word, ptr, value) -> value
-  def zr_define_method_direct(klass, mid, fn, direct, arity, kind, meta, cref)
+  def zr_define_method_direct(klass, mid, fn, direct, arity, takes, meta, cref)
     Machine.store64(zr_direct_pending(), 0, Machine.word(direct))
-    zr_define_method(klass, mid, fn, arity, kind, meta, cref)
+    Machine.store64(zr_direct_pending(), 8, takes)
+    zr_define_method(klass, mid, fn, arity, KIND_DEF, meta, cref)
   end
 
   #: (value, word, ptr, ptr, word, word, ptr, value) -> value
-  def zr_define_method_public_direct(klass, mid, fn, direct, arity, kind, meta, cref)
+  def zr_define_method_public_direct(klass, mid, fn, direct, arity, takes, meta, cref)
     Machine.store64(zr_direct_pending(), 0, Machine.word(direct))
-    zr_define_method_public(klass, mid, fn, arity, kind, meta, cref)
+    Machine.store64(zr_direct_pending(), 8, takes)
+    zr_define_method_public(klass, mid, fn, arity, KIND_DEF, meta, cref)
   end
 
   # A def in a block that runs in a method. It is public, as a def in
@@ -1697,14 +1709,32 @@ module Zr::Kern
   end
 
   #: (value, word, ptr, ptr, word, word, ptr, value) -> value
-  def zr_define_method_nested_direct(klass, mid, fn, direct, arity, kind, meta, cref)
+  def zr_define_method_nested_direct(klass, mid, fn, direct, arity, takes, meta, cref)
     Machine.store64(zr_direct_pending(), 0, Machine.word(direct))
-    zr_define_method_nested(klass, mid, fn, arity, kind, meta, cref)
+    Machine.store64(zr_direct_pending(), 8, takes)
+    zr_define_method_nested(klass, mid, fn, arity, KIND_DEF, meta, cref)
   end
 
+  # The direct entry of the def that is being defined, or 0, and what it
+  # takes.
   #: () -> ptr
   def zr_direct_pending
-    Machine.static(:direct_pending, 8)
+    Machine.static(:direct_pending, 16)
+  end
+
+  # How many arguments a direct entry takes (MEntry.takes): `least` of them
+  # must be given. A def with TAKES_MORE gives any more than `most` to its
+  # receiver's `more_args` (`Primitive.attr! :more_args`).
+  TAKES_MORE = 1 << 16
+
+  #: (word) -> word
+  def zr_takes_least(takes)
+    takes & 255
+  end
+
+  #: (word) -> word
+  def zr_takes_most(takes)
+    (takes >> 8) & 255
   end
 
   # The body of `e`, which identifies a method: its direct entry if it has
@@ -2138,9 +2168,8 @@ module Zr::Kern
       Machine.store64(told, 8, Machine.word(zr_problem_text(owner, mid)))
     end
     # Only a small number of names have a gate, so get the bit before
-    # checking the ancestor list for a redefinition. A builtin entry that
-    # the runtime writes at boot is in place of the kernel's own: `freeze`
-    # on String is Kernel's function, which the fast path replaces.
+    # checking the ancestor list for a redefinition. What the runtime itself
+    # defines closes none.
     #
     # A def in `refine C` refines C: the gate of its name on C closes as
     # for a definition on C, at the definition and not at the `using`. This
@@ -2157,7 +2186,7 @@ module Zr::Kern
       over = zr_box_origin(over)
     end
     bit = zr_gate_bit(over, mid)
-    booting = kind == KIND_BUILTIN && !zr_program_started_p()
+    booting = !zr_gates_taken_p() || (kind == KIND_BUILTIN && !zr_program_started_p())
     if bit != 0 && !booting && zr_find_method(over, mid) != 0
       Machine.gates_set(Machine.gates | bit)
     end
@@ -2231,6 +2260,7 @@ module Zr::Kern
     MEntry[e].core = core ? 1 : 0
     MEntry[e].cover = 0
     MEntry[e].direct = Machine.ptr(direct)
+    MEntry[e].takes = direct == 0 ? 0 : Machine.load64(zr_direct_pending(), 8)
     zr_entry_word_set(e, 0)
     MEntry[e].concealed = conceal ? 1 : 0
     MEntry[e].body = 0
@@ -2365,6 +2395,7 @@ module Zr::Kern
     MEntry[copy].cref = MEntry[e].cref
     MEntry[copy].orig = MEntry[e].orig
     MEntry[copy].direct = MEntry[e].direct
+    MEntry[copy].takes = MEntry[e].takes
     MEntry[copy].body = MEntry[e].body
     MEntry[copy].cover = MEntry[e].cover
     zr_entry_word_set(copy, 0)
@@ -2951,7 +2982,11 @@ end
     end
     cover = MEntry[e].cover
     direct = MEntry[e].direct
+    takes = MEntry[e].takes
     body = MEntry[e].body
+    # A core alias has its own name in each copy (zr_alias). The label of a
+    # program's method can go with its class, so a copy has none.
+    label = MEntry[e].core != 0 ? MEntry[e].label : Machine.ptr(0)
     if !zr_program_started_p() || zr_loading_internal()
       vis = vis | ROW_CORE
     end
@@ -2960,9 +2995,11 @@ end
     e = zr_find_method_at(zr_origin(klass), mid)
     MEntry[e].orig = orig
     MEntry[e].body = body
+    MEntry[e].label = label
     MEntry[e].from = from
     # An alias or a visibility copy of a def with a direct entry keeps it.
     MEntry[e].direct = direct
+    MEntry[e].takes = takes
     zr_write_barrier(klass, from)
     # An alias counts for coverage where its original counts, as
     # rb_resolve_me_location does for the :call event.
@@ -3143,6 +3180,11 @@ end
       if MEntry[e].from == QNIL || !zr_vis_copy_p(owner, mid)
         r = zr_method_copy(single, mid, e, zr_meta_owned(MEntry[e].meta, single), VIS_PUBLIC, false)
         return r if r == QUNDEF
+        # The program's Warning.warn can have removed it.
+        copy = zr_find_method_at(zr_origin(single), mid)
+        if copy != 0
+          MEntry[copy].label = zr_meta_owned(MEntry[copy].label, single)
+        end
         return zr_method_added(single, mid)
       end
       m = RClass[m].superclass

@@ -1664,7 +1664,7 @@ end
 
 module Process
   def detach(pid)
-    pid = Integer.send(:int_operand, pid)
+    pid = Primitive.zr_int_operand_m(pid)
     waiter = Primitive.zr_class_build(Waiter)
     Primitive.zr_hidden_set(waiter, :pid, pid)
     # detach_process_watcher: a pid that is no child ends the thread

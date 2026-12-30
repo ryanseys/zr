@@ -247,20 +247,25 @@ contains `undef`. The task's `top` points at the newest record, and
 
 ```ruby
 class MEntry < Layout
-  attr_accessor :mid #: word
+  attr_accessor :mid #: u32
+  attr_accessor :orig #: u32
   attr_accessor :fn #: ptr
   attr_accessor :arity #: word
-  attr_accessor :kind #: word
+  attr_accessor :kind #: u32
+  attr_accessor :vis #: u32
   attr_accessor :meta #: ptr
   attr_accessor :cref #: value
-  attr_accessor :vis #: word
-  attr_accessor :orig #: word
   attr_accessor :from #: value
-  attr_accessor :core #: word
   attr_reader :ivar #: IvarCache
-  attr_accessor :cover #: word
   attr_accessor :direct #: ptr
-  attr_accessor :concealed #: word
+  attr_accessor :body #: ptr
+  attr_accessor :label #: ptr
+  attr_accessor :takes #: u32
+  attr_accessor :core #: u32
+  attr_accessor :cover #: u32
+  attr_accessor :concealed #: u32
+  attr_accessor :imported #: u32
+  attr_accessor :using #: u32
 end
 
 class CallCache < Layout
@@ -292,7 +297,9 @@ end
 ```
 
 A compiled method takes `(recv, argc, argv, entry, blk, found)`, and its
-direct entry `(recv, cc, blk, a1, ..., an)`. A builtin takes
+direct entry `(recv, cc, blk, a1, ..., an)`, with undef for each optional
+argument that a call does not give. `takes` has the fewest and the most
+arguments that the direct entry takes. A builtin takes
 `(recv, argc, argv, cref, blk)`. Each send site owns one `CallCache`
 entry: its inline cache. `place` has the function that a site with a
 fixed number of arguments calls, or for an accessor's form the shape and

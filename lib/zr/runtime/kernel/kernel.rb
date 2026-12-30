@@ -69,26 +69,33 @@ module Zr::Kern
   #: (word, ptr, word) -> value
   def zr_fixed_name(g, bytes, len)
     s = zr_global(g)
-    if zr_special_p(s)
-      s = zr_usascii_str_new(bytes, len)
-      RBasic[s].flags = RBasic[s].flags | FL_FREEZE
-      zr_set_global(g, s)
+    if !zr_special_p(s)
+      return s
     end
-    s
+    zr_fixed_name_new(g, bytes, len)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_nil_to_s(recv, argc, argv, cref, blk)
+  #: (word, ptr, word) -> value
+  def zr_fixed_name_new(g, bytes, len)
+    s = zr_usascii_str_new(bytes, len)
+    RBasic[s].flags = RBasic[s].flags | FL_FREEZE
+    zr_set_global(g, s)
+    s
+  end
+  slow :zr_fixed_name_new
+
+  #: () -> value
+  def zr_nil_to_s
     zr_fixed_name(G_NIL_TO_S, Machine.bytes(""), 0)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_true_to_s(recv, argc, argv, cref, blk)
+  #: () -> value
+  def zr_true_to_s
     zr_fixed_name(G_TRUE_TO_S, Machine.bytes("true"), 4)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_false_to_s(recv, argc, argv, cref, blk)
+  #: () -> value
+  def zr_false_to_s
     zr_fixed_name(G_FALSE_TO_S, Machine.bytes("false"), 5)
   end
 

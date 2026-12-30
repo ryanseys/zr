@@ -84,7 +84,7 @@ class Socket < BasicSocket
       Primitive.attr! :hidden
       arg = arg.to_s if arg.is_a?(Symbol)
       text = String.try_convert(arg)
-      return Integer.send(:int_operand, arg) if text.nil?
+      return Primitive.zr_int_operand_m(arg) if text.nil?
 
       table.fetch(text) { raise SocketError, "#{message}: #{text}" }
     end
@@ -145,7 +145,7 @@ class Socket < BasicSocket
       Primitive.attr! :hidden
       level_name = rows.keys.find { |name| const_get(name) == level }
       level_name = nil unless ip_family?(family) || level_name == :SOL_SOCKET
-      return Integer.send(:int_operand, arg) if level_name.nil?
+      return Primitive.zr_int_operand_m(arg) if level_name.nil?
 
       pattern, prefix, message = rows.fetch(level_name)
       constant_arg(arg, names(pattern, prefix), message)

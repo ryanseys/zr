@@ -142,9 +142,7 @@ module Zr::Kern
     if e == 0 || MEntry[e].core == 0 || e != zr_find_method(zr_global(G_STRING), Machine.id(:<=>))
       return Machine.value(QFALSE)
     end
-    other = Machine.slot(8)
-    Machine.store64(other, 0, Machine.word(b))
-    zr_str_cmp(a, 1, other, Machine.value(QNIL), Machine.value(QNIL))
+    zr_str_cmp(a, b)
   end
 
   # Whether two fixnums or two Strings compare with no send.
@@ -184,9 +182,7 @@ module Zr::Kern
           return x < y ? 0 - 1 : (x > y ? 1 : 0)
         end
         if !zr_special_p(x) && !zr_special_p(y) && RBasic[x].klass == zr_global(G_STRING) && RBasic[y].klass == zr_global(G_STRING)
-          slot = Machine.slot(8)
-          Machine.store64(slot, 0, Machine.word(y))
-          return zr_fix2long(zr_str_cmp(x, 1, slot, Machine.value(QNIL), Machine.value(QNIL)))
+          return zr_str_order(x, y)
         end
       end
       slot = Machine.slot(8)

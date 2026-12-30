@@ -19,9 +19,13 @@ address of the cache entry. The entry has the function that takes them
 (`zr_entry_call`), and the kernel chose it when it filled the entry, so
 nothing is left to check at the call:
 
-- For a def that takes exactly that many required parameters, it is the
-  def's own body, its *direct entry*. The body reads the method entry
-  and the node where the method was found from `cc` at its start.
+- For a def with four parameters at most, each required or optional, it
+  is the def's own body, its *direct entry*. The body reads the method
+  entry and the node where the method was found from `cc` at its start.
+- When the call leaves out some of the optional ones, it is a function
+  that passes `undef` for each of them and goes on to the direct entry,
+  which then runs their defaults. There is one such function for each
+  pair of counts (`zr_fill0_1` to `zr_fill3_4`).
 - For a method of the core, it is `zr_builtin_call0` to
   `zr_builtin_call4`, which make the builtin's frame with the arguments
   in it.

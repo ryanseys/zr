@@ -46,9 +46,11 @@ Primitive.zr_method_hash_apart(Kernel, :yield_self)
 # (zr_method_label_original). zr's other core aliases are methods that
 # CRuby defines apart, and show their own.
 [
-  [Numeric, :imag], [Numeric, :conj], [Integer, :inspect], [Integer, :magnitude], [IO, :to_i], [Kernel, :yield_self],
+  [Numeric, :imag], [Numeric, :conj], [Integer, :inspect], [Integer, :magnitude], [TrueClass, :inspect], [FalseClass, :inspect],
+  [IO, :to_i], [Kernel, :yield_self],
   [Marshal.singleton_class, :restore], [Data, :to_s], [Struct, :to_s], [MatchData, :deconstruct], [String, :dedup],
-  [Symbol, :id2name], [Encoding, :to_s], [Thread::Queue, :<<], [Thread::Queue, :enq],
+  [Symbol, :name], [Symbol, :id2name], [Encoding, :to_s], [Thread::Queue, :<<], [Thread::Queue, :enq],
+  [Process::UID.singleton_class, :eid=], [Process::GID.singleton_class, :eid=],
   [Pathname, :===], [Pathname, :eql?], [Pathname, :to_path], [Pathname, :/], [Pathname, :delete], [Pathname.singleton_class, :pwd],
   [Time.singleton_class, :gm], [Time.singleton_class, :mktime],
   [Ractor, :<<], [Ractor, :recv], [Ractor, :to_s], [Ractor.singleton_class, :recv], [Ractor::Port, :<<],
@@ -58,6 +60,9 @@ Primitive.zr_method_hash_apart(Kernel, :yield_self)
 
 # The methods that zr defines apart from what CRuby makes them an alias
 # of: a backtrace shows the original's name (zr_method_label_as).
-[[Array, :append, :push], [Array, :prepend, :unshift], [Symbol, :intern, :to_sym], [Float, :magnitude, :abs]].each do |klass, name, original|
-  Primitive.zr_method_label_as(klass, name, original)
-end
+[
+  [Array, :append, :push], [Array, :prepend, :unshift], [Array, :to_s, :inspect], [Hash, :to_s, :inspect], [Symbol, :intern, :to_sym],
+  [Float, :magnitude, :abs], [Float, :inspect, :to_s], [Module, :inspect, :to_s], [Proc, :inspect, :to_s], [Thread, :inspect, :to_s],
+  [Fiber, :inspect, :to_s], [Thread::Queue, :size, :length], [Time, :iso8601, :xmlschema], [SignalException, :signm, :message],
+  [Enumerator::Lazy, :force, :to_a]
+].each { |klass, name, original| Primitive.zr_method_label_as(klass, name, original) }

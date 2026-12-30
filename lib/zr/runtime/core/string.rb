@@ -335,7 +335,7 @@ class String
   # trailing empty pieces; zero drops them.
   def split(pattern = nil, limit = 0)
     unless 0.equal?(limit)
-      limit = Integer.send(:int_operand, limit)
+      limit = Primitive.zr_int_operand_m(limit)
       if limit == 1
         empty = Primitive.zr_str_bytesize(self) == 0
         return empty ? [] : [copied] unless block_given?
@@ -1129,7 +1129,7 @@ class String
   end
 
   def sum(bits = 16)
-    bits = Integer.send(:int_operand, bits)
+    bits = Primitive.zr_int_operand_m(bits)
     total = 0
     OWN[:each_byte].bind_call(self) { |b| total += b }
     bits > 0 ? total & ((1 << bits) - 1) : total
@@ -1452,11 +1452,11 @@ class String
     Primitive.zr_str_to_int(self, -8)
   end
 
-  def center(width, pad = (nopad = true)) = justify(width, nopad ? nil : pad, :center)
+  def center(width, pad = (none = true; nil)) = Primitive.zr_str_justify(self, width, pad, none, 2)
 
-  def ljust(width, pad = (nopad = true)) = justify(width, nopad ? nil : pad, :left)
+  def ljust(width, pad = (none = true; nil)) = Primitive.zr_str_justify(self, width, pad, none, 0)
 
-  def rjust(width, pad = (nopad = true)) = justify(width, nopad ? nil : pad, :right)
+  def rjust(width, pad = (none = true; nil)) = Primitive.zr_str_justify(self, width, pad, none, 1)
 
   def to_i(base = 10)
     ascii_compatible!
@@ -1470,41 +1470,13 @@ class String
   # Strings with no encoding in common return nil, as str_casecmp does.
   def casecmp(other)
     other = String.try_convert(other)
-    encoding = other && Encoding.compatible?(self, other)
-    return nil unless encoding
-    # In UTF-8 and in a single-byte encoding, no byte of another character
-    # is as low as an ASCII letter, so the order is that of the bytes.
-    plain = encoding.equal?(Encoding::UTF_8) ? Primitive.zr_str_valid_p(self) && Primitive.zr_str_valid_p(other) : encoding.bytewise? && !encoding.dummy?
-    return casecmp_characters(other) unless plain
-
-    OWN[:<=>].bind_call(OWN[:downcase].bind_call(self, :ascii), OWN[:downcase].bind_call(other, :ascii))
-  end
-
-  # str_casecmp: two ASCII characters compare in lower case, and any other
-  # two by their bytes.
-  def casecmp_characters(other)
-    Primitive.attr! :hidden
-    mine = Primitive.zr_str_characters_m(self)
-    theirs = Primitive.zr_str_characters_m(other)
-    mine.each_index do |i|
-      a = mine[i]
-      b = theirs[i] or return 1
-      if ascii_character?(a) && ascii_character?(b)
-        a = a.ord.chr.downcase
-        b = b.ord.chr.downcase
-      end
-      order = OWN[:<=>].bind_call(OWN[:b].bind_call(a), OWN[:b].bind_call(b))
-      return order unless order == 0
-    end
-    mine.size == theirs.size ? 0 : -1
-  end
-
-  def ascii_character?(char)
-    Primitive.attr! :hidden
-    Primitive.zr_str_valid_p(char) && char.ord < 128
+    other && Primitive.zr_str_casecmp(self, other)
   end
 
   def casecmp?(other)
+    same = Primitive.zr_str_casecmp_p(self, other)
+    return same unless same.nil?
+
     other = String.try_convert(other)
     return nil unless other && Encoding.compatible?(self, other)
 
@@ -2874,48 +2846,6 @@ class String
     Encoding.incompatible(self, other)
   end
   private :joined
-
-  # rb_str_justify: `pad` (nil for one space, in the encoding of the
-  # text) repeated on the sides, whole copies and then the characters of
-  # it that fit.
-  def justify(width, pad, side)
-    Primitive.attr! :hidden
-    enc = Encoding.at(Primitive.zr_str_encoding_index_m(self))
-    width = Primitive.zr_index_operand_m(width)
-    if pad
-      pad = Primitive.zr_str_operand(pad)
-      enc = Encoding.compatible?(self, pad) || Encoding.incompatible(self, pad)
-      fill = OWN[:b].bind_call(pad)
-      fclen = Primitive.zr_str_length_m(pad)
-      raise ArgumentError, +"zero width padding" if fill.empty? || fclen == 0
-    else
-      fill = enc.ascii_compatible? || enc.dummy? ? " ".b : tr_mbcput(0x20, Regexp.encoder(enc))
-      fclen = 1
-    end
-    len = Primitive.zr_str_length_m(self)
-    return copied if width < 0 || len >= width
-
-    n = width - len
-    llen = side == :left ? 0 : (side == :right ? n : n / 2)
-    rlen = n - llen
-    size = Primitive.zr_str_bytesize(self)
-    llen2 = pad && fill.bytesize > 1 ? Primitive.zr_str_char_offset_m(pad, llen % fclen) : 0
-    rlen2 = pad && fill.bytesize > 1 ? Primitive.zr_str_char_offset_m(pad, rlen % fclen) : 0
-    raise ArgumentError, +"argument too big" if ((llen / fclen) + (rlen / fclen)) * fill.bytesize + llen2 + rlen2 + size >= 1 << 63
-
-    out = padding(fill, llen, fclen, llen2) << OWN[:b].bind_call(self) << padding(fill, rlen, fclen, rlen2)
-    OWN[:force_encoding].bind_call(out, enc)
-    # The result keeps the text's coderange, and the pad's, unscanned.
-    Primitive.zr_str_mark_valid_m(out) if Primitive.zr_str_valid_p(self) && (pad.nil? || Primitive.zr_str_valid_p(pad))
-    out
-  end
-
-  def padding(fill, n, fclen, tail)
-    Primitive.attr! :hidden
-    return fill * n if fill.bytesize <= 1
-
-    fill * (n / fclen) << fill.byteslice(0, n % fclen > 0 ? tail : 0)
-  end
 
   # The method entries as they are at boot, which String's own methods
   # call as the C calls its functions: a subclass's or a program's

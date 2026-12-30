@@ -368,6 +368,18 @@ class Array
     best
   end
 
+  # The call that ruby makes in place of the instruction once the program
+  # has redefined the method. It is a funcall, so a private one answers too.
+  def self.newarray_sent(items, name, arg = nil)
+    Primitive.attr! :hidden
+    case name
+    when :max then items.send(:max)
+    when :min then items.send(:min)
+    when :hash then items.send(:hash)
+    else items.send(:include?, arg)
+    end
+  end
+
   # vm_opt_newarray_hash and vm_opt_*array_include_p: Array's own hash
   # and include?, with no send of them.
   def self.newarray_hash(items)
@@ -384,7 +396,7 @@ class Array
   # ruby's comparison does.
   def compared(a, b, block = nil)
     Primitive.attr! :hidden
-    Primitive.zr_cmpint(block ? block.call(a, b) : (a <=> b), a, b)
+    block ? Primitive.zr_cmpint(block.call(a, b), a, b) : Primitive.zr_order_m(a, b)
   end
 
   def rotate!(n = 1)
@@ -623,11 +635,14 @@ class Array
   end
 
   # Elements that hash with no call need no recursion guard
-  # (`zr_ary_leaf_hash`, which joins them as this does).
+  # (`zr_ary_leaf_hash`, which joins them as `hash_of_each` does).
   def hash
     leaf = Primitive.zr_ary_leaf_hash(self)
-    return leaf if leaf
+    leaf.nil? ? hash_of_each : leaf
+  end
 
+  def hash_of_each
+    Primitive.attr! :hidden
     Kernel.send(:outer_hash, self, (Primitive.zr_ary_len_m(self) * 31) + 1) do
       h = 7
       i = 0
@@ -880,7 +895,7 @@ class Array
   # unbounded. A level of 0 flattens nothing, and so does an Array with no
   # element to flatten. In both cases the result is a copy, a plain Array.
   def flatten(depth = nil)
-    level = depth.nil? ? -1 : Numeric.send(:int_operand, depth)
+    level = depth.nil? ? -1 : Primitive.zr_int_operand_m(depth)
     return Array.new(self) if level == 0
 
     result = flattened(level)
@@ -889,7 +904,7 @@ class Array
 
   def flatten!(depth = nil)
     Primitive.zr_frozen_error(self) if frozen?
-    level = depth.nil? ? -1 : Numeric.send(:int_operand, depth)
+    level = depth.nil? ? -1 : Primitive.zr_int_operand_m(depth)
     return nil if level == 0
 
     result = flattened(level)

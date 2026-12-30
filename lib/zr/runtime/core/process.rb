@@ -58,8 +58,8 @@ module Process
   # reaches it, so a park ends after PARK_NS too.
   def self.reap(pid, flags)
     Primitive.attr! :hidden
-    pid = Integer.send(:int_operand, pid)
-    flags = Integer.send(:int_operand, flags)
+    pid = Primitive.zr_int_operand_m(pid)
+    flags = Primitive.zr_int_operand_m(flags)
     # A non-blocking fiber's scheduler may wait for the child itself; a
     # nil answer is no child, as rb_waitpid reads it.
     answer = scheduled_wait(pid, flags)
@@ -151,7 +151,7 @@ module Process
     # A fiber scheduler's process_wait answers in its place, as it gives
     # its answer.
     def self.wait(pid = -1, flags = 0)
-      answer = Process.send(:scheduled_wait, Integer.send(:int_operand, pid), Integer.send(:int_operand, flags))
+      answer = Process.send(:scheduled_wait, Primitive.zr_int_operand_m(pid), Primitive.zr_int_operand_m(flags))
       return answer unless answer.equal?(UNSCHEDULED)
 
       result = Process.send(:reap, pid, flags)
@@ -263,7 +263,7 @@ module Process
       when :unsetenv_others then flag_of(key, value)
       when :close_others then @close_others = flag_of(key, value)
       when :pgroup then @pgroup = pgroup_of(value)
-      when :umask then @umask = Integer.send(:int_operand, value)
+      when :umask then @umask = Primitive.zr_int_operand_m(value)
       when :uid then @uid = id_option(value, false)
       when :gid then @gid = id_option(value, true)
       when Symbol
@@ -295,7 +295,7 @@ module Process
       return -1 unless value
       return 0 if value == true
 
-      group = Integer.send(:int_operand, value)
+      group = Primitive.zr_int_operand_m(value)
       raise ArgumentError, "negative process group ID : #{group}" if group.negative?
 
       group
@@ -341,7 +341,7 @@ module Process
            when Integer
              raise ArgumentError, +"wrong exec redirect" unless value.bit_length < 63
 
-             Integer.send(:int_operand, value)
+             Primitive.zr_int_operand_m(value)
            else
              io = IO.try_convert(value) or raise ArgumentError, +"wrong exec redirect"
              undivided(io).fileno
@@ -516,13 +516,13 @@ module Process
   # failure arrives as its errno.
   def getpgrp = Process.send(:checked, Primitive.zr_proc_getpgrp)
 
-  def getpgid(pid) = Process.send(:checked, Primitive.zr_proc_getpgid(Integer.send(:int_operand, pid)))
+  def getpgid(pid) = Process.send(:checked, Primitive.zr_proc_getpgid(Primitive.zr_int_operand_m(pid)))
 
   def setpgid(pid, pgrp)
-    Process.send(:checked, Primitive.zr_proc_setpgid(Integer.send(:int_operand, pid), Integer.send(:int_operand, pgrp)))
+    Process.send(:checked, Primitive.zr_proc_setpgid(Primitive.zr_int_operand_m(pid), Primitive.zr_int_operand_m(pgrp)))
   end
 
-  def getsid(pid = 0) = Process.send(:checked, Primitive.zr_proc_getsid(Integer.send(:int_operand, pid)))
+  def getsid(pid = 0) = Process.send(:checked, Primitive.zr_proc_getsid(Primitive.zr_int_operand_m(pid)))
 
   def setsid = Process.send(:checked, Primitive.zr_proc_setsid)
 
@@ -549,7 +549,7 @@ module Process
   def maxgroups = Process.send(:group_limit)
 
   def maxgroups=(count)
-    count = Integer.send(:int_operand, count)
+    count = Primitive.zr_int_operand_m(count)
     raise ArgumentError, "maxgroups #{count} should be positive" unless count.positive?
 
     limit = Primitive.zr_sysconf(SC_NGROUPS_MAX)
@@ -635,14 +635,14 @@ module Process
   # A niceness is a number that can be negative, so the errno next to
   # it, not the return value, shows whether the call failed.
   def getpriority(which, who)
-    value, errno = Primitive.zr_proc_getpriority(Integer.send(:int_operand, which), Integer.send(:int_operand, who))
+    value, errno = Primitive.zr_proc_getpriority(Primitive.zr_int_operand_m(which), Primitive.zr_int_operand_m(who))
     raise SystemCallError.new(nil, errno) if value == -1 && errno != 0
 
     value
   end
 
   def setpriority(which, who, priority)
-    Process.send(:checked, Primitive.zr_proc_setpriority(Integer.send(:int_operand, which), Integer.send(:int_operand, who), Integer.send(:int_operand, priority)))
+    Process.send(:checked, Primitive.zr_proc_setpriority(Primitive.zr_int_operand_m(which), Primitive.zr_int_operand_m(who), Primitive.zr_int_operand_m(priority)))
   end
 
   Tms = Struct.new(:utime, :stime, :cutime, :cstime)
@@ -659,7 +659,7 @@ module Process
 
     signal, *pids = args
     number = Primitive.zr_fixnum_p_m(signal) ? signal : Signal.send(:number, signal, negative: true)
-    pids.map! { |pid| Integer.send(:int_operand, pid) }
+    pids.map! { |pid| Primitive.zr_int_operand_m(pid) }
     pids.map!(&:-@) if number.negative?
     result = Primitive.zr_proc_kill_all(pids, number.abs)
     raise SystemCallError.new(nil, -result) if result < 0
@@ -741,7 +741,7 @@ module Process
     Primitive.attr! :hidden
     parent = Primitive.zr_process_id
     begin
-      Integer.send(:int_operand, Process.__send__(:_fork))
+      Primitive.zr_int_operand_m(Process.__send__(:_fork))
     rescue Exception => e
       raise if Primitive.zr_process_id == parent
 
@@ -854,7 +854,7 @@ module Process
   def self.rlimit_resource(resource)
     Primitive.attr! :hidden
     name = resource.is_a?(Symbol) ? resource.name : (String.try_convert(resource) unless resource.is_a?(Integer))
-    return Integer.send(:int_operand, resource) if name.nil?
+    return Primitive.zr_int_operand_m(resource) if name.nil?
 
     RLIMITS.fetch(c_string(name)) { raise ArgumentError, "invalid resource name: #{resource}" }
   end

@@ -68,7 +68,7 @@ class Ripper
     filename = filename.nil? ? "(ripper)".freeze : Primitive.zr_str_operand(filename)
     raise ArgumentError, "string contains null byte" if File.send(:nul_char?, filename)
 
-    @cursor = Cursor.new(src, filename.dup.freeze, lineno.nil? ? 1 : Integer.send(:int_operand, lineno))
+    @cursor = Cursor.new(src, filename.dup.freeze, lineno.nil? ? 1 : Primitive.zr_int_operand_m(lineno))
   end
 
   def filename = @cursor.filename

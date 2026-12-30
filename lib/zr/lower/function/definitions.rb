@@ -28,7 +28,7 @@ module Zr
                     cref_class
                   end
           direct = Function.direct_def?(node, @l)
-          addr = @f.func_addr(@f.callee(fn, ABI.fetch(direct ? Function.direct_abi(node.params.required.size) : :def), "i64"))
+          addr = @f.func_addr(@f.callee(fn, ABI.fetch(direct ? Function.direct_abi(Function.direct_args(node.params)) : :def), "i64"))
           meta = @f.symbol_value(@f.symbol("zr_meta_#{fn}"))
           checked_arity = node.params.plain? ? node.params.required.size : -1
           at_node(node)
@@ -45,7 +45,8 @@ module Zr
               Machine::TYPES.fetch(t) #: String
             end
             generic = @f.func_addr(@f.callee("zr_direct_fn", params, "i64", effects: d.effects || IR::Effects::ALL))
-            checked(kernel("#{entry}_direct", owner, sym_word(node.name), generic, addr, imm(checked_arity), imm(@l.const("KIND_DEF")), meta, @cref))
+            takes = imm(Function.direct_takes(node, @l))
+            checked(kernel("#{entry}_direct", owner, sym_word(node.name), generic, addr, imm(checked_arity), takes, meta, @cref))
           else
             checked(kernel(entry, owner, sym_word(node.name), addr, imm(checked_arity), imm(@l.const("KIND_DEF")), meta, @cref))
           end

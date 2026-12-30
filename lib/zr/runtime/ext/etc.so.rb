@@ -142,8 +142,8 @@ module Etc
     %i[sysname nodename release version machine].zip(names).to_h
   end
 
-  def confstr(name) = Etc.send(:checked, "confstr", Primitive.zr_confstr(Integer.send(:int_operand, name)))
-  def sysconf(name) = Etc.send(:checked, "sysconf", Primitive.zr_sysconf(Integer.send(:int_operand, name)))
+  def confstr(name) = Etc.send(:checked, "confstr", Primitive.zr_confstr(Primitive.zr_int_operand_m(name)))
+  def sysconf(name) = Etc.send(:checked, "sysconf", Primitive.zr_sysconf(Primitive.zr_int_operand_m(name)))
 
   # A walk of the table inside another walk of it raises, as etc.c's
   # passwd_blocking and group_blocking do.

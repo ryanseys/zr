@@ -852,9 +852,17 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_obj_class(recv, argc, argv, cref, blk)
-    zr_real_class(recv)
+  # `Kernel#class`.
+  #: (value) -> value
+  def zr_obj_class_m(v)
+    if zr_special_p(v)
+      return zr_special_class(v)
+    end
+    klass = RBasic[v].klass
+    if (RBasic[klass].flags & (FL_SINGLETON | T_MASK)) == T_CLASS
+      return klass
+    end
+    zr_real_class(v)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -910,9 +918,9 @@ module Zr::Kern
   # `String#hash`: of the bytes, with the seed of the run. When they are not
   # all ASCII the encoding counts too, so two Strings that are not comparable
   # have different codes.
-  #: (value, word, ptr, value, value) -> value
-  def zr_str_hash(recv, argc, argv, cref, blk)
-    zr_value_hash(recv)
+  #: (value) -> value
+  def zr_str_hash_m(s)
+    zr_hash_of_code(zr_str_code(s))
   end
 
   # `Object#send`: calls the method that the first argument gives, with
@@ -1451,8 +1459,8 @@ module Zr::Kern
     zr_core_send(name, Machine.id(:encode), 1, slot)
   end
 
-  #: (value, word, ptr, value, value) -> value
-  def zr_nil_inspect(recv, argc, argv, cref, blk)
+  #: () -> value
+  def zr_nil_inspect
     zr_usascii_str_new(Machine.bytes("nil"), 3)
   end
 
@@ -1605,7 +1613,7 @@ module Zr::Kern
     # A name that is not ASCII-compatible is quoted as its String inspects,
     # character by character (rb_str_inspect).
     if !zr_enc_ascii_compat_p(zr_symbol_encoding_index(id))
-      s = zr_inspect(zr_sym_to_s(sym, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL)))
+      s = zr_inspect(zr_sym_string(sym))
       if s == QUNDEF
         zr_buf_free(b)
         return s
@@ -1831,16 +1839,6 @@ module Zr::Kern
       return zr_no_memory()
     end
     zr_buf_take(b)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_true_inspect(recv, argc, argv, cref, blk)
-    zr_true_to_s(recv, argc, argv, cref, blk)
-  end
-
-  #: (value, word, ptr, value, value) -> value
-  def zr_false_inspect(recv, argc, argv, cref, blk)
-    zr_false_to_s(recv, argc, argv, cref, blk)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -2361,6 +2359,9 @@ module Zr::Kern
     end
     if zr_flonum_p(a) && zr_flonum_p(b) && (Machine.gates & GATE_FLO_EQ) == 0
       return Machine.value(QFALSE)
+    end
+    if zr_cell_p(a, T_FLOAT) && zr_float_p(b) && (Machine.gates & GATE_FLO_EQ) == 0
+      return zr_bool(zr_float_value(a) == zr_float_value(b))
     end
     e = zr_find_method(zr_class_of(a), mid)
     if e == 0

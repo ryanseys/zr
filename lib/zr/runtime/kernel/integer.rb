@@ -96,6 +96,9 @@ module Zr::Kern
   # Hash#default: a lookup that finds no key reads the default from the Hash
   # while it is ruby's own (zr_hash_missing).
   GATE_HASH_DEFAULT = 1 << 60
+  # Array#max, #min, #hash and #include?, which `[a, b].max` and the like do
+  # with no Array and no send (Lower::Function::Sends#literal_send).
+  GATE_LITERAL_SEND = 1 << 61
 
   # Writes the decimal digits of `n` into `buf` and returns the number of
   # bytes. `buf` must have 24 bytes.
@@ -128,27 +131,24 @@ module Zr::Kern
   end
 
   # `Integer#to_s(base = 10)`: digits in any base from 2 to 36.
-  #: (value, word, ptr, value, value) -> value
-  def zr_int_to_s(recv, argc, argv, cref, blk)
-    if argc > 1
-      return zr_wrong_arity_range(argc, 0, 1)
+  #: (value, value) -> value
+  def zr_int_to_s(v, base)
+    if base == zr_fix(10)
+      return zr_int_text(v, 10)
     end
-    base = 10
-    if argc == 1
-      # As NUM2INT: nil is not a radix, and a Float truncates to an Integer.
-      out = Machine.slot(8)
-      r = zr_index_operand(Machine.value(Machine.load64(argv, 0)), out)
-      return r if r == QUNDEF
-      base = Machine.load64(out, 0)
-      if base < 2 || base > 36
-        b = Machine.slot(Buf.size)
-        zr_buf_init(b)
-        zr_buf_push(b, Machine.bytes("invalid radix "), 14)
-        zr_buf_long(b, base)
-        return zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
-      end
+    # As NUM2INT: nil is not a radix, and a Float truncates to an Integer.
+    out = Machine.slot(8)
+    r = zr_index_operand(base, out)
+    return r if r == QUNDEF
+    radix = Machine.load64(out, 0)
+    if radix < 2 || radix > 36
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      zr_buf_push(b, Machine.bytes("invalid radix "), 14)
+      zr_buf_long(b, radix)
+      return zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
     end
-    zr_int_text(recv, base)
+    zr_int_text(v, radix)
   end
 
   # rb_int2str: the digits of the Integer `v` in `base`, from 2 to 36.

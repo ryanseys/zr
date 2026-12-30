@@ -701,20 +701,38 @@ module Zr::Kern
   inline :zr_leaf_code_p
 
   # What Array#hash returns for the Array `a` (lib/zr/runtime/core/array.rb)
-  # when each element is such a value, or nil. The Array cannot reach itself
-  # then, so it needs no recursion guard.
+  # if that needs no Ruby code (zr_quiet_hash). Else nil.
   #: (value) -> value
   def zr_ary_leaf_hash(a)
+    zr_quiet_hash(RArray[a].len, RArray[a].ptr, 1)
+  end
+
+  # What Array#hash returns for the `n` values at `p`, if the `hash` of each
+  # needs no Ruby code: that of a leaf (zr_leaf_code_p), Kernel's, or
+  # with `deep` Array's of an Array of such values. Else nil. No value reaches
+  # itself then, so this needs no recursion guard.
+  #: (word, ptr, word) -> value
+  def zr_quiet_hash(n, p, deep)
     h = 7
-    p = RArray[a].ptr
-    stop = p + (RArray[a].len * 8)
-    while p < stop
-      v = Machine.value(Machine.load64(p, 0))
-      if !zr_leaf_code_p(v)
+    i = 0
+    while i < n
+      v = Machine.value(Machine.load64(p + (i * 8), 0))
+      code = 0
+      if zr_leaf_code_p(v)
+        code = zr_value_code(v)
+      elsif zr_trace_sends_p()
+        return Machine.value(QNIL)
+      elsif zr_key_builtin_p(v, Machine.id(:hash), Machine.addr(:zr_obj_hash))
+        code = zr_big_p(v) ? zr_code_of_hash(zr_big_hash(v)) : zr_obj_id_code(v)
+      elsif deep != 0 && zr_type(v) == T_ARRAY && zr_basic_method_p(v, Machine.id(:hash))
+        inner = zr_quiet_hash(RArray[v].len, RArray[v].ptr, 0)
+        return inner if inner == QNIL
+        code = zr_code_of_hash(inner)
+      else
         return Machine.value(QNIL)
       end
-      h = zr_hash_join(h, zr_value_code(v))
-      p += 8
+      h = zr_hash_join(h, code)
+      i += 1
     end
     zr_fix(h)
   end
