@@ -65,7 +65,7 @@ module Zr
         # The C extensions of a build that links none: eval support, which
         # every program shares and the cache keeps, and the code that an
         # eval compiles. A program's build gives `Ext` in its place, which
-        # answers the same three questions from its --native-ext.
+        # answers the same questions from its --native-ext.
         module NoExtensions
           NONE = Hash.new.freeze #: Hash[String, untyped]
 
@@ -73,6 +73,9 @@ module Zr
 
           #: (?target: Target) -> Hash[String, untyped]
           def bundles(target: Target.default) = NONE
+
+          #: (String _path, ?target: Target) -> nil
+          def source(_path, target: Target.default) = nil
 
           #: (String _feature, ?target: Target) -> String?
           def bundle_for(_feature, target: Target.default) = nil
@@ -1104,6 +1107,7 @@ module Zr
             # So does one whose gems hold the library's Ruby under another
             # name (its `json.rb` or `json/`): that Ruby goes with the port.
             linked = nil if gem && @gem_set&.gems&.any? { |entry| entry.name == gem || gives_library?(entry, feature) }
+            linked = nil unless linked && @extensions.source(linked, target: @target)
             # A port's gem at a version whose C the port does not implement
             # (`GemSet::Entry#native`) has no C of zr's: its C part is the
             # gem's own extension, linked or missing.
@@ -1182,9 +1186,10 @@ module Zr
           linked(path) ? path : nil
         end
 
-        # The C extension that the build links at `path`, or nil.
+        # The C extension that the build links at `path`, or nil. The first
+        # require of a gem's C may build it.
         #: (String path) -> untyped
-        def linked(path) = @extensions.bundles(target: @target)[path]
+        def linked(path) = @extensions.source(path, target: @target)
 
         # Whether the build links a C extension under one of `roots`.
         #: (Array[String] roots) -> bool

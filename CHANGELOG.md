@@ -9,9 +9,9 @@ can change the command line or the environment variables.
 
 ### Changed
 
-- The first build on Linux waits less for the C extensions of ruby's
-  gems, which it compiles once: they compile at the same time, in 17 s in
-  place of 68 s on 4 cores.
+- The first build on Linux no longer compiles the C extension of each
+  gem that ruby installs (68 s on 4 cores). zr compiles the C of a gem
+  at the first program that requires it, and its files at the same time.
 - With `--disable-gems`, the report of a script that does not parse takes
   0.7 s to build in place of 7.7 s: it carries no syntax_suggest, as in
   ruby.

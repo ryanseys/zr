@@ -222,9 +222,8 @@ module Zr
     #: (EvalSupport support, Array[String] bundles, Target target) -> Hash[String, String]
     def self.c_redirects(support, bundles, target)
       redirects = {} #: Hash[String, String]
-      Ext.linked_features(target: target).each do |feature|
-        bundle = Ext.bundle_for(feature, target: target)
-        next unless bundle && bundles.include?(bundle)
+      Ext.features(target: target).each do |feature, bundle|
+        next unless bundles.include?(bundle)
 
         ["#{feature}.so.rb", "#{feature}.rb"].each do |name|
           copy = File.join(Library::Layout::EXT, name)

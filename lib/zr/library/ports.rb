@@ -25,35 +25,38 @@ module Zr
       # links the gem's own C extension in place of the port (`c_first`,
       # lib/zr/ext.rb): the port then serves only where that C cannot run
       # or build (wasm, another target with no toolchain, a ruby that lacks
-      # the gem) and the compiler that eval support carries.
+      # the gem) and the compiler that eval support carries. `extensions`
+      # names what a require of that C finds, for a gem whose C zr may have
+      # to compile (ruby's own build compiled the others): so a program
+      # that requires none of them does not wait for it.
       # @rbs skip -- typed in sig/zr/library/ports.rbs
-      Port = Data.define(:version, :compat, :vendored, :c_first)
+      Port = Data.define(:version, :compat, :vendored, :c_first, :extensions)
 
-      #: (String version, ?compat: String, ?vendored: bool, ?c_first: bool) -> Port
-      def self.port(version, compat: "~> #{version}", vendored: true, c_first: false)
-        Port.new(version: version, compat: compat, vendored: vendored, c_first: c_first)
+      #: (String version, ?compat: String, ?vendored: bool, ?c_first: bool, ?extensions: Array[String]) -> Port
+      def self.port(version, compat: "~> #{version}", vendored: true, c_first: false, extensions: [])
+        Port.new(version: version, compat: compat, vendored: vendored, c_first: c_first, extensions: extensions)
       end
 
       ALL = {
         # A gem in vendor/, over a port in lib/zr/runtime/ext.
-        "prism" => port("2.3.0", c_first: true),
+        "prism" => port("2.3.0", c_first: true, extensions: %w[prism/prism]),
         # json 2.20 to 3.2 have the same C interface; the port acts as each
         # where they differ (ext/json/ext).
-        "json" => port("3.3.2", compat: ">= 2.20, < 3.4", c_first: true),
+        "json" => port("3.3.2", compat: ">= 2.20, < 3.4", c_first: true, extensions: %w[json/ext/generator json/ext/parser]),
         # psych and openssl keep their ports first: their own C loads a
         # dylib that is not the system's (libyaml, libssl), which a binary
         # cannot carry.
         "psych" => port("5.5.4", vendored: false),
-        "bigdecimal" => port("4.1.4", c_first: true),
+        "bigdecimal" => port("4.1.4", c_first: true, extensions: %w[bigdecimal]),
         "digest" => port("3.3.1", vendored: false, c_first: true),
-        "syslog" => port("0.4.0", c_first: true),
-        "ffi" => port("1.17.4", c_first: true),
+        "syslog" => port("0.4.0", c_first: true, extensions: %w[syslog_ext]),
+        "ffi" => port("1.17.4", c_first: true, extensions: %w[ffi_c]),
         "openssl" => port("4.1.0", vendored: false),
-        "nkf" => port("0.3.0", c_first: true),
+        "nkf" => port("0.3.0", c_first: true, extensions: %w[nkf]),
         "fiddle" => port("1.1.9"),
-        "racc" => port("1.8.1", c_first: true),
+        "racc" => port("1.8.1", c_first: true, extensions: %w[racc/cparse]),
         "debug" => port("1.13.3"),
-        "rbs" => port("4.4.0", c_first: true),
+        "rbs" => port("4.4.0", c_first: true, extensions: %w[rbs_extension]),
         # The C of the pinned ruby's default gem, in lib/zr/runtime/ext. Its Ruby half,
         # if any, is ruby's own at the same version.
         "date" => port("3.7.1", vendored: false, c_first: true),
