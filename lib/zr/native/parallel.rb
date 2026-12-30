@@ -216,6 +216,8 @@ module Zr
           end
           w.close
           exit!(0)
+        rescue Errno::EPIPE # the build that reads the answers was killed
+          exit!(1)
         end
         w.close
         [pid, Thread.new { read_messages(pid, r.binmode, inbox) }]
@@ -304,7 +306,7 @@ module Zr
           began = Timing.now
           begin
             answer = work.call(items[i])
-          rescue StandardError => e
+          rescue StandardError, SystemStackError => e
             return yield RAISED, i, 0.0, [e.class.name, e.message]
           end
           yield ITEM, i, Timing.now - began, answer

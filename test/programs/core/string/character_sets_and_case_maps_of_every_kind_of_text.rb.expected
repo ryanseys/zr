@@ -80,3 +80,15 @@ String
 :Ab
 -1
 true
+-1
+0
+1
+1
+-1
+[[73, 105], [169, 185], [221, 253], [221, 253]]
+[169]
+[[[65, 255, 255], "ArgumentError: input string invalid"], [[65, 255, 255], "ArgumentError: input string invalid"], ["ArgumentError: input string invalid", "ArgumentError: input string invalid"], ["ArgumentError: input string invalid", "ArgumentError: input string invalid"], ["ArgumentError: input string invalid", "ArgumentError: input string invalid"]]
+"\u0001\u0000"
+"\x80"
+"b\u007F"
+"?"

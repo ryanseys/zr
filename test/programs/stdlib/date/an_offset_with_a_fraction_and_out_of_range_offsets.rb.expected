@@ -43,3 +43,11 @@ true
 ArgumentError: string length (200) exceeds the limit 128
 Date::Error: invalid day fraction
 "1000000000-01-02T03:04:05+00:00"
+true
+true
+true
+true
+2299161.0
+2298883
+true
+true

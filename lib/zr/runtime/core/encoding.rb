@@ -1324,13 +1324,8 @@ class Encoding
       return default_external if key == +"EXTERNAL" || key == +"FILESYSTEM"
       return locale_encoding if key == +"LOCALE"
     end
-    if (found = by_name[text])
-      nil
-    elsif key
-      found = by_name[key]
-    else
-      found = LIST.find { |encoding| encoding.names.any? { |n| n.casecmp?(text) } }
-    end
+    # Each encoding's name is ASCII, so no other text names one.
+    found = by_name[text] || (by_name[key] if key)
     return found.send(:load) if found
 
     yield "unknown encoding name - ".b << text

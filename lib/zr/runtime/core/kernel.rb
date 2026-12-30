@@ -357,7 +357,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     Primitive.attr! :hidden
     return search(feature) if feature.end_with?(".rb")
 
-    found = search("#{feature}.rb")
+    found = search(feature, ".rb")
     return found if found
 
     # A C extension that the program links, by any name that ruby's
@@ -376,9 +376,12 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
   # The port of the C extension `feature` (`digest/md5`, `digest/md5.so`):
   # its `<feature>.so.rb` under a root of this runtime's ports (`*`), as
   # the build's Loader#native finds it. ruby's archdir comes after its
-  # library, so this comes after every root's Ruby file.
+  # library, so this comes after every root's Ruby file. A path that says
+  # where it starts names no file there.
   def self.port_file(feature)
     Primitive.attr! :hidden
+    return nil if feature.start_with?("/", "./", "../", "~")
+
     ext = NATIVE_EXTS.find { |suffix| feature.end_with?(suffix) }
     name = "#{ext ? feature.delete_suffix(ext) : feature}.so.rb"
     library_roots[0].each do |dir|
@@ -411,9 +414,6 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     nil
   end
 
-  # `name` looked for as ruby looks: a path that says where it starts is
-  # taken from there; any other name under each $LOAD_PATH directory and
-  # the library the program was compiled against.
   # rb_backtrace: a `\tfrom <location>` line on standard error for each
   # frame of the C method that calls it and of its callers.
   def self.c_backtrace
@@ -422,9 +422,15 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     nil
   end
 
-  def self.search(name)
+  # `name` and `suffix` looked for as ruby looks: a path that says where
+  # it starts is taken from there; any other name under each $LOAD_PATH
+  # directory and the library the program was compiled against.
+  # rb_find_file_ext: a home directory is expanded before the suffix comes.
+  def self.search(name, suffix = "")
     Primitive.attr! :hidden
-    return found(File.expand_path(name)) if name.start_with?("/", "./", "../", "~")
+    name = File.expand_path(name) if name.start_with?("~")
+    name = "#{name}#{suffix}"
+    return found(File.expand_path(name)) if name.start_with?("/", "./", "../")
 
     # The library that the program was compiled against lists the roots
     # of the gems whose C the program links and of this runtime's ports
@@ -757,7 +763,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     return REAL_PATHS[path] if REAL_PATHS.key?(path)
 
     start = Primitive.zr_start_dir
-    full = File.expand_path(path, start.is_a?(String) ? start : "/")
+    full = File.absolute_path(path, start.is_a?(String) ? start : "/")
     return nil unless path.start_with?("/") || Primitive.zr_path_kind(full) == 2
 
     REAL_PATHS[path] = begin
@@ -797,7 +803,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     ext = File.extname(feature)
     return nil unless ext.empty? || ext == ".so" || ext == dlext
 
-    search(ext.empty? ? "#{feature}#{dlext}" : feature.delete_suffix(ext) + dlext)
+    ext.empty? ? search(feature, dlext) : search(feature.delete_suffix(ext) + dlext)
   end
 
   # An encoding or transcoder extension of ruby's, which this runtime has

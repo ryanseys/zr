@@ -204,7 +204,7 @@ class RubyVM
           # pm_load_file: the error names the path alone.
           raise SystemCallError.new(file, e.errno), cause: nil
         end
-        iseq = compile(source, file, File.expand_path(file), 1, options)
+        iseq = compile(source, file, File.absolute_path(file), 1, options)
         Primitive.zr_hidden_set(iseq, :__label__, -"<main>")
         Primitive.zr_hidden_set(iseq, :__base_label__, -"<main>")
         iseq
@@ -463,7 +463,7 @@ class RubyVM
 
     # The path where the file was found, or nil for code that is not from a file.
     def absolute_path
-      Primitive.zr_hidden_get(self, :__absolute_path__) || (Primitive.zr_path_kind(path) == 2 ? File.expand_path(path) : nil)
+      Primitive.zr_hidden_get(self, :__absolute_path__) || (Primitive.zr_path_kind(path) == 2 ? File.absolute_path(path) : nil)
     end
 
     # A compiled string runs at the top level, under main and Object. A

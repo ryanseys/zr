@@ -39,10 +39,19 @@ module Zr
       # @rbs @external_name: String?
       # @rbs @internal_name: String?
 
-      # A command line that ruby rejects. ruby raises a RuntimeError and
-      # exits 1: `zr: invalid option -q  (-h will show valid options)
-      # (RuntimeError)`.
-      class Invalid < StandardError; end
+      # A command line that ruby rejects. ruby raises an error, most often
+      # a RuntimeError, and exits 1: `zr: invalid option -q  (-h will show
+      # valid options) (RuntimeError)`.
+      class Invalid < StandardError
+        # The class of ruby's error.
+        attr_reader :kind #: singleton(StandardError)
+
+        #: (String message, ?singleton(StandardError) kind) -> void
+        def initialize(message, kind = RuntimeError)
+          super(message)
+          @kind = kind
+        end
+      end
 
       # The code of each -e, in order. A program with -e has no script.
       attr_reader :inline #: Array[String]
@@ -51,7 +60,7 @@ module Zr
       attr_reader :script #: String?
       # The words after the script, or after -e's code: the program's ARGV.
       attr_reader :args #: Array[String]
-      # The directories of -I, as given, and the features of -r.
+      # The directories of -I, as $LOAD_PATH gets them, and the features of -r.
       attr_reader :includes #: Array[String]
       attr_reader :requires #: Array[String]
       # The directories of -C, in order (each from the one before).
@@ -214,9 +223,8 @@ module Zr
         lines << "$VERBOSE = #{verbose.first.inspect}" if verbose
         lines << "$DEBUG = true" if @debug
         @warning_categories.each { |name, on| lines << "Warning[#{name.inspect}] = #{on}" }
-        # -I's directories, expanded, then RUBYLIB's as given, each frozen.
-        # expand_include_path keeps a directory that starts with "./".
-        dirs = @includes.map { |dir| dir.start_with?("./") ? dir : File.expand_path(dir) } + @rubylib
+        # -I's directories, then RUBYLIB's as given, each frozen.
+        dirs = @includes + @rubylib
         lines << "$LOAD_PATH.unshift(#{dirs.map { |dir| "#{dir.inspect}.freeze" }.join(", ")})" unless dirs.empty?
         # A separator of one byte is binary, as ruby makes it, and frozen.
         if record_separator
@@ -378,9 +386,7 @@ module Zr
             @inline << (s.empty? ? argv.shift.to_s : s).dup.force_encoding(::Encoding.default_external)
             return
           when "r" then return value(s, argv) { |feature| @requires << feature }
-          # ruby_incpush_expand: one -I takes a list, split at the path
-          # separator, empty parts skipped.
-          when "I" then return value(s, argv) { |dirs| @includes.concat(dirs.split(File::PATH_SEPARATOR).reject(&:empty?)) }
+          when "I" then return value(s, argv) { |dirs| include!(dirs) }
           when "i"
             # "" edits in place with no backup.
             @inplace = s
@@ -444,6 +450,20 @@ module Zr
       def value(s, argv)
         given = s.empty? ? argv.shift : s
         yield given if given
+      end
+
+      # ruby_incpush_expand: one -I takes a list, split at the path
+      # separator, empty parts skipped. expand_include_path keeps a
+      # directory that starts with "./", and finds any other from where the
+      # -C before it go.
+      #: (String dirs) -> void
+      def include!(dirs)
+        from = @chdirs.inject { |above, dir| File.absolute_path(dir, above) }
+        dirs.split(File::PATH_SEPARATOR).reject(&:empty?).each do |dir|
+          @includes << (dir.start_with?("./") ? dir : File.expand_path(dir, from))
+        end
+      rescue ArgumentError => e # the home of `~` or of `~user`
+        raise Invalid.new(e.message, ArgumentError)
       end
 
       # -v, -w and -W2: $VERBOSE true, and the default categories on.

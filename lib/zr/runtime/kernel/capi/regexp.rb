@@ -7,6 +7,7 @@ module Zr::Kern
   def rb_reg_new(source, len, options)
     Machine.gates_enter
     zr_c_entered()
+    zr_capi_str_size(len)
     zr_capi_reg_new(zr_str_new(source, len), options)
   end
 

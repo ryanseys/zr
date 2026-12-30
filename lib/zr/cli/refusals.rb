@@ -149,15 +149,14 @@ module Zr
       # program) may extend. The api of syntax_suggest is required here, as
       # its detailed_message requires it by a name that the build cannot
       # see.
-      #: (String input, SyntaxError error, String warned) -> String
+      #: (String input, Exception error, String warned) -> String
       def syntax_error_program(input, error, warned)
         Hir::Build::Loader::REPORT + <<~RUBY
           # syntax_suggest's decorator requires its search as it runs.
           # The binary carries the search; running it now would load the
           # decorator before the first display, which ruby does not.
           require "syntax_suggest/api" if false
-          error = SyntaxError.new(#{error.message.inspect})
-          error.instance_variable_set(:@path, #{input.inspect})
+          #{Hir::Build::Loader.unparsed(error, input)}
           $stderr.write(#{warned.inspect}, #{input.inspect}, ": ", error.detailed_message(highlight: false), "\n")
           exit 1
         RUBY

@@ -45,6 +45,7 @@ module Zr::Kern
   def rb_exc_new(klass, bytes, len)
     Machine.gates_enter
     zr_c_entered()
+    zr_capi_str_size(len)
     zr_c_result(zr_exc_new_str(klass, zr_str_new(bytes, len)))
   end
 

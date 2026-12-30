@@ -14,6 +14,9 @@ module Zr::Kern
   def rb_hash_new_capa(capa)
     Machine.gates_enter
     zr_c_entered()
+    if capa < 0
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative hash size (or size too big)"), 36)
+    end
     zr_hash_new_for(capa < HASH_CAPACITY_MOST ? capa : HASH_CAPACITY_MOST)
   end
 

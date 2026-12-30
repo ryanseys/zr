@@ -361,6 +361,12 @@ class RecordsTest < Minitest::Test
     "all passes" => ->(f) { Zr::IR::Passes.run(f) }
   }.freeze
 
+  def test_the_bits_of_a_mask_longer_than_a_word
+    numbers = [0, 1, 61, 62, 63, 123, 124, 300]
+
+    assert_equal numbers, Zr::IR::Variables.bits(numbers.sum { |n| 1 << n })
+  end
+
   # Each program returns the same value, and other code sees the same
   # records, before and after each pass and the whole pipeline.
   PIPELINES.each_with_index do |(name, pass), n|

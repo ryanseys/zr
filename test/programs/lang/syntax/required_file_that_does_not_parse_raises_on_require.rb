@@ -6,3 +6,11 @@ rescue SyntaxError => e
   p e.class, File.basename(e.path)
 end
 puts "after"
+
+# An encoding that ruby does not know is an ArgumentError. The require
+# raises it, so no frame of the file is in its backtrace.
+begin
+  require_relative "unknown_encoding_helper"
+rescue ArgumentError => e
+  puts e.message[/unknown_encoding_helper.*/m], e.message.encoding, e.backtrace.first[/'.*'/]
+end

@@ -747,11 +747,13 @@ module Zr::Kern
 
   # rb_integer_pack's and rb_integer_unpack's flags (INTEGER_PACK_*): the
   # order of the words and of the bytes in a word, two's complement, and
-  # a negative magnitude.
+  # a negative magnitude. The last two are the flags that each takes.
   INTEGER_PACK_MSWORD_FIRST = 0x01
   INTEGER_PACK_MSBYTE_FIRST = 0x10
   INTEGER_PACK_2COMP = 0x80
   INTEGER_PACK_NEGATIVE = 0x200
+  INTEGER_PACK_FLAGS = 0x4f3
+  INTEGER_UNPACK_FLAGS = 0x7f3
 
   # rb_integer_pack: the Integer `val` into `numwords` words of `wordsize`
   # bytes at `words`, in the order that `flags` gives: its magnitude, or
@@ -762,18 +764,17 @@ module Zr::Kern
   def rb_integer_pack(val, words, numwords, wordsize, nails, flags)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_no_nails(nails)
     f = Machine.sword(flags)
+    zr_capi_pack_format(numwords, wordsize, nails, f, INTEGER_PACK_FLAGS)
     n = zr_capi_to_int(val)
     sign = zr_fix2long(zr_capi_call1(n, Machine.id(:<=>), zr_fix(0)))
     total = numwords * wordsize
     room = zr_capi_call1(zr_fix(1), Machine.id(:<<), zr_fix(total * 8))
     magnitude = zr_c_result(zr_core_send(n, Machine.id(:abs), 0, Machine.ptr(0)))
-    if (f & INTEGER_PACK_2COMP) != 0 && sign < 0
-      magnitude = zr_capi_call1(room, Machine.id(:-), magnitude)
-    end
-    fits = zr_capi_call1(magnitude, Machine.id(:<), room) == QTRUE
-    digits = zr_capi_call1(zr_capi_call1(magnitude, Machine.id(:%), room), Machine.id(:digits), zr_fix(256))
+    complement = sign < 0 && (f & INTEGER_PACK_2COMP) != 0
+    fits = zr_capi_call1(magnitude, complement ? Machine.id(:<=) : Machine.id(:<), room) == QTRUE
+    low = zr_capi_call1(complement ? n : magnitude, Machine.id(:%), room)
+    digits = zr_capi_call1(low, Machine.id(:digits), zr_fix(256))
     i = 0
     while i < total
       byte = i < RArray[digits].len ? zr_fix2long(zr_ary_at(digits, i)) : 0
@@ -786,13 +787,13 @@ module Zr::Kern
   # rb_integer_unpack: the Integer in the `numwords` words of `wordsize`
   # bytes at `words`, read in the order that `flags` gives: a magnitude,
   # negative under INTEGER_PACK_NEGATIVE, or a two's complement under
-  # INTEGER_PACK_2COMP.
+  # INTEGER_PACK_2COMP. With both flags, the bits above the words are ones.
   #: (ptr, word, word, word, i32) -> value
   def rb_integer_unpack(words, numwords, wordsize, nails, flags)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_no_nails(nails)
     f = Machine.sword(flags)
+    zr_capi_pack_format(numwords, wordsize, nails, f, INTEGER_UNPACK_FLAGS)
     total = numwords * wordsize
     digits = zr_ary_new(total)
     i = 0
@@ -801,10 +802,14 @@ module Zr::Kern
       i += 1
     end
     n = zr_capi_from_digits(digits)
-    if (f & INTEGER_PACK_2COMP) != 0 && total > 0 && (zr_fix2long(zr_ary_at(digits, total - 1)) & 128) != 0
+    negative = (f & INTEGER_PACK_NEGATIVE) != 0
+    if (f & INTEGER_PACK_2COMP) == 0
+      return negative ? zr_c_result(zr_core_send(n, Machine.id(:-@), 0, Machine.ptr(0))) : n
+    end
+    if negative || (total > 0 && (zr_fix2long(zr_ary_at(digits, total - 1)) & 128) != 0)
       return zr_capi_call1(n, Machine.id(:-), zr_capi_call1(zr_fix(1), Machine.id(:<<), zr_fix(total * 8)))
     end
-    (f & INTEGER_PACK_NEGATIVE) != 0 ? zr_c_result(zr_core_send(n, Machine.id(:-@), 0, Machine.ptr(0))) : n
+    n
   end
 
   # The address of the byte of significance `i` (0 the least) of the
@@ -832,10 +837,47 @@ module Zr::Kern
     zr_capi_call1(hex, Machine.id(:to_i), zr_fix(16))
   end
 
-  #: (word) -> void
-  def zr_capi_no_nails(nails)
-    if nails != 0
+  # validate_integer_pack_format: ruby's errors for sizes and `flags` that
+  # give no layout, `known` being the flags that the function takes. zr
+  # packs whole bytes, so it takes no `nails`.
+  #: (word, word, word, word, word) -> void
+  def zr_capi_pack_format(numwords, wordsize, nails, flags, known)
+    words = flags & 0x03
+    bytes = flags & 0x70
+    if (flags | known) != known
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("unsupported flags specified"), 27)
+    elsif words == 0 && Machine.ptr(numwords) > Machine.ptr(1)
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("word order not specified"), 24)
+    elsif words == 0x03
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("unexpected word order"), 21)
+    elsif bytes == 0
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("byte order not specified"), 24)
+    elsif (bytes & (bytes - 1)) != 0
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("unexpected byte order"), 21)
+    elsif wordsize == 0
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("invalid wordsize: 0"), 19)
+    elsif wordsize < 0
+      zr_capi_pack_refused(Machine.bytes("too big wordsize: "), 18, wordsize, 0)
+    elsif Machine.ptr(wordsize) <= Machine.ptr(nails) / Machine.ptr(8)
+      zr_capi_pack_refused(Machine.bytes("too big nails: "), 15, nails, 0)
+    elsif Machine.ptr(numwords) > Machine.ptr(0 - 1) / Machine.ptr(wordsize)
+      zr_capi_pack_refused(Machine.bytes("too big numwords * wordsize: "), 29, numwords, wordsize)
+    elsif nails != 0
       zr_c_raise(zr_core_class(Machine.id(:NotImplementedError)), Machine.bytes("zr packs no nails"), 17)
     end
+  end
+
+  # The ArgumentError of a size `n`, or of the sizes `n * m`.
+  #: (ptr, word, word, word) -> void
+  def zr_capi_pack_refused(what, len, n, m)
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_push(b, what, len)
+    zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(n))))
+    if m != 0
+      zr_buf_push(b, Machine.bytes(" * "), 3)
+      zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(m))))
+    end
+    zr_c_result(zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b))
   end
 end

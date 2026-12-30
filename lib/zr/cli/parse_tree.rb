@@ -72,14 +72,15 @@ module Zr
         flags_type(node.class).name.to_s.delete_prefix("Prism::")
       end
 
-      # The flags module whose values are the node's flags. Each set of
-      # values belongs to one module.
+      # The flags module whose values are the node's flags. Modules with
+      # the same values are named after their nodes.
       #: (singleton(Prism::Node) klass) -> Module
       def self.flags_type(klass)
         field = Prism::Reflection.fields_for(klass).grep(Prism::Reflection::FlagsField).first #: Prism::Reflection::FlagsField
         names = field.flags.map { |flag| flag.to_s.delete_suffix("?").upcase.to_sym }.sort
-        Prism.constants.grep(/Flags\z/).map { |name| Prism.const_get(name) }
-             .find { |mod| mod.is_a?(Module) && mod.constants(false).sort == names } or raise "no flags of #{klass}"
+        modules = Prism.constants.grep(/Flags\z/).map { |name| Prism.const_get(name) }
+                       .select { |mod| mod.is_a?(Module) && mod.constants(false).sort == names }
+        modules.find { |mod| mod.name == "#{klass.name}Flags" } || modules.first or raise "no flags of #{klass}"
       end
 
       # " a, b" for the flags that the node has, in the config's order, or

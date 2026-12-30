@@ -146,9 +146,11 @@ eval.
 ## How the tree-walking interpreter runs
 
 `ZR_EVAL=walk` builds a native program with the tree-walking
-interpreter. The tests use it to check the interpreter against the
-eval compiler: the same program, the same runtime, and two back halves
-that must both agree with ruby.
+interpreter. A program needs it where the system lets no program make
+code, such as in a systemd unit with `MemoryDenyWriteExecute`. The tests
+use it to check the interpreter against the eval compiler: the same
+program, the same runtime, and two back halves that must both agree with
+ruby.
 
 The interpreter evaluates the HIR node by node. For all that touches the
 program, it calls `Zr::Eval::World`

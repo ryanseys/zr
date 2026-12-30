@@ -51,14 +51,14 @@ class RubyOptionsTest < Minitest::Test
   def test_i_and_r_take_the_rest_of_the_word_or_the_next_word
     options = parse("-Ilib", "-I", "vendor", "-rjson", "-r", "set", "-e", "1")
 
-    assert_equal %w[lib vendor], options.includes
+    assert_equal %w[lib vendor].map { |dir| File.expand_path(dir) }, options.includes
     assert_equal %w[json set], options.requires
   end
 
-  def test_one_i_takes_a_list_and_keeps_a_dot_slash_directory_as_given
+  def test_one_i_takes_a_list_and_expands_all_but_a_dot_slash_directory
     options = parse("-I", "./\u3042:./b::lib", "-e", "1")
 
-    assert_equal ["./\u3042", "./b", "lib"], options.includes
+    assert_equal ["./\u3042", "./b", File.expand_path("lib")], options.includes
     assert_includes options.prelude.to_s, %(#{"./\u3042".inspect}.freeze, "./b".freeze, #{File.expand_path("lib").inspect}.freeze)
   end
 
@@ -168,7 +168,7 @@ class RubyOptionsTest < Minitest::Test
   def test_rubyopt_adds_its_switches_after_the_command_lines
     options = parse("-I/a", "-e", "1", env: { "RUBYOPT" => " -w  Ib -rjson " })
 
-    assert_equal ["/a", "b"], options.includes
+    assert_equal ["/a", File.expand_path("b")], options.includes
     assert_equal ["json"], options.requires
     assert_equal "$VERBOSE = true", options.prelude.to_s.lines.first.chomp
     assert_nil parse("--disable=rubyopt", "-e", "1", env: { "RUBYOPT" => "-w" }).prelude
