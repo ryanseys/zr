@@ -448,71 +448,17 @@ class Array
   # from rb_ary_dup, so the receiver's own operators are not called.
   def intersection(*others)
     out = Array.new(self)
-    others.each { |other| out &= other }
-    out
-  end
-
-  # rb_ary_union_multi: arrays that are short together are merged by
-  # rb_eql, and longer ones through one Set.
-  def union(*others)
-    others = others.map { |other| ary_operand(other) }
-    if others.sum(Primitive.zr_ary_len_m(self)) { |o| Primitive.zr_ary_len_m(o) } > SMALL_ARRAY_LEN
-      out = []
-      seen = Array.send(:union_set, {}, self, out)
-      others.each { |other| Array.send(:union_set, seen, other, out) }
-      return out
-    end
-
-    out = []
-    Array.send(:merge_by_eql, out, self)
-    others.each { |other| Array.send(:merge_by_eql, out, other) }
-    out
-  end
-
-  # rb_ary_difference_multi: each element is checked against each array
-  # in turn, by rb_eql, or through a Hash when both sides are long.
-  def difference(*others)
-    long = Primitive.zr_ary_len_m(self) > SMALL_ARRAY_LEN
-    tables = others.map do |other|
-      other = ary_operand(other)
-      long && Primitive.zr_ary_len_m(other) > SMALL_ARRAY_LEN ? Array.send(:union_set, {}, other) : other
-    end
-    out = []
     i = 0
-    while i < Primitive.zr_ary_len_m(self)
-      x = Primitive.zr_ary_aref1_m(self, i)
-      found = tables.any? { |table| table.is_a?(Hash) ? Primitive.zr_hash_set_lookup_m(table, x) : Array.send(:includes_by_eql, table, x) }
-      out << x unless found
+    while i < Primitive.zr_ary_len_m(others)
+      out = Primitive.zr_ary_and_m(out, Primitive.zr_ary_at_m(others, i))
       i += 1
     end
     out
   end
 
-  # rb_ary_intersect_p: short arrays compare by rb_eql, and longer ones
-  # look the longer one's elements up in a Hash of the shorter.
-  def intersect?(other)
-    other = ary_operand(other)
-    return false if Primitive.zr_ary_len_m(self) == 0 || Primitive.zr_ary_len_m(other) == 0
-
-    if Primitive.zr_ary_len_m(self) <= SMALL_ARRAY_LEN && Primitive.zr_ary_len_m(other) <= SMALL_ARRAY_LEN
-      i = 0
-      while i < Primitive.zr_ary_len_m(self)
-        return true if Array.send(:includes_by_eql, other, Primitive.zr_ary_aref1_m(self, i))
-
-        i += 1
-      end
-      return false
-    end
-    shorter, longer = Primitive.zr_ary_len_m(self) > Primitive.zr_ary_len_m(other) ? [other, self] : [self, other]
-    table = Array.send(:union_set, {}, shorter)
-    i = 0
-    while i < Primitive.zr_ary_len_m(longer)
-      return true if Primitive.zr_hash_set_lookup_m(table, Primitive.zr_ary_aref1_m(longer, i))
-
-      i += 1
-    end
-    false
-  end
+  def union(*others) = Primitive.zr_ary_union_m(self, others)
+  def difference(*others) = Primitive.zr_ary_difference_m(self, others)
+  def intersect?(other) = Primitive.zr_ary_intersect_m(self, other)
 
   def repeated_combination(given)
     k = Primitive.zr_index_operand_m(given)
@@ -649,32 +595,7 @@ class Array
 
   def to_ary = self
 
-  # Membership here is by `hash` and `eql?`, as CRuby's set
-  # operations decide it.
-  def uniq(&block) = unique(&block)
-
-  # rb_ary_uniq, which uniq!, union and & call as a function.
-  # rb_ary_uniq: one or no element is a copy, with no call of the block;
-  # any more go into a Set, by the block's keys when one is given.
-  def unique
-    Primitive.attr! :hidden
-    return Array.new(self) if Primitive.zr_ary_len_m(self) <= 1
-    unless block_given?
-      out = []
-      Array.send(:union_set, {}, self, out)
-      return out
-    end
-
-    seen = {}
-    out = []
-    i = 0
-    while i < Primitive.zr_ary_len_m(self)
-      x = Primitive.zr_ary_aref1_m(self, i)
-      out << x if Primitive.zr_hash_add_new_m(seen, yield(x), true)
-      i += 1
-    end
-    out
-  end
+  def uniq = Primitive.zr_ary_uniq_m(self)
 
   # The same object counts as found before == is called, so NaN finds
   # itself.
@@ -945,7 +866,7 @@ class Array
     Primitive.zr_frozen_error(self) if frozen?
     return nil if Primitive.zr_ary_len_m(self) <= 1
 
-    kept = unique(&)
+    kept = Primitive.zr_ary_uniq_m(self)
     return nil if kept.size == Primitive.zr_ary_len_m(self)
 
     replaced(kept)
@@ -1121,129 +1042,9 @@ class Array
     Primitive.zr_ary_times(self, Primitive.zr_ary_len_m(self) == 0 ? 0 : other)
   end
 
-  # rb_ary_diff: a short array on either side compares each pair with
-  # rb_eql, and longer ones go through a Hash of the operand.
-  def -(other)
-    other = ary_operand(other)
-    out = []
-    small = Primitive.zr_ary_len_m(self) <= SMALL_ARRAY_LEN || Primitive.zr_ary_len_m(other) <= SMALL_ARRAY_LEN
-    members = Array.send(:union_set, {}, other) unless small
-    i = 0
-    while i < Primitive.zr_ary_len_m(self)
-      x = Primitive.zr_ary_aref1_m(self, i)
-      out << x unless small ? Array.send(:includes_by_eql, other, x) : Primitive.zr_hash_set_lookup_m(members, x)
-      i += 1
-    end
-    out
-  end
-
-  # rb_ary_and: short arrays on both sides compare with rb_eql, and
-  # longer ones go through a Hash of the operand.
-  def &(other)
-    other = ary_operand(other)
-    return [] if Primitive.zr_ary_len_m(self) == 0 || Primitive.zr_ary_len_m(other) == 0
-
-    if Primitive.zr_ary_len_m(self) <= SMALL_ARRAY_LEN && Primitive.zr_ary_len_m(other) <= SMALL_ARRAY_LEN
-      out = []
-      i = 0
-      while i < Primitive.zr_ary_len_m(self)
-        x = Primitive.zr_ary_aref1_m(self, i)
-        out << x if Array.send(:includes_by_eql, other, x) && !Array.send(:includes_by_eql, out, x)
-        i += 1
-      end
-      return out
-    end
-    # Each element found is taken out of the Set, so it is kept once.
-    members = Array.send(:union_set, {}, other)
-    out = []
-    i = 0
-    while i < Primitive.zr_ary_len_m(self)
-      x = Primitive.zr_ary_aref1_m(self, i)
-      out << x if Primitive.zr_hash_set_delete_m(members, x)
-      i += 1
-    end
-    out
-  end
-
-  # CRuby's SMALL_ARRAY_LEN: up to this length, a set operation walks
-  # the array instead of hashing it.
-  SMALL_ARRAY_LEN = 16
-  private_constant :SMALL_ARRAY_LEN
-
-  # rb_ary_includes_by_eql: `item.eql?` each element, after identity.
-  def self.includes_by_eql(ary, item)
-    Primitive.attr! :hidden
-    i = 0
-    while i < Primitive.zr_ary_len_m(ary)
-      return true if Primitive.zr_rb_eql(item, Primitive.zr_ary_aref1_m(ary, i))
-
-      i += 1
-    end
-    false
-  end
-  private_class_method :includes_by_eql
-
-  # rb_ary_union_set: the elements of `ary` that `set` (a Hash standing in
-  # for ruby's hidden Set) does not hold yet go in, each hashed once, and
-  # onto `out` when one is given.
-  def self.union_set(set, ary, out = nil)
-    Primitive.attr! :hidden
-    i = 0
-    while i < Primitive.zr_ary_len_m(ary)
-      x = Primitive.zr_ary_aref1_m(ary, i)
-      added = Primitive.zr_hash_add_new_m(set, x, true)
-      out << x if added && out
-      i += 1
-    end
-    set
-  end
-  private_class_method :union_set
-
-  # rb_ary_union: each element of `ary` that `out` does not hold yet.
-  def self.merge_by_eql(out, ary)
-    Primitive.attr! :hidden
-    i = 0
-    while i < Primitive.zr_ary_len_m(ary)
-      x = Primitive.zr_ary_aref1_m(ary, i)
-      out << x unless includes_by_eql(out, x)
-      i += 1
-    end
-    out
-  end
-  private_class_method :merge_by_eql
-
-  # rb_ary_or: short arrays together merge by rb_eql, and longer ones
-  # through a Hash.
-  def |(other)
-    other = ary_operand(other)
-    if Primitive.zr_ary_len_m(self) + Primitive.zr_ary_len_m(other) > SMALL_ARRAY_LEN
-      out = []
-      seen = Array.send(:union_set, {}, self, out)
-      Array.send(:union_set, seen, other, out)
-      return out
-    end
-
-    out = []
-    Array.send(:merge_by_eql, out, self)
-    Array.send(:merge_by_eql, out, other)
-    out
-  end
-
-  # An operand as CRuby's to_ary() takes one: an Array, or the value of
-  # to_ary, else a TypeError that describes it.
-  def ary_operand(other)
-    Primitive.attr! :hidden
-    converted = Array.try_convert(other)
-    return converted if converted
-
-    shown = case other
-            when nil then +"nil"
-            when true then +"true"
-            when false then +"false"
-            else other.class
-            end
-    raise TypeError, "no implicit conversion of #{shown} into Array"
-  end
+  def -(other) = Primitive.zr_ary_minus_m(self, other)
+  def &(other) = Primitive.zr_ary_and_m(self, other)
+  def |(other) = Primitive.zr_ary_or_m(self, other)
 
   def zip(*others)
     columns = []
@@ -1460,8 +1261,8 @@ class Array
   end
 
   def to_h
-    h = {}
-    i = 0
+    h = Primitive.zr_hash_new_for_m(Hash, Primitive.zr_ary_len_m(self))
+    i = block_given? ? 0 : Primitive.zr_hash_set_pairs_m(h, self)
     while i < Primitive.zr_ary_len_m(self)
       pair = block_given? ? yield(Primitive.zr_ary_aref1_m(self, i)) : Primitive.zr_ary_aref1_m(self, i)
       pair = Array.try_convert(pair) || pair unless pair.is_a?(Array)

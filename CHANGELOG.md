@@ -124,6 +124,9 @@ can change the command line or the environment variables.
   other walks of a Hash, and the operations of a Set, run in the runtime's
   own loops, and a lookup or a store makes one search. Over 138 uses of a
   Hash or a Set they take 0.42 of the time that they took.
+- `uniq`, `|`, `&`, `-`, `union`, `difference` and `intersect?` of an Array
+  compare the elements in the runtime's own loops too, and take from 0.15 to
+  0.65 of the time.
 
 ### Fixed
 

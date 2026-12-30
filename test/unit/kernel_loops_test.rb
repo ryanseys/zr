@@ -1,14 +1,16 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require_relative "../../lib/zr/machine/host/boot"
+require_relative "../support/kernel_values"
 
 # The kernel's loops that do the work of a core method for plain operands
-# (array_walk.rb, array_join.rb, char_sets.rb, pack.rb and format.rb), on
-# CRuby, against ruby's own methods with the same random operands. A loop
-# answers nil or false for a case that it leaves to the core library, whose
-# results the programs in test/programs/core check.
+# (array_walk.rb, array_set.rb, array_join.rb, char_sets.rb, pack.rb and
+# format.rb), on CRuby, against ruby's own methods with the same random
+# operands. A loop answers nil or false for a case that it leaves to the core
+# library, whose results the programs in test/programs/core check.
 class KernelLoopsTest < Minitest::Test
+  include KernelValues
+
   LETTERS = [*"a".."f", "-", "^", "\\", "0", "9", "Z", "[", "`", "{", "@", " "].freeze
   WIDE = %w[é 日 𝄞].freeze
   FLOATS = [1.5, -0.0, 0.0, 0.5, 2.5, 2.25, 0.125, -7.0, 1e300, -1e300, 5e-324, 0.05, 1.005, 2.675, 999.95, 1e22, 123_456_789.125,
@@ -18,7 +20,10 @@ class KernelLoopsTest < Minitest::Test
 
   def setup
     # One boot of the runtime serves all tests.
-    @k = Zr::Session.current.memo(:kernel_loops_test) { Zr::Machine::Host::Boot.new }.kern
+    @k = Zr::Session.current.memo(:kernel_loops_test) do
+      # No frame is on the stack, so no method was given a block.
+      Zr::Machine::Host::Boot.new.kern.tap { |k| k.define_singleton_method(:zr_given_block) { k::QNIL } }
+    end
     @k::Heap[@k.zr_heap].disabled = 1
     @random = Random.new(41)
     @cases = @left = 0
@@ -72,6 +77,22 @@ class KernelLoopsTest < Minitest::Test
     end
 
     assert_most_done
+  end
+
+  # Short Arrays compare each pair of elements, and one of more than 16
+  # goes through a table. (A Bignum's `eql?` is in the core library.)
+  def test_set_operations
+    operators = { :| => :zr_ary_or_m, :& => :zr_ary_and_m, :- => :zr_ary_minus_m, intersect?: :zr_ary_intersect_m }
+    120.times do
+      pool = Array.new(1 + rand(12)) { pick([rand(-9..9), rand(-9..9), text(3), :sym, :b, nil, true, 1.5, -0.0, 0.0]) }
+      a, b, c = Array.new(3) { Array.new(rand(rand(3) == 0 ? 30 : 8)) { pick(pool) } }
+      operators.each { |name, loop| agree("#{a}.#{name}(#{b})", @k.public_send(loop, *values(a, b))) { a.public_send(name, b) } }
+      agree("#{a}.uniq", @k.zr_ary_uniq_m(value(a))) { a.uniq }
+      agree("#{a}.union(#{b}, #{c})", @k.zr_ary_union_m(*values(a, [b, c]))) { a.union(b, c) }
+      agree("#{a}.difference(#{b}, #{c})", @k.zr_ary_difference_m(*values(a, [b, c]))) { a.difference(b, c) }
+    end
+
+    assert_equal 0, @left, "the kernel always answers"
   end
 
   NUMBERS = %w[C c S s L l q Q n N v V l> s< i! U d E G f e g].freeze
@@ -152,40 +173,4 @@ class KernelLoopsTest < Minitest::Test
     else [x]
     end
   end
-
-  ENCODINGS = { Encoding::BINARY => 0, Encoding::UTF_8 => 1, Encoding::US_ASCII => 2 }.freeze
-  MEMORY = Zr::Machine::Host::Memory
-
-  def values(*list) = list.map { |x| value(x) }
-
-  # The kernel's Value for one of ruby's objects.
-  def value(x)
-    case x
-    when nil then @k::QNIL
-    when false then @k::QFALSE
-    when true then @k::QTRUE
-    when Integer then x >= 2**63 ? @k.zr_int_from_uword(x) : @k.zr_int_from_word(x)
-    when Float then @k.zr_float_new(x)
-    when Symbol then @k.zr_sym(@k.zr_intern_tagged(copy(x.name), x.name.bytesize, 0))
-    when String then @k.zr_str_set_index(@k.zr_str_new(copy(x), x.bytesize), ENCODINGS.fetch(x.encoding))
-    else @k.zr_ary_new(x.size).tap { |a| x.each { |y| @k.zr_ary_push(a, value(y)) } }
-    end
-  end
-
-  # Ruby's object for a Value of the kernel.
-  def object(v)
-    case v
-    when @k::QNIL then nil
-    when @k::QFALSE then false
-    else
-      if @k.zr_fixnum_p(v) then @k.zr_fix2long(v)
-      elsif @k.zr_float_p(v) then @k.zr_float_value(v)
-      elsif @k.zr_big_p(v) then object(@k.zr_big_to_s(v, 10)).to_i
-      elsif @k.zr_cell_p(v, @k::T_ARRAY) then Array.new(@k::RArray[v].len) { |i| object(@k.zr_ary_at(v, i)) }
-      else MEMORY.read(@k::RString[v].ptr, @k::RString[v].len).force_encoding(ENCODINGS.key(@k.zr_str_encoding_index(v)))
-      end
-    end
-  end
-
-  def copy(s) = @k::Libc.malloc(s.bytesize + 16).tap { |p| MEMORY.write(p, s.b) }
 end
