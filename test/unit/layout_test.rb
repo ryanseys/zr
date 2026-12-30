@@ -98,7 +98,7 @@ class LayoutTest < Minitest::Test
 
     assert_equal (jobs.keys - %w[ci-ok release]).sort, jobs.fetch("ci-ok").fetch("needs").sort
     release = jobs.fetch("release")
-    assert_equal %w[checks lane plan smoke units], release.fetch("needs").sort
+    assert_equal %w[checks generated lane plan smoke units], release.fetch("needs").sort
     assert_includes release.fetch("if"), "!cancelled()"
     assert(release.fetch("steps").any? { |step| step["run"].to_s.include?("passed-$triple") })
     assert_equal "always()", jobs.fetch("ci-ok").fetch("if")
