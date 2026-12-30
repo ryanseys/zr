@@ -1,0 +1,18 @@
+# a trailing comma in a parameter list is an implicit rest
+1
+# method call splat args
+9
+9
+3
+21
+21
+# module level state accumulates across class method calls
+3
+# optional params use the default only when omitted
+Hello, Ada!
+Hi, Ada!
+# zsuper passes each repeated underscore parameter
+[1, 2]
+[1, 2, 3]
+[9, nil, []]
+[1, 5, [6, 7]]

@@ -1,0 +1,29 @@
+# a per object mixin copies the method table so super and
+"LOUD(plain)"
+"LOUD(plain)"
+"LOUD(plain)"
+["extra", "plain", false]
+# class methods are inherited by a subclass with no
+1
+# extend and include can be combined on the same class
+10
+inc
+# extend class with user module makes class methods
+hello from Widget
+tagged
+# extend layers its first module nearest
+["A1", "B1"]
+:a
+[:only_a, :only_b]
+["A1", "B1"]
+:a
+["B1", "A1"]
+:b
+["A1", "B1"]
+:a
+# extend module singleton alias
+"no"
+"(none)"
+"hello"
+nil
+"hello"

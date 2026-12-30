@@ -1,0 +1,159 @@
+# a block argument converts through method missing
+["method_missing"]
+"can't convert NotProc into Proc (NotProc#to_proc gives Integer)"
+"no implicit conversion of Object into Proc"
+# an empty ruby2 keywords hash from a splat stops autosplat
+[:a, :b]
+[[:a, :b], nil]
+[[:a, :b], nil]
+[:a, :b]
+[[:a, :b], nil]
+[[:a, :b], nil]
+[[:a, :b], nil]
+# block arg constant callable
+[2, 4, 6]
+["1", "2"]
+[2, 3]
+[3, 4]
+[1, 2]
+[1, 2, 3]
+[1, 2, 3]
+[2, 3]
+[3, 6]
+# block forward block arg
+1-self-amp
+2-recv-amp
+3-top-amp
+done
+# block kwrest param
+[[[1, 2]], {}]
+[1, 2, {}]
+[1, 2, {}]
+[1, 9, {y: 8}]
+# block param destructure
+[1, 2, 3, 4]
+[1, 2]
+[3, 4]
+[1, 2, 3]
+[1, 2, 3, 4]
+[1, 2, [3, 4]]
+[1, 3]
+[3, 7]
+[10, 20, 0]
+[30, 40, 1]
+[1, 1]
+# block yield keyword param
+3
+[5, 10]
+[1, 9]
+# block yield optional param
+[5, 10]
+[5, 10, 20]
+[5, 99]
+[3, 5]
+# cmethod self receiver
+1
+b!
+42
+8
+# combined optional rest post keyword keyword rest and block
+1
+2
+3
+4
+5
+99
+100
+block!
+# curry constant lambda
+3
+3
+3
+3
+3
+3
+true
+6
+6
+42
+Proc
+Proc
+3
+# def in class new block yields
+20
+# defined yield no block
+nil
+"yield"
+nil
+"yield"
+# destructured names are capturable by escaping blocks
+[11, 2]
+[11, 21]
+# empty block body iterators
+[]
+[]
+[]
+[1, 2]
+nil
+nil
+[nil, nil]
+{nil => [1, 2]}
+[[], [1, 2]]
+[]
+[1, 2]
+[nil, nil]
+[1, 2]
+[1, 2]
+[]
+0
+false
+false
+true
+[]
+[1, 2]
+[nil, nil]
+0
+0
+TypeError
+[]
+{nil => [[:a, 1]]}
+[]
+[]
+# empty block param shadow
+[0, 1, 0, 1]
+"outer"
+5
+1
+"keep"
+[1]
+[5, 6]
+[nil, nil]
+# external singleton def yields its call site block
+hello world
+none
+500
+# massign captured proc cell
+5
+new
+# module nested reopen yield
+ping
+inside
+assigned
+42
+# named block parameter can be called explicitly
+10
+# param referenced only inside an escaping block is
+11
+12
+2
+# proc
+10
+14
+15
+6
+before
+42
+after
+done
+# proc arg object
+77

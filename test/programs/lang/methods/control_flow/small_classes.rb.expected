@@ -1,0 +1,36 @@
+# ackermann
+9
+61
+# fib
+6765
+# module singleton new user method
+rendered_a
+edited_b
+# nonlocal return from proc unwinds the home method
+30
+"yes"
+"no"
+[1, 2, 3]
+20
+1
+55
+"O:IR"
+15
+40
+89700
+# splat return
+[1]
+[1, 2, 3]
+[]
+["hi"]
+[]
+[10]
+3
+[3]
+[0]
+[1, 2]
+1
+[5]
+[]
+# tak
+7

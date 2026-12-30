@@ -1,0 +1,35 @@
+# a bare double splat asks deconstruct keys for its keys
+[:a, :b]
+:bare
+nil
+{b: 2}
+nil
+[:a]
+:plain
+nil
+nil
+{a: 1, b: 2}
+# a case in inside a method classifies by class and by
+even int 4
+odd int
+string
+# case in deconstruct
+[1, 2]
+# case in deconstruct absent
+"nomatch"
+# case in matches by class by alternation and by nil and
+integer: 42
+string: hello
+float
+boolean
+nil
+zero
+one
+other int
+done
+# case in object with no deconstruct falls through to else
+no deconstruct, fell to else
+# parenthesized pattern is the pattern inside
+expires: 300
+anchored, rest=["name", "first"]
+numeric

@@ -1,0 +1,51 @@
+# bare super forwards rest and keyword params
+30
+got a=1 b=9
+# bare super forwards the current methods own params
+Rex
+woof from Rex
+# bare super from anonymous splat
+[9, [{k: 3, z: 4}], 2, {}]
+# built in hierarchy extension classes are real and ancestor
+caught KeyError via IndexError: missing
+# class reflection builtins
+"Enumerator"
+[Enumerator, Enumerable, Object, Kernel, BasicObject]
+"Pt"
+[Pt, Struct, Enumerable, Object, Kernel, BasicObject]
+Struct
+"Rational"
+"Regexp"
+[Complex, Numeric, Comparable, Object, Kernel, BasicObject]
+[Range, Enumerable, Object, Kernel, BasicObject]
+Numeric
+[Integer, Numeric, Comparable, Object, Kernel, BasicObject]
+[Symbol, Comparable, Object, Kernel, BasicObject]
+# cmethod super
+100
+1000
+1001
+"hello MATZ!"
+"t-foo"
+"x-foo"
+# defined super reports super
+"super"
+nil
+# immediate builtin subclass defines but cannot instantiate
+Integer
+true
+true
+NoMethodError: undefined method 'new' for class MyInt
+NoMethodError
+# inherited cmethod self class
+"sub!"
+"Sub2"
+"Sub2"
+"<sub!>"
+"<Sub2>"
+# super reaches the root initialize
+true
+"wrong number of arguments (given 1, expected 0)"
+42
+false
+true

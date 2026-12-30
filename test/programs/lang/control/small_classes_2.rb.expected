@@ -1,0 +1,44 @@
+# case when splat
+:hit
+:miss
+:hit
+:miss
+:hit
+:hit
+:no
+:yes
+:no
+test first
+test second
+matched
+# poly size user return
+[1, nil]
+2
+7
+2
+[1, nil]
+2
+2
+[1, nil]
+Array
+2
+3
+3
+3
+# safe nav arg iterators
+[1, 2, 4, 5]
+[1, 2, 4, 5]
+{"a" => 1, "b" => 2}
+{"a" => 1, "b" => 2}
+nil
+nil
+nil
+nil
+# safe nav predicate
+nil
+y
+n
+true
+false
+5
+nil

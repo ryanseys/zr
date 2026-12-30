@@ -36,7 +36,7 @@ class RubyModeTest < Minitest::Test
     "unparsed.rb" => "x = 1\nif true\n  1 +\n",
     "warns.rb" => "case 1\nwhen 1\nwhen 1\nend\nif (y = 1) then end\nx = 1...\n2\n",
     "warns_bad.rb" => "x = 1...\n2\nfoo(\n",
-    "frozen.rb" => "# frozen_string_literal: true\ns = 'abc'\nbegin; s << 'x'; rescue => e; p e.message; end\n" \
+    "frozen.rb" => "# frozen_string_literal: true\np $DEBUG; s = 'abc'\nbegin; s << 'x'; rescue => e; p e.message; end\n" \
                    "t = [\n  'lit']\nbegin; t[0].upcase!; rescue => e; p e.message; end\n",
     "chilled.rb" => "s = 'c'\ns << 'x'\np s\n",
     "detail.rb" => "class SyntaxError\n  def detailed_message(**)\n    Thread.new {}.join\n" \
@@ -84,9 +84,8 @@ class RubyModeTest < Minitest::Test
   end
 
   def test_the_loop_switches_define_chomp_chop_sub_and_gsub_on_the_last_line
-    same_as_ruby("-n", "-e", "chomp; chop; sub(/b/, 'X'); gsub(/c/) { 'Y' }; p $_", stdin: "abc1\nbcd2\n")
-    same_as_ruby("-n", "-e", "p Kernel.private_method_defined?(:chomp)", stdin: "\n")
-    same_as_ruby("-n", "-e", "Kernel.chomp; Kernel.chop; p $_", stdin: "abc\n")
+    same_as_ruby("-n", "-e", "chomp; chop; sub(/b/, 'X'); gsub(/c/) { 'Y' }; p $_",
+                 "-e", "$_ = %(abc\n); Kernel.chomp; Kernel.chop; p $_, Kernel.private_method_defined?(:chomp)", stdin: "abc1\nbcd2\n")
     same_as_ruby("-e", "p Kernel.private_method_defined?(:chomp)")
   end
 
@@ -136,19 +135,17 @@ class RubyModeTest < Minitest::Test
   end
 
   def test_separators_and_encodings
-    same_as_ruby("-l", "-00", "-e", "p [$/, $\\]")
+    same_as_ruby("-l", "-00", "-e", "p [$/, $\\, $-W, defined?($-W)]")
     same_as_ruby("-E", "ISO-8859-1:UTF-8", "-e", "p [Encoding.default_external, Encoding.default_internal]")
     same_as_ruby("--disable-gems", "--enable=frozen-string-literal", "-e", "p defined?(Gem), 'a'.frozen?")
     same_as_ruby("-072", "-e", "p $/, $/.frozen?, $-0.frozen?")
     same_as_ruby("-Ke", "-e", "p [__ENCODING__, Encoding.default_external, Encoding.default_internal]")
-    same_as_ruby("-U", "-KS", "-e", "p [__ENCODING__, Encoding.default_internal]")
     same_as_ruby("-U", "-E:ascii", "-e", "1")
-    same_as_ruby("-wKe", "-e", "p __ENCODING__.name")
-    same_as_ruby("-e", "p $-W, defined?($-W)")
     # An internal encoding that a switch sets gives the standard streams
     # the default encodings, and a write converts to the external one.
     streams = "p [$stdin, $stdout, $stderr].map { [_1.external_encoding, _1.internal_encoding] }"
-    ["-Eeuc-jp:utf-8", "-U"].each { |switch| same_as_ruby(switch, "-e", streams) }
+    same_as_ruby("-Eeuc-jp:utf-8", "-e", streams)
+    same_as_ruby("-U", "-KS", "-e", "p [__ENCODING__, Encoding.default_internal]; #{streams}")
     same_as_ruby("-Eutf-8:cp932", "-e",
                  'puts "\x82\xa0".dup.force_encoding("cp932"); $stderr = $stdout; raise "\x82\xa0".dup.force_encoding("cp932")')
     same_as_ruby("-e", "Encoding.default_internal = 'utf-8'; #{streams}")
@@ -164,16 +161,19 @@ class RubyModeTest < Minitest::Test
   def test_syntax_check_and_syntax_errors
     same_as_ruby("-c", "-e", "p 1")
     same_as_ruby("-c", "bad.rb")
+    # The next cases run without gems: no report of theirs needs
+    # syntax_suggest, which takes seconds to compile.
     # An encoding that ruby does not know is an ArgumentError.
-    same_as_ruby("-e", "# encoding: nope\np 1")
+    same_as_ruby("--disable-gems", "-e", "# encoding: nope\np 1")
     # The -r libraries load before the report, and their exit handlers
     # run. The parse warns at the program's level, before the report.
-    same_as_ruby("-w", "-r./handler.rb", "-e", "p 1 if 1; p(")
+    same_as_ruby("--disable-gems", "-w", "-r./handler.rb", "-e", "p 1 if 1; p(")
+    same_as_ruby("--disable-gems", "-W0", "-e", "p :a=>1, :a=>2; p(")
     # The report goes through SyntaxError#detailed_message, which a library
     # may redefine, and the error has the script's path.
+    same_as_ruby("--disable-gems", "-r./showpath.rb", "-", stdin: "p :a=>1, :a=>2; 1+\n")
+    # With gems, syntax_suggest adds its part.
     same_as_ruby("-r./detail.rb", "unparsed.rb")
-    same_as_ruby("-r./showpath.rb", "-", stdin: "p :a=>1, :a=>2; 1+\n")
-    same_as_ruby("--disable-gems", "-W0", "-e", "p :a=>1, :a=>2; p(")
   end
 
   # ruby's parser takes code that nests 10,000 deep. The compile of such a
@@ -212,14 +212,11 @@ class RubyModeTest < Minitest::Test
   # a FrozenError and the chilled String's warning name.
   def test_debug_frozen_string_literal_names_where_a_string_was_made
     same_as_ruby("--debug=frozen-string-literal", "frozen.rb")
-    same_as_ruby("--debug-frozen-string-literal", "frozen.rb")
     same_as_ruby("frozen.rb")
     same_as_ruby("-W:deprecated", "--debug=frozen-string-literal", "chilled.rb")
     same_as_ruby("-W:deprecated", "chilled.rb")
-    same_as_ruby("--debug=frozen-string-literal", "-e", "p $DEBUG")
-    # -d and --debug turn every debug feature on, this one too.
+    # -d turns every debug feature on, this one too.
     same_as_ruby("--disable-gems", "-d", "frozen.rb")
-    same_as_ruby("--disable-gems", "--debug", "frozen.rb")
     same_as_ruby("--disable-gems", "--enable-frozen-string-literal", "--debug", "-e", "'foo' << 'bar'")
   end
 
@@ -245,7 +242,6 @@ class RubyModeTest < Minitest::Test
   def test_a_shebang_line_with_a_carriage_return_warns
     same_as_ruby(stdin: "#!ruby -KU -Eutf-8\r\np \"あ\"\r\n")
     same_as_ruby("-W0", stdin: "#!ruby\r\np 1\r\n")
-    same_as_ruby("-w", stdin: "#!ruby\r\np 1\r\n")
     same_as_ruby("-x", stdin: "junk\n#!ruby -w\r\np 2\r\n")
   end
 

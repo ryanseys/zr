@@ -1,0 +1,21 @@
+# a diamond of modules resolves each name once
+D
+true
+# a prepend call and a class body prepend on one class order
+[Late, Early, Mix, Object]
+LEmix
+# a prepend written as a call shows in the ancestry it
+true
+true
+[Track, Flow, Object, Kernel, BasicObject]
+true
+T:flow
+# a prepended module that includes another lands both in the
+[Deco, Base, Card, Object, Kernel, BasicObject]
+deco(base)
+# super from a prepended module reaches an included module s
+hook(common)
+[Hook, Runner, Common, Object, Kernel, BasicObject]
+# two separate prepend calls put the later one closer
+[Q, P, Item, Object]
+QPitem

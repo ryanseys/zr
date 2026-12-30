@@ -19,6 +19,13 @@ class CiLanesTest < Minitest::Test
     assert(lanes.none? { |lane| lane[:experimental] }, "a failure of these lanes fails the run")
   end
 
+  def test_a_pull_request_that_can_break_wasm_runs_its_lane_too
+    lanes = Lanes.matrix(pull_request: true, wasm: true)
+
+    assert_equal [*Lanes::PULL_REQUEST, "wasm32-wasi"].sort, lanes.map { |lane| lane[:triple] }.sort
+    assert(lanes.none? { |lane| lane[:experimental] }, "a failure of these lanes fails the run")
+  end
+
   # Such a file gives the same answers on each target.
   def test_a_file_marked_once_runs_in_one_lane
     once = Lanes.files.select { |file| Zr::Test::Needs.once?(file) }

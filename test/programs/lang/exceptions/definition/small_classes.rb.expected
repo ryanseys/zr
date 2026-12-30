@@ -1,0 +1,13 @@
+# a method body rescue needs no begin of its own
+handled: oops
+# a rescue modifier supplies the value where the expression
+10
+-1
+# a retry runs the body again and the ensure sees how many
+succeeded after 3 attempts
+ensure ran, attempts=3
+# an assignment takes the value of a rescue modifier when
+fallback
+# missing method via send raises a rescuable no method
+caught nope
+caught via NameError

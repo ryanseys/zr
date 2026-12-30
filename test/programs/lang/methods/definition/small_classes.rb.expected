@@ -1,0 +1,34 @@
+# arg forwarding to rest callee
+[[1], {k: 2}]
+[[3], {}]
+[[], {}]
+[[1, 2], {k: 3, j: 4}]
+[1, 2]
+[]
+{k: 2, j: 3}
+[0, [1, 2], 5, {z: 6}]
+[0, [], 0, {}]
+[[1], {q: 2}]
+[1, 5]
+[7, 0]
+# const alias method call
+42
+11
+hi
+done
+# def reflection
+10
+true
+1
+[[:req, :n]]
+# module instance method unbound
+:breathe
+0
+Animal
+"inhale"
+"say hi"
+# runtime undef method on a module reaches its includers
+"still here"
+:doomed_undefined
+# send with a name held in a variable reaches a method
+hi

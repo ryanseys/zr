@@ -1,0 +1,8 @@
+# gc save double in new
+3
+# initialize void wrapper gc save
+2
+# value type constructor arg gc root
+label1999
+# volatile discarded at call
+v

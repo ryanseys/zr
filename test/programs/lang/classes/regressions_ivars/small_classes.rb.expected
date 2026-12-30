@@ -1,0 +1,57 @@
+# a chained ivar assignment of a call result sets every
+42
+42
+2
+2
+ok
+# a multiple assignment in initialize sets every ivar it
+[nil, nil, 1, 2]
+["p", "q", "r"]
+# attr defines the reader alone
+5
+# empty hash ivar string value
+body
+
+seven
+forty-two
+# init locals
+1
+10
+11
+# ivar and write basic
+ready=false count=0
+ready=false count=0
+ready=true count=0
+ready=true count=1
+ready=true count=2
+# ivar c keyword
+42
+# multi write ivar widening
+hello
+world
+# nil ivar no predicate stays scalar
+0,8
+2,24
+# no attr write shortcut complex
+10
+-14
+done
+# no attr write shortcut multi
+7
+set:hello
+5
+done
+# poly hash literal from ivar
+1
+true
+2
+true
+false
+# poly recv ivar narrow drops unrelated
+a
+b!
+# sym keyed hash ivar value
+hello
+world
+lorem
+5

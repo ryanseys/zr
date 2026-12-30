@@ -1,0 +1,9 @@
+# extend puts a module s instance methods on the class
+42
+# prepend keeps a subclass own def over a parent overlay
+:child
+:marker
+[Marker, Child, Parent]
+Child
+# prepend super chain
+M(c(p))

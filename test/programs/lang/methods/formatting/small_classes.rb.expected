@@ -1,0 +1,77 @@
+# a private class method is checked the same way a private
+Factory.make_via_self => :built
+Factory.build !! NoMethodError: private method 'build' called for class Factory
+Factory.send(:build) => :built
+# double splat nil
+[1, 2, {}]
+[2, 2, {}]
+# empty method returns nil
+true
+true
+nil
+# generic sends
+10
+1010
+3
+4
+5
+2
+ff
+true
+false
+false
+true
+3
+[3, 1]
+# kwargs param
+3
+5
+# kwrest does not fill optional
+nil?=true keys=[:key_down]
+nil?=false keys=[:key_down]
+nil?=true keys=[:key_down]
+keywords
+positional :quit
+# kwrest does not type optional
+x=nil kw={k: 1}
+x=nil kw={}
+x=7 kw={}
+x={h: 3} kw={k: 4}
+b x=:none kw={z: 9}
+b x=:none kw={}
+c falsy nil
+c truthy here
+# method in container
+Method
+:add
+"Calc"
+"Calc"
+[[:req, :n]]
+1
+4
+UnboundMethod
+4
+:add
+5
+# method owner module
+Greet
+Greet
+Plain2
+true
+# nullable
+found:20
+not found
+# op method shift
+[hi!
+2
+xy
+# recv method splat
+6
+6
+6
+x-y
+31
+23
+6
+[1, "two", :three]
+AE: wrong number of arguments (given 2, expected 3)

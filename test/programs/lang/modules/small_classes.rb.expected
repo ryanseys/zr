@@ -1,0 +1,44 @@
+# a module method extended into a class calls the class s
+1
+7
+11
+# bare arg in module body
+1
+# between and clamp work on comparable objects inside a
+[100]
+[80, 120, 100]
+false
+# class shift self works inside a module
+10
+# module accessor nil check
+nil
+set
+# module included modules self
+[]
+[]
+[]
+# module new refuses an argument
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 2, expected 0)
+ArgumentError: wrong number of arguments (given 1, expected 0)
+ArgumentError: wrong number of arguments (given 2, expected 0..1)
+ok Class
+ok Module
+# poly user include value
+0
+1
+true
+true
+false
+true
+true
+true
+true
+false
+# replace prepend concat clear gsub and sub reach a string
+["xyz"]
+[">>xyz"]
+[">>xyz!!"]
+[""]
+["aYa"]
+["bYa"]

@@ -1,0 +1,41 @@
+# anonymous rest and keyword rest are values
+[1, 2]
+[]
+{k: 2}
+[]
+[{a: 1}]
+[0, 1, {b: 2}]
+[0]
+# codegen const lookup in toplevel method
+42
+# find ifnone
+-1
+20
+"none"
+"zx"
+:missing
+42
+nil
+nil
+6
+0
+:ran
+1
+"ArgumentError: empty search"
+# target multi assign lhs into indexed slots
+1
+20
+999
+5
+1
+42
+99
+# values at splat
+[20, 40]
+[10, 20, 40, 50]
+[]
+[1, 3]
+[1, 2, 3]
+[nil, 1]
+[20, 10]
+["two", 4.0]

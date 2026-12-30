@@ -1,0 +1,117 @@
+# a relay s own return inside a begin returns the relay not
+7
+:inner
+# a return passes a relay whose begin has an ensure but no
+9
+# a return passes several relays and still reaches its home
+8
+# a return travels out of a block a builtin yielded to
+2
+# a return travels out through an enumerator and through a
+1
+# a return travels out through send
+:through_send
+# a return travels out through two nested blocks and an
+3
+# a return whose home has already unwound raises
+[:local_jump, :return]
+# a while modifier re reads the method in its condition on
+5
+# break in a define method body returns
+"ran job"
+:bailed
+nil
+5
+:none
+false
+still running
+# break in a while condition leaves the loop
+:done
+50
+[:inner]
+[1, 3, 4]
+:stopped
+# case tail all arms return
+[1, 2]
+[]
+"one"
+"bad"
+"a"
+"b"
+"c"
+10
+20
+# collatz
+111
+0
+118
+# concealed class answers nil until reopened
+no ghost
+constant
+2
+NoMethodError
+# heterogeneous tuple return
+["x", "x"]
+[nil, nil]
+[1, 1, 1]
+["a", "b", "c"]
+[nil, nil, nil]
+["", 1]
+["y", "x"]
+# logical value return
+ok
+# loop break value
+30
+"done:2"
+6
+99
+# loop in value position
+:val
+nil
+2
+:early
+[1, 2]
+42
+[1, 2]
+# multi return
+3
+2
+20
+10
+100
+200
+300
+7
+42
+done
+# next in proc and yield
+[1]
+42
+true
+true
+true
+3
+# next in then block
+[]
+[3]
+[20, 40]
+[2]
+[]
+[7]
+{}
+"AB"
+# or return expression
+1
+nil
+"none"
+"got 5"
+6
+nil
+4
+2
+# return inside while
+8
+1
+neg
+pos
+nil

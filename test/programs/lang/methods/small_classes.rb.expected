@@ -1,0 +1,132 @@
+# a block local declaration after a semicolon shadows the
+99
+42
+[1, 2]
+5
+# an array built by from two method calls keeps its length
+0
+done
+# an operator call with a splat passes each element
+["add one", 7]
+["add strings", "ab"]
+["add none", ArgumentError, "wrong number of arguments (given 0, expected 1)"]
+["add two", ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+["eq one", true]
+["eq none", ArgumentError, "wrong number of arguments (given 0, expected 1)"]
+["cmp one", -1]
+["cmp none", ArgumentError, "wrong number of arguments (given 0, expected 1)"]
+["lt float", true]
+["lt two", ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+["between", true]
+["between one", ArgumentError, "wrong number of arguments (given 1, expected 2)"]
+["shift", [1, 2]]
+["shift none", ArgumentError, "wrong number of arguments (given 0, expected 1)"]
+["public_send", 7]
+["send none", ArgumentError, "wrong number of arguments (given 0, expected 1)"]
+["with a block", 7]
+["literal receiver", 11]
+["array literal splat", ArgumentError, "wrong number of arguments (given 2, expected 1)"]
+# arg forwarding fixed callee
+[[1, 2], 9]
+[[3], 0]
+[4, {extra: 8}]
+# attributes undefined dsl
+rescued: undefined method 'attributes' for class BadAttributes
+after
+# bound method obj recv
+142
+1099
+17
+17
+# call op write def writer
+2
+3
+60
+7
+# constant declared in a superclass resolves from a subclass
+1
+# def tail empty literal
+0
+0
+0
+[]
+{}
+[5]
+1
+# dotdotdot leading param forward
+[2, 3]
+[3, 4, 5]
+[9, 8]
+[2, 3]
+# fallible class body constant and method default args
+6
+42
+5
+# isa scalar arm dead
+3
+2
+17
+# kwargs
+Hello
+world
+Hi
+Ruby
+6
+30
+# kwargs double splat
+a=1 b=2
+10,20,30
+# kwsplat forward defaults
+[1, 99, "hi"]
+[1, 2, "hi"]
+[1, 99, "yo"]
+[1, 5, "z"]
+[10, :none]
+[10, :set]
+[0, 7, "hi"]
+# method
+2
+10
+20
+10
+13
+done
+# method compose container
+9
+9
+10
+15
+5
+5
+9
+15
+15
+10
+40
+13
+# method extended
+Animal
+:speak
+"WOOF!"
+"WOOF!"
+22
+true
+false
+true
+6
+Animal
+:speak
+"bark!"
+# repeated optional parameter default writes the name
+[2, 2, 9]
+[5, 1]
+[[0, 3], [0, 3], [0, 7]]
+[3, 3, 3, 9]
+[[5, 6], [5, 6], [5, 6]]
+[4, 1]
+# splat heterogeneous call
+1
+2
+3
+a
+b

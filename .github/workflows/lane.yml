@@ -285,6 +285,7 @@ jobs:
     continue-on-error: ${{ fromJSON(inputs.lane).experimental }}
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.lane).at_once }}
       matrix:
         shard: ${{ fromJSON(inputs.lane).shards }}
     env:

@@ -1,0 +1,19 @@
+# define singleton method compiles on a local receiver the
+"dsm-local"
+"base"
+"plain"
+"also"
+"const"
+"extra"
+"bf"
+"mod"
+"base"
+# extend module super
+"[x]"
+"AB"
+"plain"
+33
+"<y>"
+# extend module with user module via runtime call
+said
+true

@@ -1,0 +1,44 @@
+# a class s singleton class is uninitialized for new and
+object new: TypeError: can't create instance of singleton class
+object allocate: TypeError: can't create instance of singleton class
+string allocate: TypeError: can't create instance of singleton class
+class new: TypeError: can't create instance of singleton class
+class allocate: TypeError: can't create instance of singleton class
+String's: TypeError: can't create instance of singleton class
+twice: TypeError: can't create instance of singleton class
+bound new: TypeError: can't create instance of singleton class
+module's: NoMethodError: undefined method 'allocate' for class #<Class:Kernel>
+# a module that defines self name answers it and one that
+custom
+bar-to-s
+Bar
+bar-to-s/Bar
+baz-name
+baz-name
+Plain
+# an attr accessor in a singleton class body reads from a
+"default"
+"production"
+3 / prod
+99
+# class methods take the full param shapes
+[1, 2, [], 9, {}, nil]
+[1, 3, [4, 5], 0, {z: 1}, "blk"]
+# class shift self defines multiple class methods at once
+16
+27
+# class singleton class p
+false
+false
+# immediate singleton class
+NilClass
+TrueClass
+FalseClass
+TypeError
+# nested singleton bodys constant is hoisted
+"hi!"
+true
+false
+# top level def reachable from instance and class methods
+5
+11

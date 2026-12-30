@@ -1,0 +1,18 @@
+# a call may fill some defaulted parameters and leave the
+13
+32
+60
+# a constructor s default parameter fills when the argument
+0
+7
+# a default reaches an implicit self call in the same class
+42
+99
+# kwargs double splat forward
+{a: 1, b: 2}
+{c: 3, a: 1, b: 2}
+{a: 9, b: 2}
+1
+[1, {b: 2, c: 3}]
+[1, {a: 1, b: 2, c: 3}]
+{x: 1, y: 2}

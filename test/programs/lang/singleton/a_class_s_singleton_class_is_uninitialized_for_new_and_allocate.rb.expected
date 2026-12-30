@@ -1,9 +1,0 @@
-object new: TypeError: can't create instance of singleton class
-object allocate: TypeError: can't create instance of singleton class
-string allocate: TypeError: can't create instance of singleton class
-class new: TypeError: can't create instance of singleton class
-class allocate: TypeError: can't create instance of singleton class
-String's: TypeError: can't create instance of singleton class
-twice: TypeError: can't create instance of singleton class
-bound new: TypeError: can't create instance of singleton class
-module's: NoMethodError: undefined method 'allocate' for class #<Class:Kernel>

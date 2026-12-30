@@ -1,0 +1,36 @@
+# a guard on an in clause falls through to the next pattern
+no movement
+stopping
+# a reduce accumulator widens to hold what the pattern
+5
+2
+# an in test in a loop deconstructs each value anew
+[false, false, false]
+[true, false, true]
+[true, false, true]
+[false, false, true]
+[false, true, false]
+[false, false, false]
+[false, false]
+[true, false]
+[true, false]
+[false, false]
+[false, true]
+[false, false]
+dd[true, false]
+dd[false, true]
+# case in value position
+pair 1,2
+one 5
+other
+7
+0
+# find and hash patterns say and ask what ruby does
+"[]: [] length mismatch (given 0, expected 1+)"
+"[0]: [0] does not match to find pattern"
+"0: 0 does not respond to #deconstruct"
+nil
+[:a, :b]
+[:a]
+nil
+[]

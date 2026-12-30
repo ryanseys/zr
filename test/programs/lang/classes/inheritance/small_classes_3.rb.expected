@@ -1,0 +1,15 @@
+# runtime subclass dynamic self
+B
+K
+true
+#<Class:0xADDR> / K / #<Class:0xADDR>
+[1, 2]
+B
+Registry:x
+override:x
+# self operator subclass dispatch
+result
+bar
+# super qualified superclass
+hi from 1
+ok

@@ -1,0 +1,134 @@
+# block forward nilcheck
+7
+0
+42
+5
+0
+8
+-1
+# block param distribution
+1
+[1, [], 2, nil]
+[1, 2, 3]
+[5, 1, 2, nil]
+[1, 5, 6, nil, nil]
+[1, 5, 6, 2, nil]
+[1, 5, 6, 2, 3]
+[1, 2, 6, 3, 4]
+[1, 2, 3, 4, 5]
+[1, 2, 3, 4, 5]
+[1, [2, 3, 4], 5]
+[[1, 2], 3]
+[1, [2], 3]
+[1, 2, 3]
+# closure capture float
+1.5
+25.0
+4.0
+2/3.0
+# container typing compile gaps
+[1, "a", "tail"]
+[1, "b", "tail"]
+{"a" => 1}
+{"b" => 2, "c" => 3}
+{"x" => 2, "y" => 1}
+["small"]
+["big"]
+["b"]
+["a"]
+# defined yield reflects block presence at runtime
+nil
+"yield"
+nil
+"yield"
+# initialize block param
+30
+double: 42
+true
+false
+# massign proc cell nil
+5
+was nil
+# proc called from two scopes
+3
+2
+4
+42
+6
+# proc capture enclosing lambda
+5
+7
+11
+12
+101
+13
+"id:5"
+7
+[1, {x: 2}]
+[1, {}]
+3
+# proc capture nested frame
+false
+true
+true
+false
+["x0", "x0"]
+["y1", "y1"]
+# proc closure
+1
+2
+3
+8
+15
+20
+2
+102
+# proc curry
+8
+7
+24
+31
+50
+[3, 7]
+8
+105
+24
+60
+30
+15
+# redo in an argument or an element runs the block again
+[[1, 3]]
+[[1, 3, 4]]
+["13"]
+[{1 => 3}]
+[1, 3]
+[:ensure, 1]
+[:ensure, 2]
+[:ensure, 3]
+[3, 6]
+[:inner, 1]
+[:inner, 2]
+[:inner, 3]
+[1, 3]
+3
+2
+# safe nav block family
+[[1, 2, 4, 5], [1, 2, 4, 5], [4, 5], [1, 2], [4, 5], [[4, 5], [1, 2]], {false => [1, 2], true => [4, 5]}, [5, 4, 2, 1], 5, 2, 12, [1, 2, 4, 5], [1, 2, 4, 5]]
+[nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil]
+# splat delete and block tail iter
+{}
+1
+1
+{"a" => 1}
+[1, 2]
+1..2
+2
+{"a" => 1}
+# top level def called from a lambda
+42
+# top level def with block and yield
+got 1
+got 2
+# toplevel kwrest block param
+hello
+ran

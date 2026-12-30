@@ -1,0 +1,22 @@
+# a user defined find and fetch return their own values
+row-42
+fetched-99
+alpha
+beta
+y
+# ensure runs on raise
+boom
+1
+yes
+# nested class in class
+7
+42
+hi
+# object answers 0 for itself and nil for another
+0
+nil
+true
+-1
+0
+0
+nil

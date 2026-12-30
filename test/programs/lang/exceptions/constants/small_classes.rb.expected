@@ -1,0 +1,27 @@
+# const self ref raises name error
+direct: uninitialized constant App::APP
+indirect: uninitialized constant App::APP
+after: APP class = App
+# exception class constants
+IndexError
+FrozenError
+ZeroDivisionError
+"IndexError"
+true
+IndexError
+RuntimeError
+StandardError
+ScriptError
+true
+true
+true
+# missing qualified constant raises name error with the full
+NameError: uninitialized constant Store::MISSING
+# nameerror name for constant
+:nope
+:Nope
+# uninit const raises nameerror
+uninit raised
+self-ref raised
+# unset constant raises a name error
+caught: uninitialized constant UNDEFINED_CONST

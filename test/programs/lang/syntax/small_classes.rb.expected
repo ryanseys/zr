@@ -1,0 +1,164 @@
+# bang result through shared handle
+"a*c"
+{a: "a*c"}
+"a*c"
+nil
+{a: "abc"}
+"a*c"
+"A*C"
+nil
+"a*c"
+"c*a"
+{a: "c*a"}
+"a*c"
+["a*c"]
+"a*c"
+nil
+"pad"
+nil
+# branch empty literal
+if both empty: []
+if no else: []
+if vs string: []
+if vs int: []
+unless both: []
+unless no else: []
+ternary both: []
+ternary vs int: []
+case both empty: []
+case no else: []
+case vs string: []
+case vs int: []
+case hash both: {}
+case hash vs s: {}
+casein both: []
+casein vs int: []
+begin both: []
+case vs concrete: []
+case hash conc: {}
+and: []
+or: []
+if no else: [9] size=1
+case vs int: [9] size=1
+casein both: [9] size=1
+hash vs s: {"k" => 9} size=1
+# case empty literal branch
+[]
+{}
+[]
+[]
+[9]
+[3]
+["a"]
+# line anchors are always line based even without the m
+6
+
+2
+# map bang empty receiver
+[]
+[2]
+[]
+[]
+["1", "x", "2.5"]
+[]
+# mutator value forms bang nil
+"abcd"
+"abcdef"
+"abcdef"
+"abx"
+"hello big world"
+"hello big world"
+"heXXllo"
+"heXXllo"
+"hey!"
+"zzz"
+"zzz"
+"Hell0 W0rld"
+"Hell0 W0rld"
+nil
+"ABC"
+nil
+"hi"
+"hi"
+"cba"
+"el"
+"hlo"
+"h"
+nil
+[1, 9, 8, 2, 3]
+[1, 2, 9, 8, 3]
+["a", "b", "x", "c"]
+[1, 9, 8, :a]
+[1, 2, 3]
+nil
+nil
+[1, 2]
+["a"]
+[1, 2]
+nil
+# nomethod message shapes
+undefined method 'id' for an instance of Cell
+undefined method 'bogus' for nil
+undefined method 'bogus' for true
+undefined method 'bogus' for an instance of Float
+# or empty container literal type
+["x"]
+["a"]
+["a"]
+[1.5]
+[1]
+["x"]
+[]
+0
+[:a]
+[[1], [2]]
+1
+["y"]
+0
+# return break and next with several values each answer an
+[1, 2]
+[1, 2, 3]
+[1, 2, 3]
+[1, 2]
+[1]
+[]
+nil
+[1, 2]
+[[1, 2]]
+# the transforming bang mutators show through a container
+"LOW"
+"AB"
+"heLLo"
+"xyz"
+"head-tail"
+"cba"
+true
+"padded"
+"body"
+# unary minus on negative literal
+7
+7
+3.5
+-7
+8
+2
+7
+-7
+-7
+2.5
+-1180591620717411303424
+1180591620717411303424
+7
+-7
+-7
+# unary operator methods
+-5
+7
+9
+# user bang value object
+false
+true
+true
+false
+false
+true

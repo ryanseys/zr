@@ -1,0 +1,79 @@
+# a method answering an object of its own class widens where
+"/tmp/b"
+1
+"xby"
+# call op write poly recv
+62.5
+5
+125.0
+25
+31.25
+24
+lift!
+7
+lift!?
+31.25
+24
+lift!?
+7
+# nil default param widens to poly
+branch: nil
+branch: not-nil (foo)
+no-int
+int=42
+# operators on dynamic operands fall through to dispatch
+foobar
+3
+# poly dispatch inherited method
+from-x
+from-x
+# poly dispatch splat args
+Rel[id != ?]([])
+Rel[id != ?]([5])
+Rel[a = ? AND b = ?]([1, "two"])
+Rel[mixed]([:sym, 3.5, nil])
+Scope[id != ?]([])
+Scope[id != ?]([5])
+Scope[a = ? AND b = ?]([1, "two"])
+Scope[mixed]([:sym, 3.5, nil])
+# poly dispatch yielding method
+1
+default
+# poly face nilable param
+"a"
+[9, 9, 9, 9]
+[9, 9, 9, 9]
+4
+1
+nil
+# poly predicate dispatch
+true
+false
+true
+false
+# poly predicate method dispatch
+false
+true
+false
+true
+# poly user each index
+[:ran]
+[7]
+7
+[0, 1]
+[0, 1, 2]
+["p"]
+[[1, 0], [2, 1]]
+[0, 1, 2]
+[[1, 0], [2, 1]]
+# poly zero arg container reduction
+6
+1
+3
+0
+5
+# top level def is callable from a class body and a class
+helped-body
+helped-class-method
+# virtual dispatch void override empty base
+sub-ran

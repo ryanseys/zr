@@ -144,6 +144,19 @@ class LayoutTest < Minitest::Test
     assert_nil Changes.superseding([run.(3, "schedule", "in_progress")], event: "schedule", branch: "main", run_id: 3)
   end
 
+  # Shared code broke wasm32-wasi twice where a filter on wasm's own files
+  # would have seen nothing.
+  def test_a_pull_request_that_can_break_wasm_tests_it
+    require_relative "../../.github/scripts/changes"
+    %w[lib/zr/runtime/kernel/symbol.rb lib/zr/runtime/core/random.rb lib/zr/lower/function.rb lib/zr/native/build.rb lib/zr/target.rb
+       lib/zr/runtime/kernel/os/wasi/file.rb lib/zr/backend/native/regalloc.rb test/support/harness/wasmtime.rb
+       .github/workflows/lane.yml].each { |file| assert Changes.wasm?(["README.md", file], []), file }
+    %w[lib/zr/cli/commands/run.rb lib/zr/cli.rb lib/zr/obj/macho/writer.rb lib/zr/backend/x86_64/codegen.rb lib/zr/backend/aarch64.rb
+       lib/zr/runtime/core/os/linux-x86_64/stat.rb lib/zr/runtime/ext/os/darwin/socket.rb test/programs/core/string/case.rb
+       tool/gen.rb docs/index.md].each { |file| refute Changes.wasm?([file], ["fix: a title", nil]), file }
+    assert Changes.wasm?(["tool/gen.rb"], ["fix: a title", nil, "a commit\n\nci: wasm"])
+  end
+
   # CI runs zr on each ruby series that zr is tested with (RUBY_TESTED):
   # the pinned one from .ruby-version, and each other one by its number.
   def test_ci_runs_each_tested_ruby

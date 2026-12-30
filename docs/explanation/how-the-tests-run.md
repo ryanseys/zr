@@ -67,7 +67,9 @@ host (`.github/scripts/lanes.rb`, `.github/workflows/lane.yml`).
 - One job on Linux runs the other files, which build nothing.
 
 A pull request runs two lanes, arm64 macOS and x86_64 glibc. They hold
-both native back ends and both linkers. The other lanes run on `main`,
+both native back ends and both linkers. A pull request that changes the
+code that wasm shares, or that says `ci: wasm`, runs wasm32-wasi's lane
+too (`.github/scripts/changes.rb`). The other lanes run on `main`,
 on the nightly run and on a run by hand.
 
 A test checks that each file runs in at least one of these

@@ -1,0 +1,35 @@
+# redo keeps the block parameters
+[21, 200]
+4
+[1, 2]
+# return nil call scalar return
+42
+# return unify isa early return
+42
+stringified
+# until and an unless guard never send a programs bang
+0
+0
+:else
+nil
+true
+true
+# valued break proc
+9
+nil
+le
+3
+[42]
+LocalJumpError: break from proc-closure
+live: break from proc-closure
+live: break from proc-closure
+done
+# while break value
+"stopped at 3"
+50
+# while tail return type
+HIT
+18
+nil
+"s"
+"s"

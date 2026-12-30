@@ -1,0 +1,103 @@
+# a class held in a hash value constructs and dispatches
+12.56
+9
+50.24
+16
+# a cloned or duped method calls the method it came from
+10
+10
+10
+14
+16
+18
+# a factory class method sets a field on the object that
+hello
+# a string range answers every range method a numeric one
+Range
+"a..e"
+"\"a\"..\"e\""
+"a"
+"e"
+"a"
+"e"
+false
+["a", "b", "c", "d", "e"]
+nil
+true
+false
+true
+false
+["A", "B", "C", "D", "E"]
+["a", "b"]
+2
+["a", "b"]
+true
+false
+["a", "b", "c"]
+"\"a\"...\"d\""
+"a..e"
+["a", "b", "c"]
+# and node poly operand
+1
+# chained or assign collection poly array
+2
+1
+0
+# forward call class method nested
+42
+# hash fetch hash default
+7
+hash
+# hash fetch string default on int leaf
+42
+
+99
+
+7
+0
+# imeth name collision recv aware
+got-x
+4
+# implicit self param poly
+done
+# method name collision multi class
+i-/:ok
+u-/:ok
+conn-1
+# method named log no math collision
+first
+second
+2
+0
+# mutable str into poly slot
+"<h1>title</h1><p>body</p>"
+42
+"<h1>title</h1><p>body</p>"
+# poly dispatch args ret
+42
+43
+42
+43
+# poly int arith auto unify
+107
+-14
+1400
+100
+# poly int bit index
+0
+0
+1
+0
+1
+1
+0
+1
+0
+0
+1
+0
+false
+true
+# poly nil return dispatch
+subclass-ran: ok
+true

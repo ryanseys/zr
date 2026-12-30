@@ -57,6 +57,11 @@ part "upcase keeps the receiver's encoding" do
 end
 ```
 
+A short test that defines a class, a module or a method goes in the
+directory's `small_classes.rb` (or `small_classes_2.rb`, and so on). There,
+no two parts define a constant or a method of one name, because every part
+is in one program: a second `class Box` would open the first one again.
+
 The part's name is in the output before its lines, so a failure shows
 which part is wrong. Use a program of its own for a test that can crash
 or end the program, that reads its line numbers or the state of the

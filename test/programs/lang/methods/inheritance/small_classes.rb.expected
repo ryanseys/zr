@@ -1,0 +1,24 @@
+# a class method with a default argument takes a call that
+a/default
+a/world
+b/fromcls
+b/explicit
+c/fromcls
+# bare super in a define method block is refused
+RuntimeError
+"implicit argument passing of super from method defined by define_method() is not supported. Specify all arguments explicitly."
+RuntimeError
+"implicit argument passing of super from method defined by define_method() is not supported. Specify all arguments explicitly."
+RuntimeError
+"implicit argument passing of super from method defined by define_method() is not supported. Specify all arguments explicitly."
+[[7]]
+[9]
+[3, 2]
+# extend pulls in module instance methods as class methods
+42
+# module method defined accepts the inherit flag
+true
+true
+false
+# super from an override reaches an included module method
+widget

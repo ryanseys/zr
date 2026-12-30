@@ -1,0 +1,61 @@
+# a anchored name shadows a same named constant in scope
+:nested
+:top_level
+# a gate on a value constant not a class still answers
+"constant"
+nil
+"constant"
+"constant"
+nil
+# a gate on something the program does define compiles and
+42
+# a top anchored superclass resolves to a target defined
+[Pkg::Net::OpenTimeout, Pkg::Timeout::Error, RuntimeError]
+[Elsewhere::TimeoutError, Pkg::Timeout::Error, RuntimeError]
+[Elsewhere::TimeoutError, "timed out"]
+# begin unknown const tail
+"x"
+5
+7
+"NameError"
+-1
+[1, 2]
+# const defined invalid name
+true
+true
+false
+false
+false
+wrong constant name name
+wrong constant name _Foo
+wrong constant name @x
+wrong constant name 1A
+wrong constant name A B
+wrong constant name 
+wrong constant name lower
+# constant path off a dynamic scope resolves at runtime
+base
+sub
+base
+# defined x asks about the root namespace not the enclosing
+guard false
+"constant"
+"constant"
+nil
+# kwarg only toplevel leading optional
+a=nil k=1
+# namespaced constant read via double colon
+42
+# qualified definition form does not see the namespace
+NameError: uninitialized constant Store::Cart::DEFAULT
+# the same gate reads a nested path and a plain constant
+"constant"
+nil
+nil
+# top level constant read and write
+100
+# top level def defines and calls
+hi world!
+hi you?
+# unless defined is the vendored shim spelling of the same
+"0.1"

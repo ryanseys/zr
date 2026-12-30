@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# A probe of the runtime build with three jobs on macOS: not to merge.
-
 require_relative "../obj/model"
 require_relative "startup_order"
 

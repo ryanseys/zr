@@ -1,0 +1,64 @@
+# a bare return in a proc answers nil
+"nil"
+# a block body local survives beside a non local return from
+20
+# a conditional return in a proc returns non locally only
+"yes"
+"no"
+# a lambda s return answers the lambda and the method
+40
+# a multi value return out of a proc answers an array
+[1, 2, 3]
+# a non lambda proc s return returns from the method that
+30
+# a non local return carries a heap value home
+"early"
+# a proc built by proc new returns non locally the same way
+99
+# a return inside an inlined iteration block returns from
+20
+# a returning proc that does not return answers its tail
+"tail"
+99
+# an inlined block that fires no return answers its tail
+:fell
+# anon block forward
+1-top-level
+2-prefix
+  body
+3-class-method
+# block local shadow
+99
+42
+[1, 2]
+5
+100
+# block optional unused
+hi
+internal
+forwarded
+  block received
+# block param call block given
+42
+42
+7
+9
+5
+done
+# each with index inside a returning proc returns non
+1
+# many sequential calls each pop their own frame returning
+249500
+25250
+# map inside a proc collects with no return to fire
+[2, 4, 6]
+# nested inlined blocks carry a non local return out through
+8
+# redo inside a yielded block reruns without advancing
+n=1 attempts=2
+n=2 attempts=3
+# sibling inlined blocks that reuse a parameter name share
+2
+# the same fall through answers an integer tail
+10
+5

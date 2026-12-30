@@ -1,0 +1,149 @@
+# a collection handed down two calls deep still collects
+1
+true
+# a keyword parameter after a splat takes only what is
+["xyz", "bar"]
+nil
+["xyz", "bar"]
+9
+[10, 1]
+[10, 2]
+[[1, 2, 3], 5, 6]
+[[1], 5, 9]
+# a method takes a value that is a string or nil and calls a
+true
+true
+# a method writes a key it was handed into the hash it was
+{a: true, b: true}
+{7 => "x"}
+# a method writes into the hash it was handed and the caller
+{1 => 100}
+{x: 9, y: 8}
+# a promoted ivar read through reflection or interpolation
+"aa!"
+"aa!"
+"aa!"
+aa!/bb
+{x: "aa!"}
+["aa!", "bb"]
+3
+true
+"aa!?"
+"aa!"
+"set"
+# a reader called inside initialize reaches the ivar it was
+["a", "b"]
+[1]
+[1, "s"]
+# a string reached through two readers is mutated in place
+newsx
+LOCAL!
+BUG: no raise
+# an if with an empty then arm answers nil
+{"k" => "b"}
+{"k" => nil}
+{"k" => "x"}
+# each with object seed shadow
+2
+4
+6
+42
+# fetch nil default int lv
+missing
+# include and index use where uniq uses eql
+true
+false
+2
+nil
+[1, 1, 2]
+# int eq nil strict
+false
+true
+false
+true
+false
+true
+false
+false
+true
+false
+true
+false
+true
+# integer chr and string chr both answer a one character
+"%3D"
+"%26"
+"="
+"a"
+# iterator says whether the calling method was given a
+true
+false
+"yes"
+"no"
+# kw nil default string call
+hi
+
+# local or and write
+10
+10
+6
+nil
+7
+7
+6
+6
+# no keywords param
+3
+30
+# numbered block params
+1
+2
+3
+20
+40
+2
+4
+6
+20
+40
+60
+3
+4
+alice
+bob
+# numbered params destructure
+1=10
+2=20
+3=30
+1-2-3
+10-20-30
+606
+54
+56
+# on an ivar array in initialize keeps what it accumulated
+["--name", "-n"]
+[1, 2, 3]
+# optional string param method
+7
+3
+15
+# poly box int array
+something
+something
+# poly or returns value
+fallback
+actual
+0
+direct
+# reduce folds through a class s own operator
+"$7"
+(3/1)
+6
+(3+0i)
+# str poly hash merge
+3
+a-ok
+c-ok
+3
+z-ok
+4
