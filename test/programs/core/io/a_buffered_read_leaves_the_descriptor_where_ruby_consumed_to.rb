@@ -80,4 +80,34 @@ File.open(path, "r") do |f|
   p f.gets
 end
 
+# A seek that fails leaves the position where it was.
+File.open(path, "r") do |f|
+  f.gets
+  p((f.seek(-9) rescue $!.class), f.gets)
+  p((f.seek(-99, IO::SEEK_CUR) rescue $!.class), f.gets)
+end
+
+# Bytes put back before the start of the file have no position there:
+# `pos` keeps them, and `flush` drops them.
+File.open(path, "r") do |f|
+  f.ungetbyte("abc")
+  p f.pos, f.gets
+  f.rewind
+  f.ungetbyte("abc")
+  f.flush
+  p f.pos, f.gets
+end
+
+# `getbyte` reads ahead too, and `pread` leaves what it read. `size` and
+# `truncate` write what waits first.
+File.open(path, "r+") do |f|
+  p f.getbyte, f.pread(3, 2), (f.sysseek(0) rescue $!), f.gets
+  f.write("XY")
+  p f.size, File.read(path)
+  f.write("Z")
+  f.truncate(10)
+  f.write("!")
+  p f.size, f.sysseek(0, IO::SEEK_CUR), File.read(path)
+end
+
 File.delete(path)

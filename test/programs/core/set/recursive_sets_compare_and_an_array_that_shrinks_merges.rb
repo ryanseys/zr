@@ -1,5 +1,6 @@
-# Sets that contain themselves compare equal and hash the same, and a
-# merge of an Array that an element's hash empties stops at its new end.
+# Sets that contain themselves compare equal and hash the same, a merge of
+# an Array that an element's hash empties stops at its new end, and an
+# intersection keeps a member that its own eql? takes out.
 set1 = Class.new(Set)["a", "b"]
 set1.add(set1).reset
 set2 = Set["a", "b", Set["a", "b", set1]]
@@ -22,3 +23,13 @@ s << s
 s.reset
 p s.hash == Set[1, s].hash, s.hash == Set[1, Set[1, s]].hash, s == Set[1, Set[1, s]]
 p Set[1, 2].hash == Set[2, 1].hash, Set[[1]].hash == Set[[1]].hash
+%i[clear shrink].each do |change|
+  one = Set.new
+  one.define_singleton_method(:shrink) { delete_if { true } }
+  member = Object.new
+  member.define_singleton_method(:hash) { 1 }
+  member.define_singleton_method(:eql?) { |_other| one.send(change); true }
+  one << member
+  both = Set[Struct.new(:hash).new(1)] & one
+  p both.map { |found| found.equal?(member) }, one.size
+end

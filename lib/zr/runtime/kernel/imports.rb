@@ -223,6 +223,8 @@ module Zr::Kern
 
     #: (ptr, ptr) -> i32
     def self.lstat(p1, p2) = Machine.import
+    #: (i32, ptr, ptr, i32) -> i32
+    def self.fstatat(i1, p1, p2, i2) = Machine.import
     #: (ptr, ptr) -> ptr
     def self.realpath(p1, p2) = Machine.import
     #: (ptr, i32) -> i32

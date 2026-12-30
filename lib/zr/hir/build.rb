@@ -1480,6 +1480,20 @@ module Zr
       SPECIAL_GVARS = %i[$! $@ $~ $_ $; $, $/ $\\ $0 $* $$ $? $: $" $< $> $. $stdin $stdout $stderr
                          $VERBOSE $DEBUG $FILENAME $LOAD_PATH $LOADED_FEATURES $PROGRAM_NAME].freeze
 
+      # `defined?($name)`: a global of ruby's own always is, and so is an
+      # alias of one in the frame, if that alias has run.
+      #: (Symbol name, Integer line) -> node
+      def defined_gvar(name, line)
+        always = Defined.new(:global, nil, line)
+        return always if SPECIAL_GVARS.include?(gvar_name(name))
+
+        written = Defined.new(:gvar, name, line)
+        return written unless @loader&.back_ref(name)
+
+        flag = @loader.alias_flag(name)
+        flag ? If.new(GvarRead.new(flag, line), always, written, line) : always
+      end
+
       # `defined?(value)`, as CRuby's defined_expr0: the result of each
       # form. The form decides at compile time. Only an ivar, gvar, cvar,
       # constant, method, yield or super is tested at run time.
@@ -1488,12 +1502,7 @@ module Zr
         case node
         when Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode then Defined.new(:local, nil, line)
         when Prism::InstanceVariableReadNode then Defined.new(:ivar, node.name, line)
-        when Prism::GlobalVariableReadNode
-          if SPECIAL_GVARS.include?(gvar_name(node.name)) || @loader&.back_ref(node.name)
-            Defined.new(:global, nil, line)
-          else
-            Defined.new(:gvar, node.name, line)
-          end
+        when Prism::GlobalVariableReadNode then defined_gvar(node.name, line)
         # `$1` and `$&` refer to a part of the last match: defined if the
         # part exists.
         when Prism::NumberedReferenceReadNode, Prism::BackReferenceReadNode then Defined.new(:backref, expr(node), line)

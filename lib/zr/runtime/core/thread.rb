@@ -2142,6 +2142,13 @@ class Thread::Mutex
     nil
   end
 
+  # A copy is a lock of its own, which nothing holds.
+  def initialize_copy(_other)
+    Primitive.attr! :hidden
+    Primitive.zr_state_set(self, :__owner__, nil)
+    Primitive.zr_state_set(self, :__waiters__, [])
+  end
+
   def locked? = !owner.nil?
 
   def owned? = owner.equal?(Fiber.current)

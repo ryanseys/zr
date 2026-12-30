@@ -28,22 +28,23 @@ class LinkDynamicTest < Minitest::Test
   end
 
   # mold (CI installs it) or lld when it is on PATH, else the cc's own ld.
+  # A cross gcc finds only a linker with its own prefix.
   def test_an_elf_link_takes_the_first_fast_linker_on_path
+    cross = Zr::Target.all.find { |target| target.libc == :glibc && !target.native? }
     Dir.mktmpdir("zr-linkers-") do |dir|
-      mold, lld = %w[mold ld.lld].map do |tool|
+      mold, lld, gcc, own = ["mold", "ld.lld", "#{cross.triple}-gcc", "#{cross.triple}-ld.lld"].map do |tool|
         File.join(dir, "for-#{tool}").tap do |bin|
           Dir.mkdir(bin)
           File.write(File.join(bin, tool), "#!/bin/sh\n", perm: 0o755)
         end
       end
-      { [mold] => "mold", [lld] => "lld", [lld, mold] => "mold", [File.join(dir, "none")] => nil }.each do |path, linker|
+      native = Zr::Target.default
+      { [native, mold] => "mold", [native, lld] => "lld", [native, lld, mold] => "mold", [native, File.join(dir, "none")] => nil,
+        [cross, gcc, lld, mold] => nil, [cross, gcc, mold, own] => "lld" }.each do |(target, *path), linker|
         with_env("PATH" => path.join(File::PATH_SEPARATOR)) do
-          Zr::Session.current.forget(:elf_linker_flags)
-          assert_equal [("-fuse-ld=#{linker}" if linker)].compact, Zr::Native::Toolchain.elf_linker_flags, path
+          assert_equal [("-fuse-ld=#{linker}" if linker)].compact, Zr::Native::Toolchain.elf_linker_flags(target), path
         end
       end
-    ensure
-      Zr::Session.current.forget(:elf_linker_flags)
     end
   end
 end

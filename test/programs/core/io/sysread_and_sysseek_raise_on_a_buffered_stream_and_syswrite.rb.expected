@@ -4,3 +4,5 @@
 [1, "b"]
 #<IOError: sysseek for buffered IO>
 "yx"
+1
+"yz"

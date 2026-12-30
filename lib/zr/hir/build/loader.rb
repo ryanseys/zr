@@ -194,15 +194,26 @@ module Zr
           @aliases = aliases
         end
 
+        # The aliases of English.rb for what is in the frame.
+        ENGLISH = {
+          :$LAST_MATCH_INFO => :$~, :$MATCH => :$&, :$PREMATCH => :$`, :$POSTMATCH => :$', :$LAST_PAREN_MATCH => :$+,
+          :$LAST_READ_LINE => :$_, :$ERROR_INFO => :$!, :$ERROR_POSITION => :$@
+        }.freeze
+
         # `alias $MATCH $&` and similar: the old name is in the frame, not
         # the global table, so the new name is a second name that the
-        # lowering resolves. It does not write a global entry. All of them
-        # come from English.rb. A compile at run time also knows each such
-        # alias that has run, from `aliases` (Build.alias_record).
+        # lowering resolves. It does not write a global entry. A compile at
+        # run time also knows each such alias that has run, from `aliases`
+        # (Build.alias_record). The code that it compiles can require
+        # English itself, so a use of one of those names reads the record.
         #: (Symbol name) -> Prism::node?
         def back_ref(name)
+          aliases = @aliases
           @back_refs.fetch(name) do
-            old = @aliases&.call(name)
+            next unless aliases
+
+            old = aliases.call(name)
+            @alias_flags[name] = Build.alias_record(name) if old.nil? && (old = ENGLISH[name])
             @back_refs[name] = Prism.parse(old.to_s).value.statements.body.first if old
           end
         end

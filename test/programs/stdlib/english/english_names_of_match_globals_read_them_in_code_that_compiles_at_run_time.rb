@@ -1,7 +1,14 @@
 # English's names of the match globals ($POSTMATCH is $') read the last
 # match in code that compiles as the program runs, as in code compiled
 # with the program: an eval, and a file that a require finds at run time
-# (test-unit's fault location detector reads $POSTMATCH).
+# (test-unit's fault location detector reads $POSTMATCH). So they do in
+# an eval that requires English itself, before the program has.
+p eval(<<~'RUBY'.dup)
+  before = [defined?($MATCH), $MATCH]
+  require "English"
+  "abc" =~ /(b)/
+  [before, defined?($MATCH), $MATCH, $PREMATCH, $POSTMATCH, $LAST_PAREN_MATCH, $LAST_MATCH_INFO]
+RUBY
 require "English"
 require "tmpdir"
 

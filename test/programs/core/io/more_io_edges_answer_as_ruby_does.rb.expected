@@ -58,3 +58,5 @@ io_inspect: "#<File:a.txt>"
 io_closed_inspect: "#<File:a.txt (closed)>"
 io_path: ["a.txt", "<STDOUT>", nil]
 io_to_path: "a.txt"
+dup_half_read: ["two\n", nil, 14, nil]
+dup_half_written: "onetwothree"

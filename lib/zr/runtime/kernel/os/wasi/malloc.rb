@@ -27,8 +27,8 @@ module Zr::Kern
   # A class above SMALL_TOP has four steps between each two powers of two.
   SMALL_TOP = 64
   CLASSES = 112
-  # The bump's largest request (Codegen::BUMP_MAX): a larger size would
-  # wrap in a wasm32 address.
+  # The highest end of the bump heap (Codegen::BUMP_MAX), so no request
+  # is larger: its end would wrap in a wasm32 address.
   HEAP_MAX = 4294901760
   WASI_ENOMEM = 48
 

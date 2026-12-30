@@ -363,7 +363,9 @@ module Zr::Kern
         unless first
           zr_buf_push(b, Machine.bytes(", "), 2)
         end
+        # The pair as it is now: the key's `inspect` can take it out.
         key = HEntry[e].key
+        value = HEntry[e].value
         id = zr_symbol_p(key) ? zr_sym2id(key) : 0
         # A name outside ASCII is plain only in inspect's encoding, by its
         # characters; that check is in Ruby.
@@ -403,8 +405,7 @@ module Zr::Kern
           zr_buf_str(b, s)
           zr_buf_push(b, Machine.bytes(" => "), 4)
         end
-        e = zr_hash_at(recv, i)
-        s = zr_inspect(HEntry[e].value)
+        s = zr_inspect(value)
         if s == QUNDEF
           zr_buf_free(b)
           zr_hash_inspected(recv)
@@ -483,6 +484,8 @@ module Zr::Kern
     while i < RHash[recv].len
       e = zr_hash_at(recv, i)
       if zr_hash_live_p(e)
+        # The key's `eql?` can take the pair out of `recv`.
+        value = HEntry[e].value
         found = zr_hash_entry_like(other, recv, e)
         if found == HASH_RAISED
           return Machine.value(QUNDEF)
@@ -490,7 +493,6 @@ module Zr::Kern
         if found == 0
           return Machine.value(QFALSE)
         end
-        value = HEntry[zr_hash_at(recv, i)].value
         r = by == Machine.id(:==) ? zr_rb_equal(value, HEntry[found].value) : zr_rb_eql(value, HEntry[found].value)
         if r != QTRUE
           return r
@@ -1226,6 +1228,16 @@ module Zr::Kern
     end
     r = zr_hash_append(h, key, code, value)
     r == QUNDEF ? r : Machine.value(QTRUE)
+  end
+
+  # The key in `h` that is `eql?` to `key`, or nil.
+  #: (value, value) -> value
+  def zr_hash_stored_key_m(h, key)
+    e = zr_hash_entry(h, key)
+    if e == HASH_RAISED
+      return Machine.value(QUNDEF)
+    end
+    e == 0 ? Machine.value(QNIL) : HEntry[e].key
   end
 
   # Whether the table of a Set has `key`.

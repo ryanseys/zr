@@ -29,24 +29,37 @@ class IO
   BIRTHS = [0]
   private_constant :BIRTHS
 
-  # The descriptor of a stream that owns it and has it open. The stream's
-  # finalizer closes it when the collector frees the stream, as CRuby's
-  # fptr_finalize does. A stream with buffered bytes is in PENDING, so the
-  # collector never frees one that still has bytes to write. At the end
-  # of the program the descriptors stay open: the program's own
-  # finalizers run then, and they may still write.
+  # The descriptors that a stream or a Dir owns and has open: a duplex
+  # popen has two. The owner's finalizer closes them when the collector
+  # frees the owner, as CRuby's fptr_finalize and dir_free do. A stream
+  # with buffered bytes is in PENDING, so the collector never frees one
+  # that still has bytes to write. At the end of the program the
+  # descriptors stay open: the program's own finalizers run then, and they
+  # may still write.
   class Closer
-    attr_writer :fd
+    # The Closer of `owner`, registered as its finalizer.
+    def self.for(owner)
+      Primitive.attr! :hidden
+      closer = new
+      (Primitive.zr_finalizers_m[owner] ||= [owner.__id__]) << closer
+      closer
+    end
 
-    def initialize(fd)
+    def hold(fd, twin = nil)
+      Primitive.attr! :hidden
       @fd = fd
+      @twin = twin
     end
 
     def call(_id)
       Primitive.attr! :hidden
       fd = @fd
-      @fd = nil
-      Primitive.zr_io_close(fd) if fd && !Primitive.zr_finalizing_at_exit
+      twin = @twin
+      hold(nil)
+      return if Primitive.zr_finalizing_at_exit
+
+      Primitive.zr_io_close(fd) if fd
+      Primitive.zr_io_close(twin) if twin
     end
   end
   private_constant :Closer
@@ -239,17 +252,13 @@ class IO
   end
   private_class_method :built
 
-  # rb_io_s_for_fd: IO's own initialize, whatever the receiver, so a File
-  # takes a descriptor here where its initialize takes a path.
-  def self.for_fd(fd, mode = nil, **options)
-    io = allocate
-    IO.instance_method(:initialize).bind_call(io, fd, mode, **options)
-    io
-  end
+  # rb_io_s_for_fd: a stream on a descriptor, whatever the receiver, so a
+  # File takes one here where its initialize takes a path.
+  def self.for_fd(fd, mode = nil, **options) = allocate.send(:open_descriptor, fd, mode, options)
 
   # rb_io_open_descriptor: an IO of `klass` on `fd`, from the FMODE_*
   # bits `fmode`, with the path, timeout and encodings that C gives (each
-  # may be nil). IO's own initialize runs, not `klass`'s.
+  # may be nil). No `initialize` runs.
   def self.c_open_descriptor(klass, fd, fmode, path, timeout, external, internal)
     Primitive.attr! :hidden
     mode = if fmode.anybits?(0x40) then fmode.anybits?(1) ? +"a+" : +"a"
@@ -259,8 +268,7 @@ class IO
            end
     mode << "b" if fmode.anybits?(4)
     options = { path: path, external_encoding: external, internal_encoding: internal }.compact
-    io = klass.allocate
-    IO.instance_method(:initialize).bind_call(io, fd, mode, **options)
+    io = klass.allocate.send(:open_descriptor, fd, mode, options)
     io.timeout = timeout unless timeout.nil?
     io
   end
@@ -275,9 +283,9 @@ class IO
 
   # The mode and the options an open takes, as rb_io_extract_modeenc
   # reads them: the access mode, whether the stream is binary, the given
-  # encodings, and how the stream converts what it reads and writes. A
-  # mode string gives the encodings after a colon, and an option that
-  # also gives one is an error.
+  # encodings, how the stream converts what it reads and writes, and
+  # open(2)'s flags. A mode string gives the encodings after a colon, and
+  # an option that also gives one is an error.
   def self.open_options(mode, options)
     Primitive.attr! :hidden
     unless options[:mode].nil?
@@ -294,57 +302,39 @@ class IO
     external = internal = nil
     binary = textual = named = bom = false
     text = +"r"
+    flags = File::RDONLY
     if mode.is_a?(Integer)
       text = File.send(:open_mode, mode)
+      flags = mode
     elsif !mode.nil?
       string = Primitive.zr_convert_type(mode, String, :to_str)
+      raise ArgumentError, +"string contains null byte" if string.include?("\0")
 
       head, tail = string.split(":", 2)
       text = access_mode(string)
+      flags = File.send(:open_flags, text)
+      flags |= File::EXCL if head.include?("x")
       binary = head.include?("b")
       textual = head.include?("t")
       external, internal, bom = mode_encodings(tail) if (named = !tail.nil?)
     end
     unless options[:flags].nil?
-      flags = (mode.is_a?(Integer) ? mode : File.send(:open_flags, text)) | implicit_integer(options[:flags])
+      flags |= implicit_integer(options[:flags])
       text = File.send(:open_mode, flags)
     end
     binary, textual = binmode_options(options, binary, textual)
-    if options.key?(:encoding) || options.key?(:external_encoding) || options.key?(:internal_encoding)
+    given = option_encodings(options)
+    if given
       raise ArgumentError, +"encoding specified twice" if named
 
-      # rb_io_extract_encoding_option: :encoding goes through to_str, and
-      # :external_encoding or :internal_encoding wins over it, with a warning.
-      if options.key?(:encoding) && !options[:encoding].nil?
-        given = options[:encoding]
-        given = String.try_convert(given) || given unless given.is_a?(Encoding)
-        if options.key?(:external_encoding) || options.key?(:internal_encoding)
-          used = options.key?(:external_encoding) ? "external_encoding" : "internal_encoding"
-          warn("Ignoring encoding parameter '#{given}': #{used} is used", uplevel: 0) unless $VERBOSE.nil?
-        elsif given.is_a?(Encoding)
-          external = given
-        else
-          # parse_mode_enc, as for a mode string: `bom|` and the warnings.
-          external, internal, bom = mode_encodings(given.to_s)
-        end
-      end
-      # A name an argument gives goes through rb_to_encoding, which
-      # raises where a spec warns.
-      if options.key?(:external_encoding) || options.key?(:internal_encoding)
-        external, internal = encodings(options.fetch(:external_encoding, external), options.fetch(:internal_encoding, internal))
-      end
+      external, internal, bom = given
     end
-    # rb_io_ext_int_to_encs: an internal encoding alone converts from the
-    # default external encoding of the time the stream opens.
-    external = Encoding.default_external if external.nil? && !internal.nil? && !binary
-    # With a byte order mark, the mark may change the external encoding,
-    # so an internal one that repeats it stays.
-    internal = nil if !bom && !internal.nil? && !external.nil? && internal.name == external.name
-    internal = nil if Encoding::BINARY.equal?(external)
+    # A binary stream with no encoding given keeps none.
+    external, internal = stream_encodings(external, internal, bom) if named || given || !binary
     readable = !text.start_with?("w", "a") || text.include?("+")
     conversion = conversion_options(options, readable && textual && !binary)
     check_binmode(readable, binary, external, internal, conversion)
-    [text, binary, external, internal, conversion.merge(bom: bom)]
+    [text, binary, external, internal, conversion.merge(bom: bom), flags]
   end
 
   # rb_io_extract_modeenc for C (the C API): the mode and the options as
@@ -356,72 +346,66 @@ class IO
   def self.c_modeenc(mode, options)
     Primitive.attr! :hidden
     options ||= {}
-    text, binary, external, internal, conversion = open_options(mode, options)
+    text, binary, external, internal, conversion, flags = open_options(mode, options)
     fmode = 0
     fmode |= 0x01 if !text.start_with?("w", "a") || text.include?("+")
     fmode |= 0x02 if !text.start_with?("r") || text.include?("+")
     fmode |= 0x04 if binary
-    fmode |= 0x40 if text.start_with?("a")
-    fmode |= 0x80 if text.start_with?("w", "a")
-    fmode |= 0x400 if text.include?("x")
-    fmode |= 0x800 if text.start_with?("w")
+    fmode |= 0x40 if flags.anybits?(File::APPEND)
+    fmode |= 0x80 if flags.anybits?(File::CREAT)
+    fmode |= 0x400 if flags.anybits?(File::EXCL)
+    fmode |= 0x800 if flags.anybits?(File::TRUNC)
     fmode |= 0x100000 if conversion[:bom]
     external ||= Encoding::BINARY if binary
-    default = external.nil?
-    external ||= Encoding.default_external
-    internal = Encoding::BINARY.equal?(external) ? nil : internal || Encoding.default_internal
-    encodings = if internal.nil? || (fmode & 0x100000).zero? && internal == external
-                  [default && internal != external ? nil : external, nil]
-                else
-                  [internal, external]
-                end
-    [options.fetch(:mode, mode), File.send(:open_flags, text), fmode, *encodings]
+    [options.fetch(:mode, mode), flags, fmode, *(internal ? [internal, external] : [external, nil])]
   end
 
   # rb_io_extract_encoding_option for C: nil when `options` names no
   # encoding, else the two encodings that rb_io_ext_int_to_encs makes:
   # the internal and the external one when they differ, else the
-  # external one alone, where nil is none. A nil :external_encoding
-  # names none, and a nil or "-" :internal_encoding asks for none.
+  # external one alone, where nil is none.
   def self.c_encoding_option(options)
     Primitive.attr! :hidden
-    return nil if options.nil?
-
-    encoding = options[:encoding]
-    external_given = !options[:external_encoding].nil?
-    internal_given = options.key?(:internal_encoding)
-    if (external_given || internal_given) && !encoding.nil?
-      used = external_given ? "external_encoding" : "internal_encoding"
-      warn("Ignoring encoding parameter '#{encoding}': #{used} is used", uplevel: 0) unless $VERBOSE.nil?
-      encoding = nil
-    end
-    external = Encoding.find(options[:external_encoding]) if external_given
-    if internal_given
-      value = options[:internal_encoding]
-      internal = value.nil? || String.try_convert(value) == "-" ? false : Encoding.find(value)
-      internal = false if internal.equal?(external)
-    end
-    if !encoding.nil?
-      if (name = String.try_convert(encoding))
-        external, internal, = mode_encodings(name)
-      else
-        external = Encoding.find(encoding)
-        internal = nil
-      end
-    elsif !external_given && !internal_given
-      return nil
-    end
-    default = external.nil?
-    external ||= Encoding.default_external
-    internal = Encoding::BINARY.equal?(external) ? nil : internal.nil? ? Encoding.default_internal : internal
-    return [default && !internal.equal?(external) ? nil : external, nil] if !internal || internal.equal?(external)
-
-    [internal, external]
+    given = option_encodings(options || {}) or return nil
+    external, internal = stream_encodings(*given)
+    internal ? [internal, external] : [external, nil]
   end
 
-  # parse_mode_enc: "ext", "ext:int" or "ext:-", split at the last colon.
-  # A name that matches no encoding warns and leaves its slot at the
-  # default, and `bom|` before a UTF encoding lets the bytes give it.
+  # What the options name, as mode_encodings gives it, or nil when they
+  # name no encoding. A nil :external_encoding names none, and a nil or
+  # "-" :internal_encoding asks for no conversion. Either one wins over
+  # :encoding, with a warning.
+  def self.option_encodings(options)
+    Primitive.attr! :hidden
+    encoding = options[:encoding]
+    external = options[:external_encoding]
+    converts = options.key?(:internal_encoding)
+    if external.nil? && !converts
+      return nil if encoding.nil?
+
+      name = String.try_convert(encoding)
+      return [Encoding.find(encoding), nil, false] if name.nil?
+      raise ArgumentError, +"string contains null byte" if name.include?("\0")
+
+      return mode_encodings(name)
+    end
+    unless encoding.nil? || $VERBOSE.nil?
+      encoding = Encoding.find(encoding) rescue encoding
+      warn("Ignoring encoding parameter '#{encoding}': #{external.nil? ? "internal" : "external"}_encoding is used", uplevel: 0)
+    end
+    external = Encoding.find(external) unless external.nil?
+    if converts
+      internal = options[:internal_encoding]
+      internal = internal.nil? || String.try_convert(internal) == +"-" ? false : Encoding.find(internal)
+    end
+    [external, internal, false]
+  end
+
+  # parse_mode_enc: "ext", "ext:int" or "ext:-", split at the last colon,
+  # as the external encoding, the internal one, and whether a byte order
+  # mark gives the external one (`bom|` before a UTF encoding). A name
+  # that matches no encoding warns and is nil. A "-" is false: it asks for
+  # no conversion.
   def self.mode_encodings(spec)
     Primitive.attr! :hidden
     at = spec.rindex(":")
@@ -442,15 +426,10 @@ class IO
     return [external, nil, bom] if at.nil?
 
     tail = spec[(at + 1)..]
-    return [external, nil, bom] if tail == +"-"
+    return [external, false, bom] if tail == +"-"
 
     internal = tail.empty? ? nil : (Encoding.find(tail) rescue nil)
     Primitive.zr_warn_here_m("Unsupported encoding #{tail} ignored") if internal.nil?
-    # rb_io_ext_int_to_encs: an internal encoding with no external one
-    # names the default external, the same one twice converts nothing,
-    # and nothing converts from binary.
-    external ||= Encoding.default_external unless internal.nil?
-    internal = nil if (!bom && internal.equal?(external)) || Encoding::BINARY.equal?(external)
     [external, internal, bom]
   end
 
@@ -465,19 +444,21 @@ class IO
     value
   end
 
-  # rb_io_ext_int_to_encs with no internal encoding given: the default
-  # internal encoding converts from the external one, which the stream
-  # then keeps, also when the two are the same. With no conversion, an
-  # external encoding that was not given stays unset and follows the
-  # default. A binary stream converts nothing.
-  def self.default_encodings(external)
+  # rb_io_ext_int_to_encs: the external and the internal encoding that a
+  # stream keeps, of those that it was given. With no internal one (nil),
+  # the default internal encoding converts, and false asks for no
+  # conversion. Nothing converts from binary, nor into the same encoding,
+  # unless a byte order mark (`bom`) can change the external one. With no
+  # conversion, an external encoding that was not given stays unset and
+  # follows the default.
+  def self.stream_encodings(external, internal = nil, bom = false)
     Primitive.attr! :hidden
-    given = external || Encoding.default_external
-    internal = Encoding.default_internal
-    return [external, nil] if internal.nil? || Encoding::BINARY.equal?(given)
-    return [given, nil] if internal.equal?(given)
+    from = external || Encoding.default_external
+    to = internal.nil? ? Encoding.default_internal : internal
+    to = nil if Encoding::BINARY.equal?(from)
+    return [from, to] if to && (bom || !to.equal?(from))
 
-    [given, internal]
+    [to ? from : external, nil]
   end
 
   # io.c's find_encoding: an Encoding, or the one a String names; a name
@@ -540,17 +521,6 @@ class IO
     raise ArgumentError, +"newline decorator with binary mode" if binary && !conversion[:lines].empty?
   end
 
-  # What a pair of names means. A `-` in the internal position means no
-  # transcoding and no encoding to look up. An internal encoding that
-  # repeats the external one also gives no internal encoding.
-  def self.encodings(external, internal)
-    Primitive.attr! :hidden
-    external = Encoding.find(external) unless external.nil? || external.is_a?(Encoding)
-    internal = nil if internal == +"-" || internal == +""
-    internal = Encoding.find(internal) unless internal.nil? || internal.is_a?(Encoding)
-    internal = nil if !internal.nil? && !external.nil? && internal.name == external.name
-    [external, internal]
-  end
   # rb_io_modestr_fmode: `r`, `w` or `a`, then any of `b`, `t` and `+`,
   # and `x` after a `w`, up to the encodings after a colon. It returns
   # the mode without its letters for binary, text and exclusive.
@@ -565,7 +535,7 @@ class IO
 
     rest.include?("+") ? "#{first}+" : first
   end
-  private_class_method :open_options, :encodings, :access_mode, :mode_encodings, :binmode_options,
+  private_class_method :open_options, :option_encodings, :access_mode, :mode_encodings, :binmode_options,
                        :conversion_options, :check_binmode, :found_encoding, :c_int
 
   # `IO.open` is `new` with a block that closes the stream after it; the
@@ -717,100 +687,87 @@ class IO
 
     # rb_io_popen: an Array, else the String that to_str gives.
     command = Array.try_convert(command) || Primitive.zr_str_operand(command)
-    return popen_fork((mode || "r").to_s, &block) if command == +"-"
+    how = open_options(mode, options.slice(*STREAM_OPTIONS))
+    raise ArgumentError, +"exclusive access mode is not supported" if how[5].anybits?(File::EXCL)
 
-    mode ||= options[:mode]
-    io = popen_stream(command, (mode || "r").to_s, options, env)
+    options = options.except(*STREAM_OPTIONS)
+    io = command == +"-" ? popen_fork(how) : popen_stream(command, how, options, env)
     return io unless block_given?
 
+    # popen_finish: the child of `popen("-")` ends after the block.
     begin
       yield io
     ensure
-      io.close
-    end
-  end
-
-  # `popen("-")`: a fork whose standard output ("r"), input ("w") or both
-  # ("r+") are pipes to the parent, which gets the stream; the child gets
-  # nil. With a block both run it, and the child ends after it, as
-  # popen_finish ends it.
-  def self.popen_fork(mode)
-    Primitive.attr! :hidden
-    duplex = mode.include?("+")
-    reading = duplex || mode.start_with?("r")
-    raise ArgumentError, "invalid access mode #{mode}" unless reading || mode.start_with?("w", "a")
-
-    output = pipe_ends if reading
-    input = pipe_ends if duplex || !reading
-    pid = Process.send(:call_fork)
-    if pid.zero?
-      Primitive.zr_io_dup2(output[1], 1) if output
-      Primitive.zr_io_dup2(input[0], 0) if input
-      [*output, *input].each { |fd| Primitive.zr_io_close(fd) }
-      # The child's standard streams write at once, as pipe_open makes
-      # them synchronous.
-      STDOUT.sync = true
-      STDERR.sync = true
-      return nil unless block_given?
-
-      begin
-        yield nil
-      ensure
+      if io
+        io.close
+      else
         $stdout.flush
         $stderr.flush
         Primitive.zr_exit_now(0)
       end
     end
-    Primitive.zr_io_close(output[1]) if output
-    Primitive.zr_io_close(input[0]) if input
-    ours = output ? output[0] : input[1]
-    stream = new(ours, duplex ? +"r+" : (reading ? +"r" : +"w"), pid: pid, twin: duplex ? input[1] : nil)
-    stream.sync = true
-    return stream unless block_given?
-
-    begin
-      yield stream
-    ensure
-      stream.close
-    end
   end
 
-  # A pipe's two descriptors, or a SystemCallError.
-  def self.pipe_ends
-    Primitive.attr! :hidden
-    ends = Primitive.zr_io_pipe
-    raise SystemCallError.new(nil, -ends) if ends.is_a?(Integer)
-
-    ends
-  end
-
-  # A child with a pipe on its standard output ("r"), one on its
-  # standard input ("w"), or one on each ("r+"): the handle of a
-  # read-write mode reads the first pipe and writes the second.
   # The options that a popen stream opens with; the rest go to spawn,
   # as rb_execarg_extract_options leaves them.
   STREAM_OPTIONS = %i[mode flags external_encoding internal_encoding encoding textmode binmode autoclose invalid undef
                       replace xml newline universal_newline crlf_newline cr_newline lf_newline].freeze
   private_constant :STREAM_OPTIONS
 
-  def self.popen_stream(command, mode, options, env = nil)
+  # pipe_open: the stream of a child with a pipe on its standard output
+  # ("r"), on its standard input ("w"), or one on each ("r+"), where the
+  # stream reads the first pipe and writes the second. The block starts
+  # the child on the pipes' ends and gives its pid. A child that does not
+  # start leaves no pipe open. The child of a fork gets nil.
+  def self.piped_child(how)
     Primitive.attr! :hidden
-    stream_options = options.slice(*STREAM_OPTIONS)
-    options = options.except(*STREAM_OPTIONS)
-    duplex = mode.include?("+")
-    reading = duplex || mode.start_with?("r")
-    raise ArgumentError, "invalid access mode #{mode}" unless reading || mode.start_with?("w", "a")
+    text = how[0]
+    output = pipe_ends if text.start_with?("r") || text.include?("+")
+    input = pipe_ends if !output || text.include?("+")
+    pid = yield output, input
+    return nil if pid.zero?
 
-    read_fd, write_fd = pipe_ends
-    ours, theirs = reading ? [read_fd, write_fd] : [write_fd, read_fd]
-    plan = { (reading ? 1 : 0) => theirs, ours => :close }
-    twin = nil
-    child_in = nil
-    if duplex
-      child_in, twin = pipe_ends
-      plan[0] = child_in
-      plan[twin] = :close
+    Primitive.zr_io_close(output[1]) if output
+    Primitive.zr_io_close(input[0]) if input
+    stream = allocate.send(:attach, output ? output[0] : input[1], how, pid: pid, twin: output && input && input[1])
+    # A popen stream is synchronous, as pipe_open marks it.
+    stream.sync = true
+    stream
+  ensure
+    [*output, *input].each { |fd| Primitive.zr_io_close(fd) } unless pid
+  end
+
+  # `popen("-")`: a fork, whose child has the pipes for its standard
+  # streams.
+  def self.popen_fork(how)
+    Primitive.attr! :hidden
+    piped_child(how) do |output, input|
+      pid = Process.send(:call_fork)
+      if pid.zero?
+        Primitive.zr_io_dup2(output[1], 1) if output
+        Primitive.zr_io_dup2(input[0], 0) if input
+        [*output, *input].each { |fd| Primitive.zr_io_close(fd) }
+        # The child's standard streams write at once, as pipe_open makes
+        # them synchronous.
+        STDOUT.sync = true
+        STDERR.sync = true
+      end
+      pid
     end
+  end
+
+  # A pipe's two descriptors, or a SystemCallError.
+  def self.pipe_ends
+    Primitive.attr! :hidden
+    ends = gc_for_fd { Primitive.zr_io_pipe }
+    raise SystemCallError.new(nil, -ends) if ends.is_a?(Integer)
+
+    ends
+  end
+
+  # A child that runs `command`.
+  def self.popen_stream(command, how, options, env)
+    Primitive.attr! :hidden
     words = Array(command)
     # A Hash at the start of the command Array is the child's environment,
     # under the one given before the command (rb_exec_getargs).
@@ -828,22 +785,18 @@ class IO
     end
     # An Array command runs with no shell, also one of a single word.
     words = [[words.first, words.first]] if command.is_a?(Array) && words.size == 1 && words.first.is_a?(String)
-    pid = Process.send(:spawn_command, env ? [env, *words] : words, plan.merge(options))
-    Primitive.zr_io_close(theirs)
-    Primitive.zr_io_close(child_in) if child_in
-    if pid.negative?
-      Primitive.zr_io_close(ours)
-      Primitive.zr_io_close(twin) if twin
-      raise SystemCallError.new(Process.send(:command_words, words).first, -pid)
+    piped_child(how) do |output, input|
+      plan = {}
+      plan.update(1 => output[1], output[0] => :close) if output
+      plan.update(0 => input[0], input[1] => :close) if input
+      pid = Process.send(:spawn_command, env ? [env, *words] : words, plan.merge(options))
+      raise SystemCallError.new(Process.send(:command_words, words).first, -pid) if pid.negative?
+
+      pid
     end
-    mode = "w#{mode[1..]}" if mode.start_with?("a")
-    stream = new(ours, mode, pid: pid, twin: twin, **stream_options.except(:mode))
-    # A popen stream is synchronous, as CRuby's pipe_open marks it.
-    stream.sync = true
-    stream
   end
 
-  private_class_method :pipe_ends, :popen_stream, :popen_fork
+  private_class_method :pipe_ends, :piped_child, :popen_stream, :popen_fork
 
   # rb_io_check_io: #to_io must give an IO.
   def self.try_convert(object)
@@ -993,27 +946,56 @@ class IO
   private_class_method :offset_of, :copy_end, :copy_fallback, :copy_descriptors
 
   def initialize(fd, mode = nil, **options)
+    open_descriptor(fd, mode, options)
+  end
+
+  # io_initialize, which reads the mode and the options before the
+  # descriptor.
+  def open_descriptor(fd, mode, options)
+    Primitive.attr! :hidden
+    how = IO.send(:open_options, mode, options)
     # A descriptor is a C int, as NUM2INT reads it. The bounds are
     # written out: the standard streams open before Integer#** can run.
     fd = Primitive.zr_index_operand_m(fd)
     raise RangeError, "integer #{fd} too big to convert to 'int'" if fd > 2147483647
     raise RangeError, "integer #{fd} too small to convert to 'int'" if fd < -2147483648
 
-    rows = Primitive.zr_fstat_m(fd)
-    raise SystemCallError.new(nil, -rows) if rows.is_a?(Integer)
+    # fcntl(2) tells the access that the descriptor has. A stream that
+    # gives no mode takes that one, and a mode cannot ask for more.
+    flags = Primitive.zr_io_flags(fd)
+    raise SystemCallError.new(nil, -flags) if flags < 0
 
-    # A stream that gives no mode takes the one that the descriptor was
-    # opened with, as rb_io_initialize gets it from fcntl(2).
-    if mode.nil? && options[:mode].nil? && !options[:twin]
-      flags = Primitive.zr_io_flags(fd)
-      unless flags.negative?
-        access = flags & ACCESS.fetch(:mask)
-        mode = flags.anybits?(File::APPEND) ? +"a" : (access == ACCESS.fetch(:read) ? +"r" : +"w")
-        mode += "+" if access == ACCESS.fetch(:both)
-      end
+    access = flags & ACCESS.fetch(:mask)
+    if mode.nil? && options[:mode].nil? && options[:flags].nil?
+      how[0] = flags.anybits?(File::APPEND) ? +"a" : (access == ACCESS.fetch(:read) ? +"r" : +"w")
+      how[0] += "+" if access == ACCESS.fetch(:both)
+    elsif access != ACCESS.fetch(:both)
+      want = how[0].include?("+") ? :both : (how[0] == "r" ? :read : :write)
+      raise Errno::EINVAL unless access == ACCESS.fetch(want)
     end
-    text, binary, external, internal, conversion = IO.send(:open_options, mode, options)
-    external, internal = IO.send(:default_encodings, external) if internal.nil? && !binary
+    path = Primitive.zr_str_operand(options[:path]).dup.freeze unless options[:path].nil?
+    attach(fd, how, path: path, autoclose: !false.equal?(options[:autoclose]))
+  end
+
+  # prep_stdio: a standard stream takes any descriptor. A read or a write
+  # that the descriptor does not allow fails. They are made before File,
+  # whose flags open_options reads.
+  def self.standard(fd, mode, name)
+    Primitive.attr! :hidden
+    allocate.send(:attach, fd, [mode, false, nil, nil, { lines: [], encode: {} }], name: name, autoclose: false)
+  end
+  private_class_method :standard
+
+  # This stream on the open descriptor `fd`; `how` is its mode and options
+  # as open_options read them.
+  def attach(fd, how, path: nil, name: nil, pid: nil, twin: nil, autoclose: true)
+    Primitive.attr! :hidden
+    stat = Primitive.zr_fstat_m(fd)
+    raise SystemCallError.new(nil, -stat) if stat.is_a?(Integer)
+
+    # MakeOpenFile closes what the stream had open.
+    close unless @fd.nil?
+    text, binary, external, internal, conversion = how
     @fd = fd
     @mode = text
     # What the mode allows, decided once: every read and write checks it.
@@ -1021,16 +1003,13 @@ class IO
     @writable = !text.start_with?("r") || text.include?("+")
     # A duplex popen writes to a second descriptor, the twin of this
     # one: the child's standard input, where this one is its output.
-    @twin = options[:twin]
-    # A standard stream, which has a name, takes any descriptor, as in
-    # prep_stdio: a read or a write that it does not allow fails.
-    check_access unless options[:name]
+    @twin = twin
     @external = external
     @internal = internal
     @binmode = binary
     converting(conversion)
-    @autoclose = options.fetch(:autoclose, true) && fd > 2
-    @path = options[:path]
+    @autoclose = autoclose
+    @path = path
     @closed = false
     own_descriptor
     @sync = false
@@ -1041,8 +1020,9 @@ class IO
     @nonblock = false
     # FMODE_TTY: a terminal writes at once, as a synchronous stream does.
     @tty = Primitive.zr_io_tty_p(fd)
-    # A pipe or a socket: a read can wait long for another process.
-    kind = rows[2] & 0o170000
+    # A pipe or a socket: a read can wait long for another process. It is
+    # nil for a socket that listens (BasicSocket#start_listening).
+    kind = stat[2] & 0o170000
     @pipe = kind == 0o010000 || kind == 0o140000
     @lineno = 0
     clear_buffer
@@ -1051,11 +1031,12 @@ class IO
     # The rarest come last. An object has room for thirty instance
     # variables, and a table beside it, which is slower, for the others.
     @born = BIRTHS[0] += 1
-    @name = options[:name]
-    @pid = options[:pid]
+    @name = name
+    @pid = pid
     # FMODE_SETENC_BY_BOM: a seek to the start reads the mark again.
     @bom = conversion[:bom] && @readable
     strip_bom if @bom
+    self
   end
 
   # rb_io_check_byte_readable: a stream that converts what it reads keeps
@@ -1083,12 +1064,25 @@ class IO
     @read_options = conversion[:encode].except(:xml)
     @write_options = conversion[:encode].dup
     @write_options[:newline] = written.to_s.delete_suffix("_newline").to_sym if written
+    clear_converters
+  end
+
+  # clear_codeconv: the next write and the next read start anew.
+  def clear_converters
+    Primitive.attr! :hidden
     # A UTF-16 or UTF-32 stream writes its byte order mark once, before
     # its first character.
     @bom_written = false
     # A stateful encoding's converter, which lives from the first write
     # to the close.
     @write_converter = nil
+    clear_read_converter
+  end
+
+  # clear_readconv: a read from another place, or after the end of the
+  # stream, starts a converter anew.
+  def clear_read_converter
+    Primitive.attr! :hidden
     @read_converter = nil
     @read_error = nil
     @read_rest = nil
@@ -1158,7 +1152,7 @@ class IO
       Fiber.send(:offloaded) { Primitive.zr_io_close(twin) }
       Primitive.zr_state_set(self, :twin, nil)
     end
-    if @autoclose
+    if @autoclose && @fd > 2
       # A non-blocking fiber's scheduler may close the descriptor itself;
       # otherwise close(2) of a stream that writes may block, and its
       # scheduler may run it elsewhere (maygvl_close).
@@ -1188,27 +1182,39 @@ class IO
   end
 
   # `dup` and `clone` open a fresh descriptor onto the same file, so a
-  # close or a reopen of one leaves the other where it was.
+  # close or a reopen of one leaves the other where it was. The first
+  # stream writes what it holds and gives back what it read ahead, so both
+  # go on from one place.
   def initialize_copy(other)
     other = IO.send(:select_stream, other)
-    @fd = fd = cloexec_dup(other.fileno)
+    return self if other.equal?(self)
+
+    other.send(:flushed)
+    twin = @twin
+    @twin = nil
+    @fd = cloexec_dup(other.fileno)
     @born = BIRTHS[0] += 1
-    # rb_io_init_copy: a duplex handle's write end is copied too.
-    @twin = cloexec_dup(@twin) if @twin
     @autoclose = true
     clear_buffer
+    clear_converters
+    @eof = false
     @wbuf = +"".b
-    @tty = Primitive.zr_io_tty_p(fd)
+    @tty = Primitive.zr_io_tty_p(@fd)
     @closed = false
     @closer = nil
     own_descriptor
+    # rb_io_init_copy: a duplex handle's write end is copied too.
+    if twin
+      @twin = cloexec_dup(twin)
+      own_descriptor
+    end
     self
   end
 
   # rb_cloexec_dup: a copy of `fd` that closes on exec.
   def cloexec_dup(fd)
     Primitive.attr! :hidden
-    copy = Primitive.zr_io_dup(fd)
+    copy = IO.send(:gc_for_fd) { Primitive.zr_io_dup(fd) }
     raise SystemCallError.new(nil, -copy) if copy < 0
 
     flags = Primitive.zr_io_fcntl(copy, F_GETFD, 0)
@@ -1238,7 +1244,7 @@ class IO
       @fd = opened.fileno
       opened.autoclose = false
       @closed = false
-      @autoclose = @fd > 2
+      @autoclose = true
       own_descriptor
     else
       write_pending
@@ -1246,6 +1252,7 @@ class IO
       if @twin
         twin = @twin
         @twin = nil
+        own_descriptor
         Fiber.send(:offloaded) { Primitive.zr_io_close(twin) }
       end
     end
@@ -1506,6 +1513,7 @@ class IO
     result = Primitive.zr_io_close(@fd)
     @fd = @twin
     @twin = nil
+    own_descriptor
     @readable = false
     raise SystemCallError.new(nil, -result) if result < 0
 
@@ -1533,6 +1541,7 @@ class IO
     write_pending
     fd = @twin
     @twin = nil
+    own_descriptor
     @writable = false
     result = Primitive.zr_io_close(fd)
     raise SystemCallError.new(nil, -result) if result < 0
@@ -1613,6 +1622,7 @@ class IO
     offset = Primitive.zr_index_operand_m(offset)
     buffer = read_buffer(buffer)
     check_readable
+    check_byte_readable
     return buffer ? buffer.clear : +"".b if length.zero?
 
     IO.send(:room_for!, length)
@@ -1645,15 +1655,20 @@ class IO
     result
   end
 
-  # The offset where the seek lands, as lseek returns it.
+  # rb_io_sysseek: lseek(2) alone, which gives the offset where it lands.
+  # The bytes that wait to be written stay, and go where the stream is
+  # when they are.
   def sysseek(offset, whence = SEEK_SET)
+    whence = IO.send(:whence_of, whence)
     offset = IO.send(:offset_of, offset)
     check_open
     raise IOError, +"sysseek for buffered IO" unless @buffer.empty?
 
     Primitive.zr_warn_here_m("sysseek for buffered IO") unless @wbuf.empty?
-    seek(offset, whence)
-    pos
+    result = Primitive.zr_io_seek(@fd, offset, whence)
+    raise SystemCallError.new(label, -result, +"rb_io_sysseek") if result.negative?
+
+    result
   end
 
   # The encoding given for this stream, else the default for its kind:
@@ -1696,16 +1711,16 @@ class IO
       to ||= Encoding.default_external unless from.nil?
       external, internal = from.nil? ? [to, nil] : [from, to]
     elsif external.nil?
-      external, internal = IO.send(:default_encodings, nil)
+      external, internal = IO.send(:stream_encodings, nil)
       # A binary stream drops its BINARY too: it reads in the default
       # external encoding of each read, as io_read_encoding gives with none
       # set.
       @textual = true if @binmode
     elsif (text = String.try_convert(external)) && text.encoding.ascii_compatible?
       external, internal, = IO.send(:mode_encodings, text)
-      external, internal = IO.send(:default_encodings, external) if internal.nil? && !external.nil?
+      external, internal = IO.send(:stream_encodings, external, internal)
     else
-      external, internal = IO.send(:default_encodings, IO.send(:found_encoding, external))
+      external, internal = IO.send(:stream_encodings, IO.send(:found_encoding, external))
     end
     # A name that matched nothing sets no encoding, so a binary stream
     # reads in the default external encoding, as it does after nil.
@@ -2112,7 +2127,7 @@ class IO
     Primitive.attr! :hidden
     text = +"".b
     while text.bytesize < length
-      park_to_read
+      park_until(READABLE)
       chunk = read_memory(length - text.bytesize)
       break if chunk.nil?
 
@@ -2147,7 +2162,7 @@ class IO
     # EAGAIN with no wait.
     scheduled = IO.send(:scheduler_taking, :io_read)
     chunk = locking(buffer) do
-      park_to_read unless scheduled
+      park_until(READABLE) unless scheduled
       loop do
         chunk = read_memory(length)
         break chunk unless chunk.is_a?(Integer)
@@ -2345,7 +2360,16 @@ class IO
 
   def readchar = getc || raise(EOFError, +"end of file reached")
 
-  def getbyte = read(1)&.getbyte(0)
+  # rb_io_getbyte: a byte off the buffer, which fills when it is empty.
+  def getbyte
+    check_readable
+    check_byte_readable
+    fill while @buffer.empty? && !@eof
+    return nil if @buffer.empty?
+
+    @cooked -= 1 if @cooked.positive?
+    Primitive.zr_str_shift_byte(@buffer)
+  end
 
   def readbyte = getbyte || raise(EOFError, +"end of file reached")
 
@@ -2470,7 +2494,7 @@ class IO
   def pos
     check_open
     write_pending
-    unread
+    unread(told: true)
     result = Primitive.zr_io_seek(@fd, 0, SEEK_CUR)
     raise SystemCallError.new(label, -result, +"rb_io_tell") if result < 0
 
@@ -2502,16 +2526,21 @@ class IO
     0
   end
 
-  # io_setpos: the new position. At the start of a stream that opened
-  # with `bom|`, the byte order mark gives the encoding again.
+  # io_setpos: the new position. The descriptor stands after the bytes
+  # read ahead, so a move from here, and one that fails, gives them back.
+  # At the start of a stream that opened with `bom|`, the byte order mark
+  # gives the encoding again.
   def set_position(offset, whence)
     Primitive.attr! :hidden
-    offset -= @buffer.bytesize if whence == SEEK_CUR
-    clear_buffer
-    @eof = false
+    unread if whence == SEEK_CUR
     result = Primitive.zr_io_seek(@fd, offset, whence)
-    raise SystemCallError.new(label, -result, +"io_setpos") if result < 0
-
+    if result.negative?
+      unread
+      raise SystemCallError.new(label, -result, +"io_setpos")
+    end
+    clear_buffer
+    clear_read_converter if @internal
+    @eof = false
     strip_bom if @bom && result.zero?
     result
   end
@@ -2535,18 +2564,16 @@ class IO
     @path || @name
   end
 
-  # Points the stream's Closer at its descriptor while the stream owns it
-  # and has it open, and at none otherwise. The first descriptor that the
-  # stream owns registers the Closer as a finalizer.
+  # Points the stream's Closer at its descriptors while the stream owns
+  # them and has them open, and at none otherwise. No stream closes the
+  # descriptors of the standard three (fptr_finalize_flush). The first
+  # descriptor that the stream owns registers the Closer as a finalizer.
   def own_descriptor
     Primitive.attr! :hidden
-    owned = @autoclose && !@closed ? @fd : nil
-    if @closer
-      @closer.fd = owned
-    elsif owned
-      @closer = Closer.new(owned)
-      (Primitive.zr_finalizers_m[self] ||= [__id__]) << @closer
-    end
+    fd = @fd if @autoclose && !@closed && @fd > 2
+    twin = @twin unless @closed
+    @closer ||= Closer.for(self) if fd || twin
+    @closer&.hold(fd, twin)
   end
 
   # A ractor moved this stream into `copy` (Ractor#send with move: true):
@@ -2596,14 +2623,6 @@ class IO
     raise IOError, +"uninitialized stream" if @fd.nil?
   end
 
-  # The wait before a read(2). A listening socket (the socket library
-  # marks it) reads nothing: read(2) fails at once with ENOTCONN, so no
-  # wait comes first. Net::FTP reads its listener after it accepts.
-  def park_to_read
-    Primitive.attr! :hidden
-    park_until(READABLE) unless Primitive.zr_hidden_get(self, :__listening__)
-  end
-
   # rb_io_wait under the stream's timeout: a blocking call waits at most
   # that long for the descriptor, then raises IO::TimeoutError. A
   # non-blocking fiber's scheduler keeps the time itself.
@@ -2635,9 +2654,12 @@ class IO
   # in the system call itself, or in poll(2) when the descriptor cannot
   # wait. It also polls before it reads a pipe or a socket, since a signal
   # that comes right before read(2) would not end that call
-  # (Thread#wait_fds).
+  # (Thread#wait_fds). A listening socket is never ready: read(2) and
+  # write(2) fail at once, and Net::FTP reads its listener after it accepts.
   def park_until(event, fd = @fd)
     Primitive.attr! :hidden
+    return if @pipe.nil? && @timeout.nil?
+
     # rb_io_wait: a non-blocking fiber hands a descriptor that is not
     # ready to its scheduler.
     if (scheduler = Fiber.current_scheduler)
@@ -3039,7 +3061,7 @@ class IO
       return nil if @eof
 
       loop do
-        park_to_read unless IO.send(:scheduler_taking, :io_read)
+        park_until(READABLE) unless IO.send(:scheduler_taking, :io_read)
         chunk = read_memory(length)
         return chunk&.b unless chunk.is_a?(Integer)
 
@@ -3148,7 +3170,7 @@ class IO
   def fill
     Primitive.attr! :hidden
     @capa ||= buffer_capa
-    park_to_read unless IO.send(:scheduler_taking, :io_read)
+    park_until(READABLE) unless IO.send(:scheduler_taking, :io_read)
     return if decoding? && decoded_rest
 
     chunk = read_memory(8192)
@@ -3188,24 +3210,6 @@ class IO
     !@buffer.empty?
   end
 
-  # The access that a mode needs must be one that the descriptor has, as
-  # rb_io_initialize checks it with fcntl.
-  def check_access
-    Primitive.attr! :hidden
-    # A duplex handle writes to its twin, so this descriptor only has
-    # to allow reads.
-    return if @twin
-
-    flags = Primitive.zr_io_flags(@fd)
-    raise SystemCallError.new(nil, -flags) if flags < 0
-
-    access = flags & ACCESS.fetch(:mask)
-    return if access == ACCESS.fetch(:both)
-
-    want = @readable && @writable ? :both : (@writable ? :write : :read)
-    raise Errno::EINVAL unless access == ACCESS.fetch(want)
-  end
-
   # An internal encoding converts the bytes as they are read. A stream
   # with both ends given requests this.
   def transcoded(text)
@@ -3233,14 +3237,19 @@ class IO
   # io_unread: tell and flush give back the bytes read ahead. The stream
   # seeks back over them and drops its buffer, and with it the characters
   # that ungetc put back (clear_codeconv). A stream that holds only such
-  # characters, or that cannot seek, keeps what it holds.
-  def unread
+  # characters, or that cannot seek, keeps what it holds. Bytes put back
+  # before the start of a file have no place there: `tell` keeps them,
+  # and each other call drops them.
+  def unread(told: false)
     Primitive.attr! :hidden
     ahead = @buffer.bytesize - pending_chars
     return unless ahead.positive?
-    return if Primitive.zr_io_seek(@fd, -ahead, SEEK_CUR).negative?
+
+    result = Primitive.zr_io_seek(@fd, -ahead, SEEK_CUR)
+    return if result.negative? && (told || -result == Errno::ESPIPE::Errno)
 
     clear_buffer
+    clear_read_converter if @internal
     @eof = false
   end
 
@@ -3297,7 +3306,9 @@ class IO
     options = @universal ? @read_options.merge(universal_newline: true) : @read_options
     @read_converter ||= Encoding::Converter.new(@external || Encoding.default_external, @internal, **options)
     if chunk.nil?
-      tail = @read_converter.finish
+      converter = @read_converter
+      clear_read_converter
+      tail = converter.finish
       @buffer << tail.force_encoding(@buffer.encoding) unless tail.empty?
       return nil
     end
@@ -3598,7 +3609,10 @@ class IO
     Primitive.attr! :hidden
     @cut = false
     cook
-    limit = external_limit(limit) if limit && @internal && !decoding?
+    if limit && @internal && !decoding?
+      limit = external_limit(limit)
+      return nil if limit.zero?
+    end
     if separator.nil?
       fill_cooked until @eof
       return nil if @buffer.empty?
@@ -3773,9 +3787,9 @@ class IO
   end
 end
 
-STDIN = IO.new(0, +"r", name: +"<STDIN>")
-STDOUT = IO.new(1, +"w", name: +"<STDOUT>")
-STDERR = IO.new(2, +"w", name: +"<STDERR>")
+STDIN = IO.send(:standard, 0, +"r", +"<STDIN>")
+STDOUT = IO.send(:standard, 1, +"w", +"<STDOUT>")
+STDERR = IO.send(:standard, 2, +"w", +"<STDERR>")
 STDERR.sync = true
 $stdin = STDIN
 $stdout = STDOUT

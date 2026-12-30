@@ -20,3 +20,10 @@ false
 Thread::Monitor::ConditionVariable
 :inside
 :mon_synchronize
+false
+true
+true
+false
+true
+false
+true

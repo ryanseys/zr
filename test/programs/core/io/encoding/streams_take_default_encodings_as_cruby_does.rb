@@ -37,6 +37,15 @@ Dir.mktmpdir do |dir|
     io.set_encoding(nil, nil)
     p [io.external_encoding, io.internal_encoding]
   end
+
+  # `-` and nil as the internal encoding, or the external one again, ask
+  # for no conversion, and a binary stream converts only if the open names
+  # an encoding.
+  Encoding.default_external = Encoding::UTF_8
+  [["r:utf-8:-"], ["r:utf-8:utf-8"], ["r:utf-8"], ["rb"], ["rb:utf-8"], ["r", {internal_encoding: nil}],
+   ["r", {external_encoding: "utf-8", internal_encoding: "-"}], ["r", {encoding: "utf-8"}]].each do |mode, options|
+    File.open(path, mode, **options.to_h) { |io| p [mode, options, io.external_encoding, io.internal_encoding] }
+  end
   Encoding.default_external = Encoding::UTF_8
   Encoding.default_internal = nil
   $VERBOSE = verbose

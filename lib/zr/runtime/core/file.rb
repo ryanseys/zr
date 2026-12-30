@@ -301,72 +301,48 @@ class File < IO
     raise ArgumentError, wrong_arity(args.size, 1..3) unless args.size.between?(1, 3)
 
     path, mode, perm = args
-    no_mode = args.size < 2
-    no_perm = args.size < 3
-    mode = +"r" if no_mode
-    perm = 0o666 if no_perm
-    if no_perm && (fd = Integer.try_convert(path))
-      return super(fd, no_mode ? nil : mode, **options)
+    if args.size < 3 && (fd = Integer.try_convert(path))
+      open_descriptor(fd, mode, options)
+      return
     end
 
-    unless options[:mode].nil?
-      unless no_mode || mode.nil?
-        IO.send(:open_options, mode, {})
-        raise ArgumentError, +"mode specified twice"
-      end
-
-      mode = options[:mode]
-    end
+    path = File.send(:path_of, path)
     unless options[:perm].nil?
-      raise ArgumentError, +"perm specified twice" unless no_perm || perm.nil?
+      raise ArgumentError, +"perm specified twice" unless perm.nil?
 
       perm = options[:perm]
     end
-    options = options.except(:mode, :perm)
-    # A nil mode is the default one, as rb_io_extract_modeenc reads it.
-    mode = +"r" if mode.nil? && !options.key?(:flags)
-    # rb_io_extract_modeenc: flags when `to_int` returns a value, else a mode string.
-    mode = Integer.try_convert(mode) || mode unless mode.nil? || mode.is_a?(String)
+    # rb_io_extract_modeenc reads the mode and the options, and refuses a
+    # wrong one, before rb_sysopen opens or empties anything.
+    how = IO.send(:open_options, mode, options)
+    flags = how[5]
     perm = perm.nil? ? 0o666 : implicit_integer(perm)
-    path = File.send(:path_of, path)
-
-    # rb_sysopen: open(2) with the flags the mode names and the
-    # permissions a creation takes. The mode and the options go on to IO,
-    # which reads the encodings they name.
-    # rb_io_extract_modeenc checks the binary and text modes before
-    # rb_sysopen opens anything.
-    head = mode.is_a?(String) ? mode.split(":", 2).first : +""
-    IO.send(:binmode_options, options, head.include?("b"), head.include?("t"))
-    text = File.send(:open_mode, mode)
-    flags = mode.is_a?(Integer) ? mode : File.send(:open_flags, text)
-    flags |= File::EXCL if mode.is_a?(String) && mode.split(":", 2).first.include?("x")
-    flags |= implicit_integer(options[:flags]) unless options[:flags].nil?
-    if File.send(:mode_kind_now?, path, 0o010000) && Primitive.zr_threaded && !Thread.send(:alone?)
+    if flags.nobits?(File::NONBLOCK) && File.send(:mode_kind_now?, path, 0o010000) && Primitive.zr_threaded && !Thread.send(:alone?)
       # open(2) on a FIFO waits for the other end, which would stop
       # every green thread. A task that shares the process opens the
       # descriptor without waiting and keeps it that way: every read
       # and write already checks whether the descriptor is ready.
-      super(fifo_fd(path, text), mode, **options, path: path)
+      attach(fifo_fd(path, flags), how, path: path)
       @nonblock = true
       return
     end
 
+    # rb_sysopen: open(2) with the permissions that a creation takes.
     fd = IO.send(:gc_for_fd) { Fiber.send(:offloaded) { Primitive.zr_io_open_flags(File.send(:os_path, path), flags, perm) } }
     raise SystemCallError.new(path, -fd, +"rb_sysopen") if fd < 0
 
     # rb_file_open_generic keeps no path for a file opened with any bit of
     # O_TMPFILE, so its inspect and its path show none.
     path = nil if defined?(File::TMPFILE) && flags.anybits?(File::TMPFILE)
-    super(fd, mode, **options, path: path)
+    attach(fd, how, path: path)
   end
 
   # The descriptor for a FIFO, which waits one scheduler step at a time. A
   # write end gives ENXIO until a reader opens; a read end opens immediately.
-  def fifo_fd(path, text)
+  def fifo_fd(path, flags)
     Primitive.attr! :hidden
-    flags = File.send(:open_flags, text) | File::NONBLOCK
     loop do
-      fd = Primitive.zr_io_open_flags(File.send(:os_path, path), flags, 0o666)
+      fd = Primitive.zr_io_open_flags(File.send(:os_path, path), flags | File::NONBLOCK, 0o666)
       return fd if fd >= 0
       raise SystemCallError.new(path, -fd, +"rb_sysopen") unless -fd == Errno::ENXIO::Errno
 
@@ -1260,7 +1236,7 @@ class File < IO
   # rb_file_size: fstat(2) on the stream's own descriptor.
   def size
     check_open
-    send(:write_pending)
+    send(:flushed) if @writable
     File::Stat.for_fd(fileno).size
   end
 
@@ -1286,6 +1262,7 @@ class File < IO
   def truncate(length)
     length = IO.send(:offset_of, length)
     send(:check_writable)
+    send(:write_pending)
     result = Primitive.zr_fs_call(6, "", fileno, length)
     raise SystemCallError.new(path, -result, +"rb_file_truncate") if result < 0
 
@@ -1449,7 +1426,15 @@ class Dir
     @names = names
     @pos = 0
     @fd = fd
+    @closer = IO.const_get(:Closer, false).for(self)
+    @closer.hold(fd)
     self
+  end
+
+  # A copy is a closed Dir, as dir_s_alloc makes it.
+  def initialize_copy(_other)
+    Primitive.attr! :hidden
+    @path = @names = @pos = @fd = @closer = @user = nil
   end
 
   def self.open(name, encoding: nil, &block)
@@ -1476,7 +1461,7 @@ class Dir
   def check_use
     Primitive.attr! :hidden
     name = @user_in
-    @user_in = nil
+    Primitive.zr_state_set(self, :user_in, nil) if name
     return if @user.nil? || @user.equal?(Thread.current)
 
     raise IOError, "dir_using: #{self} is used#{" at '#{name}'" if name} by #{@user}"
@@ -1484,7 +1469,8 @@ class Dir
   private :check_use
 
   # The body of a walk, which is a use by this thread. A Dir that the
-  # block closed says so after the block, however the block ends.
+  # block closed says so after the block, however the block ends. The
+  # block may freeze the Dir too.
   def walk(name)
     Primitive.attr! :hidden
     check_use
@@ -1494,8 +1480,8 @@ class Dir
     begin
       yield
     ensure
-      @user = prev
-      @user_in = nil
+      Primitive.zr_state_set(self, :user, prev)
+      Primitive.zr_state_set(self, :user_in, nil)
       raise IOError, +"closed directory" unless @names
     end
   end
@@ -1505,16 +1491,18 @@ class Dir
   def path = @path&.dup
   alias to_path path
 
-  def inspect = Primitive.zr_obj_form("#<Dir:#{@path}>")
+  def inspect = @path ? Primitive.zr_obj_form("#<Dir:#{@path}>") : to_s
 
-  # closedir: a descriptor that another Dir closed fails with EBADF.
+  # closedir: a descriptor that another Dir closed fails with EBADF. A
+  # frozen Dir closes too.
   def close
     return unless @names
 
     check_use
-    result = Primitive.zr_io_close(@fd) if @fd
-    @names = nil
-    raise SystemCallError.new(+"closedir", -result) if result.is_a?(Integer) && result < 0
+    @closer.hold(nil)
+    Primitive.zr_state_set(self, :names, nil)
+    result = Primitive.zr_io_close(@fd)
+    raise SystemCallError.new(+"closedir", -result) if result < 0
 
     nil
   end
@@ -1561,7 +1549,7 @@ class Dir
     @pos = 0
     walk("each") do
       while @names && (name = @names[@pos])
-        @pos += 1
+        Primitive.zr_state_set(self, :pos, @pos + 1)
         yield Dir.send(:external_name, name, @encoding)
       end
     end
@@ -1587,15 +1575,11 @@ class Dir
   # gives it (File::Stat#ftype as a Symbol), in the order the directory
   # lists them; with a block, each name and type, then nil.
   def scan
-    base = File.send(:os_path, @path).b
     rows = open_names.filter_map do |name|
       next if name == +"." || name == +".."
 
-      type = begin
-        File.lstat("#{base}/#{name.b}").ftype.to_sym
-      rescue SystemCallError
-        :unknown
-      end
+      fields = Primitive.zr_fstatat_m(@fd, name)
+      type = fields.is_a?(Integer) ? :unknown : File::Stat.allocate.send(:take, fields).ftype.to_sym
       [Dir.send(:external_name, name, @encoding), type]
     end
     return rows unless block_given?
@@ -1616,10 +1600,11 @@ class Dir
     @fd
   end
 
-  # The names, or the error that a closed directory raises, or one that
-  # another thread uses.
+  # The names, or the error that a frozen or closed directory raises, or
+  # one that another thread uses.
   def open_names
     Primitive.attr! :hidden
+    Primitive.zr_frozen_error(self) if frozen?
     raise IOError, +"closed directory" unless @names
 
     check_use

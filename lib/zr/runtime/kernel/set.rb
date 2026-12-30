@@ -78,13 +78,15 @@ module Zr::Kern
     while r == QTRUE && i < RHash[table].len
       e = zr_hash_at(table, i)
       if zr_hash_live_p(e)
+        # The member's `eql?` can take it out of `table`.
+        item = HEntry[e].key
         found = zr_hash_entry_like(other, table, e)
         if found == HASH_RAISED
           r = Machine.value(QUNDEF)
         elsif found == 0
           r = zr_bool(how != SET_ALL)
         elsif how == SET_COMMON
-          r = zr_hash_set(into, HEntry[zr_hash_at(table, i)].key, r)
+          r = zr_hash_set(into, item, r)
         elsif how == SET_TAKE
           zr_hash_remove(other, found)
         end

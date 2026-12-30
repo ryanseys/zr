@@ -43,7 +43,7 @@ module Zr
 
           obj = File.join(work, "unit.o")
           File.binwrite(obj, Obj::Elf::ObjectFile.write(image, arch: target.arch))
-          why = Link.run(objects + [obj], out, flags: FLAGS + Toolchain.elf_linker_flags + (strip ? STRIP_FLAGS : []) + link, target: target)
+          why = Link.run(objects + [obj], out, flags: FLAGS + Toolchain.elf_linker_flags(target) + (strip ? STRIP_FLAGS : []) + link, target: target)
           drop_loader(out) unless why
           why
         end

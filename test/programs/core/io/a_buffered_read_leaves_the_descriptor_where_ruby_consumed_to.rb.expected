@@ -23,3 +23,20 @@ true
 true
 11
 "gamma\n"
+Errno::EINVAL
+"beta\n"
+Errno::EINVAL
+"gamma\n"
+-3
+"abcalpha\n"
+0
+"alpha\n"
+97
+"pha"
+#<IOError: sysseek for buffered IO>
+"lpha\n"
+23
+"alpha\nXYta\ngamma\ndelta\n"
+10
+10
+"alpha\nXYZ!"

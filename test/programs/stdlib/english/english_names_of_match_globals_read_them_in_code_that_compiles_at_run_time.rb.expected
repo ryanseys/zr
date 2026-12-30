@@ -1,3 +1,4 @@
+[[nil, nil], "global-variable", "b", "a", "c", "b", #<MatchData "b" 1:"b">]
 ["a", "b", "c", MatchData]
 ["x", "y", "z", "y", "y"]
 [nil, nil, nil]

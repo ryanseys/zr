@@ -377,3 +377,18 @@ flatten two levels: ArgumentError: wrong number of arguments (given 2, expected 
 compact! frozen: FrozenError: can't modify frozen Hash: {a: nil}
 compact! frozen without nil: FrozenError: can't modify frozen Hash: {a: 1}
 invert Strings: [{"x" => :a}, true]
+inspect clears: "{Key => [\"clears\", \"value\"]}"
+== clears: true
+eql? clears: true
+<= clears: true
+>= clears: true
+inspect deletes: "{Key => [\"deletes\", \"value\"], other: [\"deletes\", \"other\"]}"
+== deletes: true
+eql? deletes: true
+<= deletes: true
+>= deletes: true
+inspect replaces: RuntimeError: can't replace hash during iteration
+== replaces: RuntimeError: can't replace hash during iteration
+eql? replaces: RuntimeError: can't replace hash during iteration
+<= replaces: RuntimeError: can't replace hash during iteration
+>= replaces: true

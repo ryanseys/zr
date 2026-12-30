@@ -16,5 +16,14 @@ p((srv.read rescue $!.class))
 $stdout.flush
 p conn.read
 p t.value
+# Nor does a write wait, nor a copy, nor a socket over its descriptor.
+other = TCPServer.for_fd(srv.fileno)
+other.autoclose = false
+[srv, srv.dup, other].each do |listener|
+  p((listener.gets rescue $!.class))
+  listener.write("text")
+rescue Errno::EPIPE, Errno::ENOTCONN
+  puts "refused"
+end
 srv.close
 # zr-test: needs sockets

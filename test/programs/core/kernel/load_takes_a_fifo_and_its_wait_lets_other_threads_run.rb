@@ -22,6 +22,14 @@ Dir.mktmpdir do |dir|
   load(fifo)
   writer.join
   p $loaded
+  # An open that asks not to wait for a reader fails at once.
+  sleeper = Thread.new { sleep }
+  begin
+    File.open(fifo, File::WRONLY | File::NONBLOCK)
+  rescue SystemCallError => e
+    p e.class
+  end
+  sleeper.kill
   # A directory still does not load.
   begin
     load(dir)

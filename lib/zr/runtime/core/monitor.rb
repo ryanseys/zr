@@ -12,6 +12,14 @@ class Thread::Monitor
     @count = 0
   end
 
+  # A copy is a lock of its own, which nothing holds.
+  def initialize_copy(_other)
+    Primitive.attr! :hidden
+    @mutex = Thread::Mutex.new
+    @owner = nil
+    @count = 0
+  end
+
   def try_enter
     if @owner.equal?(Fiber.current)
       @count += 1

@@ -2826,6 +2826,14 @@ module Zr::Kern
     out
   end
 
+  # The first byte of `s`, which has one, taken off its front.
+  #: (value) -> value
+  def zr_str_shift_byte(s)
+    byte = Machine.u8(Machine.load8(RString[s].ptr, 0))
+    zr_str_drop_front(s, 1)
+    zr_fix(byte)
+  end
+
   # Takes the first `n` bytes off `s`, and leaves its coderange as it is.
   #: (value, word) -> void
   def zr_str_drop_front(s, n)

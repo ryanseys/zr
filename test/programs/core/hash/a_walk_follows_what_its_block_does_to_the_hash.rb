@@ -164,3 +164,33 @@ try("flatten two levels") { { a: 1 }.flatten(1, 2) }
 try("compact! frozen") { { a: nil }.freeze.compact! }
 try("compact! frozen without nil") { { a: 1 }.freeze.compact! }
 try("invert Strings") { r = { a: +"x" }.invert; [r, r.keys[0].frozen?] }
+
+# --- a key whose own methods change the Hash
+# A walk keeps the pair that it is at: the change drops the value, and new
+# Arrays take its memory.
+class Key
+  def initialize(&change) = @change = change
+  def hash = 1
+  def eql?(_other) = answer(true)
+  def inspect = answer("Key")
+
+  def answer(value)
+    @change.call
+    GC.start
+    @news = Array.new(20_000) { |i| [i, i] }
+    value
+  end
+end
+
+def held(hash, name, key)
+  hash[key] = [name.to_s, "value"]
+  hash[:other] = [name.to_s, "other"]
+  hash
+end
+
+{ clears: :clear, deletes: :shift, replaces: [:replace, { 1 => 2 }] }.each do |name, change|
+  try("inspect #{name}") { h = {}; held(h, name, Key.new { h.send(*change) }); h.inspect }
+  %i[== eql? <= >=].each do |by|
+    try("#{by} #{name}") { h = {}; held(h, name, Key.new { h.send(*change) }); h.send(by, held({}, name, Key.new {})) }
+  end
+end

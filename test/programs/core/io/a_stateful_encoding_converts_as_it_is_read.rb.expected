@@ -7,3 +7,12 @@ nil
 "0\x{A3B1} after"
 "before \x{A3B0}\x{A3B1} after"
 #<Encoding:EUC-JP>
+["one\n", "two\n"]
+nil
+0
+["one\n", "two\n"]
+nil
+0
+["éé", "\n"]
+nil
+[]

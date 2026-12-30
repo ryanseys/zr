@@ -43,3 +43,10 @@ Thread::Queue
 BasicObject
 pid 0 exit 0
 undefined method 'new' for class Process::Status
+uninitialized constant IO::Closer
+uninitialized constant IO::Closer
+false
+nil
+Dir
+true
+"x"

@@ -288,6 +288,13 @@ module Zr::Kern
     zr_wasi_path_stat(path, buf, Machine.i32(0))
   end
 
+  # `name` is an entry of the directory `fd`, so it needs no resolving.
+  #: (i32, ptr, ptr, i32) -> i32
+  def fstatat(fd, name, buf, flags)
+    follow = (Machine.u32(flags) & AT_SYMLINK_NOFOLLOW) != 0 ? 0 : 1
+    zr_wasi_status(Libc.path_filestat_get(fd, Machine.i32(follow), zr_wasi_addr(name), Machine.i32(zr_cstr_len(name)), zr_wasi_addr(buf)))
+  end
+
   #: (i32, ptr) -> i32
   def fstat(fd, buf)
     zr_wasi_status(Libc.fd_filestat_get(fd, zr_wasi_addr(buf)))

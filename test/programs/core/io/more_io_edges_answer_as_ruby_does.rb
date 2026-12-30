@@ -66,4 +66,6 @@ t(:io_inspect) { File.open("a.txt") { _1.inspect } }
 t(:io_closed_inspect) { f = File.open("a.txt"); f.close; f.inspect }
 t(:io_path) { [File.open("a.txt", &:path), STDOUT.path, IO.pipe[0].path] rescue $!.class }
 t(:io_to_path) { File.open("a.txt") { _1.to_path } }
+t(:dup_half_read) { File.write("g.txt", "one\ntwo\nthree\n"); File.open("g.txt") { |f| f.gets; g = f.dup; [g.gets, f.gets, f.pos, g.close] } }
+t(:dup_half_written) { File.open("g.txt", "w") { |f| f << "one"; f.dup.tap { _1 << "two" }.close; f << "three" }; File.read("g.txt") }
 # zr-test: needs pipes processes

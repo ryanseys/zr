@@ -1,3 +1,10 @@
 TypeError: already initialized Dir
 TypeError: already initialized Dir
 FrozenError: can't modify frozen Dir: #<Dir:.>
+FrozenError: can't modify frozen Dir: #<Dir:.>
+nil
+FrozenError: can't modify frozen Dir: #<Dir:.>
+true
+IOError: closed directory
+[["file", :file], ["inner", :directory]]
+[["file", :file], ["inner", :directory]]

@@ -18,11 +18,13 @@ module Zr::Kern
 
   # --- walks with no block ---------------------------------------------------
 
+  # The table can be a weak one, which loses pairs when the new Array makes
+  # the collector run. So `live` is read after that.
   #: (value, word, ptr, value, value) -> value
   def zr_hash_keys(recv, argc, argv, cref, blk)
-    n = RHash[recv].live
-    out = zr_ary_made(n)
+    out = zr_ary_made(RHash[recv].live)
     return out if out == QUNDEF
+    n = RHash[recv].live
     to = RArray[out].ptr
     e = RHash[recv].entries
     stop = to + (n * 8)
@@ -39,9 +41,9 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_hash_values(recv, argc, argv, cref, blk)
-    n = RHash[recv].live
-    out = zr_ary_made(n)
+    out = zr_ary_made(RHash[recv].live)
     return out if out == QUNDEF
+    n = RHash[recv].live
     to = RArray[out].ptr
     e = RHash[recv].entries
     stop = to + (n * 8)
@@ -59,12 +61,7 @@ module Zr::Kern
   # Returns the `[key, value]` Array of an entry, as iteration yields it.
   #: (ptr) -> value
   def zr_hash_assoc(e)
-    a = zr_ary_new(2)
-    to = RArray[a].ptr
-    Machine.store64(to, 0, Machine.word(HEntry[e].key))
-    Machine.store64(to, 8, Machine.word(HEntry[e].value))
-    RArray[a].len = 2
-    a
+    zr_assoc_new(HEntry[e].key, HEntry[e].value)
   end
 
   #: (value, word, ptr, value, value) -> value
@@ -351,7 +348,7 @@ module Zr::Kern
         return same
       end
       if same != QFALSE
-        return RHash[h].live == live ? zr_assoc_new(key, HEntry[zr_hash_at(h, n)].value) : Machine.value(QNIL)
+        return RHash[h].live == live && n < RHash[h].len ? zr_assoc_new(key, HEntry[zr_hash_at(h, n)].value) : Machine.value(QNIL)
       end
     end
     Machine.value(QNIL)

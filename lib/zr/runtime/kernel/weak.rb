@@ -130,9 +130,9 @@ module Zr::Kern
 
   # rb_gc_copy_finalizer: a dup or a clone gets the original's
   # finalizers, under its own id. The table compares by identity, so
-  # the lookup runs no Ruby code. A finalizer that the core library's
-  # own code defined (a block with no file) frees native state, as a
-  # T_DATA's dfree does in CRuby, which no copy gets.
+  # the lookup runs no Ruby code. A finalizer of the core library's own
+  # frees native state, as a T_DATA's dfree does in CRuby, which no copy
+  # gets.
   #: (value, value) -> void
   def zr_copy_finalizers(copy, orig)
     t = zr_global(G_FINALIZERS)
@@ -160,14 +160,15 @@ module Zr::Kern
     end
   end
 
-  # Whether `v` is a block of the core library's own code.
+  # Whether the finalizer `v` is the core library's own: a block of its
+  # code (which has no file), or the IO::Closer of a stream.
   #: (value) -> bool
   def zr_core_finalizer_p(v)
-    if !zr_cell_p(v, T_PROC)
-      return false
+    if zr_cell_p(v, T_PROC)
+      meta = RProc[v].meta
+      return meta != 0 && FrameMeta[meta].file_len == 0
     end
-    meta = RProc[v].meta
-    meta != 0 && FrameMeta[meta].file_len == 0
+    zr_cell_p(v, T_OBJECT) && RBasic[v].klass == zr_core_const(zr_core_class(Machine.id(:IO)), Machine.id(:Closer))
   end
 
   # The finalizer table: object => [object_id, proc, ...], with weak keys.
