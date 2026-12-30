@@ -276,11 +276,10 @@ with no paths: with paths, Steep 2.1 checks nothing and reports no
 error.
 
 Sorbet also checks the compiler, in seconds (`bin/sorbet`). It cannot read
-`sig/zr/`, so `Zr::Dev::Signatures` writes those types as Ruby for it. A
-file that does not pass yet has a `# typed: false` line below
-`# frozen_string_literal`, and `bin/sorbet FILE` shows what stops it. Remove
-the line when it shows no error. A new file has no such line. Steep stays
-until Sorbet checks every file.
+`sig/zr/`, so `Zr::Dev::Signatures` writes those types as Ruby for it. It
+does not narrow a method call: after `node.value.is_a?(Literal)`, put
+`node.value` in a local first. `# sorbet:ignore` is for a line that is
+right and that Sorbet cannot follow.
 
 ## Lint
 

@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../../eval"
 require_relative "../../hir"
@@ -141,8 +140,8 @@ module Zr
           #: (Tree tree, Hir::Block | Hir::Def node, Ctx? ctx, Integer meta) -> void
           def initialize(tree, node, ctx, meta)
             @tree = tree
-            @node = node
-            @ctx = ctx
+            @node = node #: untyped
+            @ctx = ctx #: untyped
             @meta = meta
           end
 
@@ -151,7 +150,7 @@ module Zr
           # column, end line, end column, 0], or nil for a block that the
           # build made.
           #: () -> Array[untyped]?
-          def span = @node.span && [*@tree.source, *@node.span, 0]
+          def span = ([*@tree.source, *@node.span, 0] if @node.span)
 
           # The path and the line of `source_location`.
           #: () -> [String, Integer]

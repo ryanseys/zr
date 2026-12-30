@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "boot"
 require_relative "../../hir"
@@ -455,8 +454,8 @@ module Zr
           files = Manifest.files_of(hir, @eval_files) # steep:ignore ArgumentTypeMismatch
           texts = LoadTables.new(computed: hir.evals, spots: hir.spots || {}, coverable: hir.coverable || {}, branches: hir.branches || {},
                                  defs: hir.defs || {}, target: target, manifest: Manifest.bytes(manifest, target, files)).texts
-          TEXTS.zip(texts) do |field, lines|
-            text = lines.join("\n").b
+          TEXTS.each_with_index do |field, i|
+            text = texts.fetch(i).join("\n").b
             Memory.set_words(words + offset(table, field), [@host.bytes(text), text.bytesize])
           end
           units = [] #: Array[[String, Hir::entry]]

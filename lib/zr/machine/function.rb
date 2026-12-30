@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../parse"
 require_relative "../ir"
@@ -942,7 +941,8 @@ module Zr
           rooted(arg, value, got)
         end
         types = s.params.map { |t| ir_type(t) }
-        sig = @f.sig(types, ir_type(s.ret))
+        ret = ir_type(s.ret)
+        sig = @f.sig(types, ret)
         return [@f.call_indirect(sig, ptr, values), "Void"] if s.ret == "Void"
 
         [@f.call_indirect_val(sig, ptr, values), s.ret]

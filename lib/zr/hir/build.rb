@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../parse"
 require_relative "../paths"
@@ -947,7 +946,8 @@ module Zr
         return [scope, name, nil] if scope.nil? || scope == :top || constant_only?(scope)
 
         slot = temp(:scope)
-        [read(slot, line), name, set(slot, scope, line)]
+        value = scope #: node
+        [read(slot, line), name, set(slot, value, line)]
       end
 
       #: (node? prelude, node node, Integer line) -> node

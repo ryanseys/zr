@@ -404,7 +404,7 @@ module Zr
             body = code(clause.body, s.rescuing(begun))
             handler = lambda do |f, exc|
               check(@kern.zr_trace_rescue(line))
-              bind&.call(f, exc)
+              bind&.call(f, exc, Assign::UNSTAGED)
               body.call(f)
             end
             [matches, handler]

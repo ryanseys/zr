@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../ir"
 require_relative "../machine/description"
@@ -269,7 +268,7 @@ module Zr
         @attributes = nil
         @bindings = nil
         # `Params#bind`: the names of the parameters bound so far.
-        @bound = nil
+        @bound = nil #: Array[Symbol]?
         # `Sends#funcall`: the sends that a bare name turned into a funcall.
         @funcalls = nil
         # `Regions#landing`: this scope's own landing block, made on first use.

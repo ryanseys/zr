@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../obj/model"
 require_relative "startup_order"
@@ -44,7 +43,7 @@ module Zr
       # `all` with the functions of `first` (keys) at the front.
       #: (Array[Obj::Code] all, Array[String] first) -> Array[Obj::Code]
       def functions(all, first)
-        by_key = keys(all.map(&:name)).zip(all).to_h
+        by_key = keys(all.map(&:name)).each_with_index.to_h { |key, i| [key, all.fetch(i)] }
         front = first.filter_map { |key| by_key.delete(key) }
         front + by_key.values
       end

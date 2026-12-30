@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "walk"
 require_relative "ways"
@@ -155,7 +154,7 @@ module Zr
               held = found[t]
               found[t] = held ? [held[0] | fact[0], held[1] | fact[1], held[2] || fact[2]] : fact
             end
-            found.filter_map { |t, fact| (sure = agreed(fact)) && always?(t, sure) && [t, sure] }.to_h
+            found.transform_values { |fact| agreed(fact) }.select { |t, sure| sure && always?(t, sure) } #: Hash[Integer, fact]
           end
 
           # Whether `fact` about `t` holds at each end of the iteration.
@@ -186,7 +185,7 @@ module Zr
               facts = testable(facts)
               return if facts.empty?
 
-              follow(l, body, facts)
+              follow(l, body, facts) # sorbet:ignore
               return if @ends.empty?
 
               kept = facts.each_with_object({}) do |(t, fact), list| #$ Hash[Integer, fact]

@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   module Hir
@@ -51,7 +50,7 @@ module Zr
           covers = branch_covers(:case, span(node.location), case_sides(node, :in))
           subject = temp(:subject)
           single = node.conditions.size == 1 && node.else_clause.nil?
-          match = Match.new(self, single ? temp(:why) : nil, single ? temp(:key) : nil, single ? temp(:matchee) : nil)
+          match = Match.new(self, single ? temp(:why) : nil, single ? temp(:key) : nil, single ? temp(:matchee) : nil) # sorbet:ignore
           chain = node.else_clause ? expr(node.else_clause, taken: taken) : no_match(subject, match, line)
           # A jump to the end follows each `in` body but the last, on the
           # `in` line, and the `else`, on the `case` line (`jump_event`).
@@ -73,7 +72,7 @@ module Zr
         def match_required(node)
           line = node.location.start_line
           subject = temp(:subject)
-          match = Match.new(self, temp(:why), temp(:key), temp(:matchee))
+          match = Match.new(self, temp(:why), temp(:key), temp(:matchee)) # sorbet:ignore
           test = match.pattern(node.pattern, subject)
           Seq.new([set(subject, expr(node.value), line), *match.resets(line), If.new(test, Literal.new(nil, line), no_match(subject, match, line), line)], line)
         end
@@ -83,7 +82,7 @@ module Zr
         def match_predicate(node)
           line = node.location.start_line
           subject = temp(:subject)
-          match = Match.new(self, nil, nil, nil)
+          match = Match.new(self, nil, nil, nil) # sorbet:ignore
           test = match.pattern(node.pattern, subject)
           Seq.new([set(subject, expr(node.value), line), *match.resets(line), If.new(test, Literal.new(true, line), Literal.new(false, line), line)], line)
         end
