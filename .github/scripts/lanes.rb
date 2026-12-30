@@ -52,6 +52,11 @@ module Lanes
   #   three than with two.
   # - shards: the number of nightly program shards, for about 45 minutes
   #   each.
+  # - at_once: the shards that run at one time, all of them without it.
+  #   GitHub gives an account five macOS runners, and a nightly run that
+  #   takes them all makes a pull request wait. darwin's first shard has
+  #   the big programs and takes about 40 minutes, the others 15, so three
+  #   at once end no later than all of them.
   # - seconds: ZR_TEST_SECONDS, the bound of one program's build and run,
   #   for a runner or a container that builds slowly. wasmtime compiles a
   #   program's module as it runs it, which took over a minute for the
@@ -77,7 +82,7 @@ module Lanes
   #   not pass stops it. A tier 2 lane (the default) or a tier 3 one that
   #   did not pass is left out of it.
   RUNNERS = {
-    "aarch64-apple-darwin" => { os: "macos-26", verify: "0", timeout: 150, build_timeout: 45, jobs: "3", slice: "core/string", shards: 6,
+    "aarch64-apple-darwin" => { os: "macos-26", verify: "0", timeout: 150, build_timeout: 45, jobs: "3", slice: "core/string", shards: 4, at_once: 3,
                                 verified: "compiler/cache,compiler/fusion,lang/methods,lang/singleton,lang/refinements",
                                 stage1: true, tier: 1, workers: "3" },
     "aarch64-linux-gnu" => { os: "ubuntu-24.04-arm", shards: 4, seconds: "180" },
@@ -125,6 +130,7 @@ module Lanes
         timeout: runner.fetch(:timeout, 90), build_timeout: runner.fetch(:build_timeout, 60), builds: [target.triple, *runner[:host]],
         programs: "cli,#{runner[:slice] || (target.object_format == :wasm ? WASM_SLICE : SLICE)}",
         verified: (pull_request && runner[:verified] ? VERIFIED_BEFORE_MERGE : runner.fetch(:verified, "")), shards: (1..shards).to_a, of: shards,
+        at_once: runner.fetch(:at_once, shards),
         test_seconds: runner.fetch(:seconds, "60"), test_timeout: runner.fetch(:test_timeout, "900"),
         vendor: runner.fetch(:vendor, false), stage1: runner.fetch(:stage1, false),
         glibc: target.libc == :glibc, tier: tier, gem_platform: target.gem_platform }
