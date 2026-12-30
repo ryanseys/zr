@@ -15,11 +15,14 @@ module Zr
     # `#: (i32, ptr) -> i32`. sig/zr/kern.rbs declares each name as a type
     # alias, so RBS reads the comment too.
     RBS_TYPES = {
-      "i8" => "I8", "bool" => "Bool", "i32" => "I32", "u32" => HALF, "word" => "Word", "ptr" => "Ptr",
+      "i8" => "I8", "bool" => "Bool", "i32" => "I32", "word" => "Word", "ptr" => "Ptr",
       "value" => "Value", "f64" => "F64", "void" => "Void"
     }.freeze #: Hash[String, String]
 
     RBS_NAMES = RBS_TYPES.invert.freeze #: Hash[String, String]
+
+    # The names of the types in the `#:` comment of a layout's field.
+    FIELD_TYPES = { **RBS_TYPES, "u32" => HALF }.freeze #: Hash[String, String]
 
     DEF_TYPE = /\A#:\s*\((?<params>[^()]*)\)\s*->\s*(?<ret>\w+)\s*\z/
 
