@@ -2,6 +2,8 @@
 # what a generator is as an object: ruby and zr draw the same.
 def t
   p yield
+rescue SystemCallError => e
+  p e.class # each C library words the message its own way
 rescue StandardError => e
   puts "#{e.class}: #{e.message.sub(/0x\h+/, "XX")}"
 end

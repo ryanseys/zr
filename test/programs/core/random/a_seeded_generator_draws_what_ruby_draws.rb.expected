@@ -47,16 +47,16 @@
 ArgumentError: invalid argument - 0
 ArgumentError: invalid argument - -1
 ArgumentError: invalid argument - 
-Errno::EDOM: Numerical argument out of domain
-Errno::EDOM: Numerical argument out of domain
+Errno::EDOM
+Errno::EDOM
 ArgumentError: invalid argument - 5..1
 ArgumentError: invalid argument - 1...1
 TypeError: no implicit conversion of String into Integer
 ArgumentError: wrong number of arguments (given 2, expected 0..1)
 ArgumentError: invalid argument - -1.5
 0.9610703174694551
-Errno::EDOM: Numerical argument out of domain
-Errno::EDOM: Numerical argument out of domain
+Errno::EDOM
+Errno::EDOM
 TypeError: no implicit conversion of Range into Integer
 (1/1)
 1.8359580554817656
@@ -73,8 +73,8 @@ ArgumentError: wrong number of arguments (given 2, expected 0..1)
 ArgumentError: invalid argument - x
 ArgumentError: wrong number of arguments (given 2, expected 0..1)
 [0.1844628714188561, 6, 0.5953850173200438, 0.10061471608264122]
-Errno::EDOM: Numerical argument out of domain
-Errno::EDOM: Numerical argument out of domain
+Errno::EDOM
+Errno::EDOM
 99
 99
 true
