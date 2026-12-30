@@ -1,0 +1,6 @@
+# a prepended module s method wins over the class s own
+widget
+# prepend super basic
+prepend-base
+# stacked prepends resolve in reverse declaration order
+m2

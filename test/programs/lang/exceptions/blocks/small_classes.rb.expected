@@ -1,0 +1,48 @@
+# block body rescue
+[:handled, 2]
+[:h, 2]
+[1, 2, 3]
+2
+# block tail rescue modifier
+1
+9
+5
+-1
+[2, 2]
+[10, 5, :div0]
+[1, nil]
+1
+"one"
+5
+# proc return ensure raise
+rescued: from ensure
+# proc return nested ensure
+  inner ensure
+ensure ran (10)
+outer-value
+# proc unknown tail raise
+NoMethodError
+NameError
+done
+# raise kinds
+RuntimeError: boom
+ArgumentError: bad
+ArgumentError: ArgumentError
+TypeError: exception class/object expected
+TypeError: exception class/object expected
+TypeError: exception class/object expected
+TypeError: exception class/object expected
+RuntimeError: late
+TypeError: exception class/object expected
+# raise with a splat argument reraises the class and
+wrapped: orig
+# rescue bind in lambda proc body
+got a
+p boom (RuntimeError)
+f: late
+no raise
+# yielding call in rescue expr
+0
+5
+:c
+:r

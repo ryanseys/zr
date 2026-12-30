@@ -1,0 +1,17 @@
+# module function can call another modules function
+42
+# module function include
+6
+"hi"
+6
+"hi"
+2
+2
+10
+"own"
+# module function is callable via its own def self
+12
+# module function with a name promotes an instance method
+true
+false
+found

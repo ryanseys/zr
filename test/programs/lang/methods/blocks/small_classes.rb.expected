@@ -1,0 +1,56 @@
+# escaping block capturing self via explicit self dot
+tag=x:1
+tag=x:2
+# method param destructure
+3
+30
+"1:23:4"
+[1, [2, 3]]
+# post params fill from the front when underfull
+[1, [], 2, nil]
+[1, [2, 3, 4], 5]
+[1, 5, 6, 2, nil]
+[1, 2, 3, 4, 5]
+# proc method wave10
+[[:opt, :a], [:opt, :b], [:rest, :c], [:keyreq, :d], [:key, :e], [:keyrest, :f], [:block, :g]]
+[[:req, :a], [:opt, :b]]
+10
+3
+21
+"id:3"
+"hello matz"
+1
+true
+[[:rest, :*]]
+[[:keyrest, :**]]
+[[:req, :a], [:rest, :*], [:block, :blk]]
+[[:opt, :_1], [:opt, :_2]]
+[[:req, :a], [:rest, :m], [:req, :z]]
+8
+15
+1
+"abab"
+# splat value positions
+[1, 2]
+[]
+[1]
+true
+true
+true
+"letter"
+"number"
+"other"
+in list
+# yield self method return
+7
+10
+[hi]
+[hi]
+7
+# yield value returns from method
+99
+3
+42
+42
+42
+42

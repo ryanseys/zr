@@ -1,0 +1,14 @@
+# bare super in a block forwards the methods block
+:base_done
+[1, 2]
+:base_done
+[10, 20]
+# super forwards positional splat double splat and block
+1-2-3
+7/9
+10
+20
+# super with a literal block drives the parents yield
+from-child
+got 1
+got 2

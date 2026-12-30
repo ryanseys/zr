@@ -1,0 +1,70 @@
+# a matrix product built from zip and sum with a block
+[[58, 64], [139, 154]]
+# a method that writes through an array new block s array is
+[0, 99, 2, 3]
+[1, 11, 21]
+[[], [], 5]
+# an empty range sum with a block answers the block s zero
+[1.5]
+10.0
+# array each with object
+2
+2
+# enumerable
+15
+done
+# group by keys the groups by the block s value
+{0 => [0, 3], 1 => [1, 4], 2 => [2, 5]}
+{0 => [0, 3], 1 => [1, 4], 2 => [2, 5]}
+{1 => ["a"], 2 => ["bb", "dd"], 3 => ["ccc"]}
+# hash each param narrow
+{"name":"alice","city":"NYC"}
+{"a":1,"b":2,"c":3}
+# instance exec passes its arguments to a basicobject s
+[1, 2, 3]
+[9]
+[2, [3]]
+[]
+# map block returns nested array
+0
+12
+23
+10
+111
+22
+122
+# map range recv array block
+0
+0
+1
+10
+2
+20
+10
+20
+30
+# multi arg block call
+30
+6
+100
+400
+called
+# multi write map block
+3
+0
+1
+2
+5
+3
+4
+# nested proc interp capture
+mid
+third 3
+second 3
+first 3
+# proc hash value
+ok
+# sum with a block over objects rounds to the places asked
+15.7
+# super with block
+from child

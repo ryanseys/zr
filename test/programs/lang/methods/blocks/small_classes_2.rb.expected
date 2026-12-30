@@ -1,0 +1,18 @@
+# lifted block class method self cls
+["Base:a", "Base:b", "Base"]
+["Sub:c", "Sub"]
+"Base!"
+"Sub!"
+["Base!", "Base!"]
+["Sub!"]
+# method params destructure
+1-2
+[1, 2, 3]
+[1, 2, 3]
+# proc parameters lambda keyword forces the reporting view
+[[:req, :x], [:req, :y]]
+[[:opt, :x], [:opt, :y]]
+[[:req, :x], [:opt, :y]]
+[[:opt, :x]]
+[[:req, :_1]]
+[1, true]

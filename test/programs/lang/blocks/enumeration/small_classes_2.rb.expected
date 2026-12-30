@@ -1,0 +1,17 @@
+# lambda in escaping block
+[10, 20, 30]
+12
+[1, 4, 9]
+# named block param can be forwarded to another call
+7
+# proc as block arg
+9
+9
+9
+9
+9
+[11, 12]
+[2, 4, 6]
+# singleton class object yields inside class shift obj
+[1, 2]
+done

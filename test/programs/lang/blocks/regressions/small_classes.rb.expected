@@ -1,0 +1,42 @@
+# a bare forwards the block to another constructor
+true
+# a block whose tail is a local answers the object that
+1
+2
+3
+# a lambda that returns a local written inside its own block
+"bc"
+String
+# a recursive method passes its block down with
+[[:a, :b], [:a, :c], [:b, :c]]
+# a value read out of a container keeps every method its
+[1, 2, 3]
+[1]
+a  .
+["1", "11"]
+9
+# all any none and one take a pattern over an enumerable
+true
+true
+false
+true
+true
+true
+# array last and first are receivers a call can be chained
+7
+12
+12
+# local hash cross type widen
+2
+1
+42
+3
+10
+thirty
+3
+1
+three
+3
+two
+2
+2

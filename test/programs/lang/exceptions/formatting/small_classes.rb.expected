@@ -1,0 +1,75 @@
+# begin else value
+false
+3
+nil
+42
+"e"
+:r
+false
+7
+:body
+["1", true]
+:bad
+["1", "2"]
+nil
+nil
+# call arg valueless
+raised
+# exception inspect
+"#<SubIns: m>"
+"#<SubIns: m>"
+"#<RuntimeError: m>"
+"#<StandardError: StandardError>"
+"#<SubIns: SubIns>"
+"#<SubIns: z>"
+"#<RuntimeError: boxed>"
+#<Odd: #<Odd:0x>>
+#<Odd: #<Odd:0x>>
+#<Odd: #<Odd:0x>>
+#<Odd: #<Odd:0x>>
+# exception new nil message
+"RuntimeError"
+"KeyError"
+"StandardError"
+""
+"RuntimeError"
+"real"
+"MyErr"
+"m"
+"RuntimeError"
+# isa namespaced exception collision
+true
+true
+false
+false
+true
+true
+false
+true
+false
+["A::Sub", "A::Error", "StandardError"]
+["B::Sub", "B::Error", "RuntimeError"]
+rescued: A::Sub
+# modifier rescue standard error
+"caught-std"
+"caught-runtime"
+"caught-arg"
+["NotStd", "x"]
+"y"
+# nomethod scalar slot
+NoMethodError
+# raise with a bare class runs the classs own initialize
+"def"
+"x"
+"def"
+"wrapped: dd"
+"G"
+"StandardError"
+# rescue widens nil local to exception
+#<NotImplementedError: boom>
+# unresolved call raises
+NoMethodError
+NoMethodError
+after
+# void value in value position
+ok

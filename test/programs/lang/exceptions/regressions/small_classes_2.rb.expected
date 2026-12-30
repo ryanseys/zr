@@ -1,0 +1,14 @@
+# a keyword argument keeps its default when only positional
+ok
+# a local first assigned inside an if that never runs reads
+nil
+"x"
+nil
+true
+# float divmod raises floatdomainerror for infinity and nan
+Infinity
+-Infinity
+NaN
+[3, 1.5]
+[3, 0.0]
+[-4, 0.5]

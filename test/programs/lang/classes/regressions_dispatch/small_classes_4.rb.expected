@@ -1,0 +1,12 @@
+# poly array slot sized default
+3
+# poly shl array push dispatch
+5
+10
+99
+88
+8
+# send literal string
+5
+hi
+done

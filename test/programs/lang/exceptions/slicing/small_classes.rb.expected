@@ -1,0 +1,43 @@
+# a non matching rescue is skipped and the ensure still
+ensure-nonmatch
+7
+# a proc return runs an intervening ensure and then the home
+ensure-ret
+30
+# a proc return that passes no ensure goes straight home
+5
+# a proc return through a rescue modifier still returns
+9
+# a raise out of an ensure carrying begin runs the ensure
+ensure b
+"r:boom"
+# an ensure inside a loop body runs on every pass
+seen 10
+ensure c 10
+ensure c 20
+20
+# an ensure that the jump does not cross does not run
+2
+# an ordinary exception still runs its ensure
+exc-ensure
+caught: boom
+# an uncaught throw runs the ensures it passes on its way
+uncaught-ensure
+rescued-uncaught
+# nested ensures run inner first as the jump leaves
+inner d
+outer d
+5
+# no method error messages name the real class
+undefined method 'nope' for an instance of Widget
+undefined method 'new' for module Helper
+# raise reraise in def
+outer: StandardError: inner
+caught: from thrower
+got: RuntimeError: plain message
+# re raise preserves the exact same object not a copy
+tag: mutated
+# two nested ensures run inner first as a proc return
+inner
+outer
+1

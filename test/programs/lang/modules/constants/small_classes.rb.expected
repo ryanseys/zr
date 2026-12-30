@@ -1,0 +1,20 @@
+# constant is how ruby spells a module alias
+:filtered
+[:client, :base]
+true
+true
+true
+# module const defined
+true
+true
+false
+false
+# module const get and const defined reflect the registry
+7
+7
+true
+false
+true
+true
+uninitialized constant M::Missing
+wrong constant name bad

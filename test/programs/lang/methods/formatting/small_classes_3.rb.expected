@@ -1,0 +1,9 @@
+# kwarg only instance leading optional
+a=nil k=1
+# method receiver expr
+Calc
+5
+"Calc"
+# visibility changed after the fact is read at the call not
+Late#open_now before => :open
+Late#open_now after !! NoMethodError: private method 'open_now' called for an instance of Late

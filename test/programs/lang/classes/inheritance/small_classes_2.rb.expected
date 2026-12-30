@@ -1,0 +1,14 @@
+# inheritance super chain
+generic
+woof
+# inherited factory cmethod site
+traffic
+"base"
+"x"
+"mid"
+# inherited initialize default arg
+1
+1
+7
+# super with empty parens passes no arguments
+hi anon!

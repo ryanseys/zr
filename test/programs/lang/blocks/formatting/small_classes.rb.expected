@@ -1,0 +1,72 @@
+# a block passed to a constructor is called once per element
+handle-1
+2
+[0, 10, 20]
+# block nil fill
+[1, nil]
+1
+[7, nil, nil]
+[1, nil]
+# block with more params than yielded values nil fills
+1
+
+# forwarding params forward positionals keywords and block
+1/2/z/"blk"
+# iter block autosplat
+[22, 33]
+2
+true
+true
+true
+true
+[20, 2]
+[[10, 1], [20, 2]]
+[[30, 3]]
+[[[20, 2], [30, 3]], [[10, 1]]]
+[[20, 2], [30, 3]]
+[[10, 1]]
+[30, 3]
+[[30, 3], [20, 2], [10, 1]]
+[10, 1, 20, 2, 30, 3]
+[[10, 1], [30, 3]]
+[[20, 2]]
+[10, 30]
+2
+11
+100
+# new with block no block param
+"{a: 1}"
+# setter yields assigned value
+42
+"42"
+7
+8
+20
+10
+11
+nil
+"s"
+[1, 2]
+13
+5
+6
+7
+8
+nil
+3.5
+"3.5"
+"poly-str"
+NoMethodError: undefined method 'weight=
+# yield fills the block s missing parameters with nil
+a=nil b=nil
+a=1 b=nil c=nil
+p=1 q=2
+p=3 q=nil
+false
+true
+# yield into local divergent
+str
+42
+"[\"s\"]"
+"[7]"
+"[[1, 2]]"

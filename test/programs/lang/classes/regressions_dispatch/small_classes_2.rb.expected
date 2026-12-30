@@ -1,0 +1,55 @@
+# hash fetch hash default narrowing
+got-hash
+got-hash
+# kwargs into default hash param
+7
+alpha
+2
+42
+beta
+2
+0
+(none)
+0
+99
+gamma
+# method param unify to poly
+3
+30
+# new kwarg bundle
+Hello
+World
+Second
+abc
+42
+# poly array literal callnode typed elem
+2
+4
+3
+0
+11
+32
+0
+201
+302
+# runtime widen int to poly array
+10
+string!
+30
+# self class subclass dispatch
+BASE
+CHILD
+GRANDCHILD
+BASE
+# send
+3
+15
+# super forwarding
+3
+30
+4
+# trailing keyword arguments arrive as a hash where the
+"5/2"
+"a:3"
+"1|9"
+"7/1"

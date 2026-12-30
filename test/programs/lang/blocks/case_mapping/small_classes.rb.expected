@@ -1,0 +1,120 @@
+# block forward two level
+[3, 6]
+[4, 8]
+[3, 6]
+[2, 3]
+[1, 2]
+["A", "BB"]
+15
+105
+[30, 3, 6]
+# cycle with a count shadows an outer string local
+10
+20
+10
+20
+outer
+# each byte s block parameter shadows an outer string local
+66
+67
+kept
+# each char s block parameter shadows an outer integer
+a!
+b!
+c!
+7
+# each cons s block parameter shadows an outer integer
+3
+3
+7
+# each s block parameter shadows an outer string local of
+10
+20
+30
+hello
+# each slice s block parameter shadows an outer string
+2
+2
+hello
+# each with index over strings shadows an outer integer
+a:0
+b:1
+c:2
+99
+# each with index s index parameter shadows an outer string
+a0
+b1
+outer
+# map over strings shadows an outer integer local
+A
+B
+C
+42
+# map s block parameter shadows an outer string local
+11
+21
+31
+outer
+# partition over strings shadows an outer integer local
+2
+bb
+ccc
+1
+a
+99
+# partition s block parameters shadow an outer string local
+3
+3
+4
+5
+2
+1
+2
+outer
+# proc args published at call
+"ab"
+true
+33
+[3, 7, 11]
+"AB"
+"[[x]]"
+true
+["ef", "gh"]
+# proc compose intermediate type
+3
+"N5"
+2
+# proc escaped arg types
+0.5
+6
+0.75
+HI
+1.0
+4.0
+# reject s block parameter shadows an outer string local
+2
+1
+2
+drop
+# scan with a block shadows an outer integer local
+1!
+2!
+3!
+99
+# select s block parameter shadows an outer string local
+2
+3
+4
+kept
+# tap over a string shadows an outer integer local
+abc!
+99
+# tap s block parameter shadows an outer string local
+43
+hello
+# then s block parameter shadows an outer string local
+43
+hello
+# yield self s block parameter shadows an outer float local
+42!
+3.14

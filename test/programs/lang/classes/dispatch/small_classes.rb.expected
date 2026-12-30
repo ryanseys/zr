@@ -1,0 +1,81 @@
+# boxed arg int parameter
+[1, 2, 3, 4]
+["ell", "e", 3, ["hell", " w", "rld"], 255]
+[6, 12, [2, 3, 1], 8, 2]
+[1200, 4]
+["a", "b,c,d"]
+# class basicobject superclass
+nil
+nil
+true
+BasicObject
+false
+nil
+true
+[BasicObject, nil]
+nil
+# kernel method answers a method that reports its name and
+Method
+puts
+Method
+dbl
+42
+# mega
+Woof!
+Meow!
+Tweet!
+Dog
+Cat
+Bird
+done
+# poly array eq all nil literal
+true
+true
+true
+false
+# poly builtin arm container read
+["b"]
+[1]
+["a"]
+["c"]
+[["a", "b"]]
+[["c", 2]]
+# poly class dispatch
+Integer
+String
+Float
+Symbol
+NilClass
+TrueClass
+FalseClass
+# poly dispatch long class name
+7
+2
+3
+7
+8
+# poly dispatch multilevel inheritance
+hello
+hello
+hello
+hello
+# poly int bitops auto unify
+1024
+240
+15
+239
+5
+# poly recv to i user
+250
+2.5
+7
+7.0
+9
+9.0
+3
+3.7
+18446744073709551611
+18446744073709551611
+-1
+1180591620717411303422
+"big=1208925819614629174706176"

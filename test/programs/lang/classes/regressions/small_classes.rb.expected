@@ -1,0 +1,71 @@
+# a call on the result of a user defined sees the real
+42
+43
+2
+43
+42
+# a class object is not frozen
+false
+# a method object stored in a container still calls and
+81
+1
+36
+-2
+1
+42
+# a rescue picks the first arm whose class matches and a
+item not found
+something went wrong
+generic error
+done
+# array 3d nested
+1
+5
+9
+12
+1
+6
+11
+16
+# array plus
+4
+2
+# chained or assign collection str keys
+1
+2
+1
+# cvar op write
+3
+130
+1
+12
+130
+1
+12
+130
+7
+# ensure raise overrides body raise
+from-ensure
+# falls through to and a class may define its own
+false
+true
+true
+"custom"
+# if static false skips dead branch compile
+ran
+quiet
+done
+# intarray slice assign from intarray ptr array first
+0 0 0 0 0 0 1 2 3 4 5 6 7 0 0 8 9 10 11 12 13 14 15 0 
+# introspect
+true
+true
+true
+true
+false
+true
+false
+false
+true
+true
+true

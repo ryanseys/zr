@@ -1,0 +1,38 @@
+# bang operator override
+:bang_called
+:bang_called
+false
+true
+:truthy
+# call arg int to obj cast
+h0
+# operations with the receiver as their own argument
+"abab"
+"abab"
+"abab"
+#<Encoding:UTF-8>
+0
+true
+[1, 2, 1, 2]
+[]
+[1, 2]
+[1, 2]
+true
+{x: 1}
+true
+# self argument operations
+"abab"
+"abab"
+0
+true
+[1, 2, 1, 2]
+[]
+[1, 2]
+[1, 2]
+[1, 2, 1, 2]
+true
+{x: 1}
+true
+true
+#<Encoding:UTF-8>
+"abab"

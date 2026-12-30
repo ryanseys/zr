@@ -1,0 +1,35 @@
+# class ancestors superclass
+[Dog, Animal, Object, Kernel, BasicObject]
+[Animal, Object, Kernel, BasicObject]
+Animal
+Numeric
+Numeric
+[Integer, Numeric, Comparable, Object, Kernel, BasicObject]
+[String, Comparable, Object, Kernel, BasicObject]
+Dog
+Integer
+[Dog, Animal, Integer]
+Object
+Object
+true
+true
+true
+# including a nested module materializes its methods
+hello from nested module
+# module include predicate
+true
+false
+wrong argument type Class (expected Module)
+# module super into a value builtin
+6
+10
+6
+# multiple modules in one include statement resolve in given
+a
+b
+# subclass inherits module parent
+14
+107
+100
+# three level super chain crosses a module boundary
+parent(middle(grandparent))

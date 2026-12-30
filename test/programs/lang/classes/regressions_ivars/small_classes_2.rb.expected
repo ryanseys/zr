@@ -1,0 +1,14 @@
+# ivar lazy init push via getter
+2
+a
+b
+x
+# ivar op assign bitwise and shift
+amp: 128
+or: 255
+xor: 0
+lsh: 510
+rsh: 127
+mul: 510
+# multi assign ivar
+a.x=11 b.y=22 c.z=33

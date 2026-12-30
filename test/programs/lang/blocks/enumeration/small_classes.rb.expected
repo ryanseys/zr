@@ -1,0 +1,101 @@
+# a block a proc and a lambda take a pair keywords and extra
+[:a, 1]
+[:b, 2]
+a=1
+b=2
+[:a, 1]
+[:b, 2]
+3
+[5, 100]
+missing keyword: :b
+[5, 9]
+[1, 2]
+[1, nil]
+[3, 7]
+# block2
+10
+15
+30
+done
+# block forward proc param type
+[1, 2]
+["a", "bb"]
+"a"
+"bb"
+{1 => ["a"], 2 => ["bb"]}
+["bb"]
+1
+[2, 4]
+[1, 2]
+[1, 2]
+# block tail empty literal
+0
+[]
+[]
+[]
+[]
+{}
+0
+[1]
+[]
+[]
+Array
+[1]
+[]
+[[]]
+[1, 2]
+[[1], []]
+[]
+[]
+# filter map poly receiver
+[]
+[1, 2]
+[1, 3]
+[1, 2]
+[1, 2]
+[]
+[1, 3]
+[:a]
+[:a]
+[1, 2]
+[1, 3]
+# forwarded block to iterator
+[3, 6]
+[3, 6]
+[3, 6]
+[3, 6]
+9
+9
+9
+9
+# it works through a real escaping proc
+8
+9
+# lambda escaping inside an escaping block
+[10, 20, 30]
+12
+[1, 4, 9]
+# map result widened by composition
+[2, 4, 6]
+7
+[3, 6, 9]
+12
+[4, 8, 12]
+12
+[2, 4, 6]
+12
+# multi yield map param
+[:a, :b]
+[[:a, 1], [:b, 2]]
+[[:a, 1], [:b, 2]]
+[:a, 1]
+[[:a, 1], [:b, 2]]
+2
+:a
+:b
+:a
+# yield inside a nested block literal drives the enclosing
+"from-outer"
+[10, 20]
+false
+true

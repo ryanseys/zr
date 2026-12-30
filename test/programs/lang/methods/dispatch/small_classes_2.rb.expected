@@ -1,0 +1,14 @@
+# a user arm that agrees with the builtin keeps the concrete
+3
+2
+4
+5
+# poly empty with user method
+true
+false
+true
+false
+false
+# poly method mixed return
+42
+bar

@@ -1,0 +1,28 @@
+# a curried method takes one argument at a time or several
+3
+6
+42
+"x-y"
+42
+# an attr accessor with no ivar written reads as nil and a
+true
+5
+false
+false
+false
+# sub and gsub take their pattern and replacement from
+"app"
+"banana"
+"f0o"
+"f00"
+# sym case
+warm
+warm
+cool
+unknown
+# tap on a fresh object writes to that object not to the
+nil
+# through a hash parameter writes only the first time
+2
+{1 => 10, 2 => 20}
+{"x" => "v"}

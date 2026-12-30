@@ -1,0 +1,23 @@
+# a class variable given a non zero value in the class body
+true
+5
+# a class variable updated across many class method calls
+42
+# nested reopen resolves enclosing const
+helper
+# poly first last n
+1
+[1, 2]
+4
+[3, 4]
+[]
+[1, 2, 3, 4]
+[7]
+[7, 8]
+[8, 9]
+[["a", 1]]
+# reopening a user class adds and replaces methods
+replaced
+added
+# two unrelated classes with the same class variable name
+100

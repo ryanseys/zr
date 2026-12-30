@@ -1,0 +1,16 @@
+# issue private class method def
+42
+# operator assignment through self calls private methods
+2
+1
+:v
+3
+"private method 'count' called for an instance of Counter"
+# private def idiom and retroactive private by name
+priv_a
+priv_b
+# protected method callable from a related classs own
+true
+# public method
+"HELLO"
+12

@@ -1,0 +1,41 @@
+# bare constant still falls back to the top level from
+3
+5
+# class allocate builtin var
+""
+[]
+{}
+Widget
+""
+Widget
+# class const defined
+true
+false
+true
+true
+true
+# class constant path read
+20
+1
+2
+3
+# class var builtin new
+[0, 0, 0]
+9
+"ab"
+"Integer"
+# constants resolve through the superclass chain
+5
+# nested classes define dispatch and resolve lexical
+10
+not found
+10
+# top level scoped constant names the builtin class
+true
+true
+true
+true
+true
+true
+Integer
+[0, 0]

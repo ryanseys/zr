@@ -1,0 +1,98 @@
+# a hash default block runs for a missing key and not for a
+missing: a
+missing: b
+set
+missing: d
+5
+0
+5
+2
+# allocate on a value class
+Regexp.allocate        Regexp
+Regexp source          TypeError: uninitialized Regexp
+Mutex.allocate         Thread::Mutex
+Queue.allocate         Thread::Queue
+Proc.allocate          TypeError: allocator undefined for Proc
+MatchData.allocate     NoMethodError: undefined method 'allocate' for class MatchData
+String.allocate        ""
+Array.allocate         []
+Hash.allocate          {}
+Time.allocate          Time
+# class const as value
+Row
+Article
+Row
+Article
+# class hierarchy
+A
+B
+A-root-ok
+C,B,A,Object,Kernel,BasicObject
+A,Object,Kernel,BasicObject
+C<A
+C<=A
+A!<A
+A<=A
+A!<C
+# class hierarchy builtin
+Integer
+Float
+String
+Array
+int<num
+int<=obj
+int<cmp
+flt<num
+str<obj
+5-int
+5-notstr
+5-num
+hi-str
+hi-notnum
+# class name in cmeth
+I am Foo
+I am Foo
+Bar says hi
+# class name means what it means here
+"Key \"k\" is defined more than once"
+true
+true
+true
+StandardError
+# class value unified
+Integer
+String
+Symbol
+NilClass
+Array
+Hash
+true
+"String"
+"foo"
+Integer
+cls: Integer
+# class var new arg
+"P(7)"
+# def self inside class self is unreachable
+"class method"
+"meta"
+# nil value class union
+70
+true
+false
+true
+3
+none
+got 9
+# qualified class ruby name
+"Brainfuck::Array"
+"Brainfuck::Array"
+"Brainfuck::Array"
+# qualified reopen keeps nesting
+["Outer::Core::Fmt::Base"]
+# visibility change in a reopened class
+pub
+true
+after reopen: NoMethodError
+false
+true

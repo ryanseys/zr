@@ -1,0 +1,48 @@
+# a bareword that is neither local nor method raises
+caught NameError
+undefined local variable or method 'undefined_bareword_thing' for main
+"fallback"
+42
+# a begin rescue answers with the rescue clause s value when
+200
+failed: boom
+-1
+# a block passed on with a bare reaches the object the
+ok
+# a def level rescue catches the nomethoderror an guard
+caught
+# a method that scans nil raises nomethoderror rather than
+raised NoMethodError
+ok
+# an endless range has no maximum and a beginless range no
+cannot get the maximum of endless range
+cannot get the maximum of endless range
+cannot get the minimum of beginless range
+1
+cannot get the maximum of endless range
+# array dig raises typeerror when it reaches a value it
+TypeError
+2
+3
+nil
+7
+# comparable gives a subclass its operators through the it
+true
+[12, 25]
+# nameerror name is the bareword that could not be resolved
+:some_undefined_local_x005
+:some_other_undef
+# object clone takes freeze and nil refuses it
+ArgumentError
+nil
+nil
+"hi"
+false
+true
+# raise with cause nil cuts the implicit chain and an
+"outer"
+nil
+"first"
+"lo"
+# tap hands the block the receiver and answers with the
+ok

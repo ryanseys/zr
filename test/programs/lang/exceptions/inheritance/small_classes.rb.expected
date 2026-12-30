@@ -1,0 +1,75 @@
+# exception classes work across namespaces
+caught boom
+caught direct
+# exception detailed message
+"boom (RuntimeError)"
+"bad state (StandardError)"
+"RuntimeError (RuntimeError)"
+"oops (MyError)"
+["x", "x (RuntimeError)"]
+# exception namespaced default message
+ActiveRecord::RecordNotFound
+ActiveRecord::RecordInvalid
+Outer::Inner::DeepError
+My_Class
+# exception subclass eq exception
+false
+SubX
+"other"
+true
+SubX
+nil
+nil
+# exception subclass instance is a boxed value everywhere
+T::EE
+x
+# exception subclass ivar reraise
+plain
+data fail
+7
+reraised: data fail
+bad arg
+# exception subclass p inspect
+#<E1: m>
+"#<E1: m>"
+#<E1: E1>
+#<E2: d>
+#<RuntimeError: via p>
+[#<E1: in array>]
+# exception subclass raise 2arg
+validation failed
+the-rec
+# exception super message
+"def"
+"x"
+"def"
+"y"
+"wrapped: dd"
+"G"
+"base-def"
+"oops"
+"StandardError"
+"boom"
+# extending a non module raises type error
+TypeError
+# module superclass raises rubys own type error
+module: superclass must be an instance of Class (given an instance of Module)
+class: can't make subclass of Class
+# rescue matches an included module
+alertable: direct
+# rescue walks class hierarchy
+caught B: boom
+is_a A? yes
+is_a B? yes
+is_a C? yes
+is_a StandardError? yes
+is_a String? no
+caught StandardError via ArgumentError: bad
+# user exception subclass uses native representation
+boom 42
+42
+true
+[:@code]
+nil
+42
+MyErr: boom direct

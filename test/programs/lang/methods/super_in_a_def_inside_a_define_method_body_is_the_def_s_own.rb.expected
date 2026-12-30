@@ -1,5 +1,0 @@
-"child base bo"
-["<\"text\">", "TXET", 104, [nil, "method"]]
-"child of a base"
-["object: #<Object", "child base x"]
-true

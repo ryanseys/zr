@@ -1,0 +1,109 @@
+# bare raise re raises preserving a custom exceptions own
+inner saw code 42
+outer saw code 42
+outer message: failed with code 42
+# bigint div by zero
+caught bigint div: divided by 0
+caught bigint mod: divided by 0
+bare-rescue: divided by 0
+# catch throw delivers values and uncaught throw raises
+[1, 2]
+:to_outer
+uncaught throw :nope
+gone: uncaught throw :gone
+"t and %"
+[TypeError, "no implicit conversion of nil into String"]
+[TypeError, "no implicit conversion of Integer into String"]
+[ArgumentError, "too few arguments"]
+[ArgumentError, "wrong number of arguments (given 2, expected 0..1)"]
+[ArgumentError, "wrong number of arguments (given 1, expected 2+)"]
+# exception cause chains from active rescue
+outer
+inner
+RuntimeError
+nil
+ArgumentError
+# exception override message unqueried
+:done
+"overridden"
+"overridden"
+# join separator slot
+"12"
+"ab"
+"1.52.5"
+"12"
+"123"
+"ab"
+"12"
+"12"
+"1-2"
+"ab"
+[TypeError, "no implicit conversion of false into String"]
+[TypeError, "no implicit conversion of true into String"]
+[TypeError, "no implicit conversion of Integer into String"]
+[TypeError, "no implicit conversion of Symbol into String"]
+"12"
+[TypeError, "no implicit conversion of false into String"]
+# method of an unknown name raises name error at
+undefined method 'definitely_not_defined' for class 'String'
+"shh"
+# no matching pattern error message
+NoMatchingPatternError: 1: String === 1 does not return true
+NoMatchingPatternError: {a: 1}: String === 1 does not return true
+NoMatchingPatternError: [1, 2]: String === 2 does not return true
+NoMatchingPatternKeyError: key=:b matchee={a: 1}
+# nomethod raises on every receiver
+[1]
+"undefined method 'nope' for an instance of Symbol"
+:nope
+"undefined method 'nope' for an instance of Plain"
+"undefined method 'nope' for an instance of Array"
+"undefined method 'nope' for an instance of Range"
+"undefined method 'nope' for nil"
+"undefined method 'nope' for an instance of String"
+# poly length size nomethod
+"raise: undefined method 'length' for nil"
+3
+2
+1
+"raise: undefined method 'length' for an instance of Integer"
+3
+"raise: undefined method 'size' for nil"
+8
+3
+2
+# poly sign predicate user zero
+false
+true
+false
+true
+false
+true
+NoMethodError
+# protected method called from outside any related class
+protected method 'amount' called for an instance of Money
+# raise computed class
+ArgumentError: boom from ArgumentError
+TypeError: boom from TypeError
+RuntimeError: boom from RuntimeError
+# raise forwards its arguments
+forwarded
+plain message
+splatted
+# raise uses exception hook
+"custom: x"
+# rescue namespaced exception
+parent arm caught: sub raise
+leaf caught: leaf ref
+std caught: explicit new
+# top level def recursion and mutual calls
+fib(10) = 55
+# transform keys combined cmp wave10
+{x: 1, b: 2, c: 3}
+{x: 1, "b" => 2, "c" => 3}
+{"a" => 1}
+true
+false
+true
+"AE"
+1

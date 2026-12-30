@@ -1,0 +1,19 @@
+# exception subclass custom method
+boom detail
+boom detail
+42
+failed(42)
+MyError
+true
+true
+false
+MyError: failed(9) code=9
+# rescuing a middle class catches a raised leaf subclass
+caught as AppError: bad input
+# user exception subclass super chain and inherited
+hi
+[]
+a-default
+b
+true
+stop

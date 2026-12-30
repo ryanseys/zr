@@ -1,0 +1,28 @@
+# a return from an inlined loop runs the ensure clauses
+ensure r0
+"early 1"
+ensure r012
+"r012"
+[11, 21, :inner, 12, :inner, :outer]
+# abstract raise override return
+0
+area=4
+area=n/a
+# next runs ensure
+[:begin, :ensure]
+[:outer_begin, :inner_begin, :inner_ensure, :outer_ensure, :outer_begin, :inner_begin, :inner_ensure, :after, :outer_ensure]
+[:in, :out, :ens]
+# rescue
+5
+division by zero
+start
+oops
+cleanup
+3
+done
+# retry loop runs ensure exactly once not per attempt
+succeeded after 3 attempts
+ensure ran, attempts=3
+# return from a rescue body still runs ensure exactly once
+ensure ran before return
+returned
