@@ -254,15 +254,6 @@ module Zr::Kern
   # bits; the exponent of the first is `e0`.
   #: (ptr, ptr, word, word) -> word
   def zr_libm_rem_pio2_large(x, y, e0, nx)
-    # @type var i: word
-    # @type var j: word
-    # @type var k: word
-    # @type var fw: f64
-    # @type var z: f64
-    # @type var n: word
-    # @type var ih: word
-    # @type var jz: word
-    # @type var q0: word
     p24 = Machine.f64(0x4170000000000000) # 0x1p24
     pm24 = Machine.f64(0x3E70000000000000) # 0x1p-24
     zero = Machine.f64(0)

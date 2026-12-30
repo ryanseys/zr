@@ -5,8 +5,8 @@ module Zr
     class Function
       # Branches, loops, short-circuit operators, and the jumps that leave
       # a block or a loop.
+      # @rbs module-self: Function
       module Control
-        # @type instance: Function
         # @rbs @blk: String
         # @rbs @body_label: String?
         # @rbs @cref: String

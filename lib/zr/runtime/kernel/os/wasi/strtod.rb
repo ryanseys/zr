@@ -338,8 +338,6 @@ module Zr::Kern
   # Multiplies by 2**k, k at most STRTOD_MAX_SHIFT (Go's leftShift).
   #: (ptr, word) -> void
   def zr_strtod_left_shift(d, k)
-    # @type var quo: word
-    # @type var rem: word
     # The new digits: those of 2**k, less one when the digits are below
     # 5**k.
     delta = 0
@@ -461,7 +459,6 @@ module Zr::Kern
   # floatBits for float64).
   #: (ptr) -> word
   def zr_strtod_float_bits(d)
-    # @type var n: word
     return 0 if StrtodDecimal[d].nd == 0
     return 0x7FF0000000000000 if StrtodDecimal[d].dp > 310
     return 0 if StrtodDecimal[d].dp < -330

@@ -193,7 +193,6 @@ module Zr
     # or a path that is no entry of the store.
     #: (String file, ?sha256: String?) -> Hash[String, untyped]
     def import(file, sha256: nil)
-      # @type var staging: String
       raise Invalid, "#{file} is a directory; --sha256 checks a bundle file" if sha256 && File.directory?(file)
       if sha256 && (got = Digest::SHA256.file(file).hexdigest) != sha256.downcase
         raise Invalid, "#{file} has SHA-256 #{got}, not #{sha256}"

@@ -113,7 +113,6 @@ module Zr
         # (Encoding.locale_charmap), and the name must not depend on the
         # build machine.
         file = file.dup.force_encoding(::Encoding::UTF_8) if program && file.encoding != ::Encoding::UTF_8
-        # @type var built: ^(untyped, BuildOptions, bool, bool) -> [Loader, Unit, Require?]
         built = lambda do |external, options, evals, covers|
           # A bundle's gems come before the standard library, as `bundle
           # exec` puts them; installed gems after it, as rubygems activates
@@ -286,7 +285,6 @@ module Zr
         locals = scopes.fetch(0)
         hidden = locals.grep(HIDDEN_ARG)
         taken = [] #: Array[Symbol?]
-        # @type var named: Array[[Symbol, untyped]]
         named = rows.map do |kind, name|
           name = hidden.shift if %i[req opt].include?(kind) && (name.nil? || taken.include?(name))
           taken << name
@@ -294,13 +292,6 @@ module Zr
         end
         return unless named.all? { |kind, name| name ? locals.include?(name) : NO_NAME.include?(kind) }
 
-        # @type var required: Array[param]
-        # @type var optional: Array[[Symbol, node?]]
-        # @type var post: Array[param]
-        # @type var keywords: Array[[Symbol, node?]]
-        # @type var rest: Symbol?
-        # @type var kwrest: Symbol?
-        # @type var block: Symbol?
         required, optional, post, keywords = [], [], [], []
         rest = kwrest = block = nil
         named.each do |kind, name|
@@ -854,7 +845,6 @@ module Zr
         return body if node.rescue_clause.nil? && node.ensure_clause.nil?
 
         rescues = [] #: Array[Rescue]
-        # @type var clause: Prism::RescueNode?
         clause = node.rescue_clause
         while clause
           rescues << rescue_clause(clause)
@@ -878,7 +868,6 @@ module Zr
       #: [T] (Prism::RescueNode? clause) { () -> T } -> T
       def guarded(clause)
         rescues = false
-        # @type var at: Prism::RescueNode?
         at = clause
         while at
           rescues ||= at.exceptions.any? { |e| e.is_a?(Prism::ConstantReadNode) && LOAD_RESCUES.include?(e.name) }
@@ -941,7 +930,6 @@ module Zr
       # a hidden local, so it is evaluated once.
       #: (Prism::node node, Integer line) -> [scope, Symbol?, node?]
       def constant_scope(node, line)
-        # @type var scope: untyped
         scope, name = constant_path(node)
         return [scope, name, nil] if scope.nil? || scope == :top || constant_only?(scope)
 

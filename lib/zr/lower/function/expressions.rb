@@ -5,8 +5,8 @@ module Zr
     class Function
       # The Value of each HIR node, in a register. A caller that keeps it
       # across a call stores it in the record first.
+      # @rbs module-self: Function
       module Expressions
-        # @type instance: Function
         # @rbs @cref: String
         # @rbs @f: IR::Function
         # @rbs @lent: Hash[Hir::HashLit, Hir::Send | Hir::Super | Hir::Yield]?

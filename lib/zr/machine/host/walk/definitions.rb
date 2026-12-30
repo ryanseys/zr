@@ -8,8 +8,8 @@ module Zr
         # function of the kernel (`(recv, argc, argv, entry, blk, found) =>
         # Value`) at an address that `Host#callable` gives, a class body
         # runs in a frame of its own, and a require runs a unit's toplevel.
+        # @rbs module-self: Walk
         module Definitions
-          # @type instance: Walk
           # The ivars of Walk that this module reads (walk.rb):
           # @rbs @host: Host
           # @rbs @kern: untyped

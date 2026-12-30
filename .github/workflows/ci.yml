@@ -87,8 +87,8 @@ jobs:
           path: zr-*.gem
           retention-days: 90
 
-  # The docs and Sorbet, and RuboCop and Steep, which report their findings as
-  # annotations and never fail the run. No job but ci-ok and the release
+  # The docs and Sorbet, and RuboCop, which reports its findings as
+  # annotations and never fails the run. No job but ci-ok and the release
   # waits for this one.
   checks:
     runs-on: ubuntu-24.04
@@ -100,18 +100,12 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           wasmtime: "false"
-      # Every file of the compiler, in a few seconds. Steep also checks the
-      # kernel, but only reports.
+      # Every file of the compiler, in a few seconds.
       - name: Sorbet
         run: bin/sorbet
       - name: RuboCop (report only)
         continue-on-error: true
         run: bundle exec rubocop --format github --format progress
-      # A Steep worker that stops can leave the check waiting, hence the limit.
-      - name: Steep (report only)
-        continue-on-error: true
-        timeout-minutes: 15
-        run: ruby .github/scripts/steep.rb --format=github
       - name: Check the links, the changelog, the layout and the notices
         run: >-
           bin/minitest
@@ -119,7 +113,7 @@ jobs:
           test/unit/environment_variables_test.rb test/unit/notices_test.rb
       - name: Fetch the CRuby and prism sources that the generators read
         run: ruby .github/scripts/fetch_sources.rb
-      # Report only, as RuboCop and Steep: a page that its generator would
+      # Report only, as RuboCop: a page that its generator would
       # write again is a warning to run `zr-dev gen`, not a reason to stop
       # the gem, the lanes and the release.
       - name: The generated pages are current (report only)

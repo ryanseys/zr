@@ -29,20 +29,20 @@ module Zr
           params = collects.include?(name) && !rooted && sig ? sig.first.each_index.select { |i| sig.first.fetch(i).name == "Value" } : none
           frame = Framing.new(slots.include?(name), collects.include?(name), sig&.last&.name == "Value", rooted, params)
           # The Proc takes the def's arguments; RBS types it as one with none.
-          frames.define_method(name, framed_def(@kern.instance_method(name).arity, frame)) # steep:ignore ArgumentTypeMismatch
+          frames.define_method(name, framed_def(@kern.instance_method(name).arity, frame))
           @rooted[name] = value_locals(defs.fetch(name)).freeze if rooted
         end
         @kern.prepend(frames)
         collector = Module.new
-        # `super` is the kernel's own def, which Steep cannot see.
+        # `super` is the kernel's own def.
         if defs.key?("zr_collect_kind")
           collector.define_method(:zr_collect_kind) do |*args|
-            host.collecting { super(*args) } # steep:ignore UnexpectedSuper
+            host.collecting { super(*args) }
           end
         end
         if defs.key?("zr_mark_kernel_roots")
           collector.define_method(:zr_mark_kernel_roots) do
-            super() # steep:ignore UnexpectedSuper
+            super()
             host.mark_pins
           end
         end
@@ -191,18 +191,18 @@ module Zr
       # each call. In the frame, it pins the arguments that `frame.params`
       # names (`p0`..`p5`, each true or false).
       #
-      # Each `super` is the kernel's own def, which Steep cannot see.
+      # Each `super` is the kernel's own def.
       #: (Integer arity, Framing frame) -> Proc
       def framed_def(arity, frame)
         host = self #: Host
         p0, p1, p2, p3, p4, p5 = Array.new(6) { |i| frame.params.include?(i) }
         case arity
-        when 0 then proc { host.framed(frame) { super() } } # steep:ignore UnexpectedSuper
+        when 0 then proc { host.framed(frame) { super() } }
         when 1
           proc do |a|
             host.framed(frame) do
               host.pin(a) if p0
-              super(a) # steep:ignore UnexpectedSuper
+              super(a)
             end
           end
         when 2
@@ -210,7 +210,7 @@ module Zr
             host.framed(frame) do
               host.pin(a) if p0
               host.pin(b) if p1
-              super(a, b) # steep:ignore UnexpectedSuper
+              super(a, b)
             end
           end
         when 3
@@ -219,7 +219,7 @@ module Zr
               host.pin(a) if p0
               host.pin(b) if p1
               host.pin(c) if p2
-              super(a, b, c) # steep:ignore UnexpectedSuper
+              super(a, b, c)
             end
           end
         when 4
@@ -229,7 +229,7 @@ module Zr
               host.pin(b) if p1
               host.pin(c) if p2
               host.pin(d) if p3
-              super(a, b, c, d) # steep:ignore UnexpectedSuper
+              super(a, b, c, d)
             end
           end
         when 5
@@ -240,7 +240,7 @@ module Zr
               host.pin(c) if p2
               host.pin(d) if p3
               host.pin(e) if p4
-              super(a, b, c, d, e) # steep:ignore UnexpectedSuper
+              super(a, b, c, d, e)
             end
           end
         when 6
@@ -252,14 +252,14 @@ module Zr
               host.pin(d) if p3
               host.pin(e) if p4
               host.pin(g) if p5
-              super(a, b, c, d, e, g) # steep:ignore UnexpectedSuper
+              super(a, b, c, d, e, g)
             end
           end
         else
           proc do |*args|
             host.framed(frame) do
               frame.params.each { |i| host.pin(args[i]) }
-              super(*args) # steep:ignore UnexpectedSuper
+              super(*args)
             end
           end
         end

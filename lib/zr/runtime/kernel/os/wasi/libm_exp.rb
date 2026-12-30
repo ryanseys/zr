@@ -111,7 +111,6 @@ module Zr::Kern
   # expm1(3): exp(x) - 1, precise near 0.
   #: (f64) -> f64
   def expm1(x)
-    # @type var k: word
     one = Machine.f64(0x3FF0000000000000)
     half = Machine.f64(0x3FE0000000000000)
     ln2_hi = Machine.f64(0x3FE62E42FEE00000)

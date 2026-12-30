@@ -221,10 +221,10 @@ functions on `module Zr`:
 
 ## Types
 
-Steep checks the types of every file of the compiler (`bin/steep
-check`, the `Steepfile`). The runtime is not checked: it is zr's own
-core and kernel, which a program carries. The exceptions are the few
-runtime files that ruby loads too.
+Sorbet checks the types of every file of the compiler, in seconds
+(`bin/sorbet`). The runtime is not checked: it is zr's own core and
+kernel, which a program carries. The exceptions are the few runtime
+files that ruby loads too.
 
 Each declaration has its types in one place:
 
@@ -239,46 +239,31 @@ Each declaration has its types in one place:
   at the top of a class body types an instance variable, and
   `x = [] #: Array[String]` types an empty collection.
 - **A mixin of one class** (`Lower::Function::Sends`) has
-  `# @type instance: Function` as the first line of its body, so that
-  Steep checks its methods as methods of that class. RBS's
-  `module-self` cannot name the class that includes the module.
-- **A `module_function` module** has its types inline. A line in
-  `sig/zr/module_function.rbs` (`module X` / `extend X`) gives the
-  module's own methods the same types.
+  `# @rbs module-self: Function` above its `module` line, so that Sorbet
+  checks its methods as methods of that class.
 - **`sig/zr/`** holds what inline RBS cannot type. Each such
   declaration has `# @rbs skip` above it in the code, with its types
   in the `.rbs` file of the same path:
   - a `Struct` or a `Data` record assigned to a constant;
-  - constants that `const_set` makes;
-  - an `include` of a module whose constants the class reads: Steep
-    finds a constant through an include in a `.rbs` file only
-    (`sig/zr/backend/aarch64/registers.rbs`).
+  - constants that `const_set` makes.
 
   A file that is mostly records (`lib/zr/hir/node.rb`) has all its
-  types in `sig/zr/`, and the `Steepfile` lists it in `RBS_TYPED`.
+  types in `sig/zr/`, and `bin/sorbet` does not read it (`UNREAD`).
 - **`sig/vendor/`** holds the members that `lib/` uses of a gem that has
   no signatures (fiddle, debug_inspector, Bundler).
 
 Put the methods of a record in a reopened class, not in the block of
-`Data.define`, so that Steep sees them in their class
+`Data.define`, so that Sorbet sees them in their class
 (`lib/zr/load_tables.rb`).
 
-A def with no annotation takes the type of the method that it
-overrides. An `initialize(a, b)` with no annotation takes Object's
-`() -> void`, and a def named `hash` or `clone` takes the core type.
-Annotate such a def.
+A def with no annotation is not checked: its parameters and its result are
+untyped. Annotate each def.
 
-The `Steepfile` checks every file at `strict`, except `hir/node.rb` and
-`obj/model.rb` at `default`: Steep cannot type their records' `new`
-calls. A new file is strict from its first commit. `STEEP_LEVEL=default
-bin/steep check` checks all files at one level. Run `bin/steep check`
-with no paths: with paths, Steep 2.1 checks nothing and reports no
-error.
-
-Sorbet also checks the compiler, in seconds (`bin/sorbet`). It cannot read
-`sig/zr/`, so `Zr::Dev::Signatures` writes those types as Ruby for it. It
+Sorbet cannot read `sig/zr/` or the type of an attribute, so
+`Zr::Dev::Signatures` writes those types as Ruby for it. It
 does not narrow a method call: after `node.value.is_a?(Literal)`, put
-`node.value` in a local first. `# sorbet:ignore` is for a line that is
+`node.value` in a local first. In a block that runs as another object,
+`#: self as View` gives `self` its type. `# sorbet:ignore` is for a line that is
 right and that Sorbet cannot follow.
 
 ## Lint

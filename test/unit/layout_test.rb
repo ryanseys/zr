@@ -88,7 +88,7 @@ class LayoutTest < Minitest::Test
   end
 
   # ci-ok is the one check that branch protection requires, so it needs
-  # every job but the prerelease, and RuboCop and Steep only report. The
+  # every job but the prerelease, and RuboCop only reports. The
   # prerelease does not wait for ci-ok: it takes each lane that passed,
   # and its own step stops it when a tier 1 lane did not
   # (docs/how-to/release.md).
@@ -102,8 +102,8 @@ class LayoutTest < Minitest::Test
     assert_includes release.fetch("if"), "!cancelled()"
     assert(release.fetch("steps").any? { |step| step["run"].to_s.include?("passed-$triple") })
     assert_equal "always()", jobs.fetch("ci-ok").fetch("if")
-    reports = jobs.fetch("checks").fetch("steps").select { |step| step["run"].to_s.match?(/rubocop|steep/) }
-    assert_equal 2, reports.size
+    reports = jobs.fetch("checks").fetch("steps").select { |step| step["run"].to_s.include?("rubocop") }
+    assert_equal 1, reports.size
     assert(reports.all? { |step| step["continue-on-error"] })
   end
 

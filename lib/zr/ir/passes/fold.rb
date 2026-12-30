@@ -348,9 +348,8 @@ module Zr
           i.args = [a, constant_before(n, type)]
         end
 
-        # The return is untyped: the `case` has no `else`, so Steep adds
-        # `false` (`nil & mask`), but each opcode in `Inst::BINOPS` has a
-        # branch.
+        # The return is untyped: the `case` has no `else`, but each opcode in
+        # `Inst::BINOPS` has a branch.
         #: (op op, Integer a, Integer b, Integer bits) -> untyped
         def binop(op, a, b, bits)
           mask = (1 << bits) - 1

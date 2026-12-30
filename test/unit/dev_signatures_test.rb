@@ -44,8 +44,8 @@ class DevSignaturesTest < Minitest::Test
   def test_the_attributes_and_the_owner_of_an_inline_module
     ruby = ruby("a.rb", <<~RUBY)
       module Zr
+        # @rbs module-self: Function
         module Sends
-          # @type instance: Function
           attr_accessor :op #: Symbol
 
           def send = nil

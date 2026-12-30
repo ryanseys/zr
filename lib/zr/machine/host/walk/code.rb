@@ -14,8 +14,8 @@ module Zr
         # A form that the walker does not run compiles to code that raises
         # `Unsupported` when it runs, as a branch that never runs never
         # did.
+        # @rbs module-self: Walk
         module Code
-          # @type instance: Walk
           # The ivars of Walk that this module reads (walk.rb):
           # @rbs @host: Host
           # @rbs @kern: untyped

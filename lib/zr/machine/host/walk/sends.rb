@@ -8,8 +8,8 @@ module Zr
         # send through its site's cell, an operator's inline path, a block
         # literal as an image in the slot area, `yield`, `super`, and the
         # core's `Primitive` calls.
+        # @rbs module-self: Walk
         module Sends
-          # @type instance: Walk
           # The ivars of Walk that this module reads (walk.rb):
           # @rbs @host: Host
           # @rbs @kern: untyped

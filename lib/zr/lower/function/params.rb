@@ -9,8 +9,8 @@ module Zr
       # keywords arrive (lib/zr/runtime/kernel/send.rb, `zr_kw_pass`): a flagged
       # trailing Hash, or trailing values with a table of their keys. The
       # word is read and cleared here.
+      # @rbs module-self: Function
       module Params
-        # @type instance: Function
         # @rbs @blk: String
         # @rbs @body: Hir::node?
         # @rbs @bound: Array[Symbol]?

@@ -215,7 +215,6 @@ module Zr
     # the draft.
     #: [T] (String out) { (String draft) -> T } -> T
     def self.publish(out, &)
-      # @type var dir: String
       raise Errno::EISDIR, out if File.directory?(out)
       return pour(out, &) if stream?(out)
 

@@ -6,8 +6,8 @@
 module Zr
   class Lower
     class Function
+      # @rbs module-self: Function
       module Sends
-        # @type instance: Function
 
         private
 

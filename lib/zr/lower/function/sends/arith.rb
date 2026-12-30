@@ -7,8 +7,8 @@
 module Zr
   class Lower
     class Function
+      # @rbs module-self: Function
       module Sends
-        # @type instance: Function
 
         private
 
@@ -431,7 +431,6 @@ module Zr
           switch(ok)
         end
 
-        # No annotation: Steep cannot type a destructured parameter.
         def overflow_or((value, flag), slow)
           ok = @f.label
           @f.brif(flag, slow, ok)

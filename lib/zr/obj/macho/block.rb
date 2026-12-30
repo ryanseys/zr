@@ -467,8 +467,8 @@ module Zr
         # large heap occur sooner. RBS gives `getbyte` an `Integer?`; `at`
         # is always inside `bytes`.
         #: (String bytes, Integer at) -> Integer
-        def word(bytes, at) # steep:ignore MethodBodyTypeMismatch
-          bytes.getbyte(at) | (bytes.getbyte(at + 1) << 8) | (bytes.getbyte(at + 2) << 16) | (bytes.getbyte(at + 3) << 24) # steep:ignore NoMethod
+        def word(bytes, at)
+          bytes.getbyte(at) | (bytes.getbyte(at + 1) << 8) | (bytes.getbyte(at + 2) << 16) | (bytes.getbyte(at + 3) << 24)
         end
 
         # One stub for each external. The stub jumps through its GOT slot.

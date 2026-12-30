@@ -124,9 +124,8 @@ The gem's only require path is `lib/`. `lib/zr/runtime/` is below
 | `tool/*.rb` | the body of each `zr-dev` command, a class in `Zr::Dev::Commands`, one file for each command (`tool/bench.rb` for `zr-dev bench`); `tool/commands.rb` lists them |
 | `tool/lib/zr/dev.rb`, `tool/lib/zr/dev/` | the code that the commands share: the command class, the paths, the host ruby and the C sources |
 | `tool/lib/zr/dev/parallel.rb` | `Dev.parallel_map`: the one worker pool of the tools, with the results in the order of the items |
-| `Steepfile` | the type check of the compiler: the level of each file of `lib/` (strict, or default for two record files); `bin/steep check` runs it |
-| `sig/zr/` | the types that inline RBS cannot give: `Struct` and `Data` records, `module_function` modules, the HIR nodes |
-| `sig/vendor/` | the members that `lib/` uses of the gems that have no signatures (fiddle, debug_inspector, Bundler, mkmf), and the core overloads that RBS does not give (`IO`, `Exception`, `Open3`) |
+| `sig/zr/` | the types that inline RBS cannot give: `Struct` and `Data` records, the HIR nodes |
+| `sig/vendor/` | the members that `lib/` uses of the gems that have no signatures (fiddle, debug_inspector, Bundler, mkmf), and forms of `IO` |
 | `.rubocop.yml`, `.rubocop_todo.yml` | the cops of `rake lint`, each with its reason; the files that a cop found when it came in, to fix |
 | `tool/gen/` | the generators of `zr-dev gen`, one file for each generated file; `tool/gen/prism/templates/` has the templates of the pure-Ruby prism |
 | `vendor/src/` | upstream sources that only the tools read: prism's templates (`zr-dev gen prism`) |

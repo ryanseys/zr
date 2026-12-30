@@ -33,9 +33,9 @@ module Zr
         #: (IR::Function function, ?defined: Array[String] | Set[String]) -> String
         def self.of(function, defined: [])
           # A Listing stands in for an Assembler by duck typing: its
-          # mnemonics come from `define_method`, which Steep cannot see.
-          compiler = Codegen.new(function, defined: defined, assembler: self) # steep:ignore ArgumentTypeMismatch
-          compiler.asm.text(compiler.compile.relocs) # steep:ignore NoMethod
+          # mnemonics come from `define_method`.
+          compiler = Codegen.new(function, defined: defined, assembler: self)
+          compiler.asm.text(compiler.compile.relocs)
         end
 
         #: () -> void
@@ -77,9 +77,7 @@ module Zr
 
         (Assembler.instance_methods(false) - OWN).each do |mnemonic|
           define_method(mnemonic) do |*args, **options|
-            # @type self: Listing
-            # @type var args: Array[untyped]
-            # @type var options: Hash[Symbol, untyped]
+            #: self as Listing
             parts = operands(args) + modifier(options)
             record("  #{[mnemonic, parts.join(", ")].join(" ").rstrip}")
             @asm.public_send(mnemonic, *args, **options)

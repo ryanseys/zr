@@ -82,9 +82,7 @@ module Zr
         # @rbs @double_turn: Integer
         # @rbs @pending_double: [String, Registers::Register]?
 
-        # @rbs skip -- in sig/zr/backend/aarch64/registers.rbs
         include Registers
-        # @rbs skip -- in sig/zr/backend/aarch64/registers.rbs
         include Native::Planner
         include Native::Moves
 

@@ -250,7 +250,6 @@ module Zr
             bits = bits_of[n]
             stamp += 1
             from[n].each do |p|
-              # @type var x: Integer?
               x = p
               while x && x != d && seen[x] != stamp
                 seen[x] = stamp

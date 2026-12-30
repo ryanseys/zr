@@ -16,7 +16,7 @@ updates:
       actions:
         patterns: ["*"]
   # The gem has no runtime dependencies, so each of these is a tool of the
-  # checkout (RuboCop, Steep, minitest): one pull request a month for all.
+  # checkout (RuboCop, minitest): one pull request a month for all.
   - package-ecosystem: bundler
     directory: "/"
     schedule:

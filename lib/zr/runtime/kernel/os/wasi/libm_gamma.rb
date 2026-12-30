@@ -109,9 +109,6 @@ module Zr::Kern
   # an I32.
   #: (f64, ptr) -> f64
   def lgamma_r(x, signgamp)
-    # @type var r: f64
-    # @type var y: f64
-    # @type var i: word
     one = Machine.f64(0x3FF0000000000000)
     two = Machine.f64(0x4000000000000000)
     half = Machine.f64(0x3FE0000000000000)

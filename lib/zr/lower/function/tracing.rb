@@ -7,8 +7,8 @@ module Zr
       # statement's `:line`, and a scope's opening and closing events.
       # Each one tests the kernel's event mask, so if all TracePoints are
       # disabled, each point costs one load and one branch.
+      # @rbs module-self: Function
       module Tracing
-        # @type instance: Function
         # @rbs @def: Hir::owner?
         # @rbs @f: IR::Function
         # @rbs @kind: Function::kind

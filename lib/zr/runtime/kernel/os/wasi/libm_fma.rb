@@ -37,12 +37,6 @@ module Zr::Kern
   # fma(3): x*y + z, rounded once.
   #: (f64, f64, f64) -> f64
   def fma(x, y, z)
-    # @type var rlo: ptr
-    # @type var rhi: ptr
-    # @type var zlo: ptr
-    # @type var zhi: ptr
-    # @type var d: word
-    # @type var e: word
     # Normalize, so that the top 10 bits and the last bit are 0.
     n = Machine.slot(72)
     zr_libm_fma_normalize(x, n)

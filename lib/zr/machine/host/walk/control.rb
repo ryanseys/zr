@@ -10,8 +10,8 @@ module Zr
         # def's `return` or a block's `next` (`Frames#run_body` catches it).
         # A throw runs no handler, so it costs no backtrace. A loop or a
         # scope catches only the jumps that its code has.
+        # @rbs module-self: Walk
         module Control
-          # @type instance: Walk
           # The ivars of Walk that this module reads (walk.rb):
           # @rbs @host: Host
           # @rbs @kern: untyped
@@ -339,7 +339,6 @@ module Zr
             body = code(node.body, s)
             other = node.else_body && code(node.else_body, s)
             clauses = node.rescues.map { |clause| rescue_clause(clause, s, node.line) }
-            # @type var run: ^(Frame, Integer) -> untyped
             run = lambda do |f, saved|
               begin
                 v = body.call(f)

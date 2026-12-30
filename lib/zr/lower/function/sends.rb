@@ -5,8 +5,8 @@ module Zr
     class Function
       # Method calls: the receiver and arguments staged in the record, the
       # dispatch, the block-passing form, and the inline fixnum operators.
+      # @rbs module-self: Function
       module Sends
-        # @type instance: Function
         # The ivars that every file of Sends reads:
         # @rbs @blk: String
         # @rbs @cref: String

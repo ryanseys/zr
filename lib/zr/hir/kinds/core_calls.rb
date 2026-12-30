@@ -5,8 +5,8 @@ module Zr
     class Kinds
       # What the core's own methods give and yield, by name alone, for
       # `Reader`. A name that is not here gives nothing that is known.
+      # @rbs module-self: Reader
       module CoreCalls
-        # @type instance: Reader
         # The ivars of Reader that this module reads (reader.rb):
         # @rbs @class: Symbol?
         # @rbs @made: Array[[Symbol, Array[Reader::value], Hash[Symbol, Reader::value]]]

@@ -15,7 +15,7 @@ class EnvironmentVariablesTest < Minitest::Test
   NOT_SETTINGS = %w[ZR_CAPI ZR_POOL_PID ZR_POOL_PIDS ZR_SCAN_LIB ZR_SCAN_TEST_UNKNOWN].freeze
 
   def read_by_code
-    dirs = %w[lib bin tool exe test/support test/unit test/ext test/test_helper.rb test/programs_test.rb Rakefile Steepfile .github]
+    dirs = %w[lib bin tool exe test/support test/unit test/ext test/test_helper.rb test/programs_test.rb Rakefile .github]
     text = IO.popen(["git", "-C", ROOT, "grep", "-ohE", "ZR_[A-Z0-9_]+", "--", *dirs], &:read)
     text.split("\n").uniq.sort - NOT_SETTINGS
   end

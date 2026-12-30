@@ -8,8 +8,8 @@ module Zr
         # `Lower::Function::Targets` emits it: a multiple assignment, whose
         # targets' receivers and arguments are staged first, and the
         # op-assigns of an index and an attribute.
+        # @rbs module-self: Walk
         module Assign
-          # @type instance: Walk
           # The ivars of Walk that this module reads (walk.rb):
           # @rbs @host: Host
           # @rbs @kern: untyped

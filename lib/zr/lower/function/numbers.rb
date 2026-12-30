@@ -21,8 +21,8 @@ module Zr
       # The slot has QUNDEF while the double is the local's value. So a
       # write of a plain Value is a store into the slot, as for any local,
       # and only a read has to look. The collector never reads the doubles.
+      # @rbs module-self: Function
       module Numbers
-        # @type instance: Function
         # @rbs @def: Hir::owner?
         # @rbs @doubles: Hash[Integer, Integer]
         # @rbs @f: IR::Function

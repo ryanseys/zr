@@ -7,8 +7,8 @@ module Zr
       # and `value in pattern` become tests on hidden locals. A test returns
       # true and binds its captures as it runs. A failed check in a
       # single-pattern form records the reason, and the final raise reads it.
+      # @rbs module-self: Build
       module Patterns
-        # @type instance: Build
         # @rbs @temp_serial: Integer?
         # @rbs @temps: Array[Array[Symbol]]
 

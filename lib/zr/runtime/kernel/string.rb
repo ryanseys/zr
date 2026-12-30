@@ -1500,8 +1500,6 @@ module Zr::Kern
   # difference.
   #: (ptr, word, ptr, word) -> word
   def zr_bytes_cmp(a, alen, b, blen)
-    # @type var x: word
-    # @type var y: word
     n = alen < blen ? alen : blen
     i = 0
     while i + 8 <= n
