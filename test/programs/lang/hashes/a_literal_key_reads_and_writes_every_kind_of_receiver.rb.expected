@@ -1,0 +1,320 @@
+0 empty [:name]: nil
+0 empty ["name"]: nil
+0 one [:name]: 1
+0 one ["name"]: 2
+0 moved [:name]: 3
+0 moved ["name"]: 4
+0 big [:name]: :big
+0 big ["name"]: "bigs"
+0 default [:name]: 7
+0 default ["name"]: 7
+0 proc [:name]: "proc :name true"
+0 proc ["name"]: "proc \"name\" false"
+0 store [:name]: [:name]
+0 store ["name"]: ["name"]
+0 identity [:name]: nil
+0 identity ["name"]: nil
+0 subclass [:name]: nil
+0 subclass ["name"]: nil
+0 own_index [:name]: "own [:name] true"
+0 own_index ["name"]: "own [\"name\"] false"
+0 own_default [:name]: "default :name Symbol true"
+0 own_default ["name"]: "default \"name\" String false"
+0 anything [:name]: "any [:name] [true]"
+0 anything ["name"]: "any [\"name\"] [false]"
+0 struct [:name]: 1
+0 struct ["name"]: 1
+0 frozen [:name]: 1
+0 frozen ["name"]: 2
+0 frozen_empty [:name]: nil
+0 frozen_empty ["name"]: nil
+0 array [:name]: TypeError: no implicit conversion of Symbol into Integer
+0 array ["name"]: TypeError: no implicit conversion of String into Integer
+0 string [:name]: TypeError: no implicit conversion of Symbol into Integer
+0 string ["name"]: "name"
+0 nil [:name]: NoMethodError: undefined method '[]' for nil
+0 nil ["name"]: NoMethodError: undefined method '[]' for nil
+0 integer [:name]: TypeError: no implicit conversion of Symbol into Integer
+0 integer ["name"]: TypeError: no implicit conversion of String into Integer
+0 symbol [:name]: TypeError: no implicit conversion of Symbol into Integer
+0 symbol ["name"]: "name"
+0 singleton_index [:name]: "singleton :name"
+0 singleton_index ["name"]: "singleton \"name\""
+0 singleton_default [:name]: "singleton default :name"
+0 singleton_default ["name"]: "singleton default \"name\""
+1 empty [:name]: nil
+1 empty ["name"]: nil
+1 one [:name]: 1
+1 one ["name"]: 2
+1 moved [:name]: 3
+1 moved ["name"]: 4
+1 big [:name]: :big
+1 big ["name"]: "bigs"
+1 default [:name]: 7
+1 default ["name"]: 7
+1 proc [:name]: "proc :name true"
+1 proc ["name"]: "proc \"name\" false"
+1 store [:name]: [:name]
+1 store ["name"]: ["name"]
+1 identity [:name]: nil
+1 identity ["name"]: nil
+1 subclass [:name]: nil
+1 subclass ["name"]: nil
+1 own_index [:name]: "own [:name] true"
+1 own_index ["name"]: "own [\"name\"] false"
+1 own_default [:name]: "default :name Symbol true"
+1 own_default ["name"]: "default \"name\" String false"
+1 anything [:name]: "any [:name] [true]"
+1 anything ["name"]: "any [\"name\"] [false]"
+1 struct [:name]: 1
+1 struct ["name"]: 1
+1 frozen [:name]: 1
+1 frozen ["name"]: 2
+1 frozen_empty [:name]: nil
+1 frozen_empty ["name"]: nil
+1 array [:name]: TypeError: no implicit conversion of Symbol into Integer
+1 array ["name"]: TypeError: no implicit conversion of String into Integer
+1 string [:name]: TypeError: no implicit conversion of Symbol into Integer
+1 string ["name"]: "name"
+1 nil [:name]: NoMethodError: undefined method '[]' for nil
+1 nil ["name"]: NoMethodError: undefined method '[]' for nil
+1 integer [:name]: TypeError: no implicit conversion of Symbol into Integer
+1 integer ["name"]: TypeError: no implicit conversion of String into Integer
+1 symbol [:name]: TypeError: no implicit conversion of Symbol into Integer
+1 symbol ["name"]: "name"
+1 singleton_index [:name]: "singleton :name"
+1 singleton_index ["name"]: "singleton \"name\""
+1 singleton_default [:name]: "singleton default :name"
+1 singleton_default ["name"]: "singleton default \"name\""
+empty [:name]=: 10
+empty ["name"]=: 11
+empty [:n] +=: NoMethodError: undefined method '+' for nil
+empty ["n"] +=: NoMethodError: undefined method '+' for nil
+empty [:n] ||=: 5
+empty ["n"] ||=: 5
+empty ["n"] &&=: 6
+empty after: "{name: 10, \"name\" => 11, n: 5, \"n\" => 6}"
+one [:name]=: 10
+one ["name"]=: 11
+one [:n] +=: NoMethodError: undefined method '+' for nil
+one ["n"] +=: NoMethodError: undefined method '+' for nil
+one [:n] ||=: 5
+one ["n"] ||=: 5
+one ["n"] &&=: 6
+one after: "{name: 10, \"name\" => 11, n: 5, \"n\" => 6}"
+moved [:name]=: 10
+moved ["name"]=: 11
+moved [:n] +=: NoMethodError: undefined method '+' for nil
+moved ["n"] +=: NoMethodError: undefined method '+' for nil
+moved [:n] ||=: 5
+moved ["n"] ||=: 5
+moved ["n"] &&=: 6
+moved after: "{a: 1, \"b\" => 2, name: 10, \"name\" => 11, n: 5, \"n\" => 6}"
+big [:name]=: 10
+big ["name"]=: 11
+big [:n] +=: 2
+big ["n"] +=: 3
+big [:n] ||=: 2
+big ["n"] ||=: 3
+big ["n"] &&=: 6
+big after: "{k1: 1, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7, k8: 8, k9: 9, k10: 10, k11: 11, k12: 12, k13: 13, k14: 14, k15: 15, k16: 16, k17: 17, k18: 18, k19: 19, k20: 20, k21: 21, k22: 22, k23: 23, k24: 24, k25: 25, k26: 26, k27: 27, k28: 28, k29: 29, k30: 30, k31: 31, k32: 32, k33: 33, k34: 34, k35: 35, k36: 36, k37: 37, k38: 38, k39: 39, k40: 40, name: 10, \"name\" => 11, n: 2, \"n\" => 6}"
+default [:name]=: 10
+default ["name"]=: 11
+default [:n] +=: 8
+default ["n"] +=: 8
+default [:n] ||=: 8
+default ["n"] ||=: 8
+default ["n"] &&=: 6
+default after: "{name: 10, \"name\" => 11, n: 8, \"n\" => 6}"
+proc [:name]=: 10
+proc ["name"]=: 11
+proc [:n] +=: TypeError: no implicit conversion of Integer into String
+proc ["n"] +=: TypeError: no implicit conversion of Integer into String
+proc [:n] ||=: "proc :n true"
+proc ["n"] ||=: "proc \"n\" false"
+proc ["n"] &&=: 6
+proc after: "{name: 10, \"name\" => 11, \"n\" => 6}"
+store [:name]=: 10
+store ["name"]=: 11
+store [:n] +=: TypeError: no implicit conversion of Integer into Array
+store ["n"] +=: TypeError: no implicit conversion of Integer into Array
+store [:n] ||=: [:n]
+store ["n"] ||=: ["n"]
+store ["n"] &&=: 6
+store after: "{name: 10, \"name\" => 11, n: [:n], \"n\" => 6}"
+identity [:name]=: 10
+identity ["name"]=: 11
+identity [:n] +=: NoMethodError: undefined method '+' for nil
+identity ["n"] +=: NoMethodError: undefined method '+' for nil
+identity [:n] ||=: 5
+identity ["n"] ||=: 5
+identity ["n"] &&=: nil
+identity after: "{name: 10, \"name\" => 11, n: 5, \"n\" => 5}"
+subclass [:name]=: 10
+subclass ["name"]=: 11
+subclass [:n] +=: NoMethodError: undefined method '+' for nil
+subclass ["n"] +=: NoMethodError: undefined method '+' for nil
+subclass [:n] ||=: 5
+subclass ["n"] ||=: 5
+subclass ["n"] &&=: 6
+subclass after: "{name: 10, \"name\" => 11, n: 5, \"n\" => 6}"
+own [:name]=10
+own_index [:name]=: 10
+own ["name"]=11
+own_index ["name"]=: 11
+own_index [:n] +=: TypeError: no implicit conversion of Integer into String
+own_index ["n"] +=: TypeError: no implicit conversion of Integer into String
+own_index [:n] ||=: "own [:n] true"
+own_index ["n"] ||=: "own [\"n\"] false"
+own ["n"]=6
+own_index ["n"] &&=: 6
+own_index after: "{name: 10, \"name\" => 11, \"n\" => 6}"
+own_default [:name]=: 10
+own_default ["name"]=: 11
+own_default [:n] +=: TypeError: no implicit conversion of Integer into String
+own_default ["n"] +=: TypeError: no implicit conversion of Integer into String
+own_default [:n] ||=: "default :n Symbol true"
+own_default ["n"] ||=: "default \"n\" String false"
+own_default ["n"] &&=: 6
+own_default after: "{name: 10, \"name\" => 11, \"n\" => 6}"
+any= [:name, 10]
+anything [:name]=: 10
+any= ["name", 11]
+anything ["name"]=: 11
+anything [:n] +=: TypeError: no implicit conversion of Integer into String
+anything ["n"] +=: TypeError: no implicit conversion of Integer into String
+anything [:n] ||=: "any [:n] [true]"
+anything ["n"] ||=: "any [\"n\"] [false]"
+any= ["n", 6]
+anything ["n"] &&=: 6
+anything after: "#<Anything:XX>"
+struct [:name]=: 10
+struct ["name"]=: 11
+struct [:n] +=: 3
+struct ["n"] +=: 4
+struct [:n] ||=: 4
+struct ["n"] ||=: 4
+struct ["n"] &&=: 6
+struct after: "#<struct Row name=11, n=6>"
+frozen [:name]=: FrozenError: can't modify frozen Hash: {name: 1, "name" => 2, n: 1, "n" => 1}
+frozen ["name"]=: FrozenError: can't modify frozen Hash: {name: 1, "name" => 2, n: 1, "n" => 1}
+frozen [:n] +=: FrozenError: can't modify frozen Hash: {name: 1, "name" => 2, n: 1, "n" => 1}
+frozen ["n"] +=: FrozenError: can't modify frozen Hash: {name: 1, "name" => 2, n: 1, "n" => 1}
+frozen [:n] ||=: 1
+frozen ["n"] ||=: 1
+frozen ["n"] &&=: FrozenError: can't modify frozen Hash: {name: 1, "name" => 2, n: 1, "n" => 1}
+frozen after: "{name: 1, \"name\" => 2, n: 1, \"n\" => 1}"
+frozen_empty [:name]=: FrozenError: can't modify frozen Hash: {}
+frozen_empty ["name"]=: FrozenError: can't modify frozen Hash: {}
+frozen_empty [:n] +=: NoMethodError: undefined method '+' for nil
+frozen_empty ["n"] +=: NoMethodError: undefined method '+' for nil
+frozen_empty [:n] ||=: FrozenError: can't modify frozen Hash: {}
+frozen_empty ["n"] ||=: FrozenError: can't modify frozen Hash: {}
+frozen_empty ["n"] &&=: nil
+frozen_empty after: "{}"
+array [:name]=: TypeError: no implicit conversion of Symbol into Integer
+array ["name"]=: TypeError: no implicit conversion of String into Integer
+array [:n] +=: TypeError: no implicit conversion of Symbol into Integer
+array ["n"] +=: TypeError: no implicit conversion of String into Integer
+array [:n] ||=: TypeError: no implicit conversion of Symbol into Integer
+array ["n"] ||=: TypeError: no implicit conversion of String into Integer
+array ["n"] &&=: TypeError: no implicit conversion of String into Integer
+array after: "[1, 2]"
+string [:name]=: TypeError: no implicit conversion of Symbol into Integer
+string ["name"]=: TypeError: no implicit conversion of Integer into String
+string [:n] +=: TypeError: no implicit conversion of Symbol into Integer
+string ["n"] +=: TypeError: no implicit conversion of Integer into String
+string [:n] ||=: TypeError: no implicit conversion of Symbol into Integer
+string ["n"] ||=: "n"
+string ["n"] &&=: TypeError: no implicit conversion of Integer into String
+string after: "\"my name is n\""
+nil [:name]=: NoMethodError: undefined method '[]=' for nil
+nil ["name"]=: NoMethodError: undefined method '[]=' for nil
+nil [:n] +=: NoMethodError: undefined method '[]' for nil
+nil ["n"] +=: NoMethodError: undefined method '[]' for nil
+nil [:n] ||=: NoMethodError: undefined method '[]' for nil
+nil ["n"] ||=: NoMethodError: undefined method '[]' for nil
+nil ["n"] &&=: NoMethodError: undefined method '[]' for nil
+nil after: "nil"
+integer [:name]=: NoMethodError: undefined method '[]=' for an instance of Integer
+integer ["name"]=: NoMethodError: undefined method '[]=' for an instance of Integer
+integer [:n] +=: TypeError: no implicit conversion of Symbol into Integer
+integer ["n"] +=: TypeError: no implicit conversion of String into Integer
+integer [:n] ||=: TypeError: no implicit conversion of Symbol into Integer
+integer ["n"] ||=: TypeError: no implicit conversion of String into Integer
+integer ["n"] &&=: TypeError: no implicit conversion of String into Integer
+integer after: "5"
+symbol [:name]=: NoMethodError: undefined method '[]=' for an instance of Symbol
+symbol ["name"]=: NoMethodError: undefined method '[]=' for an instance of Symbol
+symbol [:n] +=: TypeError: no implicit conversion of Symbol into Integer
+symbol ["n"] +=: TypeError: no implicit conversion of Integer into String
+symbol [:n] ||=: TypeError: no implicit conversion of Symbol into Integer
+symbol ["n"] ||=: "n"
+symbol ["n"] &&=: NoMethodError: undefined method '[]=' for an instance of Symbol
+symbol after: ":name"
+singleton_index [:name]=: 10
+singleton_index ["name"]=: 11
+singleton_index [:n] +=: TypeError: no implicit conversion of Integer into String
+singleton_index ["n"] +=: TypeError: no implicit conversion of Integer into String
+singleton_index [:n] ||=: "singleton :n"
+singleton_index ["n"] ||=: "singleton \"n\""
+singleton_index ["n"] &&=: 6
+singleton_index after: "{name: 10, \"name\" => 11, \"n\" => 6}"
+singleton_default [:name]=: 10
+singleton_default ["name"]=: 11
+singleton_default [:n] +=: TypeError: no implicit conversion of Integer into String
+singleton_default ["n"] +=: TypeError: no implicit conversion of Integer into String
+singleton_default [:n] ||=: "singleton default :n"
+singleton_default ["n"] ||=: "singleton default \"n\""
+singleton_default ["n"] &&=: 6
+singleton_default after: "{name: 10, \"name\" => 11, \"n\" => 6}"
+3
+nil
+[false, false, false]
+3
+4
+1
+1
+[["q", false]]
+false
+true
+["q!", "q!"]
+{}
+["q!", "q!", "w!"]
+{"w!" => 1}
+true
+#<Encoding:UTF-8>
+true
+true
+a new Symbol in a walk: RuntimeError: can't add a new key into hash during iteration
+a new String in a walk: RuntimeError: can't add a new key into hash during iteration
+a known key in a walk: {a: 5, b: 2}
+an operator in a walk: {a: 15, b: 2}
+1
+2
+3
+nil
+4
+nil
+1
+2
+nil
+any= [:a, 1]
+any= ["b", 2]
+any= [:c, 3]
+any= ["d", 4]
+[1, 2, 3, 4]
+[1, 2, 99, 99]
+1
+nil in a chain: NoMethodError: undefined method '[]' for nil
+nil
+1
+{a: 3, b: [2], "c" => "xyz"}
+{"c" => "xyz", a: 3, b: [2]}
+a frozen Hash with a default: "d"
+an operator on a frozen Hash: FrozenError: can't modify frozen Hash: {n: 1}
+nil + 1 by Symbol: NoMethodError: undefined method '+' for nil
+nil + 1 by String: NoMethodError: undefined method '+' for nil
+{k: [1, 2]}
+1
+nil

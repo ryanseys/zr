@@ -229,38 +229,36 @@ class Struct
   end
 
   def to_h
+    return Primitive.zr_struct_to_h_m(self) unless block_given?
+
     names = member_names
-    out = {}
+    out = Primitive.zr_hash_new_for_m(Hash, Primitive.zr_struct_size_m(self))
     i = 0
     while i < Primitive.zr_struct_size_m(self)
-      name = Primitive.zr_ary_at_m(names, i)
-      value = Primitive.zr_struct_get_m(self, i)
-      if block_given?
-        # rb_hash_set_pair names a bad pair without its index.
-        pair = yield(name, value)
-        a = Array.try_convert(pair) or raise TypeError, "wrong element type #{conversion_name(pair)} (expected array)"
-        raise ArgumentError, "element has wrong array length (expected 2, was #{a.size})" unless a.size == 2
+      # rb_hash_set_pair names a bad pair without its index.
+      pair = yield(Primitive.zr_ary_at_m(names, i), Primitive.zr_struct_get_m(self, i))
+      a = Array.try_convert(pair) or raise TypeError, "wrong element type #{conversion_name(pair)} (expected array)"
+      raise ArgumentError, "element has wrong array length (expected 2, was #{a.size})" unless a.size == 2
 
-        out[a[0]] = a[1]
-      else
-        out[name] = value
-      end
+      out[a[0]] = a[1]
       i += 1
     end
     out
   end
 
   def deconstruct_keys(keys)
-    return member_names.zip(Primitive.zr_struct_values(self)).to_h if keys.nil?
+    return Primitive.zr_struct_to_h_m(self) if keys.nil?
     raise TypeError, "wrong argument type #{keys.class} (expected Array or nil)" unless keys.is_a?(Array)
     return {} if keys.size > Primitive.zr_struct_size_m(self)
 
-    out = {}
-    keys.each do |k|
-      i = struct_pos(k)
-      break unless i
+    out = Primitive.zr_hash_new_for_m(Hash, keys.size)
+    i = Primitive.zr_struct_part_m(self, keys, out)
+    while i < keys.size
+      key = keys[i]
+      at = struct_pos(key) or break
 
-      out[k] = Primitive.zr_struct_get_m(self, i)
+      out[key] = Primitive.zr_struct_get_m(self, at)
+      i += 1
     end
     out
   end
@@ -313,11 +311,10 @@ class Struct
     Primitive.attr! :hidden
     # A struct met inside itself hashes as its class alone.
     Kernel.send(:outer_hash, struct, seed) do
-      mask = 72057594037927935
       h = seed
       i = 0
       while i < Primitive.zr_struct_size_m(struct)
-        h = (h * 31 + (Kernel.send(:element_hash, Primitive.zr_struct_get_m(struct, i)) & mask)) & mask
+        h = Primitive.zr_hash_join_m(h, Kernel.send(:element_hash, Primitive.zr_struct_get_m(struct, i)))
         i += 1
       end
       h

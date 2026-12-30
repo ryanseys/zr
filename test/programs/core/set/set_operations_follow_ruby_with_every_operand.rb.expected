@@ -1,0 +1,1216 @@
+small & small: [Set[2, 3], Set, false]
+small | small: [Set[1, 2, 3, 4], Set, false]
+small - small: [Set[1], Set, false]
+small ^ small: [Set[1, 4], Set, false]
+small by name small: [2, 4, 4, 1]
+small subset? small: false
+small superset? small: false
+small proper_subset? small: false
+small proper_superset? small: false
+small disjoint? small: false
+small intersect? small: true
+small compared small: [nil, false, false, false]
+small merge small: [true, Set[1, 2, 3, 4], false]
+small subtract small: [true, Set[1], false]
+small replace small: [true, Set[2, 3, 4], false]
+small & array: [Set[3], Set, false]
+small | array: [Set[1, 2, 3, 9], Set, false]
+small - array: [Set[1, 2], Set, false]
+small ^ array: [Set[1, 2, 9], Set, false]
+small by name array: [1, 4, 4, 2]
+small subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+small superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+small proper_subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+small proper_superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+small disjoint? array: false
+small intersect? array: true
+small compared array: [nil, false, false, false]
+small merge array: [true, Set[1, 2, 3, 9], false]
+small subtract array: [true, Set[1, 2], false]
+small replace array: [true, Set[3, 9], false]
+small & range: [Set[2, 3], Set, false]
+small | range: [Set[1, 2, 3, 4], Set, false]
+small - range: [Set[1], Set, false]
+small ^ range: [Set[1, 4], Set, false]
+small by name range: [2, 4, 4, 1]
+small subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+small superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+small proper_subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+small proper_superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+small disjoint? range: false
+small intersect? range: true
+small compared range: [nil, false, false, false]
+small merge range: [true, Set[1, 2, 3, 4], false]
+small subtract range: [true, Set[1], false]
+small replace range: [true, Set[2, 3, 4], false]
+small & hash: [Set[], Set, false]
+small | hash: [Set[1, 2, 3, [1, 2]], Set, false]
+small - hash: [Set[1, 2, 3], Set, false]
+small ^ hash: [Set[1, 2, 3, [1, 2]], Set, false]
+small by name hash: [0, 4, 4, 3]
+small subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+small superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+small proper_subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+small proper_superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+small disjoint? hash: true
+small intersect? hash: false
+small compared hash: [nil, false, false, false]
+small merge hash: [true, Set[1, 2, 3, [1, 2]], false]
+small subtract hash: [true, Set[1, 2, 3], false]
+small replace hash: [true, Set[[1, 2]], false]
+small & empty: [Set[], Set, false]
+small | empty: [Set[1, 2, 3], Set, false]
+small - empty: [Set[1, 2, 3], Set, false]
+small ^ empty: [Set[1, 2, 3], Set, false]
+small by name empty: [0, 3, 3, 3]
+small subset? empty: false
+small superset? empty: true
+small proper_subset? empty: false
+small proper_superset? empty: true
+small disjoint? empty: true
+small intersect? empty: false
+small compared empty: [1, false, false, false]
+small merge empty: [true, Set[1, 2, 3], false]
+small subtract empty: [true, Set[1, 2, 3], false]
+small replace empty: [true, Set[], false]
+small & big: [Set[], Set, false]
+small | big: [Set[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+small - big: [Set[1, 2, 3], Set, false]
+small ^ big: [Set[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+small by name big: [0, 64, 64, 3]
+small subset? big: false
+small superset? big: false
+small proper_subset? big: false
+small proper_superset? big: false
+small disjoint? big: true
+small intersect? big: false
+small compared big: [nil, false, false, false]
+small merge big: [true, Set[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+small subtract big: [true, Set[1, 2, 3], false]
+small replace big: [true, Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+small & identity: [Set[2, 3], Set, false]
+small | identity: [Set[1, 2, 3], Set, false]
+small - identity: [Set[1], Set, false]
+small ^ identity: [Set[1], Set, false]
+small by name identity: [2, 3, 3, 1]
+small subset? identity: false
+small superset? identity: true
+small proper_subset? identity: false
+small proper_superset? identity: true
+small disjoint? identity: false
+small intersect? identity: true
+small compared identity: [1, false, false, false]
+small merge identity: [true, Set[1, 2, 3], false]
+small subtract identity: [true, Set[1], false]
+small replace identity: [true, Set[2, 3], true]
+small add: [true, nil, true, 5, Set[1, 2, 3, 9, 10, 11, "q"], true]
+small add a String: [true, true, 4, true, true, true, Set[1, 2, 3]]
+small delete: [true, nil, true, Set[3]]
+small each: [true, 3, [1, 2, 3], 3]
+small select: [[2, 3], [1], Array]
+small select!: [nil, true, Set[2, 3]]
+small reject!: [nil, true, Set[1]]
+small keep_if: [true, Set[1]]
+small delete_if: [true, Set[2, 3]]
+small map!: [true, Set["1", "2", "3"]]
+small groups: [[[1], [2, 3]], {Integer => [1, 2, 3]}, {Integer => Set[1, 2, 3]}, Set[Set[1, 2, 3]]]
+small to_a: [[1, 2, 3], true, Set, 1, 1, "1-2-3", 3, 3]
+small hash: [true, true, true, false, false, 1]
+small clear: [true, Set[], true, 0]
+small frozen add: FrozenError: can't modify frozen Set: Set[1, 2, 3] (ASCII-8BIT)
+small walk adds: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+small walk adds what is there: 3
+small walk add?: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+small walk deletes: Set[]
+small walk merges: RuntimeError: cannot add to set during iteration (ASCII-8BIT)
+small walk resets: RuntimeError: reset during iteration (ASCII-8BIT)
+small walk compares by identity: RuntimeError: compare_by_identity during iteration (ASCII-8BIT)
+small walk clears: [[1], Set[]]
+small walk replaces: RuntimeError: cannot replace set during iteration (ASCII-8BIT)
+small walk breaks: [1, 4]
+small walk raises: 4
+small walk copies: 3
+small delete_if breaks: [2, Set[2, 3, :new]]
+small delete_if freezes: FrozenError: can't modify frozen Set: Set[1, 2, 3] (ASCII-8BIT)
+small keep_if freezes: FrozenError: can't modify frozen Set: Set[1, 2, 3] (ASCII-8BIT)
+small with itself: [3, Set[]]
+big & small: [Set[2, 3, 4], Set, false]
+big | small: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big - small: [Set[1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big ^ small: [Set[1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big by name small: [3, 50, 50, 47]
+big subset? small: false
+big superset? small: true
+big proper_subset? small: false
+big proper_superset? small: true
+big disjoint? small: false
+big intersect? small: true
+big compared small: [1, false, false, false]
+big merge small: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big subtract small: [true, Set[1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big replace small: [true, Set[2, 3, 4], false]
+big & array: [Set[3, 9], Set, false]
+big | array: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big - array: [Set[1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big ^ array: [Set[1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big by name array: [2, 50, 50, 48]
+big subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+big superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+big proper_subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+big proper_superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+big disjoint? array: false
+big intersect? array: true
+big compared array: [nil, false, false, false]
+big merge array: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big subtract array: [true, Set[1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big replace array: [true, Set[3, 9], false]
+big & range: [Set[2, 3, 4], Set, false]
+big | range: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big - range: [Set[1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big ^ range: [Set[1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big by name range: [3, 50, 50, 47]
+big subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+big superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+big proper_subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+big proper_superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+big disjoint? range: false
+big intersect? range: true
+big compared range: [nil, false, false, false]
+big merge range: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big subtract range: [true, Set[1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big replace range: [true, Set[2, 3, 4], false]
+big & hash: [Set[], Set, false]
+big | hash: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, [1, 2]], Set, false]
+big - hash: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big ^ hash: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, [1, 2]], Set, false]
+big by name hash: [0, 51, 51, 50]
+big subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+big superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+big proper_subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+big proper_superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+big disjoint? hash: true
+big intersect? hash: false
+big compared hash: [nil, false, false, false]
+big merge hash: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, [1, 2]], false]
+big subtract hash: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big replace hash: [true, Set[[1, 2]], false]
+big & empty: [Set[], Set, false]
+big | empty: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big - empty: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big ^ empty: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big by name empty: [0, 50, 50, 50]
+big subset? empty: false
+big superset? empty: true
+big proper_subset? empty: false
+big proper_superset? empty: true
+big disjoint? empty: true
+big intersect? empty: false
+big compared empty: [1, false, false, false]
+big merge empty: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big subtract empty: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big replace empty: [true, Set[], false]
+big & big: [Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big | big: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+big - big: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9], Set, false]
+big ^ big: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+big by name big: [41, 70, 70, 9]
+big subset? big: false
+big superset? big: false
+big proper_subset? big: false
+big proper_superset? big: false
+big disjoint? big: false
+big intersect? big: true
+big compared big: [nil, false, false, false]
+big merge big: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+big subtract big: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9], false]
+big replace big: [true, Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+big & identity: [Set[2, 3], Set, false]
+big | identity: [Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big - identity: [Set[1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big ^ identity: [Set[1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], Set, false]
+big by name identity: [2, 50, 50, 48]
+big subset? identity: false
+big superset? identity: true
+big proper_subset? identity: false
+big proper_superset? identity: true
+big disjoint? identity: false
+big intersect? identity: true
+big compared identity: [1, false, false, false]
+big merge identity: [true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big subtract identity: [true, Set[1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], false]
+big replace identity: [true, Set[2, 3], true]
+big add: [true, nil, false, 50, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, "q"], true]
+big add a String: [true, true, 51, true, true, true, Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]]
+big delete: [true, nil, true, Set[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]]
+big each: [true, 50, [1, 2, 3], 50]
+big select: [[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], [1], Array]
+big select!: [nil, true, Set[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]]
+big reject!: [nil, true, Set[1]]
+big keep_if: [true, Set[1]]
+big delete_if: [true, Set[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]]
+big map!: [true, Set["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50"]]
+big groups: [[[1], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]], {Integer => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]}, {Integer => Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]}, Set[Set[1, 2, 3, 4, 5, 6, 7, 8, 9], Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]]]
+big to_a: [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50], true, Set, 1, 1, "1-2-3-4-5-6-7-8-9-10-11-12-13-14-15-16-17-18-19-20-21-22-23-24-25-26-27-28-29-30-31-32-33-34-35-36-37-38-39-40-41-42-43-44-45-46-47-48-49-50", 50, 50]
+big hash: [true, true, true, false, false, 1]
+big clear: [true, Set[], true, 0]
+big frozen add: FrozenError: can't modify frozen Set: Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50] (ASCII-8BIT)
+big walk adds: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+big walk adds what is there: 50
+big walk add?: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+big walk deletes: Set[]
+big walk merges: RuntimeError: cannot add to set during iteration (ASCII-8BIT)
+big walk resets: RuntimeError: reset during iteration (ASCII-8BIT)
+big walk compares by identity: RuntimeError: compare_by_identity during iteration (ASCII-8BIT)
+big walk clears: [[1], Set[]]
+big walk replaces: RuntimeError: cannot replace set during iteration (ASCII-8BIT)
+big walk breaks: [1, 51]
+big walk raises: 51
+big walk copies: 50
+big delete_if breaks: [2, Set[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, :new]]
+big delete_if freezes: FrozenError: can't modify frozen Set: Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50] (ASCII-8BIT)
+big keep_if freezes: FrozenError: can't modify frozen Set: Set[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50] (ASCII-8BIT)
+big with itself: [50, Set[]]
+empty & small: [Set[], Set, false]
+empty | small: [Set[2, 3, 4], Set, false]
+empty - small: [Set[], Set, false]
+empty ^ small: [Set[2, 3, 4], Set, false]
+empty by name small: [0, 3, 3, 0]
+empty subset? small: true
+empty superset? small: false
+empty proper_subset? small: true
+empty proper_superset? small: false
+empty disjoint? small: true
+empty intersect? small: false
+empty compared small: [-1, false, false, false]
+empty merge small: [true, Set[2, 3, 4], false]
+empty subtract small: [true, Set[], false]
+empty replace small: [true, Set[2, 3, 4], false]
+empty & array: [Set[], Set, false]
+empty | array: [Set[3, 9], Set, false]
+empty - array: [Set[], Set, false]
+empty ^ array: [Set[3, 9], Set, false]
+empty by name array: [0, 2, 2, 0]
+empty subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+empty superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+empty proper_subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+empty proper_superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+empty disjoint? array: true
+empty intersect? array: false
+empty compared array: [nil, false, false, false]
+empty merge array: [true, Set[3, 9], false]
+empty subtract array: [true, Set[], false]
+empty replace array: [true, Set[3, 9], false]
+empty & range: [Set[], Set, false]
+empty | range: [Set[2, 3, 4], Set, false]
+empty - range: [Set[], Set, false]
+empty ^ range: [Set[2, 3, 4], Set, false]
+empty by name range: [0, 3, 3, 0]
+empty subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+empty superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+empty proper_subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+empty proper_superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+empty disjoint? range: true
+empty intersect? range: false
+empty compared range: [nil, false, false, false]
+empty merge range: [true, Set[2, 3, 4], false]
+empty subtract range: [true, Set[], false]
+empty replace range: [true, Set[2, 3, 4], false]
+empty & hash: [Set[], Set, false]
+empty | hash: [Set[[1, 2]], Set, false]
+empty - hash: [Set[], Set, false]
+empty ^ hash: [Set[[1, 2]], Set, false]
+empty by name hash: [0, 1, 1, 0]
+empty subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+empty superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+empty proper_subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+empty proper_superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+empty disjoint? hash: true
+empty intersect? hash: false
+empty compared hash: [nil, false, false, false]
+empty merge hash: [true, Set[[1, 2]], false]
+empty subtract hash: [true, Set[], false]
+empty replace hash: [true, Set[[1, 2]], false]
+empty & empty: [Set[], Set, false]
+empty | empty: [Set[], Set, false]
+empty - empty: [Set[], Set, false]
+empty ^ empty: [Set[], Set, false]
+empty by name empty: [0, 0, 0, 0]
+empty subset? empty: true
+empty superset? empty: true
+empty proper_subset? empty: false
+empty proper_superset? empty: false
+empty disjoint? empty: true
+empty intersect? empty: false
+empty compared empty: [0, true, false, true]
+empty merge empty: [true, Set[], false]
+empty subtract empty: [true, Set[], false]
+empty replace empty: [true, Set[], false]
+empty & big: [Set[], Set, false]
+empty | big: [Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+empty - big: [Set[], Set, false]
+empty ^ big: [Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+empty by name big: [0, 61, 61, 0]
+empty subset? big: true
+empty superset? big: false
+empty proper_subset? big: true
+empty proper_superset? big: false
+empty disjoint? big: true
+empty intersect? big: false
+empty compared big: [-1, false, false, false]
+empty merge big: [true, Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+empty subtract big: [true, Set[], false]
+empty replace big: [true, Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+empty & identity: [Set[], Set, false]
+empty | identity: [Set[2, 3], Set, false]
+empty - identity: [Set[], Set, false]
+empty ^ identity: [Set[2, 3], Set, false]
+empty by name identity: [0, 2, 2, 0]
+empty subset? identity: true
+empty superset? identity: false
+empty proper_subset? identity: true
+empty proper_superset? identity: false
+empty disjoint? identity: true
+empty intersect? identity: false
+empty compared identity: [-1, false, false, false]
+empty merge identity: [true, Set[2, 3], false]
+empty subtract identity: [true, Set[], false]
+empty replace identity: [true, Set[2, 3], true]
+empty add: [true, nil, true, 2, Set[9, 10, 11, "q"], true]
+empty add a String: [true, true, 1, true, true, true, Set[]]
+empty delete: [true, nil, false, Set[]]
+empty each: [true, 0, [], 0]
+empty select: [[], [], Array]
+empty select!: [nil, false, Set[]]
+empty reject!: [nil, false, Set[]]
+empty keep_if: [true, Set[]]
+empty delete_if: [true, Set[]]
+empty map!: [true, Set[]]
+empty groups: [[[], []], {}, {}, Set[]]
+empty to_a: [[], true, Set, nil, nil, "", 0, 0]
+empty hash: [true, true, true, false, false, 1]
+empty clear: [true, Set[], true, 0]
+empty frozen add: FrozenError: can't modify frozen Set: Set[] (ASCII-8BIT)
+empty walk adds: Set[]
+empty walk adds what is there: 0
+empty walk add?: Set[]
+empty walk deletes: Set[]
+empty walk merges: Set[]
+empty walk resets: Set[]
+empty walk compares by identity: Set[]
+empty walk clears: [[], Set[]]
+empty walk replaces: Set[]
+empty walk breaks: [Set[:new], 1]
+empty walk raises: 1
+empty walk copies: 0
+empty delete_if breaks: [Set[:new], Set[:new]]
+empty delete_if freezes: Set[]
+empty keep_if freezes: Set[]
+empty with itself: [0, Set[]]
+strings & small: [Set[], Set, false]
+strings | small: [Set["a", "b", 2, 3, 4], Set, false]
+strings - small: [Set["a", "b"], Set, false]
+strings ^ small: [Set["a", "b", 2, 3, 4], Set, false]
+strings by name small: [0, 5, 5, 2]
+strings subset? small: false
+strings superset? small: false
+strings proper_subset? small: false
+strings proper_superset? small: false
+strings disjoint? small: true
+strings intersect? small: false
+strings compared small: [nil, false, false, false]
+strings merge small: [true, Set["a", "b", 2, 3, 4], false]
+strings subtract small: [true, Set["a", "b"], false]
+strings replace small: [true, Set[2, 3, 4], false]
+strings & array: [Set[], Set, false]
+strings | array: [Set["a", "b", 3, 9], Set, false]
+strings - array: [Set["a", "b"], Set, false]
+strings ^ array: [Set["a", "b", 3, 9], Set, false]
+strings by name array: [0, 4, 4, 2]
+strings subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+strings superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+strings proper_subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+strings proper_superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+strings disjoint? array: true
+strings intersect? array: false
+strings compared array: [nil, false, false, false]
+strings merge array: [true, Set["a", "b", 3, 9], false]
+strings subtract array: [true, Set["a", "b"], false]
+strings replace array: [true, Set[3, 9], false]
+strings & range: [Set[], Set, false]
+strings | range: [Set["a", "b", 2, 3, 4], Set, false]
+strings - range: [Set["a", "b"], Set, false]
+strings ^ range: [Set["a", "b", 2, 3, 4], Set, false]
+strings by name range: [0, 5, 5, 2]
+strings subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+strings superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+strings proper_subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+strings proper_superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+strings disjoint? range: true
+strings intersect? range: false
+strings compared range: [nil, false, false, false]
+strings merge range: [true, Set["a", "b", 2, 3, 4], false]
+strings subtract range: [true, Set["a", "b"], false]
+strings replace range: [true, Set[2, 3, 4], false]
+strings & hash: [Set[], Set, false]
+strings | hash: [Set["a", "b", [1, 2]], Set, false]
+strings - hash: [Set["a", "b"], Set, false]
+strings ^ hash: [Set["a", "b", [1, 2]], Set, false]
+strings by name hash: [0, 3, 3, 2]
+strings subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+strings superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+strings proper_subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+strings proper_superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+strings disjoint? hash: true
+strings intersect? hash: false
+strings compared hash: [nil, false, false, false]
+strings merge hash: [true, Set["a", "b", [1, 2]], false]
+strings subtract hash: [true, Set["a", "b"], false]
+strings replace hash: [true, Set[[1, 2]], false]
+strings & empty: [Set[], Set, false]
+strings | empty: [Set["a", "b"], Set, false]
+strings - empty: [Set["a", "b"], Set, false]
+strings ^ empty: [Set["a", "b"], Set, false]
+strings by name empty: [0, 2, 2, 2]
+strings subset? empty: false
+strings superset? empty: true
+strings proper_subset? empty: false
+strings proper_superset? empty: true
+strings disjoint? empty: true
+strings intersect? empty: false
+strings compared empty: [1, false, false, false]
+strings merge empty: [true, Set["a", "b"], false]
+strings subtract empty: [true, Set["a", "b"], false]
+strings replace empty: [true, Set[], false]
+strings & big: [Set[], Set, false]
+strings | big: [Set["a", "b", 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+strings - big: [Set["a", "b"], Set, false]
+strings ^ big: [Set["a", "b", 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+strings by name big: [0, 63, 63, 2]
+strings subset? big: false
+strings superset? big: false
+strings proper_subset? big: false
+strings proper_superset? big: false
+strings disjoint? big: true
+strings intersect? big: false
+strings compared big: [nil, false, false, false]
+strings merge big: [true, Set["a", "b", 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+strings subtract big: [true, Set["a", "b"], false]
+strings replace big: [true, Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+strings & identity: [Set[], Set, false]
+strings | identity: [Set["a", "b", 2, 3], Set, false]
+strings - identity: [Set["a", "b"], Set, false]
+strings ^ identity: [Set["a", "b", 2, 3], Set, false]
+strings by name identity: [0, 4, 4, 2]
+strings subset? identity: false
+strings superset? identity: false
+strings proper_subset? identity: false
+strings proper_superset? identity: false
+strings disjoint? identity: true
+strings intersect? identity: false
+strings compared identity: [nil, false, false, false]
+strings merge identity: [true, Set["a", "b", 2, 3], false]
+strings subtract identity: [true, Set["a", "b"], false]
+strings replace identity: [true, Set[2, 3], true]
+strings add: [true, nil, true, 4, Set["a", "b", 9, 10, 11, "q"], true]
+strings add a String: [true, true, 3, true, true, true, Set["a", "b"]]
+strings delete: [true, nil, false, Set["a", "b"]]
+strings each: [true, 2, ["a", "b"], 2]
+strings select: [["a", "b"], [], Array]
+strings select!: [nil, false, Set["a", "b"]]
+strings reject!: [nil, true, Set[]]
+strings keep_if: [true, Set[]]
+strings delete_if: [true, Set["a", "b"]]
+strings map!: [true, Set["a", "b"]]
+strings groups: [[[], ["a", "b"]], {String => ["a", "b"]}, {String => Set["a", "b"]}, Set[Set["a", "b"]]]
+strings to_a: [["a", "b"], true, Set, "a", "a", "a-b", 2, 2]
+strings hash: [true, true, true, false, false, 1]
+strings clear: [true, Set[], true, 0]
+strings frozen add: FrozenError: can't modify frozen Set: Set["a", "b"] (ASCII-8BIT)
+strings walk adds: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+strings walk adds what is there: 2
+strings walk add?: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+strings walk deletes: Set[]
+strings walk merges: RuntimeError: cannot add to set during iteration (ASCII-8BIT)
+strings walk resets: RuntimeError: reset during iteration (ASCII-8BIT)
+strings walk compares by identity: RuntimeError: compare_by_identity during iteration (ASCII-8BIT)
+strings walk clears: [["a"], Set[]]
+strings walk replaces: RuntimeError: cannot replace set during iteration (ASCII-8BIT)
+strings walk breaks: ["a", 3]
+strings walk raises: 3
+strings walk copies: 2
+strings delete_if breaks: [Set[:new], Set[:new]]
+strings delete_if freezes: FrozenError: can't modify frozen Set: Set["a", "b"] (ASCII-8BIT)
+strings keep_if freezes: FrozenError: can't modify frozen Set: Set["a", "b"] (ASCII-8BIT)
+strings with itself: [2, Set[]]
+identity & small: [Set[], Set, true]
+identity | small: [Set[1, "x", 2, 3, 4], Set, true]
+identity - small: [Set[1, "x"], Set, true]
+identity ^ small: [Set[1, "x", 2, 3, 4], Set, true]
+identity by name small: [0, 5, 5, 2]
+identity subset? small: false
+identity superset? small: false
+identity proper_subset? small: false
+identity proper_superset? small: false
+identity disjoint? small: true
+identity intersect? small: false
+identity compared small: [nil, false, false, false]
+identity merge small: [true, Set[1, "x", 2, 3, 4], true]
+identity subtract small: [true, Set[1, "x"], true]
+identity replace small: [true, Set[2, 3, 4], false]
+identity & array: [Set[], Set, true]
+identity | array: [Set[1, "x", 3, 9], Set, true]
+identity - array: [Set[1, "x"], Set, true]
+identity ^ array: [Set[1, "x", 3, 9], Set, true]
+identity by name array: [0, 4, 4, 2]
+identity subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+identity superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+identity proper_subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+identity proper_superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+identity disjoint? array: true
+identity intersect? array: false
+identity compared array: [nil, false, false, false]
+identity merge array: [true, Set[1, "x", 3, 9], true]
+identity subtract array: [true, Set[1, "x"], true]
+identity replace array: [true, Set[3, 9], true]
+identity & range: [Set[], Set, true]
+identity | range: [Set[1, "x", 2, 3, 4], Set, true]
+identity - range: [Set[1, "x"], Set, true]
+identity ^ range: [Set[1, "x", 2, 3, 4], Set, true]
+identity by name range: [0, 5, 5, 2]
+identity subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+identity superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+identity proper_subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+identity proper_superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+identity disjoint? range: true
+identity intersect? range: false
+identity compared range: [nil, false, false, false]
+identity merge range: [true, Set[1, "x", 2, 3, 4], true]
+identity subtract range: [true, Set[1, "x"], true]
+identity replace range: [true, Set[2, 3, 4], true]
+identity & hash: [Set[], Set, true]
+identity | hash: [Set[1, "x", [1, 2]], Set, true]
+identity - hash: [Set[1, "x"], Set, true]
+identity ^ hash: [Set[1, "x", [1, 2]], Set, true]
+identity by name hash: [0, 3, 3, 2]
+identity subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+identity superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+identity proper_subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+identity proper_superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+identity disjoint? hash: true
+identity intersect? hash: false
+identity compared hash: [nil, false, false, false]
+identity merge hash: [true, Set[1, "x", [1, 2]], true]
+identity subtract hash: [true, Set[1, "x"], true]
+identity replace hash: [true, Set[[1, 2]], true]
+identity & empty: [Set[], Set, true]
+identity | empty: [Set[1, "x"], Set, true]
+identity - empty: [Set[1, "x"], Set, true]
+identity ^ empty: [Set[1, "x"], Set, true]
+identity by name empty: [0, 2, 2, 2]
+identity subset? empty: false
+identity superset? empty: true
+identity proper_subset? empty: false
+identity proper_superset? empty: true
+identity disjoint? empty: true
+identity intersect? empty: false
+identity compared empty: [1, false, false, false]
+identity merge empty: [true, Set[1, "x"], true]
+identity subtract empty: [true, Set[1, "x"], true]
+identity replace empty: [true, Set[], false]
+identity & big: [Set[], Set, true]
+identity | big: [Set[1, "x", 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, true]
+identity - big: [Set[1, "x"], Set, true]
+identity ^ big: [Set[1, "x", 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, true]
+identity by name big: [0, 63, 63, 2]
+identity subset? big: false
+identity superset? big: false
+identity proper_subset? big: false
+identity proper_superset? big: false
+identity disjoint? big: true
+identity intersect? big: false
+identity compared big: [nil, false, false, false]
+identity merge big: [true, Set[1, "x", 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], true]
+identity subtract big: [true, Set[1, "x"], true]
+identity replace big: [true, Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+identity & identity: [Set[], Set, true]
+identity | identity: [Set[1, "x", 2, 3], Set, true]
+identity - identity: [Set[1, "x"], Set, true]
+identity ^ identity: [Set[1, "x", 2, 3], Set, true]
+identity by name identity: [0, 4, 4, 2]
+identity subset? identity: false
+identity superset? identity: false
+identity proper_subset? identity: false
+identity proper_superset? identity: false
+identity disjoint? identity: true
+identity intersect? identity: false
+identity compared identity: [nil, false, false, false]
+identity merge identity: [true, Set[1, "x", 2, 3], true]
+identity subtract identity: [true, Set[1, "x"], true]
+identity replace identity: [true, Set[2, 3], true]
+identity add: [true, nil, true, 4, Set[1, "x", 9, 10, 11, "q"], false]
+identity add a String: [true, true, 3, true, true, true, Set[1, "x"]]
+identity delete: [true, nil, false, Set["x"]]
+identity each: [true, 2, [1, "x"], 2]
+identity select: [["x"], [1], Array]
+identity select!: [nil, true, Set["x"]]
+identity reject!: [nil, true, Set[1]]
+identity keep_if: [true, Set[1]]
+identity delete_if: [true, Set["x"]]
+identity map!: [true, Set["1", "x"]]
+identity groups: [[[1], ["x"]], {Integer => [1], String => ["x"]}, {Integer => Set[1], String => Set["x"]}, Set[Set[1, "x"]]]
+identity to_a: [[1, "x"], true, Set, 1, 1, "1-x", 2, 2]
+identity hash: [true, true, true, false, false, 1]
+identity clear: [true, Set[], true, 0]
+identity frozen add: FrozenError: can't modify frozen Set: Set[1, "x"] (ASCII-8BIT)
+identity walk adds: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+identity walk adds what is there: 2
+identity walk add?: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+identity walk deletes: Set[]
+identity walk merges: RuntimeError: cannot add to set during iteration (ASCII-8BIT)
+identity walk resets: RuntimeError: reset during iteration (ASCII-8BIT)
+identity walk compares by identity: Set[1, "x"]
+identity walk clears: [[1], Set[]]
+identity walk replaces: RuntimeError: cannot replace set during iteration (ASCII-8BIT)
+identity walk breaks: [1, 3]
+identity walk raises: 3
+identity walk copies: 2
+identity delete_if breaks: [Set[:new], Set[:new]]
+identity delete_if freezes: FrozenError: can't modify frozen Set: Set[1, "x"] (ASCII-8BIT)
+identity keep_if freezes: FrozenError: can't modify frozen Set: Set[1, "x"] (ASCII-8BIT)
+identity with itself: [2, Set[]]
+subclass & small: [#<Sub: {2}>, Sub, false]
+subclass | small: [#<Sub: {1, 2, 3, 4}>, Sub, false]
+subclass - small: [#<Sub: {1}>, Sub, false]
+subclass ^ small: [#<Sub: {3, 4, 1}>, Sub, false]
+subclass by name small: [1, 4, 4, 1]
+subclass subset? small: false
+subclass superset? small: false
+subclass proper_subset? small: false
+subclass proper_superset? small: false
+subclass disjoint? small: false
+subclass intersect? small: true
+subclass compared small: [nil, false, false, false]
+subclass merge small: [true, #<Sub: {1, 2, 3, 4}>, false]
+subclass subtract small: [true, #<Sub: {1}>, false]
+subclass replace small: [true, #<Sub: {2, 3, 4}>, false]
+subclass & array: [#<Sub: {}>, Sub, false]
+subclass | array: [#<Sub: {1, 2, 3, 9}>, Sub, false]
+subclass - array: [#<Sub: {1, 2}>, Sub, false]
+subclass ^ array: [#<Sub: {3, 9, 1, 2}>, Sub, false]
+subclass by name array: [0, 4, 4, 2]
+subclass subset? array: ArgumentError: value must be a set (UTF-8)
+subclass superset? array: ArgumentError: value must be a set (UTF-8)
+subclass proper_subset? array: ArgumentError: value must be a set (UTF-8)
+subclass proper_superset? array: ArgumentError: value must be a set (UTF-8)
+subclass disjoint? array: true
+subclass intersect? array: false
+subclass compared array: [nil, false, false, false]
+subclass merge array: [true, #<Sub: {1, 2, 3, 9}>, false]
+subclass subtract array: [true, #<Sub: {1, 2}>, false]
+subclass replace array: [true, #<Sub: {3, 9}>, false]
+subclass & range: [#<Sub: {2}>, Sub, false]
+subclass | range: [#<Sub: {1, 2, 3, 4}>, Sub, false]
+subclass - range: [#<Sub: {1}>, Sub, false]
+subclass ^ range: [#<Sub: {3, 4, 1}>, Sub, false]
+subclass by name range: [1, 4, 4, 1]
+subclass subset? range: ArgumentError: value must be a set (UTF-8)
+subclass superset? range: ArgumentError: value must be a set (UTF-8)
+subclass proper_subset? range: ArgumentError: value must be a set (UTF-8)
+subclass proper_superset? range: ArgumentError: value must be a set (UTF-8)
+subclass disjoint? range: false
+subclass intersect? range: true
+subclass compared range: [nil, false, false, false]
+subclass merge range: [true, #<Sub: {1, 2, 3, 4}>, false]
+subclass subtract range: [true, #<Sub: {1}>, false]
+subclass replace range: [true, #<Sub: {2, 3, 4}>, false]
+subclass & hash: [#<Sub: {}>, Sub, false]
+subclass | hash: [#<Sub: {1, 2, [1, 2]}>, Sub, false]
+subclass - hash: [#<Sub: {1, 2}>, Sub, false]
+subclass ^ hash: [#<Sub: {[1, 2], 1, 2}>, Sub, false]
+subclass by name hash: [0, 3, 3, 2]
+subclass subset? hash: ArgumentError: value must be a set (UTF-8)
+subclass superset? hash: ArgumentError: value must be a set (UTF-8)
+subclass proper_subset? hash: ArgumentError: value must be a set (UTF-8)
+subclass proper_superset? hash: ArgumentError: value must be a set (UTF-8)
+subclass disjoint? hash: true
+subclass intersect? hash: false
+subclass compared hash: [nil, false, false, false]
+subclass merge hash: [true, #<Sub: {1, 2, [1, 2]}>, false]
+subclass subtract hash: [true, #<Sub: {1, 2}>, false]
+subclass replace hash: [true, #<Sub: {[1, 2]}>, false]
+subclass & empty: [#<Sub: {}>, Sub, false]
+subclass | empty: [#<Sub: {1, 2}>, Sub, false]
+subclass - empty: [#<Sub: {1, 2}>, Sub, false]
+subclass ^ empty: [#<Sub: {1, 2}>, Sub, false]
+subclass by name empty: [0, 2, 2, 2]
+subclass subset? empty: false
+subclass superset? empty: true
+subclass proper_subset? empty: false
+subclass proper_superset? empty: true
+subclass disjoint? empty: true
+subclass intersect? empty: false
+subclass compared empty: [1, false, false, false]
+subclass merge empty: [true, #<Sub: {1, 2}>, false]
+subclass subtract empty: [true, #<Sub: {1, 2}>, false]
+subclass replace empty: [true, #<Sub: {}>, false]
+subclass & big: [#<Sub: {}>, Sub, false]
+subclass | big: [#<Sub: {1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70}>, Sub, false]
+subclass - big: [#<Sub: {1, 2}>, Sub, false]
+subclass ^ big: [#<Sub: {10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 1, 2}>, Sub, false]
+subclass by name big: [0, 63, 63, 2]
+subclass subset? big: false
+subclass superset? big: false
+subclass proper_subset? big: false
+subclass proper_superset? big: false
+subclass disjoint? big: true
+subclass intersect? big: false
+subclass compared big: [nil, false, false, false]
+subclass merge big: [true, #<Sub: {1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70}>, false]
+subclass subtract big: [true, #<Sub: {1, 2}>, false]
+subclass replace big: [true, #<Sub: {10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70}>, false]
+subclass & identity: [#<Sub: {2}>, Sub, false]
+subclass | identity: [#<Sub: {1, 2, 3}>, Sub, false]
+subclass - identity: [#<Sub: {1}>, Sub, false]
+subclass ^ identity: [#<Sub: {3, 1}>, Sub, false]
+subclass by name identity: [1, 3, 3, 1]
+subclass subset? identity: false
+subclass superset? identity: false
+subclass proper_subset? identity: false
+subclass proper_superset? identity: false
+subclass disjoint? identity: false
+subclass intersect? identity: true
+subclass compared identity: [nil, false, false, false]
+subclass merge identity: [true, #<Sub: {1, 2, 3}>, false]
+subclass subtract identity: [true, #<Sub: {1}>, false]
+subclass replace identity: [true, #<Sub: {2, 3}>, false]
+subclass add: [true, nil, true, 4, #<Sub: {1, 2, 9, 10, 11, "q"}>, true]
+subclass add a String: [true, true, 3, true, true, true, #<Sub: {1, 2}>]
+subclass delete: [true, nil, true, #<Sub: {}>]
+subclass each: [true, 2, [1, 2], 2]
+subclass select: [[2], [1], Array]
+subclass select!: [nil, true, #<Sub: {2}>]
+subclass reject!: [nil, true, #<Sub: {1}>]
+subclass keep_if: [true, #<Sub: {1}>]
+subclass delete_if: [true, #<Sub: {2}>]
+subclass map!: [true, #<Sub: {"1", "2"}>]
+subclass groups: [[[1], [2]], {Integer => [1, 2]}, {Integer => #<Sub: {1, 2}>}, Set[#<Sub: {1, 2}>]]
+subclass to_a: [[1, 2], false, Set, 1, 1, "1-2", 2, 2]
+subclass hash: [true, true, true, false, false, 1]
+subclass clear: [true, #<Sub: {}>, true, 0]
+subclass frozen add: FrozenError: can't modify frozen Sub: #<Sub: {1, 2}> (ASCII-8BIT)
+subclass walk adds: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+subclass walk adds what is there: 2
+subclass walk add?: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+subclass walk deletes: #<Sub: {}>
+subclass walk merges: #<Sub: {1, 2}>
+subclass walk resets: RuntimeError: reset during iteration (ASCII-8BIT)
+subclass walk compares by identity: RuntimeError: compare_by_identity during iteration (ASCII-8BIT)
+subclass walk clears: [[1], #<Sub: {}>]
+subclass walk replaces: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+subclass walk breaks: [1, 3]
+subclass walk raises: 3
+subclass walk copies: 2
+subclass delete_if breaks: [2, #<Sub: {1, 2, :new}>]
+subclass delete_if freezes: FrozenError: can't modify frozen Sub: #<Sub: {1, 2}> (ASCII-8BIT)
+subclass keep_if freezes: FrozenError: can't modify frozen Sub: #<Sub: {1, 2}> (ASCII-8BIT)
+subclass with itself: [2, #<Sub: {}>]
+core & small: [CoreSub[2, 3], CoreSub, false]
+core | small: [CoreSub[1, 2, 3, 4], CoreSub, false]
+core - small: [CoreSub[1], CoreSub, false]
+core ^ small: [CoreSub[1, 4], CoreSub, false]
+core by name small: [2, 4, 4, 1]
+core subset? small: false
+core superset? small: false
+core proper_subset? small: false
+core proper_superset? small: false
+core disjoint? small: false
+core intersect? small: true
+core compared small: [nil, false, false, false]
+core merge small: [true, CoreSub[1, 2, 3, 4], false]
+core subtract small: [true, CoreSub[1], false]
+core replace small: [true, CoreSub[2, 3, 4], false]
+core & array: [CoreSub[3], CoreSub, false]
+core | array: [CoreSub[1, 2, 3, 9], CoreSub, false]
+core - array: [CoreSub[1, 2], CoreSub, false]
+core ^ array: [CoreSub[1, 2, 9], CoreSub, false]
+core by name array: [1, 4, 4, 2]
+core subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+core superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+core proper_subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+core proper_superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+core disjoint? array: false
+core intersect? array: true
+core compared array: [nil, false, false, false]
+core merge array: [true, CoreSub[1, 2, 3, 9], false]
+core subtract array: [true, CoreSub[1, 2], false]
+core replace array: [true, CoreSub[3, 9], false]
+core & range: [CoreSub[2, 3], CoreSub, false]
+core | range: [CoreSub[1, 2, 3, 4], CoreSub, false]
+core - range: [CoreSub[1], CoreSub, false]
+core ^ range: [CoreSub[1, 4], CoreSub, false]
+core by name range: [2, 4, 4, 1]
+core subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+core superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+core proper_subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+core proper_superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+core disjoint? range: false
+core intersect? range: true
+core compared range: [nil, false, false, false]
+core merge range: [true, CoreSub[1, 2, 3, 4], false]
+core subtract range: [true, CoreSub[1], false]
+core replace range: [true, CoreSub[2, 3, 4], false]
+core & hash: [CoreSub[], CoreSub, false]
+core | hash: [CoreSub[1, 2, 3, [1, 2]], CoreSub, false]
+core - hash: [CoreSub[1, 2, 3], CoreSub, false]
+core ^ hash: [CoreSub[1, 2, 3, [1, 2]], CoreSub, false]
+core by name hash: [0, 4, 4, 3]
+core subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+core superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+core proper_subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+core proper_superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+core disjoint? hash: true
+core intersect? hash: false
+core compared hash: [nil, false, false, false]
+core merge hash: [true, CoreSub[1, 2, 3, [1, 2]], false]
+core subtract hash: [true, CoreSub[1, 2, 3], false]
+core replace hash: [true, CoreSub[[1, 2]], false]
+core & empty: [CoreSub[], CoreSub, false]
+core | empty: [CoreSub[1, 2, 3], CoreSub, false]
+core - empty: [CoreSub[1, 2, 3], CoreSub, false]
+core ^ empty: [CoreSub[1, 2, 3], CoreSub, false]
+core by name empty: [0, 3, 3, 3]
+core subset? empty: false
+core superset? empty: true
+core proper_subset? empty: false
+core proper_superset? empty: true
+core disjoint? empty: true
+core intersect? empty: false
+core compared empty: [1, false, false, false]
+core merge empty: [true, CoreSub[1, 2, 3], false]
+core subtract empty: [true, CoreSub[1, 2, 3], false]
+core replace empty: [true, CoreSub[], false]
+core & big: [CoreSub[], CoreSub, false]
+core | big: [CoreSub[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], CoreSub, false]
+core - big: [CoreSub[1, 2, 3], CoreSub, false]
+core ^ big: [CoreSub[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], CoreSub, false]
+core by name big: [0, 64, 64, 3]
+core subset? big: false
+core superset? big: false
+core proper_subset? big: false
+core proper_superset? big: false
+core disjoint? big: true
+core intersect? big: false
+core compared big: [nil, false, false, false]
+core merge big: [true, CoreSub[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+core subtract big: [true, CoreSub[1, 2, 3], false]
+core replace big: [true, CoreSub[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+core & identity: [CoreSub[2, 3], CoreSub, false]
+core | identity: [CoreSub[1, 2, 3], CoreSub, false]
+core - identity: [CoreSub[1], CoreSub, false]
+core ^ identity: [CoreSub[1], CoreSub, false]
+core by name identity: [2, 3, 3, 1]
+core subset? identity: false
+core superset? identity: true
+core proper_subset? identity: false
+core proper_superset? identity: true
+core disjoint? identity: false
+core intersect? identity: true
+core compared identity: [1, false, false, false]
+core merge identity: [true, CoreSub[1, 2, 3], false]
+core subtract identity: [true, CoreSub[1], false]
+core replace identity: [true, CoreSub[2, 3], true]
+core add: [true, nil, true, 5, CoreSub[1, 2, 3, 9, 10, 11, "q"], true]
+core add a String: [true, true, 4, true, true, true, CoreSub[1, 2, 3]]
+core delete: [true, nil, true, CoreSub[3]]
+core each: [true, 3, [1, 2, 3], 3]
+core select: [[2, 3], [1], Array]
+core select!: [nil, true, CoreSub[2, 3]]
+core reject!: [nil, true, CoreSub[1]]
+core keep_if: [true, CoreSub[1]]
+core delete_if: [true, CoreSub[2, 3]]
+core map!: [true, CoreSub["1", "2", "3"]]
+core groups: [[[1], [2, 3]], {Integer => [1, 2, 3]}, {Integer => CoreSub[1, 2, 3]}, Set[CoreSub[1, 2, 3]]]
+core to_a: [[1, 2, 3], false, Set, 1, 1, "1-2-3", 3, 3]
+core hash: [true, true, true, false, false, 1]
+core clear: [true, CoreSub[], true, 0]
+core frozen add: FrozenError: can't modify frozen CoreSub: CoreSub[1, 2, 3] (ASCII-8BIT)
+core walk adds: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+core walk adds what is there: 3
+core walk add?: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+core walk deletes: CoreSub[]
+core walk merges: RuntimeError: cannot add to set during iteration (ASCII-8BIT)
+core walk resets: RuntimeError: reset during iteration (ASCII-8BIT)
+core walk compares by identity: RuntimeError: compare_by_identity during iteration (ASCII-8BIT)
+core walk clears: [[1], CoreSub[]]
+core walk replaces: RuntimeError: cannot replace set during iteration (ASCII-8BIT)
+core walk breaks: [1, 4]
+core walk raises: 4
+core walk copies: 3
+core delete_if breaks: [2, CoreSub[2, 3, :new]]
+core delete_if freezes: FrozenError: can't modify frozen CoreSub: CoreSub[1, 2, 3] (ASCII-8BIT)
+core keep_if freezes: FrozenError: can't modify frozen CoreSub: CoreSub[1, 2, 3] (ASCII-8BIT)
+core with itself: [3, CoreSub[]]
+frozen & small: [Set[2, 3], Set, false]
+frozen | small: [Set[1, 2, 3, 4], Set, false]
+frozen - small: [Set[1], Set, false]
+frozen ^ small: [Set[1, 4], Set, false]
+frozen by name small: [2, 4, 4, 1]
+frozen subset? small: false
+frozen superset? small: false
+frozen proper_subset? small: false
+frozen proper_superset? small: false
+frozen disjoint? small: false
+frozen intersect? small: true
+frozen compared small: [nil, false, false, false]
+frozen merge small: [true, Set[1, 2, 3, 4], false]
+frozen subtract small: [true, Set[1], false]
+frozen replace small: [true, Set[2, 3, 4], false]
+frozen & array: [Set[3], Set, false]
+frozen | array: [Set[1, 2, 3, 9], Set, false]
+frozen - array: [Set[1, 2], Set, false]
+frozen ^ array: [Set[1, 2, 9], Set, false]
+frozen by name array: [1, 4, 4, 2]
+frozen subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+frozen superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+frozen proper_subset? array: ArgumentError: value must be a set (ASCII-8BIT)
+frozen proper_superset? array: ArgumentError: value must be a set (ASCII-8BIT)
+frozen disjoint? array: false
+frozen intersect? array: true
+frozen compared array: [nil, false, false, false]
+frozen merge array: [true, Set[1, 2, 3, 9], false]
+frozen subtract array: [true, Set[1, 2], false]
+frozen replace array: [true, Set[3, 9], false]
+frozen & range: [Set[2, 3], Set, false]
+frozen | range: [Set[1, 2, 3, 4], Set, false]
+frozen - range: [Set[1], Set, false]
+frozen ^ range: [Set[1, 4], Set, false]
+frozen by name range: [2, 4, 4, 1]
+frozen subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+frozen superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+frozen proper_subset? range: ArgumentError: value must be a set (ASCII-8BIT)
+frozen proper_superset? range: ArgumentError: value must be a set (ASCII-8BIT)
+frozen disjoint? range: false
+frozen intersect? range: true
+frozen compared range: [nil, false, false, false]
+frozen merge range: [true, Set[1, 2, 3, 4], false]
+frozen subtract range: [true, Set[1], false]
+frozen replace range: [true, Set[2, 3, 4], false]
+frozen & hash: [Set[], Set, false]
+frozen | hash: [Set[1, 2, 3, [1, 2]], Set, false]
+frozen - hash: [Set[1, 2, 3], Set, false]
+frozen ^ hash: [Set[1, 2, 3, [1, 2]], Set, false]
+frozen by name hash: [0, 4, 4, 3]
+frozen subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+frozen superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+frozen proper_subset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+frozen proper_superset? hash: ArgumentError: value must be a set (ASCII-8BIT)
+frozen disjoint? hash: true
+frozen intersect? hash: false
+frozen compared hash: [nil, false, false, false]
+frozen merge hash: [true, Set[1, 2, 3, [1, 2]], false]
+frozen subtract hash: [true, Set[1, 2, 3], false]
+frozen replace hash: [true, Set[[1, 2]], false]
+frozen & empty: [Set[], Set, false]
+frozen | empty: [Set[1, 2, 3], Set, false]
+frozen - empty: [Set[1, 2, 3], Set, false]
+frozen ^ empty: [Set[1, 2, 3], Set, false]
+frozen by name empty: [0, 3, 3, 3]
+frozen subset? empty: false
+frozen superset? empty: true
+frozen proper_subset? empty: false
+frozen proper_superset? empty: true
+frozen disjoint? empty: true
+frozen intersect? empty: false
+frozen compared empty: [1, false, false, false]
+frozen merge empty: [true, Set[1, 2, 3], false]
+frozen subtract empty: [true, Set[1, 2, 3], false]
+frozen replace empty: [true, Set[], false]
+frozen & big: [Set[], Set, false]
+frozen | big: [Set[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+frozen - big: [Set[1, 2, 3], Set, false]
+frozen ^ big: [Set[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], Set, false]
+frozen by name big: [0, 64, 64, 3]
+frozen subset? big: false
+frozen superset? big: false
+frozen proper_subset? big: false
+frozen proper_superset? big: false
+frozen disjoint? big: true
+frozen intersect? big: false
+frozen compared big: [nil, false, false, false]
+frozen merge big: [true, Set[1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+frozen subtract big: [true, Set[1, 2, 3], false]
+frozen replace big: [true, Set[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70], false]
+frozen & identity: [Set[2, 3], Set, false]
+frozen | identity: [Set[1, 2, 3], Set, false]
+frozen - identity: [Set[1], Set, false]
+frozen ^ identity: [Set[1], Set, false]
+frozen by name identity: [2, 3, 3, 1]
+frozen subset? identity: false
+frozen superset? identity: true
+frozen proper_subset? identity: false
+frozen proper_superset? identity: true
+frozen disjoint? identity: false
+frozen intersect? identity: true
+frozen compared identity: [1, false, false, false]
+frozen merge identity: [true, Set[1, 2, 3], false]
+frozen subtract identity: [true, Set[1], false]
+frozen replace identity: [true, Set[2, 3], true]
+frozen add: [true, nil, true, 5, Set[1, 2, 3, 9, 10, 11, "q"], true]
+frozen add a String: [true, true, 4, true, true, true, Set[1, 2, 3]]
+frozen delete: [true, nil, true, Set[3]]
+frozen each: [true, 3, [1, 2, 3], 3]
+frozen select: [[2, 3], [1], Array]
+frozen select!: [nil, true, Set[2, 3]]
+frozen reject!: [nil, true, Set[1]]
+frozen keep_if: [true, Set[1]]
+frozen delete_if: [true, Set[2, 3]]
+frozen map!: [true, Set["1", "2", "3"]]
+frozen groups: [[[1], [2, 3]], {Integer => [1, 2, 3]}, {Integer => Set[1, 2, 3]}, Set[Set[1, 2, 3]]]
+frozen to_a: [[1, 2, 3], true, Set, 1, 1, "1-2-3", 3, 3]
+frozen hash: [true, true, true, false, true, 1]
+frozen clear: [true, Set[], true, 0]
+frozen frozen add: FrozenError: can't modify frozen Set: Set[1, 2, 3] (ASCII-8BIT)
+frozen walk adds: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+frozen walk adds what is there: 3
+frozen walk add?: RuntimeError: can't add a new item into set during iteration (ASCII-8BIT)
+frozen walk deletes: Set[]
+frozen walk merges: RuntimeError: cannot add to set during iteration (ASCII-8BIT)
+frozen walk resets: RuntimeError: reset during iteration (ASCII-8BIT)
+frozen walk compares by identity: RuntimeError: compare_by_identity during iteration (ASCII-8BIT)
+frozen walk clears: [[1], Set[]]
+frozen walk replaces: RuntimeError: cannot replace set during iteration (ASCII-8BIT)
+frozen walk breaks: [1, 4]
+frozen walk raises: 4
+frozen walk copies: 3
+frozen delete_if breaks: [2, Set[2, 3, :new]]
+frozen delete_if freezes: FrozenError: can't modify frozen Set: Set[1, 2, 3] (ASCII-8BIT)
+frozen keep_if freezes: FrozenError: can't modify frozen Set: Set[1, 2, 3] (ASCII-8BIT)
+frozen with itself: [3, Set[]]
+a String member: [false, true, false]
+new from an Array that grows: 2
+new with a block: [Set[2, 4], Set[1, 0], 7, Set[], Set[[:a, 1]]]
+new with a block that clears: Set[1]
+new from a number: ArgumentError: value must be enumerable (ASCII-8BIT)
+initialize again: Set[1, 2]
+allocate: [0, true, false, [], Set[1], Set[1], true]
+allocate, each and dup: [[], Set[]]
+add without a hash: RuntimeError: no hash (UTF-8)
+include? without a hash: RuntimeError: no hash (UTF-8)
+new without a hash: RuntimeError: no hash (UTF-8)
+& without a hash: RuntimeError: no hash (UTF-8)
+calls of and: [Set[K2], [[:hash, 2], [:eql, 2, 2], [:hash, 2], [:hash, 3]]]
+calls of minus: [Set[K1], [[:hash, 2], [:eql, 2, 2], [:hash, 3]]]
+calls of or: [Set[K1, K2, K3], [[:hash, 2], [:eql, 2, 2], [:hash, 3]]]
+calls of xor: [Set[K1, K3], [[:hash, 2], [:eql, 2, 2], [:hash, 2], [:eql, 2, 2], [:hash, 3]]]
+calls of subset: [false, [[:hash, 1]]]
+calls of equal: [false, [[:hash, 1]]]
+calls of merge: [Set[K1, K2, K3], [[:hash, 2], [:eql, 2, 2], [:hash, 3]]]
+calls of subtract: [Set[K1], [[:hash, 2], [:eql, 2, 2], [:hash, 3]]]
+flatten: [Set[1, 2, 3], nil, Set[1, 2], 1]
+in itself: ["Set[1, Set[...]]", true, 2]
+flatten in itself: ArgumentError: tried to flatten recursive Set (ASCII-8BIT)
+order: [[1, 2, 3], 3, [1, 3], false, false, false]
+merge keywords: ArgumentError: no keywords accepted (ASCII-8BIT)
+merge many: Set[1, 2, 3, 4, 5, [:a, 1]]
+merge a number: ArgumentError: value must be enumerable (ASCII-8BIT)
+merge frozen: FrozenError: can't modify frozen Set: Set[1] (ASCII-8BIT)
+merge frozen with nothing: FrozenError: can't modify frozen Set: Set[1] (ASCII-8BIT)
+intersect? a number: ArgumentError: value must be enumerable (ASCII-8BIT)
+enumerators: [[[1, 0], [2, 1]], [0, 2], 2, 2, 2, 2, 2, [[1, 2], [3]]]
+Arrays as members: [[1, 2], [1, 2]]
+an Array for a lambda of two: ArgumentError: wrong number of arguments (given 1, expected 2) (ASCII-8BIT)
+divide by two: Set[Set[1, 2], Set[4], Set[6, 7]]
+marshal: [Set[1, "a", [2]], Set, Sub]
+dup and change: [Set[2], Set[1, 2, 3]]
+case: [true, false]
+a member that changes: [false, 1, true, 0]
+own add: [OwnAdd[1, 2], OwnAdd[1], OwnAdd[1, "3"], OwnAdd[1, 4], OwnAdd[1]]
+own each: [[1, 2], [:mine], 2, OwnEach[1, 2, 3], :mine]
+copy of 0, frozen false
+own initialize_copy: [#<OwnCopy: {1, 2}>, #<OwnCopy: {1, 2, 3}>]
+no initialize_copy: [#<NoCopy: {1, 2}>, #<NoCopy: {3}>, #<NoCopy: {}>, 0, false, false]
+initialize a copy: [Set[1, 2], #<RuntimeError: cannot reinitialize set>]
+initialize again: RuntimeError: cannot reinitialize set (ASCII-8BIT)
+initialize_copy: [Set[5], #<TypeError: wrong argument type Array (expected set)>]
+initialize_copy frozen: FrozenError: can't modify frozen Set: Set[1, 2] (ASCII-8BIT)
+replace frozen: FrozenError: can't modify frozen Set: Set[1, 2] (ASCII-8BIT)
+[] include?: false Set[] [2]
+[] add?: Set[A2] Set[A2] [2]
+[] add: Set[A2] Set[A2] [2]
+[] delete: Set[] Set[] [2]
+[] delete?: nil Set[] [2]
+[] subtract: Set[] Set[] [2]
+[] subtract_set: Set[] Set[] [2, 2]
+[] minus: Set[] Set[] [2]
+[] and: Set[] Set[] [2]
+[] and_set: Set[] Set[] [2]
+[] or: Set[A2] Set[] [2]
+[] xor: Set[A2, A3] Set[] [2, 3, 2, 3]
+[] xor_set: Set[A2, A3] Set[] [2, 3, 2, 3]
+[] intersect?: false Set[] [2]
+[] disjoint?: true Set[] [2]
+[] subset?: true Set[] [2]
+[] superset?: false Set[] [2]
+[] equal: false Set[] [2]
+[] keep_if: Set[] Set[] []
+[] delete_if: Set[] Set[] []
+[1] include?: false Set[A1] [2]
+[1] add?: Set[A1, A2] Set[A1, A2] [2]
+[1] add: Set[A1, A2] Set[A1, A2] [2]
+[1] delete: Set[A1] Set[A1] [2]
+[1] delete?: nil Set[A1] [2]
+[1] subtract: Set[A1] Set[A1] [2]
+[1] subtract_set: Set[A1] Set[A1] [2, 2]
+[1] minus: Set[A1] Set[A1] [2]
+[1] and: Set[] Set[A1] [2]
+[1] and_set: Set[] Set[A1] [2, 2]
+[1] or: Set[A1, A2] Set[A1] [2]
+[1] xor: Set[A1, A2, A3] Set[A1] [2, 3, 2, 3]
+[1] xor_set: Set[A1, A2, A3] Set[A1] [2, 3, 2, 3]
+[1] intersect?: false Set[A1] [2, 2]
+[1] disjoint?: true Set[A1] [2]
+[1] subset?: false Set[A1] [2, 1]
+[1] superset?: false Set[A1] [2, 2]
+[1] equal: false Set[A1] [2, 1]
+[1] keep_if: Set[] Set[] [1]
+[1] delete_if: Set[] Set[] []
+[2] include?: true Set[A2] [2, [2, 2]]
+[2] add?: nil Set[A2] [2, [2, 2]]
+[2] add: Set[A2] Set[A2] [2, [2, 2]]
+[2] delete: Set[] Set[] [2, [2, 2]]
+[2] delete?: Set[] Set[] [2, [2, 2]]
+[2] subtract: Set[] Set[] [2, [2, 2]]
+[2] subtract_set: Set[] Set[] [2, 2, [2, 2]]
+[2] minus: Set[] Set[A2] [2, [2, 2]]
+[2] and: Set[A2] Set[A2] [2, [2, 2], 2]
+[2] and_set: Set[A2] Set[A2] [2, 2, [2, 2], 2]
+[2] or: Set[A2] Set[A2] [2, [2, 2]]
+[2] xor: Set[A3] Set[A2] [2, 3, 2, [2, 2], 2, [2, 2], 3]
+[2] xor_set: Set[A3] Set[A2] [2, 3, 2, [2, 2], 2, [2, 2], 3]
+[2] intersect?: true Set[A2] [2, 2, [2, 2]]
+[2] disjoint?: false Set[A2] [2, [2, 2]]
+[2] subset?: true Set[A2] [2, 2, [2, 2]]
+[2] superset?: true Set[A2] [2, 2, [2, 2]]
+[2] equal: true Set[A2] [2, 2, [2, 2]]
+[2] keep_if: Set[] Set[] [2]
+[2] delete_if: Set[] Set[] []
+[1, 2, 3] include?: true Set[A1, A2, A3] [2, [2, 2]]
+[1, 2, 3] add?: nil Set[A1, A2, A3] [2, [2, 2]]
+[1, 2, 3] add: Set[A1, A2, A3] Set[A1, A2, A3] [2, [2, 2]]
+[1, 2, 3] delete: Set[A1, A3] Set[A1, A3] [2, [2, 2]]
+[1, 2, 3] delete?: Set[A1, A3] Set[A1, A3] [2, [2, 2]]
+[1, 2, 3] subtract: Set[A1, A3] Set[A1, A3] [2, [2, 2]]
+[1, 2, 3] subtract_set: Set[A1, A3] Set[A1, A3] [2, 2, [2, 2]]
+[1, 2, 3] minus: Set[A1, A3] Set[A1, A2, A3] [2, [2, 2]]
+[1, 2, 3] and: Set[A2] Set[A1, A2, A3] [2, [2, 2], 2]
+[1, 2, 3] and_set: Set[A2] Set[A1, A2, A3] [2, 2, [2, 2], 2]
+[1, 2, 3] or: Set[A1, A2, A3] Set[A1, A2, A3] [2, [2, 2]]
+[1, 2, 3] xor: Set[A1] Set[A1, A2, A3] [2, 3, 2, [2, 2], 2, [2, 2], 3, [3, 3], 3, [3, 3]]
+[1, 2, 3] xor_set: Set[A1] Set[A1, A2, A3] [2, 3, 2, [2, 2], 2, [2, 2], 3, [3, 3], 3, [3, 3]]
+[1, 2, 3] intersect?: true Set[A1, A2, A3] [2, 2, [2, 2]]
+[1, 2, 3] disjoint?: false Set[A1, A2, A3] [2, [2, 2]]
+[1, 2, 3] subset?: false Set[A1, A2, A3] [2]
+[1, 2, 3] superset?: true Set[A1, A2, A3] [2, 2, [2, 2]]
+[1, 2, 3] equal: false Set[A1, A2, A3] [2]
+[1, 2, 3] keep_if: Set[] Set[] [1, 2, 3]
+[1, 2, 3] delete_if: Set[] Set[] []

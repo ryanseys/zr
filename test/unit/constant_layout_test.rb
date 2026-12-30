@@ -52,6 +52,7 @@ class ConstantLayoutTest < Minitest::Test
     "machine/host/launch.rb" => ["Zr::Machine::Host", "the launcher part of Host: Host.walk with its STACK"],
     "lower/function/sends/arith.rb" => ["Zr::Lower::Function::Sends", "the arithmetic part of Sends"],
     "lower/function/sends/elements.rb" => ["Zr::Lower::Function::Sends", "the Array and String elements part of Sends"],
+    "lower/function/sends/keyed.rb" => ["Zr::Lower::Function::Sends", "the part of Sends for literal keys of a Hash"],
     "lower/function/sends/in_place.rb" => ["Zr::Lower::Function::Sends", "the in-place update part of Sends"],
     "lower/function/sends/refinements.rb" => ["Zr::Lower::Function::Sends", "the refinement part of Sends"],
     "obj/macho/libsystem.rb" => ["Zr::Obj::MachO::Executable", "the libSystem table of Executable"],

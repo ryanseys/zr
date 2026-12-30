@@ -240,6 +240,46 @@ class KernelFormsTest < Minitest::Test
     assert_match(/Machine.word of an I32 is Machine.u32 \(zero-extend\) or Machine.sword \(sign-extend\)/, message)
   end
 
+  # A `u32` field takes four bytes, and is a word to what reads and writes
+  # it. Nothing else has that type.
+  HALVES = <<~RUBY
+    module Zr::Kern
+      class Halves < Layout
+        attr_accessor :low #: u32
+        attr_accessor :high #: u32
+      end
+
+      #: (word, word) -> word
+      def join(low, high)
+        p = Machine.slot(Halves.size)
+        Machine.store64(p, 0, 0 - 1)
+        Halves[p].low = low
+        Halves[p].high = high
+        Halves[p].low = Halves[p].low + 1
+        (Halves.size << 40) + Machine.shl_wrap(Halves[p].high, 32) - Halves[p].low
+      end
+    end
+  RUBY
+
+  def test_a_u32_field_is_a_word_in_four_bytes
+    unit = unit(HALVES)
+    join = ->(low, high) { Zr::IR::Interp.new(unit.functions, data: unit.data, raw: unit.raw).answer("join", [low, high]) }
+
+    assert_equal (8 << 40) + (9 << 32) - 0xffff_ffff, join.call(0xffff_fffe, 9)
+    assert_equal (8 << 40) + (9 << 32), join.call(0xffff_ffff, 9)
+    assert_match(/Halves.low is a Word, not a I32/, refusal(<<~RUBY))
+      class Halves < Layout
+        attr_accessor :low #: u32
+      end
+
+      #: (ptr, i32) -> void
+      def narrow(p, n)
+        Halves[p].low = n
+      end
+    RUBY
+    assert_raises(Zr::Machine::Refused) { lowered("module Zr::Kern\n#: (u32) -> word\ndef half(a)\n  1\nend\nend\n") }
+  end
+
   # A def that may run the collector links its frame into the chain of
   # root frames (the `kroots` static). One that C may call on another OS
   # thread (`any_thread`) does not: that chain is the Ruby thread's. One

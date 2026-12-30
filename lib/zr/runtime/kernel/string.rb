@@ -1633,7 +1633,7 @@ module Zr::Kern
     if zr_cell_p(other, T_STRING)
       return zr_str_eq(recv, argc, argv, cref, blk)
     end
-    zr_eq_by_conversion(recv, other, Machine.id(:to_str))
+    zr_eq_by_conversion(recv, other, Machine.id(:to_str), Machine.id(:==))
   end
 
   #: (value, word, ptr, value, value) -> value

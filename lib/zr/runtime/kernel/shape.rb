@@ -528,9 +528,8 @@ module Zr::Kern
   end
 
   # Gives the new object `copy` the instance variables of `orig`, which has
-  # the same layout. The object id, the members of a struct, and the mark
-  # that a core class puts on an object that it built, stay with the
-  # original.
+  # the same layout. The members of a struct stay with the original, and so
+  # does what zr_ivar_stays_p names.
   #: (value, value) -> void
   def zr_obj_ivars_copy(copy, orig)
     flags = RBasic[orig].flags
@@ -538,7 +537,8 @@ module Zr::Kern
     # A new struct has its members, and nothing else.
     first = zr_shape_len(RBasic[copy].flags)
     if first == 0 && n <= zr_slot_room(zr_obj_slot(RBasic[copy].flags)) &&
-       zr_shape_index(flags, Machine.id(:__object_id__)) < 0 && zr_shape_index(flags, Machine.id(:__built__)) < 0
+       zr_shape_index(flags, Machine.id(:__object_id__)) < 0 && zr_shape_index(flags, Machine.id(:__built__)) < 0 &&
+       zr_shape_index(flags, Machine.id(:__table__)) < 0
       zr_memcpy(zr_obj_field(copy, 0), zr_obj_field(orig, 0), n * 8)
       shape = flags & ((SHAPE_LEN_MASK << SHAPE_LEN_SHIFT) | (SHAPE_ROW_MASK << SHAPE_ROW_SHIFT))
       RBasic[copy].flags = RBasic[copy].flags | shape
@@ -565,9 +565,17 @@ module Zr::Kern
 
   #: (value, word, value) -> void
   def zr_ivar_copy(copy, id, v)
-    if id != Machine.id(:__object_id__) && id != Machine.id(:__built__)
+    if !zr_ivar_stays_p(id)
       zr_ivar_add(copy, id, v)
     end
+  end
+
+  # Whether the hidden instance variable `id` stays with the original when
+  # its object is copied: the object id, the mark that a core class puts on
+  # an object that it built, and the table of a Set, whose copy starts empty.
+  #: (word) -> bool
+  def zr_ivar_stays_p(id)
+    id == Machine.id(:__object_id__) || id == Machine.id(:__built__) || id == Machine.id(:__table__)
   end
 
   # Adds the names of the instance variables of `v` to the Array `out`, as

@@ -5,6 +5,8 @@ module Zr
   module Kern
     type i8 = Integer
     type i32 = Integer
+    # A field's type only: a word from 0 to 2**32 - 1 in four bytes.
+    type u32 = Integer
     type word = Integer
     type ptr = Integer
     type value = Value

@@ -243,11 +243,7 @@ module Zr
           parts = Literals.hash_parts(pairs)
           hash = if parts.empty? then kernel("zr_hash_new")
                  elsif parts.size == 1 && !first.is_a?(Hir::HashSplat)
-                   part_values(pairs) do |words, text|
-                     here.call unless text || Literals.table?(pairs)
-                     count = imm(pairs.size / 2)
-                     checked(text ? kernel("zr_hash_of_literals", count, words, text) : kernel("zr_hash_of", count, words))
-                   end
+                   hash_of(pairs, here)
                  else
                    kept do |slot|
                      at = value_offset(slot)
@@ -259,6 +255,59 @@ module Zr
                  end
           node.frozen ? kernel("zr_literal_freeze", hash) : hash
         end
+
+        # The Hash of `pairs`, which are not many and have no `**value`. If
+        # the literal keys are all different, no run looks one up.
+        #: (Array[Hir::node?] pairs, ^() -> void here) -> String
+        def hash_of(pairs, here)
+          return hash_of_table(pairs) if Literals.table?(pairs)
+
+          names = Literals.names(pairs)
+          return hash_of_names(pairs, names, here) if names
+
+          keys = Literals.keys(pairs) unless one_time?
+          return hash_of_keys(pairs, keys, here) if keys
+
+          staged(pairs) do |argv|
+            here.call
+            checked(kernel("zr_hash_of", imm(pairs.size / 2), argv))
+          end
+        end
+
+        # The Hash of pairs that are all in the binary. If each value is the
+        # same object each time, the site keeps the Hash, and gives copies.
+        #: (Array[Hir::node?] pairs) -> String
+        def hash_of_table(pairs)
+          kept = !one_time? && pairs.each_slice(2).all? { |_, value| Literals.fixed?(value) }
+          part_values(pairs) do |words, text|
+            rest = [imm(pairs.size / 2), words, text || imm(0)]
+            checked(kept ? kernel("zr_hash_of_kept", literal_cell, *rest) : kernel("zr_hash_of_literals", *rest))
+          end
+        end
+
+        # The Hash of pairs whose keys are the Symbols `names`, as a call
+        # passes its keywords.
+        #: (Array[Hir::node?] pairs, Array[Symbol] names, ^() -> void here) -> String
+        def hash_of_names(pairs, names, here)
+          staged(pairs.each_slice(2).map(&:last)) do |argv|
+            here.call
+            kernel("zr_hash_of_keywords", @f.symbol_value(@f.symbol(@l.keyword_table([names.size, *names]))), argv)
+          end
+        end
+
+        # The Hash of pairs with the literals `keys`, whose codes the site
+        # keeps.
+        #: (Array[Hir::node?] pairs, Array[Hir::node?] keys, ^() -> void here) -> String
+        def hash_of_keys(pairs, keys, here)
+          staged(pairs.each_slice(2).map(&:last)) do |argv|
+            here.call
+            part_values(keys) { |words, text| kernel("zr_hash_of_keys", literal_cell, imm(keys.size), words, text || imm(0), argv) }
+          end
+        end
+
+        # The address of a new word for the object that a literal keeps.
+        #: () -> String
+        def literal_cell = @f.symbol_value(@f.symbol(@l.cache_cell("lit", 8)))
 
         # Puts one part of a literal in the Hash that `made` reads.
         #: (Array[Hir::node?] part, ^() -> String made, ^() -> void here) -> String

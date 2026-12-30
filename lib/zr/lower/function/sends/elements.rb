@@ -76,6 +76,17 @@ module Zr
           end
         end
 
+        # `h[k]` and `h[k] = v` on a Hash. The kernel's functions take the
+        # operands in registers.
+        #: (CallSite site, String other) -> void
+        def hash_element(site, other)
+          read = site.node.name == :[]
+          proceed(gate_clear(read ? "GATE_HASH_AREF" : "GATE_HASH_ASET"), other)
+          key = @f.fetch("i64", site.argv)
+          found = read ? kernel("zr_hash_get", site.recv, key) : kernel("zr_hash_set", site.recv, key, @f.fetch("i64", site.argv, 8))
+          @f.jump(site.done, [checked(found)])
+        end
+
         # `a << v` and `a.push(v)` on an Array with room for the value.
         #: (CallSite site, String gate, String slow) -> void
         def array_append(site, gate, slow)

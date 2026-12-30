@@ -14,6 +14,7 @@ require_relative "function/sends"
 require_relative "function/sends/refinements"
 require_relative "function/sends/in_place"
 require_relative "function/sends/elements"
+require_relative "function/sends/keyed"
 require_relative "function/sends/arith"
 require_relative "function/control"
 require_relative "function/regions"
@@ -104,6 +105,8 @@ module Zr
       # @rbs @bindings: Hash[Symbol, Integer]?
       # @rbs @bound: Array[Symbol]?
       # @rbs @funcalls: Hash[Hir::Send, bool]?
+      # @rbs @key_sites: Hash[Hir::node?, String]?
+      # @rbs @key_slots: Hash[Hir::node?, Integer]?
       # @rbs @lent: Hash[Hir::HashLit, Hir::Send | Hir::Super | Hir::Yield]?
       # @rbs @landing: String?
       # @rbs @inline_scope: Iterators::InlineScope?
@@ -272,6 +275,10 @@ module Zr
         @bound = nil
         # `Sends#funcall`: the sends that a bare name turned into a funcall.
         @funcalls = nil
+        # `Sends#keyed`: the word that each literal key has at its site, and
+        # the slot of the String of a key that two sends share.
+        @key_sites = nil
+        @key_slots = nil
         # `Regions#landing`: this scope's own landing block, made on first use.
         @landing = nil
         # `Iterators#loop_in_place`: the inline scope and record of the

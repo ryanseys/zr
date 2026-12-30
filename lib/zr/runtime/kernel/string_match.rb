@@ -1113,7 +1113,7 @@ module Zr::Kern
     if zr_cell_p(with, T_STRING)
       return zr_str_joins_p(with, zr_str_encoding_index(text))
     end
-    if RHash[with].default_proc != QNIL || !zr_basic_method_p(with, Machine.id(:default))
+    if zr_hash_default_proc(with) != QNIL || !zr_basic_method_p(with, Machine.id(:default))
       return false
     end
     e = zr_find_method(zr_global(G_STRING), Machine.id(:eql?))
@@ -1275,7 +1275,7 @@ module Zr::Kern
     zr_str_set_coderange(key, zr_str_known_ascii_p(text) ? FL_CR_7BIT : 0)
     v = zr_hash_lookup(h, key)
     if v == QUNDEF
-      v = RHash[h].default
+      v = zr_hash_default_value(h)
     end
     if v == QNIL
       return zr_basic_method_p(v, Machine.id(:to_s)) ? v : Machine.value(QUNDEF)

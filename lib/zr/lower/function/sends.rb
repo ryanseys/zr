@@ -15,6 +15,8 @@ module Zr
         # @rbs @f: IR::Function
         # @rbs @funcalls: Hash[Hir::Send, bool]?
         # @rbs @lent: Hash[Hir::HashLit, Hir::Send | Hir::Super | Hir::Yield]?
+        # @rbs @key_sites: Hash[Hir::node?, String]?
+        # @rbs @key_slots: Hash[Hir::node?, Integer]?
         # @rbs @forward_at: Integer?
         # @rbs @forwarding: bool?
         # @rbs @kind: Function::kind
@@ -176,6 +178,7 @@ module Zr
           return forward_call(node) if @forward_at && Hir::Escape.forward_call?(node)
 
           return operated(node) if operator_site?(node) || root?(node)
+          return keyed(node) if keyed?(node)
 
           recv_node = node.recv || Hir::SelfRef.new(node.line)
           args = node.args + keyword_args(node)
@@ -689,7 +692,12 @@ module Zr
           if classes.empty?
             @f.jump(other)
           else
-            @f.brif(classes.map { |g| @f.icmp("eq", klass, global(g)) }.reduce { |a, b| @f.bor(a, b) }, core, other)
+            hash = @f.label if owner && classes == ["G_HASH"]
+            @f.brif(classes.map { |g| @f.icmp("eq", klass, global(g)) }.reduce { |a, b| @f.bor(a, b) }, hash || core, other)
+            if hash
+              switch(hash)
+              hash_element(CallSite.new(node: node, recv: recv, argv: argv, done: done), other)
+            end
           end
           switch(core)
           @f.jump(done, [core_way.call])

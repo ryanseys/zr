@@ -753,6 +753,7 @@ module Zr
         if (layout = struct_for(type))
           return [layout.size, layout.align]
         end
+        return [4, 4] if type == HALF
 
         case TYPES.fetch(type) { refuse(node, "a field's type is a type or a struct") }
         when "i8" then [1, 1]

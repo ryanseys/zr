@@ -1471,6 +1471,8 @@ module Zr::Kern
       GATE_HASH_AREF
     elsif klass == zr_global(G_HASH) && mid == Machine.id(:[]=)
       GATE_HASH_ASET
+    elsif klass == zr_global(G_HASH) && mid == Machine.id(:default)
+      GATE_HASH_DEFAULT
     elsif (klass == zr_global(G_ARRAY) || klass == zr_global(G_STRING)) && mid == Machine.id(:<<)
       GATE_LTLT
     elsif klass == zr_global(G_STRING) && mid == Machine.id(:freeze)
@@ -1535,7 +1537,7 @@ module Zr::Kern
     attr_accessor :vis #: word
   end
 
-  GATE_ROWS = 65
+  GATE_ROWS = 66
 
   #: (word, word, word, word) -> word
   def zr_gate_row(i, klass, mid, bit)
@@ -1553,8 +1555,13 @@ module Zr::Kern
 
   # Runs at program start, after the runtime's own definitions. From now
   # on, a change to what an entry's class finds closes that entry's gate.
+  # A gate that is closed now is a mistake of the runtime: it has two
+  # definitions of the method, and each site of it makes the call.
   #: () -> void
   def zr_gates_snapshot
+    if Machine.gates != 0
+      zr_bug(Machine.bytes("the runtime defines a method that has a gate two times\n"), 55)
+    end
     zr_set_global(G_MATH_META, zr_singleton_class(zr_core_class(Machine.id(:Math))))
     i = zr_gate_row(0, G_INTEGER, Machine.id(:+), GATE_PLUS)
     i = zr_gate_row(i, G_INTEGER, Machine.id(:-), GATE_MINUS)
@@ -1575,6 +1582,7 @@ module Zr::Kern
     i = zr_gate_row(i, G_ARRAY, Machine.id(:[]=), GATE_ASET)
     i = zr_gate_row(i, G_HASH, Machine.id(:[]), GATE_HASH_AREF)
     i = zr_gate_row(i, G_HASH, Machine.id(:[]=), GATE_HASH_ASET)
+    i = zr_gate_row(i, G_HASH, Machine.id(:default), GATE_HASH_DEFAULT)
     i = zr_gate_row(i, G_ARRAY, Machine.id(:<<), GATE_LTLT)
     i = zr_gate_row(i, G_STRING, Machine.id(:<<), GATE_LTLT)
     i = zr_gate_row(i, G_STRING, Machine.id(:freeze), GATE_FREEZE)
@@ -3940,8 +3948,9 @@ end
     elsif t == T_ARRAY
       zr_ary_buf_free(v)
     elsif t == T_HASH
-      zr_sized_xfree(RHash[v].entries, RHash[v].cap * HEntry.size)
-      zr_sized_xfree(RHash[v].bins, RHash[v].nbins * 8)
+      if zr_hash_block_p(v)
+        zr_sized_xfree(RHash[v].entries, zr_hash_block_bytes(RHash[v].cap))
+      end
     elsif t == T_BIGNUM
       if (RBasic[v].flags & FL_EMBED) == 0
         zr_sized_xfree(RBignum[v].ptr, RBignum[v].len * 8)

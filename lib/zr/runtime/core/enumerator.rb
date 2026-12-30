@@ -376,7 +376,7 @@ class Enumerator
   # The end of an external iteration, with the value of `each`.
   def stop_with(result)
     Primitive.attr! :hidden
-    @stop = StopIteration.new(+"iteration reached an end")
+    @stop = StopIteration.new("iteration reached an end".b)
     Primitive.zr_hidden_set(@stop, :result, result)
     nil
   end

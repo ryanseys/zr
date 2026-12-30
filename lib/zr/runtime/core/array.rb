@@ -703,15 +703,14 @@ class Array
   # Elements that hash with no call need no recursion guard
   # (`zr_ary_leaf_hash`, which joins them as this does).
   def hash
-    mask = 72057594037927935
-    leaf = Primitive.zr_ary_leaf_hash(self, 7)
+    leaf = Primitive.zr_ary_leaf_hash(self)
     return leaf if leaf
 
     Kernel.send(:outer_hash, self, (Primitive.zr_ary_len_m(self) * 31) + 1) do
       h = 7
       i = 0
       while i < Primitive.zr_ary_len_m(self)
-        h = (h * 31 + (Kernel.send(:element_hash, Primitive.zr_ary_aref1_m(self, i)) & mask)) & mask
+        h = Primitive.zr_hash_join_m(h, Kernel.send(:element_hash, Primitive.zr_ary_aref1_m(self, i)))
         i += 1
       end
       h
@@ -1071,11 +1070,6 @@ class Array
   # A Range, or an object that acts as one, names a run of elements, with nil
   # for each place past the end.
   def values_at(*indexes) = Primitive.zr_ary_values_at_m(self, indexes)
-
-  def dig(index, *rest)
-    v = Primitive.zr_ary_aref1_m(self, Primitive.zr_index_operand_m(index))
-    rest.empty? || v.nil? ? v : Primitive.zr_dig_into(v, rest)
-  end
 
   # Each index fetched; the block gives the value for an index out of
   # bounds. CRuby writes it in Ruby, so it sends `fetch`.

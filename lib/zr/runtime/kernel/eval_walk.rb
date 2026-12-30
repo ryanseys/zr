@@ -628,7 +628,11 @@ module Zr::Kern
   def zr_walk_hash_store_m(ctx, line, hash, pairs)
     rec = Machine.slot(Frame.size + 16)
     zr_walk_push(rec, ctx, line)
-    zr_walk_pop(rec, zr_hash_store_pairs(hash, RArray[pairs].len / 2, RArray[pairs].ptr))
+    n = RArray[pairs].len / 2
+    if RHash[hash].live == 0
+      zr_hash_set_ar_bound(hash, n)
+    end
+    zr_walk_pop(rec, zr_hash_store_pairs(hash, n, RArray[pairs].ptr))
   end
 
   # `low..high`, or `low...high` with `exclusive`.

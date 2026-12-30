@@ -1,0 +1,19 @@
+[3, 3, nil, 5, 5, 5, 5, 5, 5, nil, 6, 7, 1, 10, 10, 8, nil, :none, [:c], [:c], 9, 9, 9, 8, nil]
+9
+{c: 9}
+9
+{a: 1, c: 9}
+9
+{c: 9}
+9
+{a: 1, c: 9}
+9
+{c: 9, a: 1}
+true
+true
+true
+[:int, :float, :string, :symbol, :nil, :true]
+[:int, nil, nil, nil, nil, nil]
+[nil, :float, nil, nil, nil, nil]
+[nil, nil, nil, :symbol, nil, nil]
+[nil, nil, nil, nil, 1, nil]

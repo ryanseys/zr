@@ -93,6 +93,9 @@ module Zr::Kern
   GATE_SYM_EQ = 1 << 57
   GATE_STR_CMP = 1 << 58
   GATE_FLO_CMP = 1 << 59
+  # Hash#default: a lookup that finds no key reads the default from the Hash
+  # while it is ruby's own (zr_hash_missing).
+  GATE_HASH_DEFAULT = 1 << 60
 
   # Writes the decimal digits of `n` into `buf` and returns the number of
   # bytes. `buf` must have 24 bytes.

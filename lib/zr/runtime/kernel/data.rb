@@ -38,7 +38,7 @@ module Zr::Kern
     end
     if argc > 0
       members = zr_struct_members(recv)
-      kwargs = zr_hash_new()
+      kwargs = zr_hash_new_for(argc)
       i = 0
       while i < argc
         zr_hash_store(kwargs, zr_ary_at(members, i), Machine.value(Machine.load64(argv + (i * 8), 0)))

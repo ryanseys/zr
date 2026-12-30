@@ -330,6 +330,17 @@ module Zr::Kern
     a
   end
 
+  # rb_assoc_new: `[a, b]`.
+  #: (value, value) -> value
+  def zr_assoc_new(a, b)
+    pair = zr_ary_new(2)
+    to = RArray[pair].ptr
+    Machine.store64(to, 0, Machine.word(a))
+    Machine.store64(to, 8, Machine.word(b))
+    RArray[pair].len = 2
+    pair
+  end
+
   G_EMPTY_REST = 76
 
   # A def's `*rest` that its body only spreads (`Hir::Escape.spread_only?`):
@@ -1219,9 +1230,10 @@ module Zr::Kern
   # to the conversion `conv` (to_ary for Array#==, to_hash for Hash#==),
   # `other == recv` decides, as rb_ary_equal and rb_hash_equal do. Else
   # false. rb_respond_to asks a respond_to? that the program defines, and
-  # finds the method itself on any other object, a BasicObject too.
-  #: (value, value, word) -> value
-  def zr_eq_by_conversion(recv, other, conv)
+  # finds the method itself on any other object, a BasicObject too. `by` is
+  # the method that compares: `==`, or `eql?` for Hash#eql?.
+  #: (value, value, word, word) -> value
+  def zr_eq_by_conversion(recv, other, conv, by)
     responds = zr_check_funcall(other, conv)
     return responds if responds == QUNDEF
     if responds == QFALSE
@@ -1229,7 +1241,7 @@ module Zr::Kern
     end
     slot = Machine.slot(8)
     Machine.store64(slot, 0, Machine.word(recv))
-    r = zr_send(other, Machine.id(:==), 1, slot)
+    r = zr_send(other, by, 1, slot)
     return r if r == QUNDEF
     zr_bool(r != QNIL && r != QFALSE)
   end
@@ -1241,7 +1253,7 @@ module Zr::Kern
       return Machine.value(QFALSE)
     end
     if zr_type(other) != T_ARRAY
-      return zr_eq_by_conversion(recv, other, Machine.id(:to_ary))
+      return zr_eq_by_conversion(recv, other, Machine.id(:to_ary), Machine.id(:==))
     end
     if RArray[recv].len != RArray[other].len
       return Machine.value(QFALSE)

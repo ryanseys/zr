@@ -20,6 +20,7 @@ class MachineHostTest < Minitest::Test
         attr_accessor :head #: word
         attr_accessor :tail #: i32
         attr_accessor :flag #: bool
+        attr_accessor :count #: u32
       end
 
       module Twice
@@ -56,6 +57,7 @@ class MachineHostTest < Minitest::Test
         Pair[p].head = n
         Pair[p].tail = Machine.i32(0 - 1)
         Pair[p].flag = true
+        Pair[p].count = 0xffff_ffff - n
         Pair[p].head + Machine.sword(Pair[p].tail)
       end
     end
@@ -71,16 +73,16 @@ class MachineHostTest < Minitest::Test
 
   def test_a_def_is_a_method_and_a_constant_folds
     assert_equal 14, host.call(:twice, 7)
-    assert_equal 32, host.kern::LIMIT
+    assert_equal 48, host.kern::LIMIT
   end
 
   def test_a_layout_reads_and_writes_memory
     p = Zr::Machine::Host::Memory.zeroed(host.kern::Pair.size)
 
     assert_equal 41, host.call(:pair, p, 42)
-    assert_equal 16, host.kern::Pair.size
+    assert_equal 24, host.kern::Pair.size
     pair = host.kern::Pair[p]
-    assert_equal [42, -1, true], [pair.head, pair.tail, pair.flag]
+    assert_equal [42, -1, true, 0xffff_ffd5], [pair.head, pair.tail, pair.flag, pair.count]
   end
 
   def test_a_slot_is_given_back_when_its_def_returns

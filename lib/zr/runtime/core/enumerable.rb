@@ -621,25 +621,18 @@ module Enumerable
     seen == 1
   end
 
-  # enum_tally: a given Hash, nil included, must convert.
-  def tally(counts = (none = true; nil))
+  # enum_tally: a given Hash, nil included, must convert. Its default value or
+  # proc does not count.
+  def tally(counts = (none = true; {}))
     unless none
       counts = Primitive.zr_convert_type(counts, Hash, :to_hash)
       Primitive.zr_frozen_error(counts) if counts.frozen?
-
-      Primitive.zr_enum_each(self, nil) do |x|
-        # The Hash's default value or proc does not count.
-        counts[x] = counts.fetch(x, 0) + 1
-        nil
-      end
-      return counts
     end
-    out = {}
     Primitive.zr_enum_each(self, nil) do |x|
-      out[x] = (out[x] || 0) + 1
+      Primitive.zr_hash_tally_m(counts, x)
       nil
     end
-    out
+    counts
   end
 
   # enum_zip: arguments that all convert with to_ary zip as Arrays; else

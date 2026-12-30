@@ -50,8 +50,9 @@ module Zr
 
       # A type of the kernel: its name, its size in memory, its type for
       # Fiddle, its `pack` format (`packing`), and its IO::Buffer types for
-      # a load (`loads`) and a store (`stores`). A store takes a value of the signed or the unsigned range
-      # alike: `pack` and an unsigned IO::Buffer type take either.
+      # a load (`loads`) and a store (`stores`). A store takes a value of the
+      # signed or the unsigned range alike: `pack` and an unsigned IO::Buffer
+      # type take either.
       #
       # The fields of Host's records are typed in sig/zr/machine/host.rbs,
       # the methods here.
@@ -65,6 +66,7 @@ module Zr
       TYPES = [
         Type.new("Word", 8, Fiddle::TYPE_LONG_LONG, "q<", :s64, :u64), Type.new("Value", 8, Fiddle::TYPE_LONG_LONG, "q<", :s64, :u64),
         Type.new("Ptr", 8, Fiddle::TYPE_VOIDP, "Q<", :u64, :u64), Type.new("I32", 4, Fiddle::TYPE_INT, "l<", :s32, :u32),
+        Type.new(HALF, 4, Fiddle::TYPE_INT, "L<", :u32, :u32),
         Type.new("I8", 1, Fiddle::TYPE_CHAR, "c", :S8, :U8), Type.new("Bool", 1, Fiddle::TYPE_CHAR, "C", :U8, :U8),
         Type.new("F64", 8, Fiddle::TYPE_DOUBLE, "E", :f64, :f64), Type.new("Void", 0, Fiddle::TYPE_VOID, nil, nil, nil)
       ].to_h { |type| [type.name, type] }.freeze #: Hash[String, Type]
