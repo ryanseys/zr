@@ -142,8 +142,7 @@ fibers, threads or ractors. See [Targets](https://github.com/ryanseys/zr/blob/v0
 ## Performance
 
 Over the benchmark programs, a binary takes less time than ruby and
-than ruby with YJIT (the geometric mean), and it starts faster. Arithmetic on large bignums
-and Regexp are slower than in ruby.
+than ruby with YJIT (the geometric mean), and it starts faster. Regexp is slower than in ruby.
 [Performance](https://github.com/ryanseys/zr/blob/v0.1.0/docs/explanation/performance.md) has the numbers for
 every program, and the build times.
 

@@ -129,8 +129,9 @@ The architecture layer, in `lib/zr/runtime/kernel/arch/<arch>/`, does
 the same for the machine. It gives the `zr_switch` function that
 switches tasks (`def zr_switch(from, to) = Machine.raw` on aarch64), the
 size of a saved context (`CONTEXT_BYTES`), `zr_arch_context_start`,
-which makes a context that starts a new task, and `zr_arch_context_sp`,
-which reads the stack pointer that `zr_switch` saved in a context.
+which makes a context that starts a new task, `zr_arch_context_sp`,
+which reads the stack pointer that `zr_switch` saved in a context, and
+`zr_arch_muladd`, which rounds `x * y + z` as ruby's C does there.
 A continuation uses `zr_arch_context_sp` to find the low end of the
 stack that it copies.
 

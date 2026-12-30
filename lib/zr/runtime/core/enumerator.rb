@@ -692,8 +692,8 @@ class Enumerator::ArithmeticSequence < Enumerator
     else
       i = 0.0
       while i < count
-        # `i * unit + beg`, which clang fuses on arm64.
-        d = Primitive.zr_math_fma(i, unit, first)
+        # `i * unit + beg`, which C compilers fuse on arm64.
+        d = Primitive.zr_math_muladd(i, unit, first)
         d = last if unit >= 0 ? last < d : d < last
         yield d
         i += 1.0

@@ -147,6 +147,9 @@ can change the command line or the environment variables.
 
 ### Fixed
 
+- On x86_64, `Float#step`, a step through a Range of floats, and
+  `Math.log` of an Integer above 1024 bits give ruby's last digit. They
+  rounded once, as ruby does on arm64, where ruby on x86_64 rounds twice.
 - `zr` compiles a program that nests more than about 500 deep: `if`,
   `case`, blocks, parentheses, arrays. It ran out of stack and ended with
   an internal error. Now it starts again with a larger stack.
