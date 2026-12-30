@@ -394,18 +394,29 @@ module Zr
 
           #: (IR::Inst i) -> void
           def emit_load(i)
-            get(i.args[0])
-            @code << "\xA7"
-            @code << LOAD_OPCODES.fetch(i.type) << leb(i.offset)
+            offset = emit_address(i, i.args[0])
+            @code << LOAD_OPCODES.fetch(i.type) << leb(offset)
             set(i.results[0])
           end
 
           #: (IR::Inst i) -> void
           def emit_store(i)
-            get(i.args[1])
-            @code << "\xA7"
+            offset = emit_address(i, i.args[1])
             get(i.args[0])
-            @code << STORE_OPCODES.fetch(@type[i.args[0]]) << leb(i.offset)
+            @code << STORE_OPCODES.fetch(@type[i.args[0]]) << leb(offset)
+          end
+
+          # Pushes the address `at` of a load or a store, and returns the
+          # offset that its instruction takes. That offset has no sign, so
+          # one below zero is added to the address here.
+          #: (IR::Inst i, String at) -> Integer
+          def emit_address(i, at)
+            get(at)
+            @code << "\xA7"
+            return i.offset unless i.offset.negative?
+
+            @code << "\x41" << sleb(i.offset) << "\x6A"
+            0
           end
 
           #: (IR::Inst i) -> void

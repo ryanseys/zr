@@ -11,7 +11,7 @@ module Zr
     # checks becomes one bit of the exit status, so a wrong answer names
     # itself.
     module Fixtures
-      NAMES = %w[arith bits divide halves hello indirect loops table].freeze
+      NAMES = %w[arith below bits divide halves hello indirect loops table].freeze
 
       module_function
 
@@ -202,6 +202,46 @@ module Zr
         f.call(exit, [bits])
         f.ret(f.iconst("i32", 0))
         [[same, same32, f], []]
+      end
+
+      # Loads and stores before their address, near and far: an offset can
+      # be below zero, though not every machine has such an instruction. The
+      # address passes through a call, so no backend sees the slot behind it.
+      def below
+        same = IR::Function.new("same", %w[i64], "i64")
+        same.ret(same.args[0])
+
+        f = IR::Function.new("main", %w[i32 i64], "i32")
+        id = f.callee("same", %w[i64], "i64")
+        exit = f.callee("exit", %w[i64], nil, colocated: false)
+        zero = f.iconst("i64", 0)
+        one = f.iconst("i64", 1)
+        holds = ->(value, want, type = "i64") { f.csel(f.icmp("eq", value, f.iconst(type, want)), zero, one) }
+
+        # The word k of the slot holds k + 1. `top` is the slot's end.
+        words = 1024
+        slot = f.stack_addr(f.slot(words * 8))
+        [0, 1, 512, words - 2, words - 1].each { |k| f.store(f.iconst("i64", k + 1), slot, k * 8) }
+        top = f.call_val(id, [f.iadd(slot, f.iconst("i64", words * 8))])
+        f.store(f.iconst("i8", 0x7F), top, -1)
+        f.store(f.iconst("i32", 77), top, -12)
+        f.store(f.iconst("i64", 99), top, -words * 8)
+
+        bits = nil
+        [holds.call(f.fetch("i8", top, -1), 0x7F, "i8"),
+         holds.call(f.fetch("i64", top, -8), (0x7F << 56) + words),
+         holds.call(f.fetch("i32", top, -12), 77, "i32"),
+         holds.call(f.fetch("i64", top, -16), (77 << 32) + words - 1),
+         holds.call(f.fetch("i64", top, -4096), 513),
+         holds.call(f.fetch("i64", top, (1 - words) * 8), 2),
+         holds.call(f.fetch("i64", slot), 99),
+         holds.call(f.bitcast("i64", f.fetch("f64", top, -4096)), 513)].each do |bit|
+          bits = bits.nil? ? bit : f.iadd(f.iadd(bits, bits), bit)
+        end
+
+        f.call(exit, [bits])
+        f.ret(f.iconst("i32", 0))
+        [[same, f], []]
       end
 
       # A call through a function pointer: two addresses stored to a
