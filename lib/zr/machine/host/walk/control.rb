@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   module Machine
@@ -401,7 +400,7 @@ module Zr
                         ->(f, exc) { classes.any? { |test| test.call(f, exc) } }
                       end
             line = (clause.body || clause).line
-            bind = clause.target && target_store(clause.target, s)
+            bind = target_store(clause.target, s) if clause.target
             body = code(clause.body, s.rescuing(begun))
             handler = lambda do |f, exc|
               check(@kern.zr_trace_rescue(line))

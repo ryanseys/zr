@@ -487,8 +487,8 @@ module Zr
         return true if node.name == :slot
 
         args = node.arguments&.arguments || []
-        %i[value ptr].include?(node.name) && args.size == 1 && args[0].is_a?(Prism::LocalVariableReadNode) &&
-          names.include?(args[0].name)
+        arg = args[0]
+        %i[value ptr].include?(node.name) && args.size == 1 && arg.is_a?(Prism::LocalVariableReadNode) && names.include?(arg.name)
       end
 
       # The layouts whose words are not a payload from the allocator: the
@@ -941,7 +941,8 @@ module Zr
           refuse(arg, "#{s.name} wants a #{type} here, not a #{got}") unless fits?(type, got)
           rooted(arg, value, got)
         end
-        sig = @f.sig(s.params.map { |t| ir_type(t) }, ir_type(s.ret))
+        types = s.params.map { |t| ir_type(t) }
+        sig = @f.sig(types, ir_type(s.ret))
         return [@f.call_indirect(sig, ptr, values), "Void"] if s.ret == "Void"
 
         [@f.call_indirect_val(sig, ptr, values), s.ret]

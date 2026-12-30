@@ -1,6 +1,5 @@
 # encoding: ascii-8bit
 # frozen_string_literal: true
-# typed: false
 
 # The String literals here are wasm bytes. The binary source encoding makes
 # each one a frozen binary String, so a write of one allocates nothing.
@@ -431,8 +430,9 @@ module Zr
           def emit_call(i)
             # A libc call's text signature can give i64 where the shim
             # takes i32. The callee sets the width.
-            name = callee(i.callee).symbol
-            params, results = @m.function_type(name) || @m.sig_type(sig_named(callee(i.callee).sig))
+            known = callee(i.callee)
+            name = known.symbol
+            params, results = @m.function_type(name) || @m.sig_type(sig_named(known.sig))
             i.args.zip(params).each do |a, want|
               get(a)
               @code << "\xA7" if wide?(a) && want == 0x7F

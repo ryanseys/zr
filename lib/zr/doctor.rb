@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require "rbconfig"
 require_relative "version"
@@ -39,7 +38,7 @@ module Zr
     # Whether this host runs and links the binaries of a target.
     def host(triple = Target.host_triple)
       target = Target.fetch(triple) || (Target.host if triple == Target.host_triple)
-      unless target&.outputs&.include?(:native)
+      if target.nil? || !target.outputs&.include?(:native)
         return Check.new(:warn, "host", "#{triple}; this computer runs no binary that zr builds. Use 'zr run --emit wasm'")
       end
       return Check.new(:ok, "host", target == Target.fetch(triple) ? triple : "#{triple}, runs #{target.triple}") if target.linkable?

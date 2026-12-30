@@ -31,6 +31,9 @@ class Array
   #: (*untyped) ?{ (Elem) -> untyped } -> Integer
   def index(*value, &block); end
 
+  #: (*untyped) -> Array[untyped]
+  def zip(*others); end
+
   #: (*untyped) ?{ (untyped, untyped) -> untyped } -> untyped
   def max(*count, &block); end
 end
@@ -43,6 +46,14 @@ class Hash
   #: (untyped, untyped) -> untyped
   #: (untyped) { (untyped) -> untyped } -> untyped
   def fetch(key, default = T.unsafe(nil), &block); end
+
+  #: (untyped) -> bool
+  def key?(key); end
+end
+
+class Set
+  #: (untyped) -> bool
+  def include?(value); end
 end
 
 class String
@@ -107,6 +118,10 @@ class Fiber
 end
 
 class IO::Buffer
+  #: type int_get_type = Symbol
+
+  #: type float_get_type = Symbol
+
   PAGE_SIZE = T.let(0, Integer)
 
   #: (?Integer, ?Integer) -> String
@@ -164,10 +179,7 @@ end
 module RBS; end
 
 module RBS::Unnamed
-  class ENVClass
-    #: (String) -> String?
-    def [](name); end
-  end
+  ENVClass = Sorbet::Private::Static::ENVClass
 end
 
 module Prism
