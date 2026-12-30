@@ -36,12 +36,14 @@ class EvalInterpreterTest < Minitest::Test
     end
   end
 
-  # Both kinds are lowered against the same runtime, so the digest alone
+  # Both kinds are lowered against the same runtime (here the host's,
+  # which each lane builds first), so the digest alone
   # does not make them different. If the meta file of one is used for the
   # other, it refers to units that the program does not contain.
   def test_compiler_and_interpreter_use_different_caches
-    jit = Zr::EvalSupport.for(Target::AARCH64_DARWIN).send(:meta_path)
-    walk = Zr::Config.with(ZR_EVAL: "walk") { Zr::EvalSupport.new(Zr::Runtime.for(Target::AARCH64_DARWIN)).send(:meta_path) }
+    runtime = Zr::Runtime.for
+    jit = Zr::EvalSupport.new(runtime).meta_path
+    walk = Zr::Config.with(ZR_EVAL: "walk") { Zr::EvalSupport.new(runtime).meta_path }
 
     refute_equal jit, walk
     assert_includes jit, "-jit.json"

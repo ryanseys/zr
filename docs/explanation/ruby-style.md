@@ -275,12 +275,12 @@ bin/steep check` checks all files at one level. Run `bin/steep check`
 with no paths: with paths, Steep 2.1 checks nothing and reports no
 error.
 
-Sorbet also checks the files that have a `# typed: true` line below
-`# frozen_string_literal` (`bin/sorbet`). It takes seconds, but its
-support for RBS comments is experimental and it does not read `sig/zr/`,
-so most files do not pass yet. `bin/sorbet FILE` shows what stops a file.
-Add the line when it shows no error. Steep stays until Sorbet checks every
-file.
+Sorbet also checks the compiler, in seconds (`bin/sorbet`). It cannot read
+`sig/zr/`, so `Zr::Dev::Signatures` writes those types as Ruby for it. A
+file that does not pass yet has a `# typed: false` line below
+`# frozen_string_literal`, and `bin/sorbet FILE` shows what stops it. Remove
+the line when it shows no error. A new file has no such line. Steep stays
+until Sorbet checks every file.
 
 ## Lint
 

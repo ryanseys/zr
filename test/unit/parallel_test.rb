@@ -35,10 +35,14 @@ class ParallelTest < Minitest::Test
     assert GC.enable, "a collector that was off stays off"
   end
 
+  # An eighth of the kernel's functions, more than 600, gives each worker
+  # some of every kind. An assembly changes its IR, so each has a copy.
   def test_kernel_object_bytes_are_the_same_for_any_worker_count
+    unit = Zr::Machine.unit(Zr::RuntimeSources.for.kernel_files)
+    part = Marshal.dump([unit.functions.each_slice(8).map(&:first), unit.data])
     one, three = [1, 3].map do |jobs|
-      unit = Zr::Machine.unit(Zr::RuntimeSources.for.kernel_files)
-      image = Zr::Native::Build.unit(unit.functions, unit.data, raw: unit.raw, export: true, jobs: jobs, floor: 0)
+      functions, data = Marshal.load(part)
+      image = Zr::Native::Build.unit(functions, data, raw: unit.raw, export: true, jobs: jobs, floor: 0)
       Zr::Native::Build.writer(Zr::Target.default).write(image, arch: Zr::Target.default.arch)
     end
     assert_equal one.bytesize, three.bytesize

@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: false
 
 module Zr
   # Eval support: the compiler that a program with eval links in. zr

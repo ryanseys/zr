@@ -1,0 +1,104 @@
+# typed: true
+
+# Ruby's and Prism's types where Sorbet's own say less than RBS's, which
+# zr's code is written for. `bin/sorbet` gives this file to Sorbet.
+
+#: type boolish = untyped
+
+# As in RBS, an element is not nilable: the reader knows that it is there.
+class Array
+  #: () -> Elem
+  #: (Integer) -> Array[Elem]
+  def last(count = T.unsafe(nil)); end
+
+  #: () -> Elem
+  #: (Integer) -> Array[Elem]
+  def first(count = T.unsafe(nil)); end
+
+  #: () -> Elem
+  #: (Integer) -> Array[Elem]
+  def pop(count = T.unsafe(nil)); end
+
+  #: () -> Elem
+  #: (Integer) -> Array[Elem]
+  def shift(count = T.unsafe(nil)); end
+
+  #: (Integer) -> Elem
+  #: (Range[untyped]) -> Array[Elem]
+  #: (Integer, Integer) -> Array[Elem]
+  def [](index, count = T.unsafe(nil)); end
+end
+
+class Hash
+  #: (untyped) -> untyped
+  def [](key); end
+
+  #: (untyped) -> untyped
+  #: (untyped, untyped) -> untyped
+  #: (untyped) { (untyped) -> untyped } -> untyped
+  def fetch(key, default = T.unsafe(nil), &block); end
+end
+
+class String
+  #: (untyped, ?untyped) -> String
+  def [](index, count = T.unsafe(nil)); end
+
+  #: (untyped, ?Integer) -> String
+  def byteslice(index, count = T.unsafe(nil)); end
+
+  #: (String, ?offset: Integer) -> Array[untyped]
+  def unpack(format, offset: 0); end
+
+  #: (String, ?offset: Integer) -> untyped
+  def unpack1(format, offset: 0); end
+end
+
+class MatchData
+  #: (untyped, ?Integer) -> String
+  def [](index, count = T.unsafe(nil)); end
+end
+
+class SyntaxError
+  #: () -> String?
+  def path; end
+end
+
+class IO
+  #: (*untyped, **untyped) ?{ (IO) -> untyped } -> untyped
+  def self.popen(*command, **options, &block); end
+end
+
+class Dir
+  #: (Integer) ?{ () -> untyped } -> untyped
+  def self.fchdir(descriptor, &block); end
+end
+
+class IO::Buffer
+  #: (untyped, Integer) -> untyped
+  def get_value(type, offset); end
+
+  #: (untyped, Integer, untyped) -> Integer
+  def set_value(type, offset, value); end
+end
+
+module Process
+  #: (Integer, ?Symbol) -> untyped
+  def self.clock_gettime(clock, unit = T.unsafe(nil)); end
+end
+
+class Ractor
+  #: () -> bool
+  def self.main?; end
+end
+
+module RBS::Unnamed
+  class ENVClass
+  end
+end
+
+module Prism
+  #: type node = Prism::Node
+
+  #: type lex_compat_token = untyped
+
+end

@@ -1,51 +1,95 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Checks the types of each file of the compiler that has a `# typed: true`
-# line, with Sorbet, and fails when one has an error. Sorbet reads the
-# same inline RBS comments as Steep, in under a second. `bin/steep check`
-# still checks every file.
+# Checks the types of the compiler with Sorbet, and fails when a file has an
+# error. Sorbet reads the same inline RBS comments as Steep, in a few seconds.
+# `bin/steep check` still checks every file.
 #
-# Sorbet reads all of the compiler, but it knows no type of sig/zr, so it
-# finds errors in the files that have no such line. Those are not shown.
-# To add a file: `bin/sorbet lib/zr/x.rb` checks it as if it had the line,
-# and shows its errors. When it has none, add the line below
-# `# frozen_string_literal`.
+# The types that Sorbet cannot read in lib/, those of sig/ and of
+# attributes, come to it as Ruby (Zr::Dev::Signatures), and tool/sorbet.rbi
+# has what it does not know of ruby itself.
+#
+# A file that does not pass yet has a `# typed: false` line below
+# `# frozen_string_literal`. `bin/sorbet lib/zr/x.rb` shows its errors. When it
+# has none, remove the line.
 #
 #   bin/sorbet [FILE...]
 
 require "bundler/inline"
 require "open3"
-require "tempfile"
+require "tmpdir"
 
-# Not in the Gemfile: sorbet-static has no gem for musl, and the bundle
+ROOT = File.expand_path("..", __dir__)
+LOCKED = File.read(File.join(ROOT, "Gemfile.lock")).scan(/^    (prism|rbs) \((\S+)\)$/).to_h.freeze
+
+# sorbet-static is not in the Gemfile: it has no gem for musl, and the bundle
 # has a lock for it.
 gemfile(true, quiet: true) do
   source "https://rubygems.org"
   gem "sorbet-static", "0.6.13820"
+  LOCKED.each { |name, version| gem name, version }
 end
 
-ROOT = File.expand_path("..", __dir__)
+require_relative "../tool/lib/zr/dev/signatures"
+
 SORBET = File.join(Gem.loaded_specs.fetch("sorbet-static").full_gem_path, "libexec/sorbet")
-SIGIL = "# typed: true\n"
-# The first line of an error: its file below lib, and its line.
-ERROR = %r{\A(?<file>[\w/]+\.rb):\d+: .* https://srb\.help/\d+$}
+PRISM_TYPES = File.join(Gem.loaded_specs.fetch("prism").full_gem_path, "rbi")
+LATER = "# typed: false\n"
 
-named = ARGV.map { |path| File.expand_path(path).delete_prefix("#{ROOT}/lib/") }
-marked = Dir.glob("**/*.rb", base: File.join(ROOT, "lib")).select { |file| File.foreach(File.join(ROOT, "lib", file)).first(5).include?(SIGIL) }
-checked = named.empty? ? marked : named
-abort "sorbet: no file to check" if checked.empty?
+# The runtime is zr's own core and kernel. Ruby loads these files of it too.
+RUNTIME = "lib/zr/runtime/"
+LOADED_RUNTIME = %w[lib/zr/eval/runtime.rb lib/zr/eval/world.rb lib/zr/obj/jit/runtime.rb].map { |file| RUNTIME + file }.freeze
+# Its `Name = Node.new(...)` make classes, which only sig/ can say.
+UNREAD = %w[lib/zr/hir/node.rb].freeze
 
-output, status = Tempfile.create(["typed", ".yaml"]) do |levels|
-  levels.write("true:\n", *checked.map { |file| "  - ./lib/#{file}\n" })
-  levels.flush
-  Open3.capture2e(SORBET, "--parser=prism", "--enable-experimental-rbs-comments", "--ignore=/zr/runtime", "--color=never",
-                  "--suppress-error-code=5038", "--typed-override=#{levels.path}", "lib", chdir: ROOT)
+# What Steep allows and checks in its own way, and Sorbet does not:
+QUIET = {
+  3551 => "a literal type",
+  3552 => "a type parameter of a method",
+  4010 => "a method again, such as the `initialize` of a Data class",
+  5001 => "a constant of a value, as in `self.class::NAME`",
+  5012 => "a class that is a `Struct.new` in lib/ and a class in sig/",
+  5038 => "a file with RBS comments and no level",
+  5040 => "a type that belongs to no method",
+  5045 => "a generic class without its types",
+  5078 => "another count of types of a generic class",
+  7001 => "a variable that changes its type in a loop",
+  7006 => "code that the types say does not run",
+  7007 => "`value #: Type`, where Steep takes the author's word",
+  7010 => "another count of types of a generic class",
+  7019 => "a splat of an array of any size",
+  7034 => "`&.` on what is never nil",
+  7048 => "`super` in the `initialize` of a Data class",
+}.freeze
+
+# The first line of an error: its file and line. An `&&` of an untyped value
+# has this type in Sorbet, and it is a bool.
+ERROR = %r{\A(?<file>lib/[\w/]+\.rb):\d+: .* https://srb\.help/\d+$}
+UNTYPED_AND = "Expected `T::Boolean` but found `T.nilable(FalseClass)`"
+
+files = Dir.glob("lib/**/*.rb", base: ROOT).reject { |file| file.start_with?(RUNTIME) } + LOADED_RUNTIME - UNREAD
+named = ARGV.map { |path| File.expand_path(path).delete_prefix("#{ROOT}/") }
+unknown = named - files
+abort "sorbet: cannot check #{unknown.join(", ")}" if unknown.any?
+later = files.select { |file| File.foreach(File.join(ROOT, file)).first(5).include?(LATER) }
+checked = named.empty? ? files - later : named
+
+output, status = Dir.mktmpdir do |dir|
+  signatures = (Dir.glob("sig/**/*.rbs", base: ROOT) + files).each_with_object(Zr::Dev::Signatures.new) { |file, all| all.add(File.join(ROOT, file)) }
+  File.write(types = File.join(dir, "zr.rbi"), signatures.to_s)
+  File.write(levels = File.join(dir, "typed.yaml"), ["true:\n", *files.map { |file| "  - ./#{file}\n" }].join)
+  Open3.capture2e(SORBET, "--parser=prism", "--enable-experimental-rbs-comments", "--enable-experimental-requires-ancestor",
+                  "--color=never", "--typed-override=#{levels}", *QUIET.keys.map { |code| "--suppress-error-code=#{code}" },
+                  *files, types, "tool/sorbet.rbi", PRISM_TYPES, chdir: ROOT)
 end
-# 5038 asks for the line in each file. 100 is Sorbet's status for errors in the code.
+# 100 is Sorbet's status for errors in the code.
 abort "sorbet: stopped (#{status})\n#{output}" unless [0, 100].include?(status.exitstatus)
 
-errors = output.sub(/^Errors: \d+\s*\z/, "").strip.split("\n\n").select { |error| checked.include?(error[ERROR, :file]) }
-errors.each { |error| puts "lib/#{error}\n\n" }
-puts "sorbet: #{checked.size} files, #{errors.size} errors"
-exit errors.empty?
+errors = output.sub(/^Errors: \d+\s*\z/, "").strip.split("\n\n").reject { |error| error.include?(UNTYPED_AND) }
+               .group_by { |error| error[ERROR, :file] }
+found = errors.values_at(*checked).compact.flatten
+puts found.map { |error| "#{error}\n\n" }
+passing = later - errors.keys
+puts "sorbet: these files pass now, so remove their `#{LATER.chomp}` line: #{passing.join(", ")}" if passing.any?
+puts "sorbet: #{checked.size} files, #{found.size} errors"
+exit found.empty?

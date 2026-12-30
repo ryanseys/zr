@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: true
 
 require "fiddle"
 require_relative "../jit"

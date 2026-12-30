@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: false
 
 require_relative "../obj/model"
 require_relative "startup_order"

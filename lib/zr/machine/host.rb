@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: false
 
 require "fiddle"
 # The frames of the running fiber, for the collector's roots

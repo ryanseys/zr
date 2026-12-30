@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: true
 
 require_relative "aarch64"
 require_relative "x86_64"

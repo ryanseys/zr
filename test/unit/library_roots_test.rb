@@ -27,13 +27,17 @@ class LibraryRootsTest < Minitest::Test
 
   # A compiled compiler with eval support reads its library roots from
   # its load tables (`LoadTables#texts`, the first text), also when the
-  # build had a GemSet: ruby's library, then the bundled gems.
+  # build had a GemSet: ruby's library, then the bundled gems. No build of
+  # a C extension is in these tables, so the test asks for none: to look
+  # for them configures each one, which takes a minute in a new checkout.
   def test_the_load_tables_carry_ruby_lib_and_the_bundled_gems
     require "zr/load_tables"
     shown = Library::Roots.bundled_roots.map { |root| Zr::Paths.shown(root) }
 
-    found = [[], ["/gems/a/lib"]].map do |gem_roots|
-      Library::Roots.from_load_names(Zr::LoadTables.new(computed: true, gem_roots: gem_roots).texts.first)
+    found = stub_method(Zr::Ext, :bundles, {}) do
+      [[], ["/gems/a/lib"]].map do |gem_roots|
+        Library::Roots.from_load_names(Zr::LoadTables.new(computed: true, gem_roots: gem_roots).texts.first)
+      end
     end
 
     assert_equal [[Zr::Paths.shown(Library::Roots.pure), shown]] * 2, found

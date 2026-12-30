@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# typed: false
 
 verbose, $VERBOSE = $VERBOSE, nil
 require "continuation" # ruby warns that callcc is obsolete
