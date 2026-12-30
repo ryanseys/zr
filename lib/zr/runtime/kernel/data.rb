@@ -112,29 +112,32 @@ module Zr::Kern
     found == RHash[given].live ? copy : Machine.value(QNIL)
   end
 
-  # `Data#initialize`, as rb_data_initialize_m: the keywords name each
-  # member once. That call fills the members here. All others (a missing or
-  # an unknown keyword, a value by position) go to the core's
-  # `initialize_members` (lib/zr/runtime/core/data.rb), which raises. A
-  # frozen object raises before its arguments are read.
+  # `Data#initialize`, as rb_data_initialize_m: one Hash, which can be the
+  # keywords or an argument (`super(hash)`), names each member once. That
+  # call fills the members here. One with a missing or an unknown name goes
+  # to the core's `initialize_members` (lib/zr/runtime/core/data.rb), which
+  # raises. A frozen object raises before its arguments are read.
   #: (value, word, ptr, value, value) -> value
   def zr_data_initialize(recv, argc, argv, cref, blk)
-    kw = zr_kw_take()
+    zr_kw_take()
     if zr_modify_frozen_p(recv)
       return zr_frozen_error(recv)
     end
-    if argc == kw
-      if argc == 1
-        done = zr_data_fill(recv, Machine.value(Machine.load64(argv, 0)))
-        if done != QFALSE
-          return done == QUNDEF ? done : Machine.value(QNIL)
-        end
-      elsif zr_struct_size(recv) == 0
-        RBasic[recv].flags = RBasic[recv].flags | FL_FREEZE
-        return Machine.value(QNIL)
+    if argc == 0 && zr_struct_size(recv) == 0
+      RBasic[recv].flags = RBasic[recv].flags | FL_FREEZE
+      return Machine.value(QNIL)
+    end
+    if argc > 0
+      given = Machine.value(Machine.load64(argv, 0))
+      if argc > 1 || !zr_cell_p(given, T_HASH)
+        return zr_wrong_arity(argc, 0)
+      end
+      done = zr_data_fill(recv, given)
+      if done != QFALSE
+        return done == QUNDEF ? done : Machine.value(QNIL)
       end
     end
-    Task[zr_task()].kw = kw
+    Task[zr_task()].kw = argc
     zr_core_send(recv, Machine.id(:initialize_members), argc, argv)
   end
 

@@ -85,6 +85,7 @@ keeps it.
 | Form | Declares |
 |---|---|
 | `#: (t1, t2) -> r` then `def name(a, b)` | a function; required parameters only; no receiver; the name has letters, digits and underscores |
+| `#: (t1, t2) -> r` then `def rb_name(a, b) = expression` | a C-API function (`rb_` or `ruby_`) that is one expression; lowering puts `Machine.gates_enter` and `zr_c_entered()` before it |
 | `NAME = expression` | a constant: an integer, another constant, the size of a layout, or an operator on these |
 | `class Name < Layout` | a layout: one `attr_accessor :field #: type` for each field, in order, each at its natural alignment; a field of a layout type is embedded, and has an `attr_reader` |
 | `module Libc` | imports: each one is `#: (types) -> type` then `def self.name(a, b) = Machine.import`; never variadic, never an aggregate by value |

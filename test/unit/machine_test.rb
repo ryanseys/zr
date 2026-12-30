@@ -145,6 +145,39 @@ class MachineTest < Minitest::Test
     assert_equal({ "on_heap" => 1, "on_stack" => 0, "either" => 1 }, aborts.slice("on_heap", "on_stack", "either"))
   end
 
+  # A def of the C API that is one expression enters the runtime first, as
+  # one with a body does by its own first lines.
+  def test_an_endless_c_api_def_enters_the_runtime
+    source = <<~RUBY
+      module Zr::Kern
+        module Libc
+          #: () -> void
+          def self.abort = Machine.import
+        end
+
+        #: () -> void
+        def zr_c_entered
+          Libc.abort()
+        end
+
+        #: (word) -> word
+        def rb_twice(n) = n + n
+
+        #: (word) -> word
+        def zr_twice(n) = n + n
+
+        #: (word) -> word
+        def rb_thrice(n)
+          n + n + n
+        end
+      end
+    RUBY
+    functions, = Zr::Machine.compile(source, "entered.rb")
+    calls = functions.to_h { |f| [f.name, f.blocks.flat_map(&:insts).count { |i| i.op == :call }] }
+
+    assert_equal({ "rb_twice" => 1, "zr_twice" => 0, "rb_thrice" => 0 }, calls.except("zr_c_entered"))
+  end
+
   Dir[File.join(ROOT, "test/machine/refused/*.rb")].sort.each do |rb|
     define_method("test_refused_#{File.basename(rb, ".rb")}") do
       source = File.read(rb)

@@ -14,18 +14,15 @@ module Zr::Kern
   #: (value, word, ptr, value, value) -> value
   def zr_cfunc_call(recv, argc, argv, cref, blk)
     t = zr_task()
-    kw = zr_kw_own(Task[t].kw)
-    keywords = Task[t].c_keywords
-    Task[t].c_keywords = 0
-    if kw != 0
-      Task[t].kw = 0
-      argc = zr_kw_undeclared(kw, argc, argv, 0)
-      Task[t].c_keywords = 1
-    end
     rec = Task[t].top
     meta = Frame[rec].meta
     if zr_capi_ractor_check(meta) == QUNDEF
       return Machine.value(QUNDEF)
+    end
+    keywords = Task[t].c_keywords
+    Task[t].c_keywords = 0
+    if Task[t].kw != 0
+      argc = zr_capi_take_keywords(argc, argv)
     end
     arity = FrameMeta[meta].arity
     # Self and up to fifteen arguments, at least the eight words that
@@ -61,6 +58,51 @@ module Zr::Kern
     zr_capi_trace_returned(rec, recv, r)
   end
 
+  # Gives a C function the keywords of its call or yield: the last argument
+  # is a Hash of them, and rb_keyword_given_p says so. Returns the argument
+  # count. The caller sets `Task.c_keywords` back when C returns.
+  #: (word, ptr) -> word
+  def zr_capi_take_keywords(argc, argv)
+    t = zr_task()
+    kw = zr_kw_own(Task[t].kw)
+    Task[t].kw = 0
+    argc = zr_kw_undeclared(kw, argc, argv, 0)
+    # The table of an empty `**{}` that a block gets holds no keywords.
+    Task[t].c_keywords = kw == 1 ? 1 : zr_kw_hashed(Machine.ptr(kw))
+    argc
+  end
+
+  # The arguments of a call from C whose last one is its keywords, as
+  # `kw_splat` (RB_PASS_KEYWORDS) says: an Array of them with a Hash of the
+  # call's own last. C's last argument is a Hash, nil for no keywords, or an
+  # object with a `to_hash`. Returns nil when the call has no keywords: the
+  # `argc` arguments at `argv` are its own then.
+  #: (word, ptr, i32) -> value
+  def zr_capi_kw_list(argc, argv, kw_splat)
+    if Machine.sword(kw_splat) == 0 || argc == 0
+      return Machine.value(QNIL)
+    end
+    last = Machine.value(Machine.load64(argv + ((argc - 1) * 8), 0))
+    if last != QNIL && !zr_cell_p(last, T_HASH)
+      last = rb_convert_type(last, Machine.i32(T_HASH), Machine.bytes("Hash\0"), Machine.bytes("to_hash\0"))
+    end
+    list = zr_ary_of(argc - 1, argv)
+    zr_ary_push(list, last == QNIL ? zr_hash_new() : zr_kw_copy(last))
+    list
+  end
+
+  # The count and the address of the arguments that zr_capi_kw_list gave,
+  # or of C's own. The send comes right after zr_capi_kw_argc.
+  #: (value, word) -> word
+  def zr_capi_kw_argc(list, argc)
+    list == QNIL ? argc : zr_kw_argc(RArray[list].len, RArray[list].ptr)
+  end
+
+  #: (value, ptr) -> ptr
+  def zr_capi_kw_argv(list, argv)
+    list == QNIL ? argv : RArray[list].ptr
+  end
+
   # rb_need_block's LocalJumpError, which CRuby's yield from C raises with
   # no block: `no block given`, without the `(yield)` of a Ruby yield.
   #: () -> void
@@ -87,25 +129,81 @@ module Zr::Kern
 
   # rb_check_funcall: `recv.mid(*argv)` when `recv` responds to `mid`
   # (as a conversion asks, respond_to? and respond_to_missing? included),
-  # else Qundef, with no call.
+  # else Qundef, with no call. In the _kw form of this and of the calls
+  # below, the last argument is the keywords when `kw_splat` is not 0.
   #: (value, word, i32, ptr) -> value
   def rb_check_funcall(recv, mid, argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    m = zr_capi_mid(mid)
-    if zr_c_result(zr_check_funcall(recv, m)) != QTRUE
-      return Machine.value(QUNDEF)
-    end
-    zr_c_result(zr_send(recv, m, Machine.sword(argc), argv))
+    zr_capi_check_send(recv, zr_capi_mid(mid), argc, argv, Machine.i32(0))
   end
 
-  # rb_funcallv_public: the same, for a public method only, as a call
-  # with an explicit receiver.
+  #: (value, word, i32, ptr, i32) -> value
+  def rb_check_funcall_kw(recv, mid, argc, argv, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_check_send(recv, zr_capi_mid(mid), argc, argv, kw_splat)
+  end
+
+  #: (value, word, i32, ptr, i32) -> value
+  def zr_capi_check_send(recv, mid, argc, argv, kw_splat)
+    if zr_c_result(zr_check_funcall(recv, mid)) != QTRUE
+      return Machine.value(QUNDEF)
+    end
+    zr_c_result(zr_capi_send_maybe_kw(recv, mid, Machine.sword(argc), argv, kw_splat))
+  end
+
+  # rb_funcallv_public, rb_funcall_with_block and rb_funcall_passing_block:
+  # a public method only, as a call with an explicit receiver. The second
+  # one's block is the Proc `procval` (nil: none), and the third one's is
+  # the C method's own.
   #: (value, word, i32, ptr) -> value
   def rb_funcallv_public(recv, mid, argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_dispatch(0, recv, zr_capi_mid(mid), Machine.sword(argc), argv, 2, Machine.value(QNIL)))
+    zr_capi_public_call(recv, mid, argc, argv, Machine.i32(0), Machine.value(QNIL))
+  end
+
+  #: (value, word, i32, ptr, i32) -> value
+  def rb_funcallv_public_kw(recv, mid, argc, argv, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_public_call(recv, mid, argc, argv, kw_splat, Machine.value(QNIL))
+  end
+
+  #: (value, word, i32, ptr, value) -> value
+  def rb_funcall_with_block(recv, mid, argc, argv, procval)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_public_call(recv, mid, argc, argv, Machine.i32(0), procval)
+  end
+
+  #: (value, word, i32, ptr, value, i32) -> value
+  def rb_funcall_with_block_kw(recv, mid, argc, argv, procval, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_public_call(recv, mid, argc, argv, kw_splat, procval)
+  end
+
+  #: (value, word, i32, ptr) -> value
+  def rb_funcall_passing_block(recv, mid, argc, argv)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_public_call(recv, mid, argc, argv, Machine.i32(0), zr_capi_block())
+  end
+
+  #: (value, word, i32, ptr, i32) -> value
+  def rb_funcall_passing_block_kw(recv, mid, argc, argv, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_public_call(recv, mid, argc, argv, kw_splat, zr_capi_block())
+  end
+
+  #: (value, word, i32, ptr, i32, value) -> value
+  def zr_capi_public_call(recv, id, argc, argv, kw_splat, blk)
+    list = zr_capi_kw_list(Machine.sword(argc), argv, kw_splat)
+    n = zr_capi_kw_argc(list, Machine.sword(argc))
+    zr_c_result(zr_dispatch(0, recv, zr_capi_mid(id), n, zr_capi_kw_argv(list, argv), 2, blk))
   end
 
   # rb_block_given_p: whether the C method got a block.
@@ -129,13 +227,72 @@ module Zr::Kern
     zr_c_result(zr_yield1(zr_capi_block(), v))
   end
 
-  # rb_yield_values2: calls the block with the `argc` values at `argv`.
+  # rb_yield_values2 and rb_yield_values_kw: call the block with the `argc`
+  # values at `argv`.
   #: (i32, ptr) -> value
   def rb_yield_values2(argc, argv)
     Machine.gates_enter
     zr_c_entered()
+    zr_capi_yield(Machine.sword(argc), argv, Machine.i32(0))
+  end
+
+  #: (i32, ptr, i32) -> value
+  def rb_yield_values_kw(argc, argv, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_yield(Machine.sword(argc), argv, kw_splat)
+  end
+
+  #: (word, ptr, i32) -> value
+  def zr_capi_yield(argc, argv, kw_splat)
     zr_capi_need_block()
-    zr_c_result(zr_yield(zr_capi_block(), Machine.sword(argc), argv))
+    list = zr_capi_kw_list(argc, argv, kw_splat)
+    zr_c_result(zr_yield(zr_capi_block(), zr_capi_kw_argc_yield(list, argc), zr_capi_kw_argv(list, argv)))
+  end
+
+  # zr_capi_kw_argc for a block, which can tell an empty Hash of keywords
+  # from none.
+  #: (value, word) -> word
+  def zr_capi_kw_argc_yield(list, argc)
+    list == QNIL ? argc : zr_kw_argc_yield(RArray[list].len, RArray[list].ptr)
+  end
+
+  # rb_yield_splat and rb_yield_splat_kw: the same with the elements of the
+  # Array `values`.
+  #: (value) -> value
+  def rb_yield_splat(values)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_yield_splat(values, Machine.i32(0))
+  end
+
+  #: (value, i32) -> value
+  def rb_yield_splat_kw(values, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_yield_splat(values, kw_splat)
+  end
+
+  #: (value, i32) -> value
+  def zr_capi_yield_splat(values, kw_splat)
+    ary = zr_capi_check_convert(values, T_ARRAY, Machine.bytes("Array"), 5, Machine.id(:to_ary))
+    if ary == QNIL
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("not an array"), 12)
+    end
+    zr_capi_yield(RArray[ary].len, RArray[ary].ptr, kw_splat)
+  end
+
+  # rb_yield_block: a C block function (rb_block_call) that hands its yield
+  # on to the block of the C method that made it.
+  #: (value, value, i32, ptr, value) -> value
+  def rb_yield_block(yielded, data, argc, argv, blockarg)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_need_block()
+    blk = zr_capi_block()
+    list = zr_capi_kw_list(Machine.sword(argc), argv, Machine.i32(Task[zr_task()].c_keywords))
+    n = zr_capi_kw_argc_yield(list, Machine.sword(argc))
+    zr_c_result(Block.call(RProc[blk].fn, blk, n, zr_capi_kw_argv(list, argv), blockarg))
   end
 
   # rb_funcall: calls `mid` of `recv` with the `n` Values that follow.
@@ -155,12 +312,11 @@ module Zr::Kern
   def rb_yield_values(n)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_need_block()
     list = Machine.va_list(VA_LIST_KIND)
     count = Machine.sword(n)
     room = Machine.slot(CAPI_ARGS * 8)
     args = zr_capi_va_values(list, count, room)
-    zr_c_result(zr_yield(zr_capi_block(), count, zr_capi_args_at(args, room)))
+    zr_capi_yield(count, zr_capi_args_at(args, room), Machine.i32(0))
   end
 
   # The variadic Values of a call fit in a slot of this many words; more
@@ -202,13 +358,31 @@ module Zr::Kern
     Machine.i32(Task[zr_task()].c_keywords)
   end
 
-  # rb_block_proc: the C method's block as a Proc.
+  # rb_block_proc and rb_block_lambda: the C method's block as a Proc, and
+  # as a lambda unless it was a Proc before.
   #: () -> value
   def rb_block_proc
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_need_block()
-    zr_block_proc(zr_capi_block())
+    zr_block_proc(zr_capi_passed_block())
+  end
+
+  #: () -> value
+  def rb_block_lambda
+    Machine.gates_enter
+    zr_c_entered()
+    blk = zr_capi_passed_block()
+    (RBasic[blk].flags & FL_STACK) == 0 ? blk : zr_proc_lambda(blk)
+  end
+
+  # The block of a C function that makes a Proc of it.
+  #: () -> value
+  def zr_capi_passed_block
+    blk = zr_capi_block()
+    if blk == QNIL
+      zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("tried to create Proc object without a block"), 43)
+    end
+    blk
   end
 
   # rb_need_block: raises LocalJumpError unless the C method got a block.
@@ -401,11 +575,66 @@ module Zr::Kern
   def rb_call_super(argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    n = Machine.sword(argc)
-    if Task[zr_task()].c_keywords != 0 && n > 0
-      n = zr_kw_argc(n, argv)
+    zr_capi_super(argc, argv, Machine.i32(Task[zr_task()].c_keywords))
+  end
+
+  #: (i32, ptr, i32) -> value
+  def rb_call_super_kw(argc, argv, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_super(argc, argv, kw_splat)
+  end
+
+  #: (i32, ptr, i32) -> value
+  def zr_capi_super(argc, argv, kw_splat)
+    list = zr_capi_kw_list(Machine.sword(argc), argv, kw_splat)
+    n = zr_capi_kw_argc(list, Machine.sword(argc))
+    zr_c_result(zr_super(Machine.ptr(0), Task[zr_task()].top, n, zr_capi_kw_argv(list, argv), Machine.value(QNIL)))
+  end
+
+  # rb_extract_keywords: takes the pairs whose key is a Symbol out of the
+  # Hash at `at` into a new Hash. Another new one at `at` has the rest. A
+  # Hash that would be empty is 0, but for an empty one at `at`, which this
+  # returns.
+  #: (ptr) -> value
+  def rb_extract_keywords(at)
+    Machine.gates_enter
+    zr_c_entered()
+    hash = Machine.value(Machine.load64(at, 0))
+    keywords = Machine.value(0)
+    rest = Machine.value(0)
+    if RHash[hash].live == 0
+      keywords = hash
     end
-    zr_c_result(zr_super(Machine.ptr(0), Task[zr_task()].top, n, argv, Machine.value(QNIL)))
+    i = 0
+    while i < RHash[hash].len
+      e = zr_hash_at(hash, i)
+      if zr_hash_live_p(e)
+        key = HEntry[e].key
+        value = HEntry[e].value
+        if zr_symbol_p(key)
+          keywords = zr_capi_pair_added(keywords, key, value)
+        else
+          rest = zr_capi_pair_added(rest, key, value)
+        end
+      end
+      i += 1
+    end
+    if rest != 0
+      RBasic[rest].klass = zr_real_class(hash)
+    end
+    Machine.store64(at, 0, Machine.word(rest))
+    keywords
+  end
+
+  # `hash`, or a new Hash for 0, with the pair.
+  #: (value, value, value) -> value
+  def zr_capi_pair_added(hash, key, value)
+    if hash == 0
+      hash = zr_hash_new()
+    end
+    zr_c_result(zr_hash_store(hash, key, value))
+    hash
   end
 
   # rb_opts_exception_p: the `exception:` keyword of `opts` (nil for
@@ -489,35 +718,12 @@ module Zr::Kern
     Machine.i32(found)
   end
 
-  # rb_funcallv_kw: rb_funcallv, the last argument the keywords when
-  # `kw_splat` is not 0.
+  # rb_funcallv_kw: rb_funcallv with keywords.
   #: (value, word, i32, ptr, i32) -> value
   def rb_funcallv_kw(recv, mid, argc, argv, kw_splat)
     Machine.gates_enter
     zr_c_entered()
     zr_c_result(zr_capi_send_maybe_kw(recv, zr_capi_mid(mid), Machine.sword(argc), argv, kw_splat))
-  end
-
-  # rb_funcall_with_block: the public method `mid` of `recv` with the
-  # Proc `procval` (nil: none) as its block.
-  #: (value, word, i32, ptr, value) -> value
-  def rb_funcall_with_block(recv, mid, argc, argv, procval)
-    Machine.gates_enter
-    zr_c_entered()
-    zr_c_result(zr_dispatch(0, recv, zr_capi_mid(mid), Machine.sword(argc), argv, 2, procval))
-  end
-
-  # rb_funcall_with_block_kw: the same, with the keywords Hash last when
-  # `kw_splat` says so.
-  #: (value, word, i32, ptr, value, i32) -> value
-  def rb_funcall_with_block_kw(recv, mid, argc, argv, procval, kw_splat)
-    Machine.gates_enter
-    zr_c_entered()
-    n = Machine.sword(argc)
-    if Machine.sword(kw_splat) != 0 && n > 0
-      n = zr_kw_argc(n, argv)
-    end
-    zr_c_result(zr_dispatch(0, recv, zr_capi_mid(mid), n, argv, 2, procval))
   end
 
   # A send with the keywords Hash last when `kw_splat` (RB_PASS_KEYWORDS)
@@ -530,10 +736,8 @@ module Zr::Kern
   # The same, with the block `blk`.
   #: (value, word, word, ptr, i32, value) -> value
   def zr_capi_send_blk(recv, mid, argc, argv, kw_splat, blk)
-    if Machine.sword(kw_splat) != 0 && argc > 0
-      argc = zr_kw_argc(argc, argv)
-    end
-    zr_send_blk(recv, mid, argc, argv, blk)
+    list = zr_capi_kw_list(argc, argv, kw_splat)
+    zr_send_blk(recv, mid, zr_capi_kw_argc(list, argc), zr_capi_kw_argv(list, argv), blk)
   end
 
   # rb_undef_method: `klass` has no method `name`. Unlike `undef_method`,
@@ -586,53 +790,67 @@ module Zr::Kern
   # Enumerator of `obj.meth(*argv)`, which RETURN_ENUMERATOR gives when
   # the C method got no block. The last argument is keywords when
   # `kw_splat` says so, and in the forms without it when the C method got
-  # keywords, as in ruby. A size function is not kept: the Enumerator's
-  # size is nil.
+  # keywords, as in ruby. The Enumerator's size is what the size function
+  # gives, nil with none.
   #: (value, value, i32, ptr) -> value
   def rb_enumeratorize(obj, meth, argc, argv)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_enumeratorize(obj, meth, Machine.sword(argc), argv, Task[zr_task()].c_keywords)
+    zr_capi_enumeratorize(obj, meth, Machine.sword(argc), argv, Task[zr_task()].c_keywords, Machine.ptr(0))
   end
 
   #: (value, value, i32, ptr, ptr) -> value
   def rb_enumeratorize_with_size(obj, meth, argc, argv, size_fn)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_enumeratorize(obj, meth, Machine.sword(argc), argv, Task[zr_task()].c_keywords)
+    zr_capi_enumeratorize(obj, meth, Machine.sword(argc), argv, Task[zr_task()].c_keywords, size_fn)
   end
 
   #: (value, value, i32, ptr, ptr, i32) -> value
   def rb_enumeratorize_with_size_kw(obj, meth, argc, argv, size_fn, kw_splat)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_enumeratorize(obj, meth, Machine.sword(argc), argv, Machine.sword(kw_splat))
+    zr_capi_enumeratorize(obj, meth, Machine.sword(argc), argv, Machine.sword(kw_splat), size_fn)
   end
 
-  #: (value, value, word, ptr, word) -> value
-  def zr_capi_enumeratorize(obj, meth, argc, argv, keywords)
-    count = argc
-    kwargs = Machine.value(QNIL)
-    if keywords != 0 && argc > 0
-      count = argc - 1
-      kwargs = Machine.value(Machine.load64(argv + (count * 8), 0))
-    else
-      kwargs = zr_hash_new()
-    end
-    args = zr_ary_new(count)
-    i = 0
-    while i < count
-      zr_ary_push(args, Machine.value(Machine.load64(argv + (i * 8), 0)))
-      i += 1
+  #: (value, value, word, ptr, word, ptr) -> value
+  def zr_capi_enumeratorize(obj, meth, argc, argv, keywords, size_fn)
+    args = zr_capi_kw_list(argc, argv, Machine.i32(keywords))
+    kwargs = args == QNIL ? zr_hash_new() : rb_ary_pop(args)
+    if args == QNIL
+      args = zr_ary_of(argc, argv)
     end
     name = Machine.slot(8)
     zr_c_result(zr_name_id(meth, name))
+    size = Machine.value(QNIL)
+    if size_fn != 0
+      size = zr_capi_native_proc(Machine.addr(:zr_capi_size_block), size_fn, Machine.word(obj))
+    end
     parts = Machine.slot(40)
     Machine.store64(parts, 0, Machine.word(obj))
     Machine.store64(parts, 8, Machine.word(zr_sym(Machine.load64(name, 0))))
     Machine.store64(parts, 16, Machine.word(args))
     Machine.store64(parts, 24, Machine.word(kwargs))
-    Machine.store64(parts, 32, QNIL)
-    zr_c_result(zr_core_send(zr_core_class(Machine.id(:Enumerator)), Machine.id(:for), 5, parts))
+    Machine.store64(parts, 32, Machine.word(size))
+    enum = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Enumerator)), Machine.id(:for), 5, parts))
+    if size_fn != 0
+      zr_ary_push(RProc[size].self, enum)
+    end
+    enum
+  end
+
+  # The size of an Enumerator that C made: `fn(obj, args, enum)`, where
+  # `args` is 0 for no arguments.
+  #: (value, word, ptr, value) -> value
+  def zr_capi_size_block(p, argc, argv, blk)
+    if Task[zr_task()].kw != 0
+      argc = zr_capi_take_keywords(argc, argv)
+    end
+    given = argc == 0 ? Machine.value(0) : zr_ary_of(argc, argv)
+    args = Machine.slot(64)
+    Machine.store64(args, 0, zr_capi_proc_data(p))
+    Machine.store64(args, 8, Machine.word(given))
+    Machine.store64(args, 16, Machine.word(zr_ary_at(RProc[p].self, CBLOCK_ENUM)))
+    Machine.value(zr_call_c(zr_capi_proc_fn(p), args, 3))
   end
 end

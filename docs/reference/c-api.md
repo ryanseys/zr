@@ -3,7 +3,7 @@
 
 A C extension that zr runs (`--native-ext`, see
 [How to use a C extension](../how-to/use-a-c-extension.md))
-calls ruby's C API, of the series that zr pins. zr's kernel gives 941 of its
+calls ruby's C API, of the series that zr pins. zr's kernel gives 1228 of its
 functions and data words, each one a def or a word of kernel
 Ruby named after its C symbol, under `lib/zr/runtime/kernel/capi/`. This page lists
 them, one section for each file.
@@ -40,25 +40,25 @@ instruction sequences, as zr's code is not objects.
 
 The C API's Arrays.
 
-`rb_ary_new`, `rb_ary_new_capa`, `rb_ary_new_from_values`, `rb_ary_new_from_args`, `rb_ary_push`, `rb_ary_entry`, `rb_ary_store`, `rb_ary_replace`, `rb_ary_clear`, `rb_ary_unshift`, `rb_ary_pop`, `rb_ary_includes`, `rb_ary_resize`, `rb_assoc_new`, `rb_ary_join`, `rb_ary_shift`, `rb_ary_to_ary`, `rb_ary_subseq`, `rb_ary_aref`, `rb_ary_dup`, `rb_ary_concat`, `rb_ary_delete`, `rb_ary_delete_at`, `rb_ary_sort_bang`, `rb_ary_to_s`, `rb_ary_hidden_new`, `rb_ary_tmp_new`, `rb_mem_clear`, `rb_ary_cat`, `rb_ary_reverse`, `rb_ary_freeze`, `rb_enum_values_pack`
+`rb_ary_new`, `rb_ary_new_capa`, `rb_ary_new_from_values`, `rb_ary_new_from_args`, `rb_ary_push`, `rb_ary_entry`, `rb_ary_store`, `rb_ary_replace`, `rb_ary_clear`, `rb_ary_unshift`, `rb_ary_pop`, `rb_ary_includes`, `rb_ary_resize`, `rb_assoc_new`, `rb_ary_join`, `rb_ary_shift`, `rb_ary_to_ary`, `rb_ary_subseq`, `rb_ary_aref`, `rb_ary_dup`, `rb_ary_concat`, `rb_ary_delete`, `rb_ary_delete_at`, `rb_ary_sort_bang`, `rb_ary_to_s`, `rb_ary_hidden_new`, `rb_ary_tmp_new`, `rb_mem_clear`, `rb_ary_cat`, `rb_ary_reverse`, `rb_ary_freeze`, `rb_enum_values_pack`, `rb_ary_assoc`, `rb_ary_rassoc`, `rb_ary_cmp`, `rb_ary_plus`, `rb_ary_each`, `rb_ary_resurrect`, `rb_ary_modify`, `rb_ary_free`, `rb_ary_shared_with_p`, `rb_ary_sort`, `rb_ary_rotate`
 
 ## block
 
 C functions as blocks, and the C API's calls of Procs.
 
-`rb_block_call`, `rb_block_call_kw`, `rb_each`, `rb_proc_new`, `rb_iter_break`, `rb_iter_break_value`, `rb_yield_splat`, `rb_proc_call`, `rb_proc_arity`, `rb_proc_lambda_p`, `rb_method_call`, `rb_exec_recursive`, `rb_exec_recursive_paired`
+`rb_block_call`, `rb_block_call_kw`, `rb_each`, `rb_proc_new`, `rb_iter_break`, `rb_iter_break_value`, `rb_proc_call`, `rb_proc_call_kw`, `rb_proc_call_with_block`, `rb_proc_call_with_block_kw`, `rb_proc_arity`, `rb_proc_lambda_p`, `rb_obj_is_method`, `rb_method_call`, `rb_method_call_kw`, `rb_method_call_with_block`, `rb_method_call_with_block_kw`, `rb_exec_recursive`, `rb_exec_recursive_paired`
 
 ## class
 
 The C API's definitions: modules, classes and methods, as an extension's Init makes them.
 
-`rb_define_module`, `rb_define_module_under`, `rb_define_class`, `rb_define_class_under`, `rb_define_module_id_under`, `rb_define_class_id_under`, `rb_define_method`, `rb_define_private_method`, `rb_define_protected_method`, `rb_define_singleton_method`, `rb_define_module_function`, `rb_define_global_function`, `rb_define_alias`, `rb_alias`, `rb_deprecate_constant`, `rb_include_module`, `rb_obj_class`, `rb_class2name`, `rb_obj_classname`, `rb_mod_descendants`, `rb_define_class_id`, `rb_define_module_id`, `rb_path2class`, `rb_path_to_class`, `rb_class_name`, `rb_class_path`, `rb_prepend_module`, `rb_define_attr`, `rb_const_defined`, `rb_const_defined_at`, `rb_class_superclass`, `rb_mod_name`, `rb_mod_ancestors`, `rb_define_method_id`, `rb_cvar_set`, `rb_mod_include_p`, `rb_mod_method_arity`, `rb_module_new`, `rb_class_new`, `rb_undef`, `rb_mod_remove_const`, `rb_mod_module_eval`, `rb_class_instance_methods`, `rb_cv_get`, `rb_method_basic_definition_p`
+`rb_define_module`, `rb_define_module_under`, `rb_define_class`, `rb_define_class_under`, `rb_define_module_id_under`, `rb_define_class_id_under`, `rb_define_method`, `rb_define_private_method`, `rb_define_protected_method`, `rb_define_singleton_method`, `rb_define_module_function`, `rb_define_global_function`, `rb_define_alias`, `rb_alias`, `rb_deprecate_constant`, `rb_include_module`, `rb_obj_class`, `rb_class2name`, `rb_obj_classname`, `rb_mod_descendants`, `rb_define_class_id`, `rb_define_module_id`, `rb_path2class`, `rb_path_to_class`, `rb_class_name`, `rb_class_path`, `rb_prepend_module`, `rb_define_attr`, `rb_attr`, `rb_const_defined`, `rb_const_defined_at`, `rb_const_defined_from`, `rb_class_superclass`, `rb_mod_name`, `rb_mod_ancestors`, `rb_define_method_id`, `rb_cvar_set`, `rb_mod_include_p`, `rb_mod_method_arity`, `rb_module_new`, `rb_class_new`, `rb_undef`, `rb_remove_method`, `rb_remove_method_id`, `rb_mod_remove_const`, `rb_mod_module_eval`, `rb_class_instance_methods`, `rb_cv_get`, `rb_cv_set`, `rb_define_class_variable`, `rb_set_class_path`, `rb_set_class_path_string`, `rb_method_basic_definition_p`, `rb_class_subclasses`, `rb_mod_included_modules`, `rb_class_path_cached`, `rb_mod_const_missing`, `rb_mod_remove_cvar`, `rb_obj_remove_instance_variable`, `rb_const_remove`, `rb_autoload_p`, `rb_cvar_defined`, `rb_mod_constants`, `rb_mod_class_variables`, `rb_class_public_instance_methods`, `rb_class_protected_instance_methods`, `rb_class_private_instance_methods`, `rb_obj_singleton_methods`, `rb_mod_module_exec`, `rb_class_real`, `rb_class_get_superclass`, `rb_check_inheritable`, `rb_autoload_load`, `rb_clear_constant_cache_for_id`
 
 ## control
 
 The C API's exceptions and its ways to stop an unwind in C: rb_raise and its kind leap out of C (zr_c_unwind); rb_protect, rb_ensure and rb_rescue call a C function in a C frame record of their own, so a leap inside it ends at them.
 
-`ruby_stack_check`, `rb_exc_raise`, `rb_exc_new_str`, `rb_exc_new`, `rb_exc_new_cstr`, `rb_errinfo`, `rb_set_errinfo`, `rb_protect`, `rb_jump_tag`, `rb_ensure`, `rb_rescue`, `rb_rescue2`, `rb_catch_obj`, `rb_catch`, `rb_throw_obj`, `rb_throw`
+`ruby_stack_check`, `rb_exc_raise`, `rb_exc_new_str`, `rb_exc_new`, `rb_exc_new_cstr`, `rb_make_exception`, `rb_errinfo`, `rb_set_errinfo`, `rb_protect`, `rb_jump_tag`, `rb_ensure`, `rb_rescue`, `rb_rescue2`, `rb_vrescue2`, `rb_catch_obj`, `rb_catch`, `rb_throw_obj`, `rb_throw`
 
 ## data
 
@@ -82,7 +82,7 @@ ruby/encoding.h's transcoder (rb_econv_*): an rb_econv_t is a word of C memory t
 
 The C API's encodings.
 
-`OnigEncodingASCII`, `OnigEncodingUTF_8`, `OnigEncodingUS_ASCII`, `rb_utf8_encoding`, `rb_ascii8bit_encoding`, `rb_usascii_encoding`, `rb_utf8_encindex`, `rb_ascii8bit_encindex`, `rb_usascii_encindex`, `rb_enc_from_index`, `rb_enc_to_index`, `rb_enc_from_encoding`, `rb_to_encoding`, `rb_to_encoding_index`, `rb_define_dummy_encoding`, `rb_enc_find_index`, `rb_enc_get_index`, `rb_enc_get`, `rb_enc_set_index`, `rb_enc_associate_index`, `rb_enc_associate`, `rb_default_external_encoding`, `rb_default_internal_encoding`, `rb_enc_default_external`, `rb_enc_default_internal`, `rb_enc_str_new`, `rb_enc_str_new_cstr`, `rb_enc_str_new_static`, `rb_enc_interned_str`, `rb_enc_interned_str_cstr`, `rb_enc_find`, `rb_enc_dummy_p`, `rb_filesystem_encoding`, `rb_enc_check`, `rb_locale_encoding`, `rb_locale_encindex`, `rb_enc_copy`, `rb_find_encoding`
+`OnigEncodingASCII`, `OnigEncodingUTF_8`, `OnigEncodingUS_ASCII`, `rb_utf8_encoding`, `rb_ascii8bit_encoding`, `rb_usascii_encoding`, `rb_utf8_encindex`, `rb_ascii8bit_encindex`, `rb_usascii_encindex`, `rb_enc_from_index`, `rb_enc_to_index`, `rb_enc_from_encoding`, `rb_to_encoding`, `rb_to_encoding_index`, `rb_define_dummy_encoding`, `rb_enc_find_index`, `rb_enc_get_index`, `rb_enc_get`, `rb_enc_set_index`, `rb_enc_associate_index`, `rb_enc_associate`, `rb_default_external_encoding`, `rb_default_internal_encoding`, `rb_enc_default_external`, `rb_enc_default_internal`, `rb_enc_str_new`, `rb_enc_str_new_cstr`, `rb_enc_str_new_static`, `rb_enc_interned_str`, `rb_enc_interned_str_cstr`, `rb_enc_find`, `rb_enc_dummy_p`, `rb_filesystem_encoding`, `rb_enc_check`, `rb_locale_encoding`, `rb_locale_encindex`, `rb_enc_copy`, `rb_find_encoding`, `rb_enc_compatible`, `rb_enc_capable`, `rb_enc_set_default_external`, `rb_enc_set_default_internal`, `rb_filesystem_encindex`, `rb_locale_charmap`
 
 ## entry
 
@@ -94,31 +94,31 @@ CRuby's C API, for C extensions: each `rb_*` def here is the function of that na
 
 The C API's evaluation of Ruby source and its loads of files, each one the Kernel method of its name on the main object.
 
-`rb_eval_string`, `rb_eval_string_protect`, `rb_load`, `rb_load_protect`, `ruby_script`, `rb_backtrace`, `rb_binding_new`, `rb_sourcefile`, `rb_sourceline`
+`rb_eval_string`, `rb_eval_string_protect`, `rb_eval_cmd_kw`, `rb_load`, `rb_load_protect`, `ruby_script`, `rb_backtrace`, `rb_make_backtrace`, `rb_binding_new`, `rb_sourcefile`, `rb_sourceline`
 
 ## fiber
 
 The C API of Fibers and of the fiber scheduler: each one the Fiber method of its name.
 
-`rb_fiber_new`, `rb_fiber_current`, `rb_fiber_alive_p`, `rb_obj_is_fiber`, `rb_fiber_resume`, `rb_fiber_resume_kw`, `rb_fiber_transfer`, `rb_fiber_raise`, `rb_fiber_yield`, `rb_fiber_scheduler_get`, `rb_fiber_scheduler_current`, `rb_fiber_scheduler_block`, `rb_fiber_scheduler_unblock`, `rb_fiber_scheduler_blocking_operation_extract`, `rb_fiber_scheduler_blocking_operation_execute`, `rb_fiber_scheduler_blocking_operation_cancel`, `rb_fiber_scheduler_io_wait`, `rb_fiber_scheduler_io_select`, `rb_fiber_scheduler_kernel_sleep`
+`rb_fiber_new`, `rb_fiber_current`, `rb_fiber_alive_p`, `rb_obj_is_fiber`, `rb_fiber_resume`, `rb_fiber_resume_kw`, `rb_fiber_transfer`, `rb_fiber_raise`, `rb_fiber_yield`, `rb_fiber_scheduler_get`, `rb_fiber_scheduler_current`, `rb_fiber_scheduler_block`, `rb_fiber_scheduler_unblock`, `rb_fiber_scheduler_blocking_operation_extract`, `rb_fiber_scheduler_blocking_operation_execute`, `rb_fiber_scheduler_blocking_operation_cancel`, `rb_fiber_scheduler_io_wait`, `rb_fiber_scheduler_io_select`, `rb_fiber_scheduler_kernel_sleep`, `rb_fiber_transfer_kw`, `rb_fiber_yield_kw`
 
 ## gc
 
 The C API's view of the collector: marks from a T_DATA's mark function, the write barrier, registered roots, and ruby's malloc.
 
-`rb_gc_mark`, `rb_gc_mark_movable`, `rb_gc_mark_maybe`, `rb_gc_mark_locations`, `rb_gc_location`, `rb_gc_update_moved`, `rb_gc_writebarrier`, `rb_gc_writebarrier_remember`, `rb_gc_writebarrier_unprotect`, `rb_gc_register_address`, `rb_global_variable`, `rb_gc_unregister_address`, `rb_gc_register_mark_object`, `rb_gc_start`, `rb_gc`, `rb_obj_memsize_of`, `ruby_xmalloc`, `ruby_xmalloc2`, `ruby_xcalloc`, `ruby_xrealloc`, `ruby_xrealloc2`, `ruby_xfree`, `ruby_xfree_sized`, `ruby_xrealloc_sized`, `ruby_xrealloc2_sized`, `ruby_malloc_size_overflow`, `ruby_strdup`, `rb_alloc_tmp_buffer_with_count`, `rb_free_tmp_buffer`, `rb_gc_enable`, `rb_gc_disable`, `rb_during_gc`, `rb_alloc_tmp_buffer`, `rb_gc_stat`, `rb_gc_latest_gc_info`, `rb_objspace_each_objects`, `rb_gc_adjust_memory_usage`
+`rb_gc_mark`, `rb_gc_mark_movable`, `rb_gc_mark_maybe`, `rb_gc_mark_locations`, `rb_mark_hash`, `rb_mark_set`, `rb_mark_tbl`, `rb_mark_tbl_no_pin`, `rb_gc_location`, `rb_gc_update_moved`, `rb_gc_update_tbl_refs`, `rb_gc_writebarrier`, `rb_gc_writebarrier_remember`, `rb_gc_writebarrier_unprotect`, `rb_gc_register_address`, `rb_global_variable`, `rb_gc_unregister_address`, `rb_gc_register_mark_object`, `rb_gc_start`, `rb_gc`, `rb_gc_count`, `rb_define_finalizer`, `rb_undefine_finalizer`, `rb_gc_copy_finalizer`, `rb_obj_memsize_of`, `ruby_xmalloc`, `ruby_xmalloc2`, `ruby_xcalloc`, `ruby_xrealloc`, `ruby_xrealloc2`, `ruby_xfree`, `ruby_xfree_sized`, `ruby_xrealloc_sized`, `ruby_xrealloc2_sized`, `ruby_malloc_size_overflow`, `ruby_strdup`, `rb_alloc_tmp_buffer_with_count`, `rb_free_tmp_buffer`, `rb_gc_enable`, `rb_gc_disable`, `rb_during_gc`, `rb_alloc_tmp_buffer`, `rb_gc_stat`, `rb_gc_latest_gc_info`, `rb_objspace_each_objects`, `rb_gc_adjust_memory_usage`
 
 ## hash
 
 The C API's Hashes.
 
-`rb_hash_new`, `rb_hash_new_capa`, `rb_hash_dup`, `rb_hash_aref`, `rb_hash_aset`, `rb_hash_lookup2`, `rb_hash_lookup`, `rb_hash_delete`, `rb_hash_size`, `rb_hash_size_num`, `rb_hash_clear`, `rb_hash_freeze`, `rb_hash_foreach`, `rb_hash_set_ifnone`, `rb_hash_fetch`, `rb_hash_bulk_insert`, `rb_hash_start`
+`rb_hash_new`, `rb_hash_new_capa`, `rb_hash_dup`, `rb_hash_aref`, `rb_hash_aset`, `rb_hash_lookup2`, `rb_hash_lookup`, `rb_hash_delete`, `rb_hash_size`, `rb_hash_size_num`, `rb_hash_clear`, `rb_hash_freeze`, `rb_hash_foreach`, `rb_hash_set_ifnone`, `rb_hash_fetch`, `rb_hash_delete_if`, `rb_hash_update_by`, `rb_env_clear`, `rb_hash_bulk_insert`, `rb_hash_start`
 
 ## io
 
 The C API's writes to an IO object, through its Ruby methods, errno, and the SystemCallError of an errno.
 
-`rb_io_write`, `rb_io_addstr`, `rb_io_print`, `rb_io_printf`, `rb_io_puts`, `rb_eof_error`, `rb_errno_ptr`, `rb_syserr_new_str`, `rb_syserr_fail_str`, `rb_syserr_fail`, `rb_sys_fail`, `rb_sys_fail_str`, `rb_get_path`
+`rb_io_write`, `rb_io_addstr`, `rb_io_print`, `rb_io_printf`, `rb_io_puts`, `rb_write_error`, `rb_write_error2`, `rb_p`, `rb_eof_error`, `rb_errno_ptr`, `rb_errno`, `rb_errno_set`, `rb_syserr_new_str`, `rb_syserr_new`, `rb_syserr_fail_str`, `rb_syserr_fail`, `rb_sys_fail`, `rb_sys_fail_str`, `rb_mod_sys_fail`, `rb_mod_sys_fail_str`, `rb_mod_syserr_fail`, `rb_mod_syserr_fail_str`, `rb_readwrite_sys_fail`, `rb_readwrite_syserr_fail`, `rb_get_path`, `rb_get_path_no_checksafe`, `rb_file_expand_path`, `rb_file_absolute_path`, `rb_file_s_expand_path`, `rb_file_s_absolute_path`, `rb_file_dirname`, `rb_file_directory_p`, `rb_dir_getwd`, `rb_is_absolute_path`, `rb_file_size`, `rb_require_string`, `rb_f_require`, `rb_provide`, `rb_provided`, `rb_feature_provided`
 
 ## io_buffer
 
@@ -130,7 +130,7 @@ The C API of IO::Buffer: buffers over C's memory, the bytes of a buffer, which C
 
 The C API of IO objects: their struct rb_io (GetOpenFile), their descriptors and modes, and the IO methods that C calls by function.
 
-`rb_io_taint_check`, `rb_io_check_closed`, `rb_io_check_readable`, `rb_io_check_char_readable`, `rb_io_check_writable`, `rb_io_set_nonblock`, `rb_io_synchronized`, `rb_io_descriptor`, `rb_io_mode`, `rb_io_check_io`, `rb_io_get_io`, `rb_io_flush`, `rb_io_close`, `rb_io_gets`, `rb_io_getbyte`, `rb_io_eof`, `rb_io_binmode`, `rb_io_ascii8bit_binmode`, `rb_io_path`, `rb_io_timeout`, `rb_io_closed_p`, `rb_io_get_write_io`, `rb_io_read_pending`, `rb_io_extract_encoding_option`, `rb_io_wait`, `rb_cloexec_open`, `rb_fd_fix_cloexec`, `rb_update_max_fd`, `rb_file_open`, `rb_file_open_str`, `rb_io_bufwrite`, `rb_io_extract_modeenc`, `rb_io_stdio_file`, `rb_io_open_descriptor`
+`rb_io_taint_check`, `rb_io_check_closed`, `rb_io_check_readable`, `rb_io_check_char_readable`, `rb_io_check_writable`, `rb_io_set_nonblock`, `rb_io_synchronized`, `rb_io_descriptor`, `rb_io_mode`, `rb_io_check_io`, `rb_io_get_io`, `rb_io_flush`, `rb_io_close`, `rb_io_gets`, `rb_io_getbyte`, `rb_io_eof`, `rb_io_binmode`, `rb_io_ascii8bit_binmode`, `rb_io_path`, `rb_io_timeout`, `rb_io_closed_p`, `rb_io_get_write_io`, `rb_io_read_pending`, `rb_io_extract_encoding_option`, `rb_io_wait`, `rb_cloexec_open`, `rb_fd_fix_cloexec`, `rb_update_max_fd`, `rb_file_open`, `rb_file_open_str`, `rb_io_bufwrite`, `rb_io_extract_modeenc`, `rb_io_stdio_file`, `rb_io_open_descriptor`, `rb_io_check_initialized`, `rb_io_check_byte_readable`, `rb_io_ungetc`, `rb_io_ungetbyte`, `rb_io_set_timeout`, `rb_io_read_check`, `rb_io_maybe_wait`, `rb_io_maybe_wait_readable`, `rb_io_maybe_wait_writable`, `rb_io_modestr_oflags`, `rb_io_modestr_fmode`, `rb_io_oflags_fmode`, `rb_io_fdopen`, `rb_fdopen`, `rb_cloexec_dup`, `rb_cloexec_fcntl_dupfd`, `rb_cloexec_dup2`, `rb_pipe`, `rb_cloexec_pipe`, `rb_gets`, `rb_reserved_fd_p`, `rb_thread_fd_close`
 
 ## iseq
 
@@ -142,19 +142,19 @@ The private functions of CRuby's instruction sequences that debuggers and covera
 
 Methods whose bodies are C functions, and the C API's calls of Ruby.
 
-`rb_funcallv`, `rb_check_funcall`, `rb_funcallv_public`, `rb_block_given_p`, `rb_yield`, `rb_yield_values2`, `rb_funcall`, `rb_yield_values`, `rb_keyword_given_p`, `rb_block_proc`, `rb_need_block`, `rb_error_arity`, `rb_scan_args`, `rb_scan_args_kw`, `rb_call_super`, `rb_opts_exception_p`, `rb_get_kwargs`, `rb_funcallv_kw`, `rb_funcall_with_block`, `rb_funcall_with_block_kw`, `rb_undef_method`, `rb_f_notimplement`, `rb_notimplement`, `rb_enumeratorize`, `rb_enumeratorize_with_size`, `rb_enumeratorize_with_size_kw`
+`rb_funcallv`, `rb_check_funcall`, `rb_check_funcall_kw`, `rb_funcallv_public`, `rb_funcallv_public_kw`, `rb_funcall_with_block`, `rb_funcall_with_block_kw`, `rb_funcall_passing_block`, `rb_funcall_passing_block_kw`, `rb_block_given_p`, `rb_yield`, `rb_yield_values2`, `rb_yield_values_kw`, `rb_yield_splat`, `rb_yield_splat_kw`, `rb_yield_block`, `rb_funcall`, `rb_yield_values`, `rb_keyword_given_p`, `rb_block_proc`, `rb_block_lambda`, `rb_need_block`, `rb_error_arity`, `rb_scan_args`, `rb_scan_args_kw`, `rb_call_super`, `rb_call_super_kw`, `rb_extract_keywords`, `rb_opts_exception_p`, `rb_get_kwargs`, `rb_funcallv_kw`, `rb_undef_method`, `rb_f_notimplement`, `rb_notimplement`, `rb_enumeratorize`, `rb_enumeratorize_with_size`, `rb_enumeratorize_with_size_kw`
 
 ## numeric
 
 
 
-`rb_num2long`, `rb_num2ll`, `rb_big2long`, `rb_big2ll`, `rb_num2ulong`, `rb_num2ull`, `rb_big2ulong`, `rb_big2ull`, `rb_big_sign`, `rb_num2uint`, `rb_fix2uint`, `rb_absint_size`, `rb_absint_numwords`, `rb_num2int`, `rb_fix2int`, `rb_num2dbl`, `rb_int2big`, `rb_int2inum`, `rb_ll2inum`, `rb_uint2big`, `rb_uint2inum`, `rb_ull2inum`, `rb_float_new`, `rb_float_value`, `rb_out_of_int`, `rb_out_of_long`, `rb_big2str`, `rb_complex_new`, `rb_rational_new`, `rb_to_float`, `rb_big_norm`, `rb_big2dbl`, `rb_big_cmp`, `rb_big_plus`, `rb_big_minus`, `rb_big_mul`, `rb_big_div`, `rb_big_modulo`, `rb_big_pow`, `rb_big_eq`, `rb_dbl2big`, `rb_num_coerce_bin`, `rb_num_coerce_relop`, `rb_num_coerce_cmp`, `rb_int_positive_pow`, `rb_Rational`, `rb_complex_real`, `rb_complex_imag`, `rb_rational_num`, `rb_rational_den`, `rb_num2short`, `rb_fix2short`, `rb_num2ushort`, `rb_fix2ushort`, `rb_integer_pack`, `rb_integer_unpack`
+`rb_num2long`, `rb_num2ll`, `rb_big2long`, `rb_big2ll`, `rb_num2ulong`, `rb_num2ull`, `rb_big2ulong`, `rb_big2ull`, `rb_big_sign`, `rb_num2uint`, `rb_fix2uint`, `rb_absint_size`, `rb_absint_numwords`, `rb_num2int`, `rb_fix2int`, `rb_num2dbl`, `rb_int2big`, `rb_int2inum`, `rb_ll2inum`, `rb_uint2big`, `rb_uint2inum`, `rb_ull2inum`, `rb_float_new`, `rb_float_value`, `rb_out_of_int`, `rb_out_of_long`, `rb_big2str`, `rb_complex_new`, `rb_rational_new`, `rb_to_float`, `rb_big_norm`, `rb_big2dbl`, `rb_big_cmp`, `rb_big_plus`, `rb_big_minus`, `rb_big_mul`, `rb_big_div`, `rb_big_modulo`, `rb_big_pow`, `rb_big_eq`, `rb_dbl2big`, `rb_num_coerce_bin`, `rb_num_coerce_bit`, `rb_num_coerce_relop`, `rb_cmperr`, `rb_num_coerce_cmp`, `rb_int_positive_pow`, `rb_Rational`, `rb_complex_real`, `rb_complex_imag`, `rb_rational_num`, `rb_rational_den`, `rb_num2short`, `rb_fix2short`, `rb_num2ushort`, `rb_fix2ushort`, `rb_integer_pack`, `rb_integer_unpack`, `rb_big_and`, `rb_big_or`, `rb_big_xor`, `rb_big_lshift`, `rb_big_rshift`, `rb_big_idiv`, `rb_big_divmod`, `rb_big_eql`, `rb_big_clone`, `rb_bigzero_p`, `rb_big_pack`, `rb_big_unpack`, `rb_absint_singlebit_p`, `rb_complex_uminus`, `rb_complex_conjugate`, `rb_complex_abs`, `rb_complex_arg`, `rb_complex_plus`, `rb_complex_minus`, `rb_complex_mul`, `rb_complex_div`, `rb_complex_pow`, `rb_complex_raw`, `rb_dbl_complex_new`, `rb_complex_new_polar`, `rb_Complex`, `rb_rational_raw`, `rb_dbl_cmp`, `rb_num2fix`, `rb_num_zerodiv`, `rb_flt_rationalize`, `rb_flt_rationalize_with_prec`
 
 ## object
 
 The C API's objects: freezing, kinds, instance variables, constants, conversions and type errors.
 
-`rb_obj_freeze`, `rb_obj_frozen_p`, `rb_obj_is_kind_of`, `rb_obj_is_instance_of`, `rb_respond_to`, `rb_ivar_get`, `rb_iv_get`, `rb_ivar_set`, `rb_iv_set`, `rb_define_const`, `rb_const_set`, `rb_const_get`, `rb_const_get_at`, `rb_const_get_from`, `rb_class_inherited_p`, `rb_String`, `rb_Integer`, `rb_Float`, `rb_Array`, `rb_obj_as_string`, `rb_inspect`, `rb_class_new_instance`, `rb_obj_call_init`, `rb_frame_this_func`, `rb_proc_call_with_block`, `rb_unexpected_type`, `rb_unexpected_object_type`, `rb_range_beg_len`, `rb_attr_get`, `rb_obj_is_proc`, `rb_class_new_instance_kw`, `rb_class_new_instance_pass_kw`, `rb_ext_resolve_symbol`, `rb_require`, `rb_convert_type`, `rb_check_convert_type`, `rb_check_array_type`, `rb_check_hash_type`, `rb_equal`, `rb_error_frozen_object`, `rb_obj_dup`, `rb_obj_alloc`, `rb_obj_hide`, `rb_obj_reveal`, `rb_obj_freeze_inline`, `rb_obj_encoding`, `rb_ivar_defined`, `rb_ivar_count`, `rb_ivar_foreach`, `rb_cvar_get`, `rb_extend_object`, `rb_singleton_class`, `rb_method_boundp`, `rb_obj_method_arity`, `rb_apply`, `rb_check_type`, `rb_gv_get`, `rb_gv_set`, `rb_marshal_dump`, `rb_marshal_load`, `rb_cmpint`, `rb_any_to_s`, `rb_obj_id`, `rb_class_attached_object`, `rb_obj_clone`, `rb_obj_init_copy`, `rb_error_frozen`, `rb_eql`, `rb_obj_method`, `rb_memerror`, `rb_hash`, `rb_to_int`, `rb_check_to_integer`, `rb_obj_instance_variables`, `rb_objspace_internal_object_p`, `rb_get_argv`, `rb_assert_failure`, `rb_copy_generic_ivar`
+`rb_obj_freeze`, `rb_obj_frozen_p`, `rb_obj_is_kind_of`, `rb_obj_is_instance_of`, `rb_respond_to`, `rb_obj_respond_to`, `rb_ivar_get`, `rb_iv_get`, `rb_ivar_set`, `rb_iv_set`, `rb_define_const`, `rb_define_global_const`, `rb_const_set`, `rb_const_get`, `rb_const_get_at`, `rb_const_get_from`, `rb_class_inherited_p`, `rb_String`, `rb_Integer`, `rb_Float`, `rb_Array`, `rb_Hash`, `rb_obj_as_string`, `rb_inspect`, `rb_class_new_instance`, `rb_obj_call_init`, `rb_obj_call_init_kw`, `rb_obj_instance_exec`, `rb_obj_instance_eval`, `rb_current_receiver`, `rb_frame_this_func`, `rb_frame_callee`, `rb_frame_method_id_and_class`, `rb_unexpected_type`, `rb_unexpected_object_type`, `rb_range_beg_len`, `rb_attr_get`, `rb_obj_is_proc`, `rb_class_new_instance_kw`, `rb_class_new_instance_pass_kw`, `rb_ext_resolve_symbol`, `rb_require`, `rb_convert_type`, `rb_check_convert_type`, `rb_check_array_type`, `rb_check_hash_type`, `rb_equal`, `rb_error_frozen_object`, `rb_obj_dup`, `rb_obj_alloc`, `rb_obj_hide`, `rb_obj_reveal`, `rb_obj_freeze_inline`, `rb_obj_encoding`, `rb_ivar_defined`, `rb_ivar_count`, `rb_ivar_foreach`, `rb_cvar_get`, `rb_extend_object`, `rb_singleton_class`, `rb_method_boundp`, `rb_obj_method_arity`, `rb_apply`, `rb_check_type`, `rb_marshal_dump`, `rb_marshal_load`, `rb_cmpint`, `rb_any_to_s`, `rb_obj_id`, `rb_class_attached_object`, `rb_obj_clone`, `rb_obj_init_copy`, `rb_error_frozen`, `rb_eql`, `rb_obj_method`, `rb_memerror`, `rb_hash`, `rb_to_int`, `rb_check_to_integer`, `rb_obj_instance_variables`, `rb_objspace_internal_object_p`, `rb_get_argv`, `rb_assert_failure`, `rb_copy_generic_ivar`, `rb_check_to_int`, `rb_check_to_float`, `rb_check_copyable`, `rb_memory_id`
 
 ## onig
 
@@ -166,7 +166,7 @@ The functions of an rb_encoding (OnigEncodingType), which CRuby's inline encodin
 
 The C API's printf functions.
 
-`rb_sprintf`, `rb_f_sprintf`, `rb_vsprintf`, `rb_raise`, `rb_name_error`, `rb_enc_raise`, `rb_bug`, `rb_warn`, `rb_warning`, `rb_category_warn`, `rb_category_warning`, `ruby_snprintf`, `ruby_vsnprintf`, `rb_fatal`, `rb_enc_sprintf`, `rb_str_catf`, `rb_str_vcatf`
+`rb_sprintf`, `rb_f_sprintf`, `rb_vsprintf`, `rb_raise`, `rb_name_error`, `rb_name_error_str`, `rb_frozen_error_raise`, `rb_loaderror`, `rb_loaderror_with_path`, `rb_invalid_str`, `rb_enc_raise`, `rb_bug`, `rb_bug_errno`, `rb_warn`, `rb_warning`, `rb_category_warn`, `rb_category_warning`, `rb_compile_warn`, `rb_compile_warning`, `rb_category_compile_warn`, `rb_sys_warning`, `ruby_snprintf`, `ruby_vsnprintf`, `rb_fatal`, `rb_enc_sprintf`, `rb_enc_vsprintf`, `rb_str_catf`, `rb_str_vcatf`
 
 ## process
 
@@ -179,6 +179,12 @@ The C API's signals, child processes and ends of the program.
 The C API of ruby/debug.h for sampling profilers (stackprof, vernier, datadog): the frames that run, and jobs that run at the next safe point (postponed_jobs.rb).
 
 `rb_profile_frames`, `rb_profile_thread_frames`, `rb_profile_frame_path`, `rb_profile_frame_absolute_path`, `rb_profile_frame_label`, `rb_profile_frame_base_label`, `rb_profile_frame_full_label`, `rb_profile_frame_first_lineno`, `rb_profile_frame_classpath`, `rb_profile_frame_singleton_method_p`, `rb_profile_frame_method_name`, `rb_profile_frame_qualified_method_name`, `rb_postponed_job_preregister`, `rb_postponed_job_trigger`
+
+## random
+
+The C API's random numbers.
+
+`rb_random_int32`, `rb_genrand_int32`, `rb_random_real`, `rb_genrand_real`, `rb_random_ulong_limited`, `rb_genrand_ulong_limited`, `rb_random_bytes`, `rb_reset_random_seed`
 
 ## range
 
@@ -196,7 +202,7 @@ The C API's Ranges and arithmetic sequences.
 
 The C API's Regexps and MatchData.
 
-`rb_reg_new`, `rb_reg_new_str`, `rb_reg_match`, `rb_reg_nth_match`, `rb_reg_search`, `rb_match_busy`, `rb_match_ensure_onig`, `rb_lastline_get`, `rb_lastline_set`, `rb_backref_get`, `rb_backref_set`
+`rb_reg_new`, `rb_reg_new_str`, `rb_reg_match`, `rb_reg_nth_match`, `rb_reg_search`, `rb_match_busy`, `rb_match_ensure_onig`, `rb_lastline_get`, `rb_lastline_set`, `rb_backref_get`, `rb_backref_set`, `rb_enc_reg_new`, `rb_reg_regcomp`, `rb_reg_quote`, `rb_reg_match2`, `rb_reg_options`, `rb_reg_last_match`, `rb_reg_match_pre`, `rb_reg_match_post`, `rb_reg_match_last`, `rb_reg_nth_defined`, `rb_memcicmp`
 
 ## select
 
@@ -204,35 +210,41 @@ Waits of C on descriptors that no stream wraps, and ruby's sets of descriptors (
 
 `rb_fd_init`, `rb_fd_term`, `rb_fd_zero`, `rb_fd_set`, `rb_fd_clr`, `rb_fd_isset`, `rb_fd_copy`, `rb_fd_dup`, `rb_fd_select`, `rb_thread_fd_select`, `rb_wait_for_single_fd`, `rb_thread_wait_fd`, `rb_thread_fd_writable`, `rb_io_wait_readable`, `rb_io_wait_writable`
 
+## set
+
+The C API's Sets, through Set's own methods.
+
+`rb_set_new`, `rb_set_new_capa`, `rb_set_add`, `rb_set_delete`, `rb_set_clear`, `rb_set_lookup`, `rb_set_size`, `rb_set_foreach`
+
 ## st
 
 The C API's st tables, which C uses for its own maps.
 
-`rb_hash_tbl`, `rb_st_init_table`, `rb_st_init_table_with_size`, `rb_st_init_strtable`, `rb_st_init_strtable_with_size`, `rb_st_init_strcasetable`, `rb_st_init_strcasetable_with_size`, `rb_st_copy`, `rb_st_memsize`, `rb_st_init_numtable_with_size`, `rb_st_init_numtable`, `rb_st_insert`, `rb_st_lookup`, `rb_st_delete`, `rb_st_foreach`, `rb_st_update`, `rb_st_clear`, `rb_st_free_table`, `rb_st_locale_insensitive_strcasecmp`, `rb_st_locale_insensitive_strncasecmp`, `rb_st_hash`, `rb_st_hash_start`, `rb_st_hash_uint`, `rb_st_hash_uint32`, `rb_st_hash_end`
+`rb_hash_tbl`, `rb_st_init_table`, `rb_st_init_table_with_size`, `rb_st_init_strtable`, `rb_st_init_strtable_with_size`, `rb_st_init_strcasetable`, `rb_st_init_strcasetable_with_size`, `rb_st_copy`, `rb_st_memsize`, `rb_st_init_numtable_with_size`, `rb_st_init_numtable`, `rb_st_insert`, `rb_st_add_direct`, `rb_st_insert2`, `rb_st_get_key`, `rb_st_table_size`, `rb_st_keys`, `rb_st_keys_check`, `rb_st_values`, `rb_st_values_check`, `rb_st_shift`, `rb_st_numcmp`, `rb_st_numhash`, `rb_st_lookup`, `rb_st_delete_safe`, `rb_st_cleanup_safe`, `rb_st_delete`, `rb_st_foreach_safe`, `rb_st_foreach_check`, `rb_st_foreach`, `rb_st_update`, `rb_st_clear`, `rb_st_free_table`, `rb_st_locale_insensitive_strcasecmp`, `rb_st_locale_insensitive_strncasecmp`, `rb_st_hash`, `rb_st_hash_start`, `rb_st_hash_uint`, `rb_st_hash_uint32`, `rb_st_hash_end`
 
 ## string
 
 The C API's Strings.
 
-`rb_str_new`, `rb_str_new_static`, `rb_str_new_cstr`, `rb_utf8_str_new`, `rb_utf8_str_new_static`, `rb_utf8_str_new_cstr`, `rb_usascii_str_new`, `rb_usascii_str_new_static`, `rb_usascii_str_new_cstr`, `rb_str_buf_new`, `rb_str_cat`, `rb_str_cat_cstr`, `rb_str_modify`, `rb_str_resize`, `rb_str_set_len`, `rb_string_value`, `rb_string_value_ptr`, `rb_string_value_cstr`, `rb_check_string_type`, `rb_str_dup`, `rb_str_replace`, `rb_str_substr`, `rb_str_intern`, `rb_sym2str`, `rb_str_encode`, `rb_str_concat`, `rb_str_split`, `rb_enc_str_buf_cat`, `rb_str_conv_enc`, `rb_str_encode_ospath`, `rb_external_str_new_with_enc`, `rb_str_new_frozen`, `rb_str_no_gvl_safe_acquire`, `rb_str_no_gvl_safe_release`, `rb_str_freeze`, `rb_str_append`, `rb_str_buf_append`, `rb_str_plus`, `rb_str_dump`, `rb_str_times`, `rb_str_cmp`, `rb_str_export_to_enc`, `rbimpl_enc_str_coderange_scan`, `rb_enc_str_coderange`, `rb_enc_strlen`, `rb_enc_codepoint_len`, `rb_fix2str`, `rb_cstr2inum`, `rb_sym_to_s`, `rb_str_subseq`, `rb_external_str_new`, `rb_filesystem_str_new`, `rb_filesystem_str_new_cstr`, `rb_locale_str_new`, `rb_locale_str_new_cstr`, `rb_str_inspect`, `rb_str_resurrect`, `rb_str_locktmp`, `rb_str_unlocktmp`, `rb_interned_str_cstr`, `rb_cstr_to_dbl`, `ruby_strtod`, `rb_int_parse_cstr`, `rb_cstr_to_inum`, `rb_str_to_inum`, `rb_str_equal`, `rb_str_hash`, `rb_memhash`, `rb_str_format`, `rb_str_hash_cmp`, `rb_str_update`, `rb_str_strlen`, `rb_str_length`, `rb_str_to_str`, `rb_str_capacity`, `rb_str_modify_expand`, `rb_str_tmp_new`, `rb_str_to_dbl`, `rb_str2inum`, `rb_must_asciicompat`, `rb_memsearch`, `rb_str_free`, `rb_uv_to_utf8`, `rb_str_new_shared`, `rb_str_to_interned_str`, `rb_str_buf_cat_ascii`
+`rb_str_new`, `rb_str_new_static`, `rb_str_new_cstr`, `rb_utf8_str_new`, `rb_utf8_str_new_static`, `rb_utf8_str_new_cstr`, `rb_usascii_str_new`, `rb_usascii_str_new_static`, `rb_usascii_str_new_cstr`, `rb_str_buf_new`, `rb_str_cat`, `rb_str_cat_cstr`, `rb_str_modify`, `rb_str_resize`, `rb_str_set_len`, `rb_string_value`, `rb_string_value_ptr`, `rb_string_value_cstr`, `rb_check_string_type`, `rb_str_dup`, `rb_str_replace`, `rb_str_substr`, `rb_str_intern`, `rb_sym2str`, `rb_str_encode`, `rb_str_concat`, `rb_str_split`, `rb_enc_str_buf_cat`, `rb_str_conv_enc`, `rb_str_encode_ospath`, `rb_external_str_new_with_enc`, `rb_external_str_new`, `rb_external_str_new_cstr`, `rb_str_new_frozen`, `rb_str_no_gvl_safe_acquire`, `rb_str_no_gvl_safe_release`, `rb_str_freeze`, `rb_str_append`, `rb_str_buf_append`, `rb_str_plus`, `rb_str_dump`, `rb_str_times`, `rb_str_cmp`, `rb_str_export_to_enc`, `rbimpl_enc_str_coderange_scan`, `rb_enc_str_coderange`, `rb_enc_strlen`, `rb_enc_codepoint_len`, `rb_fix2str`, `rb_cstr2inum`, `rb_sym_to_s`, `rb_str_subseq`, `rb_filesystem_str_new`, `rb_filesystem_str_new_cstr`, `rb_locale_str_new`, `rb_locale_str_new_cstr`, `rb_str_inspect`, `rb_str_resurrect`, `rb_str_locktmp`, `rb_str_unlocktmp`, `rb_interned_str`, `rb_interned_str_cstr`, `rb_cstr_to_dbl`, `ruby_strtod`, `rb_int_parse_cstr`, `rb_cstr_to_inum`, `rb_str_to_inum`, `rb_str_equal`, `rb_str_hash`, `rb_memhash`, `rb_str_format`, `rb_str_hash_cmp`, `rb_str_update`, `rb_str_strlen`, `rb_str_length`, `rb_str_to_str`, `rb_str_capacity`, `rb_str_modify_expand`, `rb_str_tmp_new`, `rb_str_to_dbl`, `rb_str2inum`, `rb_must_asciicompat`, `rb_memsearch`, `rb_str_free`, `rb_uv_to_utf8`, `rb_str_new_shared`, `rb_str_to_interned_str`, `rb_str_buf_cat_ascii`, `rb_str_succ`, `rb_str_scrub`, `rb_str_shared_replace`, `rb_str_export`, `rb_str_export_locale`, `rb_str_new_with_class`, `rb_str_drop_bytes`, `rb_str_offset`, `rb_str_sublen`, `rb_str_subpos`, `rb_str_ellipsize`, `rb_str_comparable`, `rb_enc_str_asciionly_p`
 
 ## struct
 
 The C API's Structs, through Struct's own methods: a Struct here does not have the layout of CRuby's RStruct, so C reaches its members only through calls.
 
-`rb_struct_define`, `rb_struct_define_under`, `rb_struct_new`, `rb_struct_aref`, `rb_struct_aset`, `rb_struct_size`, `rb_struct_s_members`, `rb_struct_alloc_noinit`
+`rb_struct_define`, `rb_struct_define_under`, `rb_struct_new`, `rb_struct_aref`, `rb_struct_aset`, `rb_struct_size`, `rb_struct_s_members`, `rb_struct_alloc_noinit`, `rb_struct_alloc`, `rb_struct_members`, `rb_struct_getmember`, `rb_data_define`
 
 ## symbol
 
 zr's symbol id of the C ID `id`: an ID that this API gave, or a character, which names the operator of that one character.
 
-`rb_intern`, `rb_intern2`, `rb_id2sym`, `rb_sym2id`, `rb_intern3`, `rb_id2name`, `rb_id2str`, `rb_check_symbol`, `rb_check_id`, `rb_check_symbol_cstr`, `rb_check_id_cstr`, `rb_to_id`, `rb_to_symbol`, `rb_intern_str`, `rb_is_const_id`
+`rb_intern`, `rb_intern2`, `rb_id2sym`, `rb_sym2id`, `rb_intern3`, `rb_id2name`, `rb_id2str`, `rb_check_symbol`, `rb_check_id`, `rb_check_symbol_cstr`, `rb_check_id_cstr`, `rb_to_id`, `rb_to_symbol`, `rb_intern_str`, `rb_sym_all_symbols`, `rb_is_const_id`, `rb_is_local_id`, `rb_is_instance_id`, `rb_is_global_id`, `rb_is_class_id`, `rb_is_junk_id`, `rb_is_attrset_id`, `rb_symname_p`, `rb_enc_symname_p`, `rb_enc_symname2_p`, `rb_id_attrset`
 
 ## thread
 
 C that runs without the GVL: rb_thread_call_without_gvl and its kin.
 
-`rb_thread_call_without_gvl`, `rb_thread_call_without_gvl2`, `rb_nogvl`, `rb_thread_call_with_gvl`, `ruby_native_thread_p`, `ruby_thread_has_gvl_p`, `rb_thread_check_ints`, `rb_thread_current`, `rb_thread_schedule`, `rb_ext_ractor_safe`, `rb_ractor_make_shareable`, `rb_ractor_local_storage_value_newkey`, `rb_ractor_local_storage_value_lookup`, `rb_ractor_local_storage_value`, `rb_ractor_local_storage_value_set`, `rb_ractor_local_storage_ptr_newkey`, `rb_ractor_local_storage_ptr`, `rb_ractor_local_storage_ptr_set`, `rb_nativethread_lock_initialize`, `rb_nativethread_lock_destroy`, `rb_nativethread_lock_lock`, `rb_nativethread_lock_unlock`, `rb_thread_io_blocking_region`, `rb_thread_create`, `rb_thread_alone`, `rb_thread_main`, `rb_thread_stop`, `rb_thread_run`, `rb_thread_wakeup`, `rb_thread_wakeup_alive`, `rb_thread_kill`, `rb_thread_local_aref`, `rb_thread_local_aset`, `rb_thread_sleep_forever`, `rb_thread_sleep_deadly`, `rb_thread_sleep`, `rb_thread_wait_for`, `rb_mutex_new`, `rb_mutex_lock`, `rb_mutex_unlock`, `rb_mutex_trylock`, `rb_mutex_locked_p`, `rb_mutex_sleep`, `rb_mutex_synchronize`, `rb_thread_lock_native_thread`, `rb_internal_thread_add_event_hook`, `rb_internal_thread_remove_event_hook`, `rb_internal_thread_specific_key_create`, `rb_internal_thread_specific_get`, `rb_internal_thread_specific_set`
+`rb_thread_call_without_gvl`, `rb_thread_call_without_gvl2`, `rb_nogvl`, `rb_thread_call_with_gvl`, `ruby_native_thread_p`, `ruby_thread_has_gvl_p`, `rb_thread_check_ints`, `rb_thread_current`, `rb_thread_schedule`, `rb_ext_ractor_safe`, `rb_ractor_make_shareable`, `rb_ractor_local_storage_value_newkey`, `rb_ractor_local_storage_value_lookup`, `rb_ractor_local_storage_value`, `rb_ractor_local_storage_value_set`, `rb_ractor_local_storage_ptr_newkey`, `rb_ractor_local_storage_ptr`, `rb_ractor_local_storage_ptr_set`, `rb_nativethread_lock_initialize`, `rb_nativethread_lock_destroy`, `rb_nativethread_lock_lock`, `rb_nativethread_lock_unlock`, `rb_thread_io_blocking_region`, `rb_thread_create`, `rb_thread_alone`, `rb_thread_main`, `rb_thread_stop`, `rb_thread_run`, `rb_thread_wakeup`, `rb_thread_wakeup_alive`, `rb_thread_kill`, `rb_thread_local_aref`, `rb_thread_local_aset`, `rb_thread_sleep_forever`, `rb_thread_sleep_deadly`, `rb_thread_sleep`, `rb_thread_wait_for`, `rb_mutex_new`, `rb_mutex_lock`, `rb_mutex_unlock`, `rb_mutex_trylock`, `rb_mutex_locked_p`, `rb_mutex_sleep`, `rb_mutex_synchronize`, `rb_thread_lock_native_thread`, `rb_internal_thread_add_event_hook`, `rb_internal_thread_remove_event_hook`, `rb_internal_thread_specific_key_create`, `rb_internal_thread_specific_get`, `rb_internal_thread_specific_set`, `rb_ractor_shareable_p_continue`, `rb_ractor_stdin`, `rb_ractor_stdout`, `rb_ractor_stderr`, `rb_ractor_stdin_set`, `rb_ractor_stdout_set`, `rb_ractor_stderr_set`
 
 ## time
 
@@ -250,5 +262,11 @@ The C API of ruby/debug.h for tracers: a C TracePoint is the Ruby TracePoint of 
 
 ruby/util.h: the digit tables and the scanners of digits.
 
-`ruby_hexdigits`, `ruby_version`, `ruby_digit36_to_number_table`, `ruby_scan_digits`, `ruby_strtoul`, `ruby_scan_hex`, `ruby_scan_oct`, `ruby_scan_float`, `ruby_format_float`, `ruby_qsort`
+`ruby_hexdigits`, `ruby_version`, `ruby_digit36_to_number_table`, `ruby_scan_digits`, `ruby_strtoul`, `ruby_scan_hex`, `ruby_scan_oct`, `ruby_scan_float`, `ruby_format_float`, `ruby_qsort`, `ruby_setenv`, `ruby_unsetenv`, `ruby_getcwd`
+
+## variable
+
+The C API's global variables.
+
+`rb_gv_get`, `rb_gv_set`, `rb_define_variable`, `rb_define_readonly_variable`, `rb_define_hooked_variable`, `rb_define_virtual_variable`, `rb_gvar_var_getter`, `rb_gvar_var_setter`, `rb_gvar_val_getter`, `rb_gvar_undef_getter`, `rb_gvar_undef_setter`, `rb_gvar_readonly_setter`, `rb_gvar_var_marker`, `rb_gvar_val_marker`, `rb_gvar_undef_marker`, `rb_alias_variable`, `rb_f_trace_var`, `rb_f_untrace_var`, `rb_str_setter`, `rb_f_global_variables`
 

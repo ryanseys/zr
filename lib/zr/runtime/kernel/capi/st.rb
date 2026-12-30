@@ -340,6 +340,137 @@ module Zr::Kern
     Machine.i32(0)
   end
 
+  # rb_st_add_direct: rb_st_insert of a key that C knows to be new.
+  #: (ptr, word, word) -> void
+  def rb_st_add_direct(tab, key, value)
+    Machine.gates_enter
+    zr_c_entered()
+    rb_st_insert(tab, key, value)
+  end
+
+  # rb_st_insert2: rb_st_insert that keeps a new key as `fn(key)` gives it.
+  #: (ptr, word, word, ptr) -> i32
+  def rb_st_insert2(tab, key, value, fn)
+    Machine.gates_enter
+    zr_c_entered()
+    if Machine.sword(rb_st_lookup(tab, key, Machine.ptr(0))) == 0
+      key = Machine.word(zr_c_call_result(fn, Machine.ptr(key)))
+    end
+    rb_st_insert(tab, key, value)
+  end
+
+  # rb_st_get_key: whether `key` is there; the key that the table keeps goes
+  # to `*result`.
+  #: (ptr, word, ptr) -> i32
+  def rb_st_get_key(tab, key, result)
+    Machine.gates_enter
+    zr_c_entered()
+    hash = zr_st_viewed(tab)
+    e = hash == QNIL ? zr_st_find(tab, key) : zr_st_view_find(hash, key)
+    if e == 0
+      return Machine.i32(0)
+    end
+    if result != 0
+      Machine.store64(result, 0, hash == QNIL ? StEntry[e].key : Machine.word(HEntry[e].key))
+    end
+    Machine.i32(1)
+  end
+
+  # rb_st_table_size: the number of entries.
+  #: (ptr) -> word
+  def rb_st_table_size(tab)
+    Machine.gates_enter
+    zr_c_entered()
+    hash = zr_st_viewed(tab)
+    hash == QNIL ? StTable[tab].num_entries : RHash[hash].live
+  end
+
+  # The number of the table's entries, dead ones too.
+  #: (ptr) -> word
+  def zr_st_used(tab)
+    hash = zr_st_viewed(tab)
+    hash == QNIL ? StTable[tab].used : RHash[hash].len
+  end
+
+  # Writes the key and the value of entry `i` to `pair`, unless it is dead.
+  #: (ptr, word, ptr) -> bool
+  def zr_st_read(tab, i, pair)
+    hash = zr_st_viewed(tab)
+    if hash == QNIL
+      e = StTable[tab].entries + (i * StEntry.size)
+      Machine.store64(pair, 0, StEntry[e].key)
+      Machine.store64(pair, 8, StEntry[e].value)
+      return StEntry[e].live != 0
+    end
+    e = zr_hash_at(hash, i)
+    Machine.store64(pair, 0, Machine.word(HEntry[e].key))
+    Machine.store64(pair, 8, Machine.word(HEntry[e].value))
+    zr_hash_live_p(e)
+  end
+
+  # rb_st_keys and rb_st_values: copy at most `size` keys, or values, to
+  # `out`, in order, and return how many. The _check forms are for tables
+  # that another function changes meanwhile, which none does here.
+  #: (ptr, ptr, word) -> word
+  def rb_st_keys(tab, out, size) = zr_st_words(tab, out, size, 0)
+
+  #: (ptr, ptr, word, word) -> word
+  def rb_st_keys_check(tab, out, size, never) = zr_st_words(tab, out, size, 0)
+
+  #: (ptr, ptr, word) -> word
+  def rb_st_values(tab, out, size) = zr_st_words(tab, out, size, 8)
+
+  #: (ptr, ptr, word, word) -> word
+  def rb_st_values_check(tab, out, size, never) = zr_st_words(tab, out, size, 8)
+
+  #: (ptr, ptr, word, word) -> word
+  def zr_st_words(tab, out, size, offset)
+    pair = Machine.slot(16)
+    n = 0
+    i = 0
+    while i < zr_st_used(tab) && n < size
+      if zr_st_read(tab, i, pair)
+        Machine.store64(out + (n * 8), 0, Machine.load64(pair + offset, 0))
+        n += 1
+      end
+      i += 1
+    end
+    n
+  end
+
+  # rb_st_shift: takes the first entry out: its key goes to `*key`, and its
+  # value, or 0 with no entry, to `*value`.
+  #: (ptr, ptr, ptr) -> i32
+  def rb_st_shift(tab, key, value)
+    Machine.gates_enter
+    zr_c_entered()
+    pair = Machine.slot(16)
+    i = 0
+    while i < zr_st_used(tab)
+      if zr_st_read(tab, i, pair)
+        Machine.store64(key, 0, Machine.load64(pair, 0))
+        return rb_st_delete(tab, key, value)
+      end
+      i += 1
+    end
+    if value != 0
+      Machine.store64(value, 0, 0)
+    end
+    Machine.i32(0)
+  end
+
+  # rb_st_numcmp and rb_st_numhash: how a numtable compares and hashes its
+  # keys, for a type of C's own.
+  #: (word, word) -> i32
+  def rb_st_numcmp(a, b)
+    a == b ? Machine.i32(0) : Machine.i32(1)
+  end
+
+  #: (word) -> word
+  def rb_st_numhash(n)
+    (Machine.word(Machine.ptr(n) >> 11) | Machine.mul_wrap(n, 8)) ^ Machine.word(Machine.ptr(n) >> 3)
+  end
+
   # rb_st_lookup: whether `key` is there; its value goes to `*value`.
   #: (ptr, word, ptr) -> i32
   def rb_st_lookup(tab, key, value)
@@ -371,7 +502,21 @@ module Zr::Kern
     Machine.i32(1)
   end
 
-  # rb_st_delete: removes `*key`; its value goes to `*value`.
+  # rb_st_delete and rb_st_delete_safe: remove `*key`; its value goes to
+  # `*value`. After the second, C calls rb_st_cleanup_safe, which has
+  # nothing left to do.
+  #: (ptr, ptr, ptr, word) -> i32
+  def rb_st_delete_safe(tab, key, value, never)
+    Machine.gates_enter
+    zr_c_entered()
+    rb_st_delete(tab, key, value)
+  end
+
+  #: (ptr, word) -> void
+  def rb_st_cleanup_safe(tab, never)
+    nil
+  end
+
   #: (ptr, ptr, ptr) -> i32
   def rb_st_delete(tab, key, value)
     Machine.gates_enter
@@ -403,8 +548,24 @@ module Zr::Kern
     Machine.i32(1)
   end
 
-  # rb_st_foreach: calls `fn(key, value, arg)` for each entry in order;
-  # its answer goes on, stops, or deletes the entry (ST_DELETE).
+  # rb_st_foreach, rb_st_foreach_safe and rb_st_foreach_check: call
+  # `fn(key, value, arg)` for each entry in order; its answer goes on, stops,
+  # or deletes the entry (ST_DELETE). The last two look out for an entry
+  # that `fn` takes away, which only ends its own turn here.
+  #: (ptr, ptr, word) -> void
+  def rb_st_foreach_safe(tab, fn, arg)
+    Machine.gates_enter
+    zr_c_entered()
+    rb_st_foreach(tab, fn, arg)
+  end
+
+  #: (ptr, ptr, word, word) -> i32
+  def rb_st_foreach_check(tab, fn, arg, never)
+    Machine.gates_enter
+    zr_c_entered()
+    rb_st_foreach(tab, fn, arg)
+  end
+
   #: (ptr, ptr, word) -> i32
   def rb_st_foreach(tab, fn, arg)
     Machine.gates_enter

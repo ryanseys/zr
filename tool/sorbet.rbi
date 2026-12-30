@@ -49,6 +49,12 @@ class Hash
 
   #: (untyped) -> bool
   def key?(key); end
+
+  #: (Hash[untyped, untyped]) -> bool
+  def self.ruby2_keywords_hash?(hash); end
+
+  #: (Hash[untyped, untyped]) -> Hash[untyped, untyped]
+  def self.ruby2_keywords_hash(hash); end
 end
 
 class Set

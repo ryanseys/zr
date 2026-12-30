@@ -128,8 +128,14 @@ module Zr::Kern
 
   #: (value, ptr, word) -> void
   def zr_capi_hash_foreach(h, fn, arg)
+    zr_capi_table_foreach(h, fn, arg, 2)
+  end
+
+  # Calls `fn(key, value, arg)` for each pair of the Hash `h`, or
+  # `fn(key, arg)` when `given` is 1, as a member of a Set has no value.
+  #: (value, ptr, word, word) -> void
+  def zr_capi_table_foreach(h, fn, arg, given)
     argv = Machine.slot(64)
-    Machine.store64(argv, 16, arg)
     RHash[h].iter = RHash[h].iter + 1
     i = zr_hash_first(h)
     while i < RHash[h].len
@@ -137,7 +143,8 @@ module Zr::Kern
       if zr_hash_live_p(e)
         Machine.store64(argv, 0, Machine.word(HEntry[e].key))
         Machine.store64(argv, 8, Machine.word(HEntry[e].value))
-        r = zr_call_c(fn, argv, 3)
+        Machine.store64(argv + (given * 8), 0, arg)
+        r = zr_call_c(fn, argv, given + 1)
         if r == QUNDEF
           RHash[h].iter = RHash[h].iter - 1
           zr_c_unwind()
@@ -173,8 +180,38 @@ module Zr::Kern
   def rb_hash_fetch(hash, key)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_call1(hash, Machine.id(:fetch), key)
+    zr_capi_call_blk(hash, Machine.id(:fetch), Machine.i32(1), zr_capi_one(key))
   end
+
+  # rb_hash_delete_if: `hash.delete_if` with the C method's block.
+  #: (value) -> value
+  def rb_hash_delete_if(hash) = zr_capi_call_blk(hash, Machine.id(:delete_if), Machine.i32(0), Machine.ptr(0))
+
+  # rb_hash_update_by: `hash.update(other)`. Where both have a key, the
+  # value is what `fn(key, old, new)` gives, or the new one when `fn` is
+  # NULL.
+  #: (value, value, ptr) -> value
+  def rb_hash_update_by(hash, other, fn)
+    Machine.gates_enter
+    zr_c_entered()
+    blk = Machine.value(QNIL)
+    if fn != 0
+      blk = zr_capi_native_proc(Machine.addr(:zr_capi_update_block), fn, 0)
+    end
+    zr_c_result(zr_core_send_blk(hash, Machine.id(:update), 1, zr_capi_one(other), blk))
+  end
+
+  # The block of that `update`.
+  #: (value, word, ptr, value) -> value
+  def zr_capi_update_block(p, argc, argv, blk)
+    args = Machine.slot(64)
+    zr_memcpy(args, argv, 24)
+    Machine.value(zr_call_c(zr_capi_proc_fn(p), args, 3))
+  end
+
+  # rb_env_clear: `ENV.clear`.
+  #: () -> value
+  def rb_env_clear = zr_capi_call0(zr_core_class(Machine.id(:ENV)), Machine.id(:clear))
 
   # rb_hash_bulk_insert: stores the `argc / 2` pairs of keys and values at
   # `argv`.

@@ -6,12 +6,17 @@ module Zr::Kern
   # and writes the id to `out`.
   #: (value, ptr) -> value
   def zr_name_id(name, out)
-    # rb_check_id: any other object that has to_str converts through it,
-    # and a to_str that gives no String raises its own TypeError.
-    if !zr_special_p(name) && zr_type(name) != T_STRING && !zr_symbol_p(name) &&
-       zr_find_method(zr_class_of(name), Machine.id(:to_str)) != 0
-      name = zr_str_operand(name)
-      return name if name == QUNDEF
+    # rb_check_id: any other object is the name that its to_str gives, or
+    # no name when it has none or gives nil.
+    unless zr_special_p(name) || zr_symbol_p(name) || zr_cell_p(name, T_STRING)
+      converted = zr_convert_call(name, Machine.id(:to_str), out)
+      return converted if converted == QUNDEF
+      text = converted == QTRUE ? Machine.value(Machine.load64(out, 0)) : Machine.value(QNIL)
+      if zr_cell_p(text, T_STRING)
+        name = text
+      elsif text != QNIL
+        return zr_raise_gives(name, Machine.bytes("String"), 6, Machine.bytes("#to_str gives "), 14, text)
+      end
     end
     # A name is its bytes and their encoding, as String#to_sym interns it;
     # bytes that are invalid in it raise EncodingError (sym_check_asciionly).
@@ -32,23 +37,39 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
-  # Raises `'x' is not allowed as an instance variable name`, or the class
-  # variable form, when the name does not start with its sigil.
-  # The NameError has the name as it was given and the receiver.
-  #: (value, value, word, ptr, word, ptr, word) -> value
-  def zr_bad_variable_name(recv, name, id, sigil, siglen, kind, kindlen)
+  # Whether the symbol `id` is an identifier after its `sigil`.
+  #: (word, ptr, word) -> bool
+  def zr_variable_name_p(id, sigil, siglen)
     p = zr_symbol_name_ptr(id)
     n = zr_symbol_name_len(id)
-    if n > siglen && zr_bytes_eq(p, siglen, sigil, siglen) && zr_ident_p(p + siglen, n - siglen)
-      return Machine.value(QNIL)
-    end
+    n > siglen && zr_bytes_eq(p, siglen, sigil, siglen) && zr_ident_p(p + siglen, n - siglen)
+  end
+
+  # Raises `'x' is not allowed as an instance variable name`, or the same
+  # for the other `kind`s.
+  #: (value, value, word, ptr, word) -> value
+  def zr_bad_variable_name(recv, name, id, kind, kindlen)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("'"), 1)
+    zr_buf_byte(b, 39)
     zr_buf_sym(b, id)
     zr_buf_push(b, Machine.bytes("' is not allowed as "), 20)
     zr_buf_push(b, kind, kindlen)
     zr_buf_push(b, Machine.bytes(" variable name"), 14)
+    zr_raise_name(b, recv, zr_name_given(name, id))
+  end
+
+  # The name that a NameError has for the argument `name` with the symbol
+  # `id`: a Symbol or a String as it was given, else the String that it gave.
+  #: (value, word) -> value
+  def zr_name_given(name, id)
+    zr_symbol_p(name) || zr_cell_p(name, T_STRING) ? name : zr_sym_string(zr_sym(id))
+  end
+
+  # Raises NameError with the message in `b`, which it takes, for the name
+  # `name` and the receiver `recv`.
+  #: (ptr, value, value) -> value
+  def zr_raise_name(b, recv, name)
     exc = zr_exc_new(zr_global(G_NAME_ERROR), zr_buf_take_at(b, ENC_USASCII))
     zr_exc_detail(exc, Machine.id(:name), name)
     zr_exc_detail(exc, Machine.id(:receiver), recv)
@@ -76,12 +97,18 @@ module Zr::Kern
 
   #: (value, value, word) -> value
   def zr_check_ivar_name(recv, name, id)
-    zr_bad_variable_name(recv, name, id, Machine.bytes("@"), 1, Machine.bytes("an instance"), 11)
+    if zr_variable_name_p(id, Machine.bytes("@"), 1)
+      return Machine.value(QNIL)
+    end
+    zr_bad_variable_name(recv, name, id, Machine.bytes("an instance"), 11)
   end
 
   #: (value, value, word) -> value
   def zr_check_cvar_name(recv, name, id)
-    zr_bad_variable_name(recv, name, id, Machine.bytes("@@"), 2, Machine.bytes("a class"), 7)
+    if zr_variable_name_p(id, Machine.bytes("@@"), 2)
+      return Machine.value(QNIL)
+    end
+    zr_bad_variable_name(recv, name, id, Machine.bytes("a class"), 7)
   end
 
   # Adds the names in a variable table to `out` as Symbols, with no
@@ -198,10 +225,7 @@ module Zr::Kern
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" in "), 4)
       zr_buf_str(b, zr_error_name(recv))
-      exc = zr_exc_new(zr_global(G_NAME_ERROR), zr_buf_take_at(b, ENC_USASCII))
-      zr_exc_detail(exc, Machine.id(:name), zr_sym(id))
-      zr_exc_detail(exc, Machine.id(:receiver), recv)
-      return zr_exc_raise(exc)
+      return zr_raise_name(b, recv, zr_sym(id))
     end
     zr_cvar_read_check(owner, id, zr_ivtab_get(Machine.ptr(ClassExt[RClass[owner].ext].cv), id))
   end
@@ -233,12 +257,18 @@ module Zr::Kern
   # the owning module, and returns its value.
   #: (value, word, ptr, value, value) -> value
   def zr_mod_remove_class_variable(recv, argc, argv, cref, blk)
+    name = Machine.value(Machine.load64(argv, 0))
     slot = Machine.slot(8)
-    r = zr_name_id(Machine.value(Machine.load64(argv, 0)), slot)
+    r = zr_name_id(name, slot)
     return r if r == QUNDEF
     id = Machine.load64(slot, 0)
-    r = zr_check_cvar_name(recv, Machine.value(Machine.load64(argv, 0)), id)
-    return r if r == QUNDEF
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    unless zr_variable_name_p(id, Machine.bytes("@@"), 2)
+      zr_buf_push(b, Machine.bytes("wrong class variable name "), 26)
+      zr_buf_sym(b, id)
+      return zr_raise_name(b, recv, zr_name_given(name, id))
+    end
     r = zr_cvar_write_check(recv, id)
     return r if r == QUNDEF
     r = zr_class_modify_check(recv)
@@ -246,16 +276,12 @@ module Zr::Kern
     t = Machine.ptr(ClassExt[RClass[recv].ext].cv)
     e = zr_ivtab_row(t, id)
     if e == 0
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("class variable "), 15)
+      inherited = zr_cvar_owner(recv, id) != QNIL
+      zr_buf_push(b, inherited ? Machine.bytes("cannot remove ") : Machine.bytes("class variable "), inherited ? 14 : 15)
       zr_buf_sym(b, id)
-      zr_buf_push(b, Machine.bytes(" not defined for "), 17)
+      zr_buf_push(b, inherited ? Machine.bytes(" for ") : Machine.bytes(" not defined for "), inherited ? 5 : 17)
       zr_buf_str(b, zr_error_name(recv))
-      exc = zr_exc_new(zr_global(G_NAME_ERROR), zr_buf_take_at(b, ENC_USASCII))
-      zr_exc_detail(exc, Machine.id(:name), zr_sym(id))
-      zr_exc_detail(exc, Machine.id(:receiver), recv)
-      return zr_exc_raise(exc)
+      return zr_raise_name(b, recv, inherited ? zr_sym(id) : zr_name_given(name, id))
     end
     v = IvEntry[e].value
     last = IvTab[t].rows + ((IvTab[t].len - 1) * IvEntry.size)
@@ -807,10 +833,7 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("instance variable "), 18)
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" not defined"), 12)
-      exc = zr_exc_new(zr_global(G_NAME_ERROR), zr_buf_take_at(b, ENC_USASCII))
-      zr_exc_detail(exc, Machine.id(:name), zr_sym(id))
-      zr_exc_detail(exc, Machine.id(:receiver), recv)
-      return zr_exc_raise(exc)
+      return zr_raise_name(b, recv, zr_name_given(Machine.value(Machine.load64(argv, 0)), id))
     end
     v = Machine.value(Machine.load64(at, 0))
     zr_ivar_remove(recv, id, at)

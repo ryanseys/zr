@@ -164,20 +164,39 @@ module Zr::Kern
     if zr_gvar_get(Machine.id(:$VERBOSE)) == QNIL
       return Machine.value(QNIL)
     end
+    zr_warning_write(zr_warning_here(bytes, n))
+  end
+
+  # The text of zr_warn_here: `file:line: warning: ` before the `n` bytes
+  # and a newline after them.
+  #: (ptr, word) -> value
+  def zr_warning_here(bytes, n)
+    rec = zr_frame_with_file(Task[zr_task()].top)
+    if rec == 0
+      return zr_warning_text(Machine.ptr(0), 0, 0, bytes, n)
+    end
+    meta = Frame[rec].meta
+    zr_warning_text(FrameMeta[meta].file, FrameMeta[meta].file_len, zr_frame_line(rec), bytes, n)
+  end
+
+  # warn_vsprintf: the same for a place that the caller names. A `file` of
+  # 0 leaves out the place, and a `line` of 0 the line.
+  #: (ptr, word, word, ptr, word) -> value
+  def zr_warning_text(file, file_len, line, bytes, n)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
-    rec = zr_frame_with_file(Task[zr_task()].top)
-    if rec != 0
-      meta = Frame[rec].meta
-      zr_buf_push(b, FrameMeta[meta].file, FrameMeta[meta].file_len)
-      zr_buf_byte(b, 58)
-      zr_buf_long(b, zr_frame_line(rec))
+    if file != 0
+      zr_buf_push(b, file, file_len)
+      if line != 0
+        zr_buf_byte(b, 58)
+        zr_buf_long(b, line)
+      end
       zr_buf_push(b, Machine.bytes(": "), 2)
     end
     zr_buf_push(b, Machine.bytes("warning: "), 9)
     zr_buf_push(b, bytes, n)
     zr_buf_byte(b, 10)
-    zr_warning_write(zr_buf_take(b))
+    zr_buf_take(b)
   end
 
   # A parse-time warning: none under a nil $VERBOSE, and one of the -w

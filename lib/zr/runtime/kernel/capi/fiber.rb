@@ -49,11 +49,7 @@ module Zr::Kern
   def rb_fiber_resume_kw(fiber, argc, argv, kw_splat)
     Machine.gates_enter
     zr_c_entered()
-    n = Machine.sword(argc)
-    if Machine.sword(kw_splat) != 0 && n > 0
-      n = zr_kw_argc(n, argv)
-    end
-    zr_c_result(zr_core_send(fiber, Machine.id(:resume), n, argv))
+    zr_capi_fiber_send(fiber, Machine.id(:resume), argc, argv, kw_splat)
   end
 
   #: (value, i32, ptr) -> value
@@ -180,5 +176,25 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     zr_capi_funcall1(scheduler, Machine.id(:kernel_sleep), duration)
+  end
+
+  #: (value, i32, ptr, i32) -> value
+  def rb_fiber_transfer_kw(fiber, argc, argv, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_fiber_send(fiber, Machine.id(:transfer), argc, argv, kw_splat)
+  end
+
+  #: (i32, ptr, i32) -> value
+  def rb_fiber_yield_kw(argc, argv, kw_splat)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_fiber_send(zr_capi_fiber_class(), Machine.id(:yield), argc, argv, kw_splat)
+  end
+
+  #: (value, word, i32, ptr, i32) -> value
+  def zr_capi_fiber_send(recv, mid, argc, argv, kw_splat)
+    list = zr_capi_kw_list(Machine.sword(argc), argv, kw_splat)
+    zr_c_result(zr_core_send(recv, mid, zr_capi_kw_argc(list, Machine.sword(argc)), zr_capi_kw_argv(list, argv)))
   end
 end

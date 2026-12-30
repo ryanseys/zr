@@ -96,3 +96,26 @@ p Foo.object_id, Foo.new.object_id, [1].object_id, {a: 1}.object_id, (1..2).obje
 p 1.object_id == 1.object_id, "s".object_id == "s".object_id
 def ident(v) = v&.object_id
 p ident(nil).nil?, ident("abc").nil?
+
+# A name can be any object that gives a String, also through its
+# method_missing.
+require "delegate"
+name = ->(text) { SimpleDelegator.new(text) }
+o = Object.new
+p o.send(name["class"]), o.instance_variable_set(name["@q"], 3), o.instance_variable_get(name["@q"])
+p o.method(name["dup"]).name, o.respond_to?(name["dup"]), Object.const_get(name["String"])
+class Gives
+  def initialize(name) = @name = name
+  def to_str = @name
+end
+p((o.send(Gives.new(5)) rescue $!), (o.send(Gives.new(nil)) rescue $!.class))
+
+# The errors of names that nothing has, or that no such thing can have.
+parent = Class.new { class_variable_set(:@@above, 1) }
+kid = Class.new(parent)
+errors = [
+  -> { kid.remove_class_variable(:@@above) }, -> { Object.remove_class_variable("@@none") }, -> { Object.remove_class_variable("none") },
+  -> { Object.send(:remove_const, "none") }, -> { Object.send(:remove_const, :None) }, -> { o.remove_instance_variable("@none") }
+].map { |act| act.call rescue $! }
+errors.each { |e| puts "#{e.class}: #{e.message.gsub(/0x\h+/, "0x")} (#{e.name.inspect})" }
+p Object.autoload?("none")

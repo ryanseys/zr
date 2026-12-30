@@ -247,13 +247,9 @@ module Zr::Kern
     zr_capi_call1(ary, Machine.id(:concat), other)
   end
 
-  # rb_ary_delete: `ary.delete(item)`, with no block.
+  # rb_ary_delete: `ary.delete(item)` with the C method's block.
   #: (value, value) -> value
-  def rb_ary_delete(ary, item)
-    Machine.gates_enter
-    zr_c_entered()
-    zr_capi_call1(ary, Machine.id(:delete), item)
-  end
+  def rb_ary_delete(ary, item) = zr_capi_call_blk(ary, Machine.id(:delete), Machine.i32(1), zr_capi_one(item))
 
   #: (value, word) -> value
   def rb_ary_delete_at(ary, pos)
@@ -266,7 +262,7 @@ module Zr::Kern
   def rb_ary_sort_bang(ary)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_core_send(ary, Machine.id(:sort!), 0, Machine.ptr(0)))
+    zr_capi_call_blk(ary, Machine.id(:sort!), Machine.i32(0), Machine.ptr(0))
   end
 
   #: (value) -> value
@@ -352,5 +348,60 @@ module Zr::Kern
       return Machine.value(QNIL)
     end
     n == 1 ? Machine.value(Machine.load64(argv, 0)) : zr_ary_of(n, argv)
+  end
+
+  # C functions that are a method of Array; `each` takes the C method's
+  # block.
+  #: (value, value) -> value
+  def rb_ary_assoc(ary, key) = zr_capi_call1(ary, Machine.id(:assoc), key)
+
+  #: (value, value) -> value
+  def rb_ary_rassoc(ary, value) = zr_capi_call1(ary, Machine.id(:rassoc), value)
+
+  #: (value, value) -> value
+  def rb_ary_cmp(ary, other) = zr_capi_call1(ary, Machine.id(:<=>), other)
+
+  #: (value, value) -> value
+  def rb_ary_plus(ary, other) = zr_capi_call1(ary, Machine.id(:+), other)
+
+  #: (value) -> value
+  def rb_ary_each(ary) = zr_capi_call_blk(ary, Machine.id(:each), Machine.i32(0), Machine.ptr(0))
+
+  # rb_ary_resurrect: a new Array with the elements of `ary`.
+  #: (value) -> value
+  def rb_ary_resurrect(ary) = zr_ary_subseq(ary, 0, RArray[ary].len)
+
+  # rb_ary_modify: a check that `ary` is not frozen, before C writes to its
+  # elements.
+  #: (value) -> void
+  def rb_ary_modify(ary)
+    Machine.gates_enter
+    zr_c_entered()
+    if zr_modify_frozen_p(ary)
+      zr_c_result(zr_frozen_error(ary))
+    end
+  end
+
+  # rb_ary_free: nothing, as the collector frees the elements with `ary`.
+  #: (value) -> void
+  def rb_ary_free(ary)
+    nil
+  end
+
+  # rb_ary_shared_with_p: false, as no two Arrays of zr share elements.
+  #: (value, value) -> value
+  def rb_ary_shared_with_p(ary, other) = Machine.value(QFALSE)
+
+  #: (value) -> value
+  def rb_ary_sort(ary) = zr_capi_call_blk(ary, Machine.id(:sort), Machine.i32(0), Machine.ptr(0))
+
+  # rb_ary_rotate: `ary.rotate!(n)`, or nil when nothing moved.
+  #: (value, word) -> value
+  def rb_ary_rotate(ary, n)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call1(ary, Machine.id(:rotate!), zr_int_from_word(n))
+    len = RArray[ary].len
+    len > 1 && n % len != 0 ? ary : Machine.value(QNIL)
   end
 end

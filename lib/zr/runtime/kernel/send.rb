@@ -233,15 +233,20 @@ module Zr::Kern
       return kw
     end
     at = Task[t].kw_at
-    # A copy is a plain keywords Hash, also of a ruby2_keywords one.
-    lent = Machine.value(Machine.load64(at, 0))
-    copy = zr_hash_tables_copy(zr_copy_cell(lent), lent)
-    RBasic[copy].flags = RBasic[copy].flags ^ (RBasic[copy].flags & FL_RUBY2)
-    Machine.store64(at, 0, Machine.word(copy))
+    Machine.store64(at, 0, Machine.word(zr_kw_copy(Machine.value(Machine.load64(at, 0)))))
     if Task[t].kw == KW_LENT
       Task[t].kw = 1
     end
     1
+  end
+
+  # A call's own copy of the keywords Hash `lent`: a plain one, also of a
+  # ruby2_keywords one.
+  #: (value) -> value
+  def zr_kw_copy(lent)
+    copy = zr_hash_tables_copy(zr_copy_cell(lent), lent)
+    RBasic[copy].flags = RBasic[copy].flags ^ (RBasic[copy].flags & FL_RUBY2)
+    copy
   end
 
   # Puts the table's values into one Hash, in place of the first value.
@@ -298,7 +303,9 @@ module Zr::Kern
     argc
   end
 
-  # `ruby2_keywords`: the marked methods, by their function address.
+  # `ruby2_keywords`: the marked methods, by their function address. All
+  # code that the tree walker runs has one function, so there the record of
+  # the code takes the mark.
   #: () -> ptr
   def zr_ruby2_fns
     Machine.static(:ruby2_fns, IvTab.size)
@@ -313,7 +320,7 @@ module Zr::Kern
     if e != 0 && MEntry[e].kind == KIND_BMETHOD
       # A define_method method runs its block, and the block's function
       # binds the rest argument, so the mark goes on the block's function.
-      zr_ivtab_set(zr_ruby2_fns(), Machine.word(RProc[MEntry[e].cref].fn), Machine.value(QTRUE))
+      return zr_ruby2_mark_proc(MEntry[e].cref)
     elsif e != 0 && MEntry[e].fn != 0
       zr_ivtab_set(zr_ruby2_fns(), Machine.word(MEntry[e].fn), Machine.value(QTRUE))
     end
@@ -322,6 +329,10 @@ module Zr::Kern
 
   #: (value) -> value
   def zr_ruby2_mark_proc(pr)
+    walked = zr_walked(pr)
+    if walked != QNIL
+      return zr_walked_ask(walked, Machine.id(:ruby2_keywords), pr)
+    end
     zr_ivtab_set(zr_ruby2_fns(), Machine.word(RProc[pr].fn), Machine.value(QTRUE))
     pr
   end

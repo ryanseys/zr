@@ -419,13 +419,23 @@ module Zr::Kern
     converted
   end
 
-  # rb_external_str_new_with_enc: bytes read from outside, in `enc`, in
-  # Encoding.default_internal when there is one and it can take them.
+  # rb_external_str_new_with_enc and rb_external_str_new, with its _cstr
+  # form: bytes read from outside, in `enc` or in Encoding.default_external.
   #: (ptr, word, ptr) -> value
-  def rb_external_str_new_with_enc(bytes, len, enc)
-    Machine.gates_enter
-    zr_c_entered()
-    index = zr_capi_enc_index(enc)
+  def rb_external_str_new_with_enc(bytes, len, enc) = zr_capi_external_str(bytes, len, zr_capi_enc_index(enc))
+
+  #: (ptr, word) -> value
+  def rb_external_str_new(bytes, len) = zr_capi_external_str(bytes, len, zr_capi_find_index(Machine.bytes("external\0")))
+
+  #: (ptr) -> value
+  def rb_external_str_new_cstr(text)
+    rb_external_str_new(text, zr_cstr_len(text))
+  end
+
+  # The String of those bytes in the encoding `index`, or in
+  # Encoding.default_internal when there is one and it can take them.
+  #: (ptr, word, word) -> value
+  def zr_capi_external_str(bytes, len, index)
     if bytes == 0
       return zr_capi_str(bytes, len, index)
     end
@@ -634,16 +644,6 @@ module Zr::Kern
     zr_c_result(zr_core_send(str, Machine.id(:byteslice), 2, args))
   end
 
-  # rb_external_str_new: a String of the `len` bytes at `bytes` in the
-  # default external encoding.
-  #: (ptr, word) -> value
-  def rb_external_str_new(bytes, len)
-    Machine.gates_enter
-    zr_c_entered()
-    enc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:default_external), 0, Machine.ptr(0)))
-    zr_capi_str(bytes, len, zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0)))))
-  end
-
   # rb_filesystem_str_new and its _cstr form: in the filesystem encoding.
   #: (ptr, word) -> value
   def rb_filesystem_str_new(bytes, len)
@@ -717,13 +717,19 @@ module Zr::Kern
     zr_c_result(zr_str_unlocktmp_m(str))
   end
 
-  # rb_interned_str_cstr: the frozen, deduplicated String of the C
-  # string `text`, in US-ASCII as rb_interned_str gives it.
-  #: (ptr) -> value
-  def rb_interned_str_cstr(text)
+  # rb_interned_str and its _cstr form: the frozen, deduplicated String of
+  # the bytes, in US-ASCII, or in BINARY when they are not ASCII.
+  #: (ptr, word) -> value
+  def rb_interned_str(bytes, len)
     Machine.gates_enter
     zr_c_entered()
-    zr_str_intern(zr_capi_str(text, zr_cstr_len(text), ENC_USASCII))
+    index = bytes == 0 || zr_bytes_ascii_only_p(bytes, len) ? ENC_USASCII : ENC_BINARY
+    zr_str_intern(zr_capi_str(bytes, len, index))
+  end
+
+  #: (ptr) -> value
+  def rb_interned_str_cstr(text)
+    rb_interned_str(text, zr_cstr_len(text))
   end
 
   # rb_cstr_to_dbl: the Float that the C string `text` writes; with
@@ -1059,4 +1065,143 @@ module Zr::Kern
     end
     zr_capi_call1(str, Machine.id(:<<), ascii)
   end
+
+  #: (value) -> value
+  def rb_str_succ(str) = zr_capi_call0(str, Machine.id(:succ))
+
+  # rb_str_scrub: `str.scrub(repl)` with the C method's block, or nil when
+  # `str` is not broken.
+  #: (value, value) -> value
+  def rb_str_scrub(str, repl)
+    Machine.gates_enter
+    zr_c_entered()
+    whole = zr_capi_call0(str, Machine.id(:valid_encoding?))
+    text = zr_capi_call_blk(str, Machine.id(:scrub), Machine.i32(1), zr_capi_one(repl))
+    whole == QTRUE ? Machine.value(QNIL) : text
+  end
+
+  # rb_str_shared_replace: `str.replace(other)`. CRuby gives the buffer of
+  # `other` to `str`, so C does not read `other` after it.
+  #: (value, value) -> void
+  def rb_str_shared_replace(str, other)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call1(str, Machine.id(:replace), other)
+  end
+
+  # rb_str_export and rb_str_export_locale: `str` in the default external
+  # encoding and in the locale's, or as it is when it cannot be.
+  #: (value) -> value
+  def rb_str_export(str) = zr_capi_str_conv(str, zr_str_encoding_index(str), zr_capi_find_index(Machine.bytes("external\0")))
+
+  #: (value) -> value
+  def rb_str_export_locale(str) = zr_capi_str_conv(str, zr_str_encoding_index(str), zr_capi_find_index(Machine.bytes("locale\0")))
+
+  # rb_str_new_with_class: a String of the `len` bytes at `bytes`, with the
+  # class and the encoding of the String `like`.
+  #: (value, ptr, word) -> value
+  def rb_str_new_with_class(like, bytes, len)
+    Machine.gates_enter
+    zr_c_entered()
+    s = zr_capi_str(bytes, len, zr_str_encoding_index(like))
+    RBasic[s].klass = zr_real_class(like)
+    s
+  end
+
+  # rb_str_drop_bytes: takes the first `n` bytes off `str`.
+  #: (value, word) -> value
+  def rb_str_drop_bytes(str, n)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_str_modify(str)
+    n = 0 if n < 0
+    n = RString[str].len if n > RString[str].len
+    len = RString[str].len - n
+    Libc.memmove(RString[str].ptr, RString[str].ptr + n, len + 1)
+    RString[str].len = len
+    str
+  end
+
+  # rb_str_offset: the byte where the character `pos` of `str` starts, or
+  # the length when it has none.
+  #: (value, word) -> word
+  def rb_str_offset(str, pos)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_str_offset(str, pos)
+  end
+
+  #: (value, word) -> word
+  def zr_capi_str_offset(str, pos)
+    if pos < 0
+      return zr_str_single_byte_p(str) ? pos : 0
+    end
+    RString[zr_capi_call2(str, Machine.id(:[]), zr_fix(0), zr_int_from_word(pos))].len
+  end
+
+  # rb_str_sublen: how many characters start in the first `pos` bytes.
+  #: (value, word) -> word
+  def rb_str_sublen(str, pos)
+    Machine.gates_enter
+    zr_c_entered()
+    if pos < 0 || zr_str_single_byte_p(str)
+      return pos
+    end
+    n = pos < RString[str].len ? pos : RString[str].len
+    zr_fix2long(zr_capi_call0(zr_str_new_at(RString[str].ptr, n, zr_str_encoding_index(str)), Machine.id(:length)))
+  end
+
+  # rb_str_subpos: the address of `str[beg, *lenp]`, whose length in bytes
+  # goes to `*lenp`, or NULL when `str` has no such part.
+  #: (value, word, ptr) -> ptr
+  def rb_str_subpos(str, beg, lenp)
+    Machine.gates_enter
+    zr_c_entered()
+    part = zr_capi_call2(str, Machine.id(:[]), zr_int_from_word(beg), zr_int_from_word(Machine.load64(lenp, 0)))
+    if part == QNIL
+      return Machine.ptr(0)
+    end
+    first = beg < 0 ? beg + zr_fix2long(zr_capi_call0(str, Machine.id(:length))) : beg
+    Machine.store64(lenp, 0, RString[part].len)
+    RString[str].ptr + zr_capi_str_offset(str, first)
+  end
+
+  # rb_str_ellipsize: `str`, or when it has more than `len` characters, its
+  # first ones with "..." after them, `len` in all.
+  #: (value, word) -> value
+  def rb_str_ellipsize(str, len)
+    Machine.gates_enter
+    zr_c_entered()
+    if len < 0
+      zr_capi_raise_of(zr_core_class(Machine.id(:IndexError)), Machine.bytes("negative length %ld\0"), len, 0)
+    end
+    if zr_fix2long(zr_capi_call0(str, Machine.id(:length))) <= len
+      return str
+    end
+    index = zr_str_encoding_index(str)
+    dots = zr_capi_str(Machine.bytes("..."), len < 3 ? len : 3, ENC_USASCII)
+    if zr_enc_ascii_compat_p(index)
+      zr_str_set_index(dots, index)
+    else
+      dots = zr_capi_call1(dots, Machine.id(:encode), zr_capi_encoding_object(index))
+    end
+    if len <= 3
+      return dots
+    end
+    zr_capi_call1(zr_capi_call2(str, Machine.id(:[]), zr_fix(0), zr_fix(len - 3)), Machine.id(:<<), dots)
+  end
+
+  # rb_str_comparable: whether the encodings of `a` and `b` are the same, or
+  # fit each other as the text of one is ASCII.
+  #: (value, value) -> i32
+  def rb_str_comparable(a, b)
+    Machine.gates_enter
+    zr_c_entered()
+    fits = zr_str_comparable(a, b) || (zr_str_ascii_only(a) && zr_enc_ascii_compat_p(zr_str_encoding_index(b))) ||
+      (zr_str_ascii_only(b) && zr_enc_ascii_compat_p(zr_str_encoding_index(a)))
+    fits ? Machine.i32(1) : Machine.i32(0)
+  end
+
+  #: (value) -> i32
+  def rb_enc_str_asciionly_p(str) = zr_str_ascii_only(str) ? Machine.i32(1) : Machine.i32(0)
 end

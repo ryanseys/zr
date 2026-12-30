@@ -3,6 +3,7 @@ module Zr::Kern
   # arguments (Machine.va_list), or C's va_list, and gives them to the
   # format of core/c_format.rb. RB_WARN_CATEGORY_* are the categories of
   # rb_category_warn.
+  WARN_CATEGORY_DEPRECATED = 1
   WARN_CATEGORY_EXPERIMENTAL = 2
   WARN_CATEGORY_PERFORMANCE = 3
   WARN_CATEGORY_STRICT_UNUSED_BLOCK = 4
@@ -72,14 +73,76 @@ module Zr::Kern
   def rb_name_error(id, fmt)
     Machine.gates_enter
     zr_c_entered()
-    list = Machine.va_list(VA_LIST_KIND)
-    message = zr_c_result(zr_c_format(fmt, list))
-    name = zr_sym(zr_capi_mid(id))
-    args = Machine.slot(16)
-    Machine.store64(args, 0, Machine.word(message))
+    zr_capi_name_error(zr_sym(zr_capi_mid(id)), fmt, Machine.va_list(VA_LIST_KIND))
+  end
+
+  # rb_name_error_str: the same, for a name that is any object.
+  #: (value, ptr) -> void
+  def rb_name_error_str(name, fmt)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_name_error(name, fmt, Machine.va_list(VA_LIST_KIND))
+  end
+
+  #: (value, ptr, ptr) -> void
+  def zr_capi_name_error(name, fmt, list)
+    args = Machine.roots(2)
+    Machine.store64(args, 0, Machine.word(zr_c_result(zr_c_format(fmt, list))))
     Machine.store64(args, 8, Machine.word(name))
-    error = zr_capi_new_instance(zr_global(G_NAME_ERROR), 2, args, Machine.i32(0))
+    zr_c_result(zr_raise(zr_capi_new_instance(zr_global(G_NAME_ERROR), 2, args, Machine.i32(0))))
+  end
+
+  # rb_frozen_error_raise: raises FrozenError with the formatted message,
+  # for the object `recv` (FrozenError#receiver).
+  #: (value, ptr) -> void
+  def rb_frozen_error_raise(recv, fmt)
+    Machine.gates_enter
+    zr_c_entered()
+    message = zr_c_result(zr_c_format(fmt, Machine.va_list(VA_LIST_KIND)))
+    error = zr_c_result(zr_exc_new_str(zr_global(G_FROZEN_ERROR), message))
+    zr_exc_detail(error, Machine.id(:receiver), recv)
     zr_c_result(zr_raise(error))
+  end
+
+  # rb_loaderror and rb_loaderror_with_path: raise LoadError with the
+  # formatted message in the locale's encoding, for the feature `path`
+  # (LoadError#path).
+  #: (ptr) -> void
+  def rb_loaderror(fmt)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_load_error(Machine.value(QNIL), fmt, Machine.va_list(VA_LIST_KIND))
+  end
+
+  #: (value, ptr) -> void
+  def rb_loaderror_with_path(path, fmt)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_load_error(path, fmt, Machine.va_list(VA_LIST_KIND))
+  end
+
+  #: (value, ptr, ptr) -> void
+  def zr_capi_load_error(path, fmt, list)
+    message = zr_capi_format_in(zr_capi_encoding(zr_capi_find_index(Machine.bytes("locale\0"))), fmt, list)
+    error = zr_c_result(zr_exc_new_str(zr_core_class(Machine.id(:LoadError)), message))
+    zr_ivar_set(error, Machine.id(:@path), path)
+    zr_c_result(zr_raise(error))
+  end
+
+  # rb_invalid_str: raises ArgumentError for a text that is no `type`
+  # (`invalid value for Integer(): "x"`).
+  #: (ptr, ptr) -> void
+  def rb_invalid_str(text, type)
+    Machine.gates_enter
+    zr_c_entered()
+    shown = zr_c_result(zr_inspect(zr_str_new_at(text, zr_cstr_len(text), ENC_BINARY)))
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_push(b, Machine.bytes("invalid value for "), 18)
+    zr_buf_push(b, type, zr_cstr_len(type))
+    zr_buf_push(b, Machine.bytes(": "), 2)
+    zr_buf_str(b, shown)
+    zr_c_result(zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b))
   end
 
   # rb_enc_raise: the same, with the message in the encoding `enc`.
@@ -98,6 +161,23 @@ module Zr::Kern
     zr_c_entered()
     list = Machine.va_list(VA_LIST_KIND)
     zr_capi_bug(zr_c_format(fmt, list))
+  end
+
+  # rb_bug_errno: the same, with the text of `errno` after the message.
+  #: (ptr, i32) -> void
+  def rb_bug_errno(message, errno)
+    Machine.gates_enter
+    zr_c_entered()
+    text = zr_io_strerror(zr_fix(Machine.sword(errno)))
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_push(b, message, zr_cstr_len(message))
+    zr_buf_push(b, Machine.bytes(": "), 2)
+    zr_buf_str(b, text)
+    zr_buf_push(b, Machine.bytes(" ("), 2)
+    zr_buf_long(b, Machine.sword(errno))
+    zr_buf_byte(b, 41)
+    zr_capi_bug(zr_buf_take(b))
   end
 
   # rb_warn: a warning, unless $VERBOSE is nil.
@@ -129,11 +209,9 @@ module Zr::Kern
   def rb_category_warn(category, fmt)
     Machine.gates_enter
     zr_c_entered()
-    if zr_gvar_get(Machine.id(:$VERBOSE)) == QNIL || !zr_capi_category_on(Machine.sword(category))
-      return
+    if zr_gvar_get(Machine.id(:$VERBOSE)) != QNIL
+      zr_capi_warn_category(category, fmt, Machine.va_list(VA_LIST_KIND))
     end
-    list = Machine.va_list(VA_LIST_KIND)
-    zr_capi_warn(zr_c_result(zr_c_format(fmt, list)))
   end
 
   # rb_category_warning: rb_warning, if the category's warnings are on.
@@ -141,11 +219,56 @@ module Zr::Kern
   def rb_category_warning(category, fmt)
     Machine.gates_enter
     zr_c_entered()
-    if zr_gvar_get(Machine.id(:$VERBOSE)) != QTRUE || !zr_capi_category_on(Machine.sword(category))
-      return
+    if zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
+      zr_capi_warn_category(category, fmt, Machine.va_list(VA_LIST_KIND))
     end
-    list = Machine.va_list(VA_LIST_KIND)
-    zr_capi_warn(zr_c_result(zr_c_format(fmt, list)))
+  end
+
+  # rb_compile_warn and rb_compile_warning: rb_warn and rb_warning about
+  # the line `line` of the C string `file`, as a compiler gives them.
+  #: (ptr, i32, ptr) -> void
+  def rb_compile_warn(file, line, fmt)
+    Machine.gates_enter
+    zr_c_entered()
+    if zr_gvar_get(Machine.id(:$VERBOSE)) != QNIL
+      zr_c_result(zr_warning_write(zr_capi_warning_at(file, line, fmt, Machine.va_list(VA_LIST_KIND))))
+    end
+  end
+
+  #: (ptr, i32, ptr) -> void
+  def rb_compile_warning(file, line, fmt)
+    Machine.gates_enter
+    zr_c_entered()
+    if zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
+      zr_c_result(zr_warning_write(zr_capi_warning_at(file, line, fmt, Machine.va_list(VA_LIST_KIND))))
+    end
+  end
+
+  # rb_category_compile_warn: rb_compile_warn in a category, which
+  # `Warning.warn` looks at.
+  #: (i32, ptr, i32, ptr) -> void
+  def rb_category_compile_warn(category, file, line, fmt)
+    Machine.gates_enter
+    zr_c_entered()
+    if zr_gvar_get(Machine.id(:$VERBOSE)) != QNIL
+      zr_capi_emit(zr_capi_warning_at(file, line, fmt, Machine.va_list(VA_LIST_KIND)), zr_capi_category(category))
+    end
+  end
+
+  # rb_sys_warning: rb_warning with the text of errno after the message.
+  #: (ptr) -> void
+  def rb_sys_warning(fmt)
+    Machine.gates_enter
+    zr_c_entered()
+    errno = zr_os_errno()
+    if zr_gvar_get(Machine.id(:$VERBOSE)) == QTRUE
+      message = zr_c_result(zr_c_format(fmt, Machine.va_list(VA_LIST_KIND)))
+      zr_capi_str_cat(message, Machine.bytes(": "), 2)
+      text = zr_io_strerror(zr_fix(errno))
+      zr_capi_str_cat(message, RString[text].ptr, RString[text].len)
+      zr_capi_warn(message)
+      zr_os_set_errno(errno)
+    end
   end
 
   # Writes `message` as rb_warn does: `file:line: warning: message`.
@@ -154,21 +277,55 @@ module Zr::Kern
     zr_c_result(zr_warn_here(RString[message].ptr, RString[message].len))
   end
 
-  # Whether `Warning[category]` is on for an RB_WARN_CATEGORY_* number.
-  #: (word) -> bool
-  def zr_capi_category_on(category)
-    name = Machine.id(:deprecated)
-    if category == WARN_CATEGORY_EXPERIMENTAL
-      name = Machine.id(:experimental)
-    elsif category == WARN_CATEGORY_PERFORMANCE
-      name = Machine.id(:performance)
-    elsif category == WARN_CATEGORY_STRICT_UNUSED_BLOCK
-      name = Machine.id(:strict_unused_block)
+  # rb_warn in this API's own code, for a format of one number or C string.
+  #: (ptr, word) -> void
+  def zr_capi_warn_of(fmt, a)
+    if zr_gvar_get(Machine.id(:$VERBOSE)) == QNIL
+      return
     end
-    arg = Machine.slot(8)
-    Machine.store64(arg, 0, Machine.word(zr_sym(name)))
-    on = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Warning)), Machine.id(:[]), 1, arg))
-    on != QFALSE && on != QNIL
+    args = Machine.slot(8)
+    Machine.store64(args, 0, a)
+    list = Machine.slot(VA_LIST_BYTES)
+    zr_va_of_words(list, args)
+    zr_capi_warn(zr_c_result(zr_c_format(fmt, list)))
+  end
+
+  # rb_category_warn's warning, unless its category is off.
+  #: (i32, ptr, ptr) -> void
+  def zr_capi_warn_category(category, fmt, list)
+    name = zr_capi_category(category)
+    if name == QNIL || zr_capi_call1(zr_core_class(Machine.id(:Warning)), Machine.id(:[]), name) == QTRUE
+      message = zr_c_result(zr_c_format(fmt, list))
+      zr_capi_emit(zr_warning_here(RString[message].ptr, RString[message].len), name)
+    end
+  end
+
+  # The text of a warning about a line of C's own.
+  #: (ptr, i32, ptr, ptr) -> value
+  def zr_capi_warning_at(file, line, fmt, list)
+    message = zr_c_result(zr_c_format(fmt, list))
+    zr_warning_text(file, file == 0 ? 0 : zr_cstr_len(file), Machine.sword(line), RString[message].ptr, RString[message].len)
+  end
+
+  # rb_warn_category: `Warning.warn(text, category: name)`.
+  #: (value, value) -> void
+  def zr_capi_emit(text, name)
+    zr_capi_call2(zr_core_class(Machine.id(:Warning)), Machine.id(:emit), text, name)
+  end
+
+  # rb_warning_category_to_name: the Symbol of an RB_WARN_CATEGORY_*
+  # number, nil for any other number.
+  #: (i32) -> value
+  def zr_capi_category(number)
+    category = Machine.sword(number)
+    if category == WARN_CATEGORY_DEPRECATED
+      return zr_sym(Machine.id(:deprecated))
+    elsif category == WARN_CATEGORY_EXPERIMENTAL
+      return zr_sym(Machine.id(:experimental))
+    elsif category == WARN_CATEGORY_PERFORMANCE
+      return zr_sym(Machine.id(:performance))
+    end
+    category == WARN_CATEGORY_STRICT_UNUSED_BLOCK ? zr_sym(Machine.id(:strict_unused_block)) : Machine.value(QNIL)
   end
 
   # rb_bug's end: `[BUG] message` on stderr, then abort.
@@ -236,7 +393,16 @@ module Zr::Kern
     zr_capi_format_in(enc, fmt, Machine.va_list(VA_LIST_KIND))
   end
 
-  # rb_enc_vsprintf: the formatted text in the encoding `enc`.
+  # rb_enc_vsprintf: the same, with C's va_list.
+  #: (ptr, ptr, ptr) -> value
+  def rb_enc_vsprintf(enc, fmt, ap)
+    Machine.gates_enter
+    zr_c_entered()
+    list = Machine.slot(VA_LIST_BYTES)
+    zr_va_from_c(list, ap)
+    zr_capi_format_in(enc, fmt, list)
+  end
+
   #: (ptr, ptr, ptr) -> value
   def zr_capi_format_in(enc, fmt, list)
     empty = zr_str_new_at(fmt, 0, zr_capi_enc_index(enc))

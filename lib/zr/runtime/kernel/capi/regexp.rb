@@ -105,4 +105,82 @@ module Zr::Kern
     zr_c_entered()
     zr_backref_set(v)
   end
+
+  # rb_enc_reg_new: `Regexp.new` of `len` bytes in the encoding `enc`, and
+  # rb_reg_regcomp: of a String with no options.
+  #: (ptr, word, ptr, i32) -> value
+  def rb_enc_reg_new(source, len, enc, options) = zr_capi_reg_new(zr_str_new_at(source, len, zr_capi_enc_index(enc)), options)
+
+  #: (value) -> value
+  def rb_reg_regcomp(source) = zr_capi_reg_new(source, Machine.i32(0))
+
+  # rb_reg_quote: `Regexp.escape(str)`.
+  #: (value) -> value
+  def rb_reg_quote(str) = zr_capi_call1(zr_core_class(Machine.id(:Regexp)), Machine.id(:escape), str)
+
+  # rb_reg_match2: `~re`, a match with `$_`.
+  #: (value) -> value
+  def rb_reg_match2(re) = zr_capi_call0(re, Machine.id(:~))
+
+  #: (value) -> i32
+  def rb_reg_options(re) = Machine.i32(zr_fix2long(zr_capi_call0(re, Machine.id(:options))))
+
+  # The parts of a match, nil for no match: rb_reg_last_match is `$&`,
+  # rb_reg_match_pre and rb_reg_match_post the text around it, and
+  # rb_reg_match_last `$+`.
+  #: (value) -> value
+  def rb_reg_last_match(match) = zr_capi_match_part(match, Machine.id(:to_s))
+
+  #: (value) -> value
+  def rb_reg_match_pre(match) = zr_capi_match_part(match, Machine.id(:pre_match))
+
+  #: (value) -> value
+  def rb_reg_match_post(match) = zr_capi_match_part(match, Machine.id(:post_match))
+
+  #: (value) -> value
+  def rb_reg_match_last(match)
+    Machine.gates_enter
+    zr_c_entered()
+    match == QNIL ? match : zr_c_result(zr_match_last(match))
+  end
+
+  #: (value, word) -> value
+  def zr_capi_match_part(match, mid)
+    match == QNIL ? match : zr_capi_call0(match, mid)
+  end
+
+  # rb_reg_nth_defined: whether group `nth` took part in the match, nil
+  # when there is no such group.
+  #: (i32, value) -> value
+  def rb_reg_nth_defined(nth, match)
+    Machine.gates_enter
+    zr_c_entered()
+    if match == QNIL
+      return match
+    end
+    n = Machine.sword(nth)
+    count = zr_match_count(match)
+    if n < 0
+      n += count
+      if n <= 0
+        return Machine.value(QNIL)
+      end
+    end
+    n < count ? zr_bool(zr_match_begin(match, n) >= 0) : Machine.value(QNIL)
+  end
+
+  # rb_memcicmp: memcmp(3) with no regard to the case of ASCII letters.
+  #: (ptr, ptr, word) -> i32
+  def rb_memcicmp(a, b, len)
+    Machine.gates_enter
+    i = 0
+    while i < len
+      d = zr_capi_fold(Machine.u8(Machine.load8(a + i, 0))) - zr_capi_fold(Machine.u8(Machine.load8(b + i, 0)))
+      if d != 0
+        return Machine.i32(d)
+      end
+      i += 1
+    end
+    Machine.i32(0)
+  end
 end

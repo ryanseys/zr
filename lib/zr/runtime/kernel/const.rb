@@ -1332,10 +1332,7 @@ module Zr::Kern
       zr_buf_init(b)
       zr_buf_push(b, Machine.bytes("wrong constant name "), 20)
       zr_buf_sym(b, id)
-      exc = zr_exc_new(zr_global(G_NAME_ERROR), zr_buf_take_at(b, ENC_USASCII))
-      zr_exc_detail(exc, Machine.id(:name), name)
-      zr_exc_detail(exc, Machine.id(:receiver), recv)
-      return zr_exc_raise(exc)
+      return zr_raise_name(b, recv, zr_name_given(name, id))
     end
     Machine.value(QNIL)
   end
@@ -1498,12 +1495,16 @@ module Zr::Kern
     slot = Machine.slot(8)
     r = zr_const_name_id(recv, name, slot)
     return r if r == QUNDEF
-    id = Machine.load64(slot, 0)
-    # `rb_const_defined_0` stops at an entry that an autoload declared and
-    # that no file will define. It returns false there and does not continue,
-    # so the name hides a name of its own farther out.
+    zr_bool(zr_const_defined_in(recv, Machine.load64(slot, 0), inherit, later))
+  end
+
+  # `rb_const_defined_0` stops at an entry that an autoload declared and
+  # that no file will define. It returns false there and does not continue,
+  # so the name hides a name of its own farther out.
+  #: (value, word, value, value) -> bool
+  def zr_const_defined_in(recv, id, inherit, later)
     e = zr_const_row_segment_defined(recv, id, inherit, later)
-    zr_bool(e != 0 && !zr_const_declared_only(e))
+    e != 0 && !zr_const_declared_only(e)
   end
 
   # The `const_defined?` lookup, which stops at the first entry that it
@@ -1537,10 +1538,17 @@ module Zr::Kern
   # `remove_const(name)`: removes the module's own entry and returns its value.
   #: (value, word, ptr, value, value) -> value
   def zr_mod_remove_const(recv, argc, argv, cref, blk)
+    name = Machine.value(Machine.load64(argv, 0))
     slot = Machine.slot(8)
-    r = zr_const_name_id(recv, Machine.value(Machine.load64(argv, 0)), slot)
+    r = zr_name_id(name, slot)
     return r if r == QUNDEF
     id = Machine.load64(slot, 0)
+    zr_const_name_p(id) ? zr_const_take(recv, id) : zr_bad_variable_name(recv, name, id, Machine.bytes("a constant"), 10)
+  end
+
+  # rb_const_remove: takes the constant `id` out of `recv`, and gives its value.
+  #: (value, word) -> value
+  def zr_const_take(recv, id)
     r = zr_class_modify_check(recv)
     return r if r == QUNDEF
     e = zr_const_row(recv, id)
@@ -1552,10 +1560,7 @@ module Zr::Kern
       zr_buf_push(b, Machine.bytes("::"), 2)
       zr_buf_sym(b, id)
       zr_buf_push(b, Machine.bytes(" not defined"), 12)
-      exc = zr_exc_new(zr_global(G_NAME_ERROR), zr_buf_take_at(b, ENC_USASCII))
-      zr_exc_detail(exc, Machine.id(:name), zr_sym(id))
-      zr_exc_detail(exc, Machine.id(:receiver), recv)
-      return zr_exc_raise(exc)
+      return zr_raise_name(b, recv, zr_sym(id))
     end
     # rb_const_remove warns for a deprecated constant first.
     r = zr_const_deprecated(e, id)
@@ -2335,15 +2340,17 @@ module Zr::Kern
       return zr_wrong_arity_range(argc, 1, 2)
     end
     slot = Machine.slot(8)
-    r = zr_const_name_id(recv, Machine.value(Machine.load64(argv, 0)), slot)
+    r = zr_name_id(Machine.value(Machine.load64(argv, 0)), slot)
     return r if r == QUNDEF
     id = Machine.load64(slot, 0)
-    # rb_autoload_at_p: with `inherit` (the default), the first ancestor,
-    # included modules too, that has an autoload of the name answers.
     inherit = argc < 2 ? Machine.value(QTRUE) : Machine.value(Machine.load64(argv, 8))
-    if inherit == QNIL || inherit == QFALSE
-      return zr_autoload_feature(recv, id)
-    end
+    inherit == QNIL || inherit == QFALSE ? zr_autoload_feature(recv, id) : zr_autoload_inherited(recv, id)
+  end
+
+  # rb_autoload_at_p: the first ancestor, included modules too, that has an
+  # autoload of the name answers.
+  #: (value, word) -> value
+  def zr_autoload_inherited(recv, id)
     k = recv
     while k != QNIL
       mod = zr_type(k) == T_ICLASS ? RClass[k].attached : k

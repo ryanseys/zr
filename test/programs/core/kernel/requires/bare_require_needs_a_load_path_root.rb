@@ -16,3 +16,10 @@ $LOAD_PATH.unshift File.expand_path("bare_require/lib", __dir__)
 p require("thing")
 p Thing::WHICH
 p require("thing")
+
+# A library that the program has loaded by another name of its file, or
+# before the load path changed, is not loaded again.
+p require("tempfile")
+$LOAD_PATH.unshift __dir__
+name = "tempfile"
+p require(name), $LOADED_FEATURES.grep(/tempfile/).size

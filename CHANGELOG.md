@@ -283,6 +283,36 @@ can change the command line or the environment variables.
 - C API: the error that `rb_protect` caught stays in `$!` and
   `rb_errinfo` until a rescue takes one or C clears it, and the next error
   has it as its cause.
+- C API: zr has 287 functions more, and no longer refuses a gem that calls
+  one, such as sqlite3, oj, extralite, rmagick or datadog. They are for
+  finalizers, attributes, class variables, constants, procs called with
+  keywords, Sets, Complex and random numbers, streams and descriptors, and
+  global variables that C reads and writes, with a hook or not.
+- Keywords that an `each` yields, as in `yield(*list, **options)`, reach
+  `find`, `map`, `select` and the other methods of Enumerable as one Hash,
+  as in ruby. The program crashed, or lost them. It crashed as well when
+  Ruby code yielded keywords to a block of a C extension, and when C passed
+  `RB_PASS_KEYWORDS` with a last argument that is no Hash.
+- A lambda given to `find`, `group_by`, `select`, `zip`, `to_h` and others
+  takes several yielded values as a plain block does, where ruby's C does
+  that. It raised ArgumentError.
+- An error that the block of `trace_var` raises for `$stdout`, `$stderr`,
+  `$VERBOSE` and other variables of the core ends the assignment. It was
+  lost.
+- A Complex with a zero of either sign, an infinity or an exact part gives
+  ruby's result for `+`, `-`, `*`, `/`, `**` and `polar`, also with a real
+  number on the left, and so does a Rational to a Complex power.
+- `Data#initialize` takes the members as a Hash argument too, as
+  `super(hash)` gives them. It raised ArgumentError.
+- `Array#delete` takes linear time, and gives a nil that it finds in place
+  of the block's value. `Array#<=>` of an Array that contains itself goes
+  on until it meets the same pair again.
+- An object whose `to_str` comes from `method_missing`, such as a
+  SimpleDelegator, is a name for `send`, `instance_variable_get`,
+  `define_method` and the other methods that take one. They raised
+  TypeError.
+- `ruby2_keywords` works in the code that zr's interpreter runs (`eval` in a
+  WebAssembly program, and `--eval-mode walk`). It did nothing there.
 - Where the locale is not UTF-8 (`LC_ALL=C`, or no `LANG` at all),
   `inspect` escapes each character that is not ASCII. It did so only after
   the program set an encoding.

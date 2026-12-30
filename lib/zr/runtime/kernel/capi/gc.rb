@@ -44,6 +44,40 @@ module Zr::Kern
     zr_mark_range(from, to)
   end
 
+  # rb_mark_hash marks the keys and the values of an st table, rb_mark_set
+  # the keys, rb_mark_tbl and rb_mark_tbl_no_pin the values. NULL has none.
+  #: (ptr) -> void
+  def rb_mark_hash(tab) = zr_capi_mark_table(tab, true, true)
+
+  #: (ptr) -> void
+  def rb_mark_set(tab) = zr_capi_mark_table(tab, true, false)
+
+  #: (ptr) -> void
+  def rb_mark_tbl(tab) = zr_capi_mark_table(tab, false, true)
+
+  #: (ptr) -> void
+  def rb_mark_tbl_no_pin(tab) = zr_capi_mark_table(tab, false, true)
+
+  #: (ptr, bool, bool) -> void
+  def zr_capi_mark_table(tab, keys, values)
+    if tab == 0
+      return
+    end
+    pair = Machine.slot(16)
+    i = 0
+    while i < zr_st_used(tab)
+      if zr_st_read(tab, i, pair)
+        if keys
+          zr_capi_mark(Machine.load64(pair, 0))
+        end
+        if values
+          zr_capi_mark(Machine.load64(pair, 8))
+        end
+      end
+      i += 1
+    end
+  end
+
   # rb_gc_location: where `v` moved to. Nothing moves, so `v`.
   #: (value) -> value
   def rb_gc_location(v)
@@ -56,6 +90,13 @@ module Zr::Kern
   # at `ptr` stays as it is.
   #: (ptr) -> void
   def rb_gc_update_moved(ptr)
+    Machine.gates_enter
+    zr_c_entered()
+  end
+
+  # rb_gc_update_tbl_refs: the same for the values of an st table.
+  #: (ptr) -> void
+  def rb_gc_update_tbl_refs(tab)
     Machine.gates_enter
     zr_c_entered()
   end
@@ -135,6 +176,26 @@ module Zr::Kern
     zr_c_entered()
     zr_collect_kind(SIZE_CLASSES, true)
   end
+
+  # rb_gc_count: GC.count.
+  #: () -> word
+  def rb_gc_count = Heap[zr_heap()].collections
+
+  # rb_define_finalizer and rb_undefine_finalizer: ObjectSpace's methods of
+  # those names. rb_gc_copy_finalizer gives `copy` the finalizers of
+  # `orig`.
+  #: (value, value) -> value
+  def rb_define_finalizer(obj, block)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_call2(zr_core_class(Machine.id(:ObjectSpace)), Machine.id(:define_finalizer), obj, block)
+  end
+
+  #: (value) -> value
+  def rb_undefine_finalizer(obj) = zr_capi_call1(zr_core_class(Machine.id(:ObjectSpace)), Machine.id(:undefine_finalizer), obj)
+
+  #: (value, value) -> void
+  def rb_gc_copy_finalizer(copy, orig) = zr_copy_finalizers(copy, orig)
 
   # rb_obj_memsize_of: the bytes that `obj` uses, as
   # ObjectSpace.memsize_of gives them.

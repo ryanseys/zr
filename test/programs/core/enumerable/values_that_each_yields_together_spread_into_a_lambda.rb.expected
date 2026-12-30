@@ -13,6 +13,19 @@
 #<ArgumentError: wrong number of arguments (given 1, expected 2)>
 [[[1, :a]], [[2, :b]]]
 [[1, 2]]
+[[1, 0], [2, 1], [3, 2]]
+[1, 0]
+{1 => [[1, 0], [2, 1], [3, 2]]}
+[[1, 2], 3]
+{2 => 1}
+{1 => 2}
+nil
+1
+#<LocalJumpError: break from proc-closure>
+1
+2
+3
+[1, 2]
 [1]
 TypeError
 TypeError

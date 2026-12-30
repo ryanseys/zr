@@ -107,4 +107,44 @@ module Zr::Kern
     zr_c_entered()
     zr_c_result(zr_core_send(klass, Machine.id(:allocate), 0, Machine.ptr(0)))
   end
+
+  # rb_struct_alloc: a new object of the Struct class `klass` with the
+  # elements of the Array `values`, as rb_struct_new makes it.
+  #: (value, value) -> value
+  def rb_struct_alloc(klass, values) = zr_capi_new_instance(klass, RArray[values].len, RArray[values].ptr, Machine.i32(0))
+
+  # rb_struct_members: the names of the members of the Struct `s`.
+  #: (value) -> value
+  def rb_struct_members(s) = zr_capi_members_of(zr_real_class(s))
+
+  # rb_struct_getmember: the member of the Struct `s` with the name `id`.
+  #: (value, word) -> value
+  def rb_struct_getmember(s, id)
+    Machine.gates_enter
+    zr_c_entered()
+    name = zr_sym(zr_capi_mid(id))
+    i = zr_ary_index_of(zr_capi_members_of(zr_real_class(s)), name)
+    if i < 0
+      b = Machine.slot(Buf.size)
+      zr_buf_init(b)
+      zr_buf_byte(b, 39)
+      zr_buf_sym(b, zr_capi_mid(id))
+      zr_buf_push(b, Machine.bytes("' is not a struct member"), 24)
+      zr_c_result(zr_raise_name(b, s, name))
+    end
+    zr_struct_get(s, i)
+  end
+
+  # rb_data_define: a new class of Data, or of its class `super_`, with the
+  # members whose C names follow, up to a NULL.
+  #: (value) -> value
+  def rb_data_define(super_)
+    Machine.gates_enter
+    zr_c_entered()
+    args = zr_ary_new(4)
+    zr_capi_struct_members(args, Machine.va_list(VA_LIST_KIND))
+    parent = Machine.word(super_) == 0 ? zr_core_class(Machine.id(:Data)) : super_
+    rb_check_type(parent, Machine.i32(T_CLASS))
+    zr_c_result(zr_core_send(parent, Machine.id(:define), RArray[args].len, RArray[args].ptr))
+  end
 end

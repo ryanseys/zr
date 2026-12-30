@@ -24,6 +24,7 @@ module Zr::Kern
   EBADF = 8
   ENOEXEC = 45
   EAGAIN = 6
+  EINPROGRESS = 26
   EINVAL = 28
   ERANGE = 68
 

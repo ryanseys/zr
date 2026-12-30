@@ -197,11 +197,121 @@ module Zr::Kern
     zr_capi_id(zr_sym2id(zr_c_result(zr_str_to_sym(str))))
   end
 
-  # rb_is_const_id: whether `id` names a constant, as 1 or 0.
+  #: () -> value
+  def rb_sym_all_symbols = zr_all_symbols()
+
+  # The kinds of names that CRuby keeps in an ID.
+  ID_OPERATOR = 0 - 1
+  ID_LOCAL = 0
+  ID_INSTANCE = 1
+  ID_GLOBAL = 3
+  ID_ATTRSET = 4
+  ID_CONST = 5
+  ID_CLASS = 6
+  ID_JUNK = 7
+
+  # The kind of the name `mid`: junk for one that no variable, constant or
+  # writer can have, as `a?` and `a b`.
+  #: (word) -> word
+  def zr_capi_id_kind(mid)
+    p = zr_symbol_name_ptr(mid)
+    n = zr_symbol_name_len(mid)
+    if zr_operator_name_p(p, n)
+      return ID_OPERATOR
+    end
+    if n == 0 || !zr_enc_ascii_compat_p(zr_symbol_encoding_index(mid))
+      return ID_JUNK
+    end
+    first = zr_capi_fmt_byte(p, 0)
+    last = zr_capi_fmt_byte(p, n - 1)
+    if !zr_symname_plain_p(p, n)
+      # `@a=` and `a?=`, but neither `a==` nor `+=`.
+      writes = last == 61 && n > 2 && zr_capi_fmt_byte(p, n - 2) != 61 && !zr_operator_name_p(p, n - 1)
+      return writes && zr_symname_plain_p(p, n - 1) ? ID_ATTRSET : ID_JUNK
+    end
+    if first == 36
+      return ID_GLOBAL
+    end
+    if first == 64
+      return zr_capi_fmt_byte(p, 1) == 64 ? ID_CLASS : ID_INSTANCE
+    end
+    if last == 61
+      return ID_ATTRSET
+    end
+    if last == 33 || last == 63
+      return ID_JUNK
+    end
+    zr_const_name_p(mid) ? ID_CONST : ID_LOCAL
+  end
+
+  # rb_is_const_id and its kin: whether the ID `id` names a thing of that
+  # kind.
   #: (word) -> i32
-  def rb_is_const_id(id)
+  def rb_is_const_id(id) = zr_capi_id_kind(zr_capi_mid(id)) == ID_CONST ? Machine.i32(1) : Machine.i32(0)
+
+  #: (word) -> i32
+  def rb_is_local_id(id) = zr_capi_id_kind(zr_capi_mid(id)) == ID_LOCAL ? Machine.i32(1) : Machine.i32(0)
+
+  #: (word) -> i32
+  def rb_is_instance_id(id) = zr_capi_id_kind(zr_capi_mid(id)) == ID_INSTANCE ? Machine.i32(1) : Machine.i32(0)
+
+  #: (word) -> i32
+  def rb_is_global_id(id) = zr_capi_id_kind(zr_capi_mid(id)) == ID_GLOBAL ? Machine.i32(1) : Machine.i32(0)
+
+  #: (word) -> i32
+  def rb_is_class_id(id) = zr_capi_id_kind(zr_capi_mid(id)) == ID_CLASS ? Machine.i32(1) : Machine.i32(0)
+
+  #: (word) -> i32
+  def rb_is_junk_id(id) = zr_capi_id_kind(zr_capi_mid(id)) == ID_JUNK ? Machine.i32(1) : Machine.i32(0)
+
+  # rb_is_attrset_id: a writer's name, `[]=` included.
+  #: (word) -> i32
+  def rb_is_attrset_id(id)
     Machine.gates_enter
     zr_c_entered()
-    zr_const_name_p(zr_capi_mid(id)) ? Machine.i32(1) : Machine.i32(0)
+    mid = zr_capi_mid(id)
+    mid == Machine.id(:[]=) || zr_capi_id_kind(mid) == ID_ATTRSET ? Machine.i32(1) : Machine.i32(0)
+  end
+
+  # rb_symname_p, rb_enc_symname_p and rb_enc_symname2_p: whether a literal
+  # of the Symbol `name` needs no quotes.
+  #: (ptr) -> i32
+  def rb_symname_p(name) = zr_symname_plain_p(name, zr_cstr_len(name)) ? Machine.i32(1) : Machine.i32(0)
+
+  #: (ptr, ptr) -> i32
+  def rb_enc_symname_p(name, enc)
+    rb_enc_symname2_p(name, zr_cstr_len(name), enc)
+  end
+
+  #: (ptr, word, ptr) -> i32
+  def rb_enc_symname2_p(name, len, enc)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_enc_ascii_compat_p(zr_capi_enc_index(enc)) && zr_symname_plain_p(name, len) ? Machine.i32(1) : Machine.i32(0)
+  end
+
+  # rb_id_attrset: the ID of the setter of `id`, `name=` or `[]=`. A name
+  # that ends in `=` is one already, and an operator has none.
+  #: (word) -> word
+  def rb_id_attrset(id)
+    Machine.gates_enter
+    zr_c_entered()
+    mid = zr_capi_mid(id)
+    kind = zr_capi_id_kind(mid)
+    if mid == Machine.id(:[]) || mid == Machine.id(:[]=)
+      return zr_capi_id(Machine.id(:[]=))
+    end
+    if kind == ID_ATTRSET
+      return id
+    end
+    if kind == ID_OPERATOR
+      name = zr_sym(mid)
+      words = Machine.roots(1)
+      Machine.store64(words, 0, Machine.word(name))
+      list = Machine.slot(VA_LIST_BYTES)
+      zr_va_of_words(list, words)
+      zr_capi_name_error(name, Machine.bytes("cannot make operator ID :%li\v attrset\0"), list)
+    end
+    zr_capi_id(zr_attr_setter(mid))
   end
 end

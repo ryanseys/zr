@@ -198,3 +198,18 @@ true
 false
 true
 false
+Object
+3
+3
+:dup
+true
+String
+#<TypeError: can't convert Gives into String (Gives#to_str gives Integer)>
+TypeError
+NameError: cannot remove @@above for #<Class:0x> (:@@above)
+NameError: class variable @@none not defined for Object ("@@none")
+NameError: wrong class variable name none ("none")
+NameError: 'none' is not allowed as a constant variable name ("none")
+NameError: constant Object::None not defined (:None)
+NameError: instance variable @none not defined ("@none")
+nil

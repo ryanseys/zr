@@ -78,9 +78,9 @@ module Zr::Kern
     zr_cmperr_reason(x, y, Machine.bytes("unable to compare with zero"), 27)
   end
 
-  # Raises CRuby's rb_cmperr_reason: `comparison of X with Y failed: why`.
-  # The message shows Y with inspect when it is a special constant or a
-  # Float, and by its class if not.
+  # Raises CRuby's rb_cmperr_reason: `comparison of X with Y failed: why`,
+  # and rb_cmperr's, which gives no reason. The message shows Y with inspect
+  # when it is a special constant or a Float, and by its class if not.
   #: (value, value, ptr, word) -> value
   def zr_cmperr_reason(x, y, why, len)
     b = Machine.slot(Buf.size)
@@ -95,7 +95,7 @@ module Zr::Kern
     else
       zr_buf_class_of(b, y)
     end
-    zr_buf_push(b, Machine.bytes(" failed: "), 9)
+    zr_buf_push(b, Machine.bytes(" failed: "), len == 0 ? 7 : 9)
     zr_buf_push(b, why, len)
     zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b)
   end

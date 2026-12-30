@@ -658,7 +658,18 @@ module Zr
         refuse(d, "a def has a receiver; the kernel's defs are plain `def name`") if d.receiver
         refuse(d, "#{d.name} is defined twice; the first is in #{@defs[d.name.to_s].file}") if @defs.key?(d.name.to_s)
         typed = names.zip(params) #: Array[[String, String]]
-        @defs[d.name.to_s] = Def.new(d.name.to_s, typed, ret, d, @file)
+        @defs[d.name.to_s] = Def.new(d.name.to_s, typed, ret, entered(d), @file)
+      end
+
+      # What a def of the C API starts with. One that is a single expression,
+      # `def rb_x(a) = f(a)`, does not write it.
+      C_ENTRY = Prism.parse("Machine.gates_enter\nzr_c_entered()").value.statements.body
+
+      #: (Prism::DefNode d) -> Prism::DefNode
+      def entered(d)
+        return d unless d.equal_loc && d.name.start_with?("rb_", "ruby_") && (body = d.body).is_a?(Prism::StatementsNode)
+
+        d.copy(body: body.copy(body: C_ENTRY + body.body))
       end
 
       # A def with the name of an import replaces that import for its

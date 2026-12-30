@@ -25,6 +25,7 @@ module Zr::Kern
   EBADF = 9
   ENOEXEC = 8
   EAGAIN = 11
+  EINPROGRESS = 115
   EINVAL = 22
   ERANGE = 34
 
@@ -59,6 +60,7 @@ module Zr::Kern
   # All flags except O_NONBLOCK. A mask with it clears the flag.
   O_NONBLOCK_OFF = 4294965247
   O_CLOEXEC = 524288
+  F_DUPFD_CLOEXEC = 1030
   # O_RDWR | O_NOCTTY | O_CLOEXEC: the pty pair does not become this
   # process's controlling terminal.
   PTY_OPEN_FLAGS = 524546

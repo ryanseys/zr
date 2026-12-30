@@ -3,3 +3,13 @@
 1
 nil
 :blk
+nil
+false
+nil
+[]
+#<Acts>
+[1, 7]
+FrozenError
+[#<Acts>, 1, 2]
+1
+100000
