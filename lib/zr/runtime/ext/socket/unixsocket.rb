@@ -148,7 +148,7 @@ class UNIXSocket < BasicSocket
     end
     return self unless server
 
-    result = start_listening(Socket::SOMAXCONN)
+    result = Primitive.zr_sock_listen(fd, Socket::SOMAXCONN)
     if result.negative?
       close
       Socket.syserr_fail_path(-result, "listen(2)", path)

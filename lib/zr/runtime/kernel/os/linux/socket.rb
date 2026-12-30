@@ -53,9 +53,26 @@ module Zr::Kern
     Machine.ptr(Machine.load64(node, 40))
   end
 
+  SOL_SOCKET = 1
+
+  # Whether the descriptor is a socket that listens. It is ready for no
+  # read and no write, and both fail at once. One with neither a
+  # connection nor a queue of them counts as ready here.
+  SO_ACCEPTCONN = 30
+
+  #: (value) -> value
+  def zr_os_unconnected_p(fd)
+    listens = Machine.slot(8)
+    size = Machine.slot(8)
+    Machine.store32(size, 0, Machine.i32(4))
+    if Libc.getsockopt(zr_sock_fd(fd), Machine.i32(SOL_SOCKET), Machine.i32(SO_ACCEPTCONN), listens, size) < Machine.i32(0)
+      return Machine.value(QFALSE)
+    end
+    zr_bool(Machine.load32(listens, 0) != Machine.i32(0))
+  end
+
   # SO_PEERCRED at SOL_SOCKET: a struct ucred with the peer's pid, uid and
   # gid. ruby's getpeereid reads it on Linux.
-  SOL_SOCKET = 1
   SO_PEERCRED = 17
 
   # The peer's effective user and group.

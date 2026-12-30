@@ -10,8 +10,8 @@ module Kernel
   # in order through the call's VaList (`list`, its address) as each
   # directive asks. `%li\v` (PRIsVALUE) is a Value: with `+` its inspect,
   # with a space its text quoted when unprintable, else its to_s. The
-  # result is binary until a Value's text gives it an encoding, as
-  # rb_enc_vsprintf makes it.
+  # result has the encoding that the call asks for, or is binary, until a
+  # Value's text gives it another, as rb_enc_vsprintf makes it.
   class CFormatter
     # The bytes of the format that this reads.
     PERCENT = 37
@@ -28,19 +28,21 @@ module Kernel
     FLOATS = "fFeEgGaA".bytes.freeze
     private_constant :PERCENT, :STAR, :DOT, :VALUE_MARK, :FLAGS, :DIGITS, :SHORT, :LONG, :FLOATS
 
-    def self.render(format, list)
+    def self.render(format, list, before)
       Primitive.attr! :hidden
-      new(format, list).render
+      new(format, list, before).render
     end
 
-    def initialize(format, list)
+    # The result goes after the String `before`.
+    def initialize(format, list, before)
       Primitive.attr! :hidden
       @format = format
       @list = list
+      @before = before
       # The bytes, which C's `%s` and `%c` add as they are, and the
-      # encoding that the Values' texts gave them.
+      # encoding that they have with the text before them.
       @out = String.new(encoding: Encoding::BINARY)
-      @encoding = Encoding::BINARY
+      @encoding = before.encoding
     end
 
     def render
@@ -159,18 +161,34 @@ module Kernel
     def value(object)
       Primitive.attr! :hidden
       shown = if @flags.include?("+")
-                object.inspect
+                Primitive.zr_inspect(object)
               elsif object.is_a?(Symbol)
-                @flags.include?(" ") && object.inspect.start_with?(":\"") ? object.name.send(:escape) : object.name
+                @flags.include?(" ") && Primitive.zr_inspect(object).start_with?(":\"") ? object.name.send(:escape) : object.name
               else
                 Primitive.zr_obj_as_string(object).then { |s| @flags.include?(" ") ? s.send(:quote_unprintable) : s }
               end
-      if (encoding = Encoding.compatible?(@out.dup.force_encoding(@encoding), shown))
+      bytes = fitted(shown).b
+      raise ArgumentError, +"string contains null byte" if bytes.include?("\0")
+
+      pad(text(bytes))
+    end
+
+    # rb_enc_compatible and rb_str_conv_enc_opts: the first text that is not
+    # ASCII gives the result its encoding, and a later one in another
+    # encoding is converted.
+    def fitted(text)
+      Primitive.attr! :hidden
+      encoding = text.encoding
+      return text if text.ascii_only? || text.empty? || encoding.equal?(@encoding)
+
+      if encoding.ascii_compatible? && @before.ascii_only? && @out.ascii_only?
         @encoding = encoding
-      else
-        shown = shown.encode(@encoding, invalid: :replace, undef: :replace)
+      elsif !@encoding.equal?(Encoding::BINARY)
+        return text.encode(@encoding, invalid: :replace, undef: :replace)
       end
-      pad(text(shown.b))
+      text
+    rescue Encoding::ConverterNotFoundError
+      text
     end
 
     # Appends the bytes of `text`, padded with spaces to the width: on the

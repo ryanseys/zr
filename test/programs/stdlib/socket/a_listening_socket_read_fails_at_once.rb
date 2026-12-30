@@ -16,12 +16,14 @@ p((srv.read rescue $!.class))
 $stdout.flush
 p conn.read
 p t.value
-# Nor does a write wait, nor a copy, nor a socket over its descriptor.
+# Nor does a write wait, nor a copy, nor a stream over its descriptor, nor
+# a socket that never connected.
 other = TCPServer.for_fd(srv.fileno)
 other.autoclose = false
-[srv, srv.dup, other].each do |listener|
-  p((listener.gets rescue $!.class))
-  listener.write("text")
+[srv, srv.dup, other, IO.for_fd(srv.fileno, "r+", autoclose: false), Socket.new(:INET, :STREAM)].each do |socket|
+  p((socket.gets rescue $!.class))
+  socket.write("text")
+  socket.flush
 rescue Errno::EPIPE, Errno::ENOTCONN
   puts "refused"
 end

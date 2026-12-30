@@ -937,20 +937,23 @@ module Zr::Kern
     zr_capi_str_to_inum(str, Machine.sword(base), Machine.sword(base) == 0)
   end
 
-  # rb_must_asciicompat: Encoding::CompatibilityError for a String whose
-  # encoding is not ASCII-compatible.
+  # rb_must_asciicompat: Encoding::CompatibilityError for text whose
+  # encoding is not ASCII-compatible, and TypeError for no text.
   #: (value) -> void
-  def rb_must_asciicompat(str)
+  def rb_must_asciicompat(obj)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_ascii_text(str)
+    zr_capi_ascii_text(obj)
   end
 
   #: (value) -> void
-  def zr_capi_ascii_text(str)
-    index = zr_symbol_p(str) ? zr_symbol_encoding_index(zr_sym2id(str)) : zr_str_encoding_index(str)
+  def zr_capi_ascii_text(obj)
+    index = zr_capi_obj_enc_index(obj)
+    if index < 0
+      zr_c_raise(zr_global(G_TYPE_ERROR), Machine.bytes("not encoding capable object"), 27)
+    end
     if !zr_enc_ascii_compat_p(index)
-      zr_c_result(zr_ascii_incompatible(str))
+      zr_c_result(zr_ascii_incompatible(zr_str_new_at(Machine.bytes(""), 0, index)))
     end
   end
 

@@ -10,3 +10,7 @@ Errno::ENOTCONN
 refused
 Errno::ENOTCONN
 refused
+Errno::ENOTCONN
+refused
+Errno::ENOTCONN
+refused

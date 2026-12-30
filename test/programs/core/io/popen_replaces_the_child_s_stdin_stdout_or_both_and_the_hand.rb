@@ -26,6 +26,15 @@ IO.popen("cat", "r+") do |io|
   p io.read
 end
 
+# It is ready for a write when its descriptor for writes is.
+IO.popen("cat", "r+") do |io|
+  p IO.select([io], [io]) == [[], [io], []]
+  p io.write_nonblock("at once\n"), io.gets
+  io.wait_writable
+rescue IOError => e
+  p e.message
+end
+
 # A leading env hash reaches the child.
 IO.popen({ "POPEN_PROBE" => "seen" }, "echo $POPEN_PROBE") { |io| puts io.read }
 

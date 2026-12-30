@@ -120,7 +120,7 @@ class IPSocket < BasicSocket
         Socket.syserr_fail_host_port(error, syscall, host, port)
       end
       if server && opened
-        result = start_listening(Socket::SOMAXCONN)
+        result = Primitive.zr_sock_listen(@fd, Socket::SOMAXCONN)
         if result.negative?
           close
           opened = false

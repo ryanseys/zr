@@ -439,7 +439,7 @@ module Zr::Kern
 
   # rb_get_kwargs: takes the `required` and `optional` keywords that the
   # IDs at `table` name out of `hash` into `values` (undef for a missing
-  # optional one), as rb_get_kwargs deletes them from the caller's copy.
+  # optional one). It takes them out of a frozen Hash too, as ruby does.
   # A negative `optional` (-1 - n) allows other keys. Raises CRuby's
   # `missing keyword` and `unknown keyword` errors. Returns the count of
   # keywords found.
@@ -479,7 +479,7 @@ module Zr::Kern
       end
       if values != 0
         if v != QUNDEF
-          zr_c_result(zr_hash_delete_m(hash, key))
+          zr_c_result(zr_hash_take_m(hash, key))
         end
         Machine.store64(values + (i * 8), 0, Machine.word(v))
       end

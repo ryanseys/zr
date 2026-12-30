@@ -43,11 +43,19 @@ module Zr::Kern
   # VaList at `list`, or undef when a Value's to_s or inspect raised.
   #: (ptr, ptr) -> value
   def zr_c_format(fmt, list)
-    args = Machine.slot(16)
+    zr_c_format_after(zr_str_new_at(fmt, 0, ENC_BINARY), fmt, list)
+  end
+
+  # The same as text to add to the String `before`, whose encoding is
+  # ASCII-compatible: it has the encoding of the two together.
+  #: (value, ptr, ptr) -> value
+  def zr_c_format_after(before, fmt, list)
+    args = Machine.roots(3)
     text = zr_str_new(fmt, zr_cstr_len(fmt))
     zr_str_set_binary(text)
     Machine.store64(args, 0, Machine.word(text))
     Machine.store64(args, 8, Machine.word(zr_fix(Machine.word(list))))
-    zr_core_send(zr_core_const(zr_global(G_KERNEL), Machine.id(:CFormatter)), Machine.id(:render), 2, args)
+    Machine.store64(args, 16, Machine.word(before))
+    zr_core_send(zr_core_const(zr_global(G_KERNEL), Machine.id(:CFormatter)), Machine.id(:render), 3, args)
   end
 end

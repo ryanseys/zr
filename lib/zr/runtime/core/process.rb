@@ -71,9 +71,7 @@ module Process
     end
     return Primitive.zr_proc_wait(pid, flags) if flags.anybits?(WNOHANG) || !Primitive.zr_threaded || Thread.send(:alone?)
 
-    fd = Primitive.zr_chld_fd(Signal.list.fetch(+"CHLD"))
-    return Primitive.zr_proc_wait(pid, flags) if fd.negative?
-
+    fd = IO.send(:gc_for_fd) { Primitive.zr_chld_fd(Signal.list.fetch(+"CHLD")) }
     waiters = (@child_waiters ||= [])
     waiters << Thread.current
     begin
@@ -82,7 +80,10 @@ module Process
         result = Primitive.zr_proc_wait(pid, flags | WNOHANG)
         return result if result.is_a?(Integer) || !result[0].zero?
 
-        if Primitive.zr_chld_count == seen
+        if fd.negative?
+          # No descriptor is free for the pipe.
+          sleep 0.01
+        elsif Primitive.zr_chld_count == seen
           deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) + PARK_NS
           Thread.current.send(:park_io, fd, IO::READABLE, deadline)
         end
@@ -936,15 +937,18 @@ module Process
     IO.send(:flush_std)
     redirects = Redirects.new(options)
     search = search_path(env)
-    # A child of its own argv[0], or one that searches its own PATH,
-    # starts from the path found here.
-    pid = if redirects.forked? || argv0 || search
-            path = executable(words.first, search)
-            argv = argv0 ? [argv0, *words.drop(1)] : words
-            path ? forked_spawn(path, argv, environment(env, options), redirects) : -Errno::ENOENT::Errno
-          else
-            Primitive.zr_os_spawn(words, redirects.dups, redirects.closes, environment(env, options), redirects.chdir, redirects.close_others)
-          end
+    # A start can need a pipe for the child's errno.
+    pid = IO.send(:gc_for_fd) do
+      # A child of its own argv[0], or one that searches its own PATH,
+      # starts from the path found here.
+      if redirects.forked? || argv0 || search
+        path = executable(words.first, search)
+        argv = argv0 ? [argv0, *words.drop(1)] : words
+        path ? forked_spawn(path, argv, environment(env, options), redirects) : -Errno::ENOENT::Errno
+      else
+        Primitive.zr_os_spawn(words, redirects.dups, redirects.closes, environment(env, options), redirects.chdir, redirects.close_others)
+      end
+    end
     redirects.opened.each(&:close)
     # Ruby's child that could not start exits 127, and ruby waits for
     # it. When the system reaps children itself, that wait finds none

@@ -336,6 +336,14 @@ static VALUE slot_get(VALUE self) {
       end
       show { Sub.new(:ab).get }
       show { Store::Box.new(1).frozen? }
+      show { Marshal.dump([Store::Box.new(1)]) }
+      show { Marshal.load("\\x04\\bd:\\x0FStore::Box0") }
+      show { Ractor.make_shareable([Store::Box.new(1)], copy: true) }
+      class Store::Box
+        def marshal_dump = get
+        def marshal_load(v) = initialize(v)
+      end
+      show { Marshal.load(Marshal.dump([Store::Box.new(:in)])).first.get }
     RUBY
   end
 

@@ -1348,7 +1348,7 @@ class Dir
   # under is not knowable, so the names come from the descriptor.
   def self.for_fd(fd)
     fd = Integer.send(:int_operand, fd)
-    names = Primitive.zr_io_dir_names_fd(fd)
+    names = IO.send(:gc_for_fd) { Primitive.zr_io_dir_names_fd(fd) }
     raise SystemCallError.new(+"fdopendir", -names) if names.is_a?(Integer)
 
     allocate.send(:take_names, nil, names, fd)
@@ -1738,7 +1738,7 @@ class Dir
   def self.entries(path, encoding: nil)
     encoding = Encoding.find(encoding) unless encoding.nil?
     path = File.send(:path_of, path)
-    names = File.send(:without_gvl) { Primitive.zr_io_dir_names(File.send(:os_path, path)) }
+    names = IO.send(:gc_for_fd) { File.send(:without_gvl) { Primitive.zr_io_dir_names(File.send(:os_path, path)) } }
     raise SystemCallError.new(path, -names, +"dir_initialize") if names.is_a?(Integer)
 
     names.map { |name| external_name(name, encoding) }
@@ -1802,9 +1802,11 @@ class Dir
   def self.empty?(path)
     path = File.path(path)
     # nogvl_dir_empty_p: one call that may block.
-    names = File.send(:without_gvl) do
-      kind = Primitive.zr_path_kind(File.send(:os_path, path))
-      kind.zero? || kind == 1 ? Primitive.zr_io_dir_names(File.send(:os_path, path)) : false
+    names = IO.send(:gc_for_fd) do
+      File.send(:without_gvl) do
+        kind = Primitive.zr_path_kind(File.send(:os_path, path))
+        kind.zero? || kind == 1 ? Primitive.zr_io_dir_names(File.send(:os_path, path)) : false
+      end
     end
     return false if names == false
     raise SystemCallError.new(path, -names, +"rb_dir_s_empty_p") if names.is_a?(Integer)
@@ -2344,7 +2346,7 @@ class Dir
       dir = base.positive? ? path.byteslice(0, base - 1) : "".b
       dir = "/".b if dir.empty? && base == 1
       name = path.byteslice(base, path.bytesize - base)
-      entries = Primitive.zr_io_dir_kinds((dir.empty? ? ".".b : dir).dup.force_encoding(@enc))
+      entries = IO.send(:gc_for_fd) { Primitive.zr_io_dir_kinds((dir.empty? ? ".".b : dir).dup.force_encoding(@enc)) }
       if entries.is_a?(Integer)
         # getattrlist needs no descriptor. When the directory does not
         # open for another reason (EMFILE), the name stays as written,

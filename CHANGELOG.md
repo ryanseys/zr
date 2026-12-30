@@ -192,8 +192,10 @@ can change the command line or the environment variables.
 - A `dup` or a `clone` of a File that the program drops takes only its own
   descriptor with it. The collector closed the first File's too, and later
   reads raised Errno::EBADF.
-- A pipe, a `dup`, a socket or a pseudo-terminal that finds no free
-  descriptor collects and tries once more, as an open does.
+- A pipe, a `dup`, a socket, a pseudo-terminal, a child process or a list
+  of a directory that finds no free descriptor collects and tries once
+  more, as an open does. A `blocking: true` ffi function of a program with
+  threads wrote a byte to the standard input in that case.
 - `File.open` of a FIFO with `File::NONBLOCK` returns at once in a program
   with threads too. It waited until the other end opened.
 - `internal_encoding: nil` and the `-` of `r:utf-8:-` ask for no
@@ -219,7 +221,20 @@ can change the command line or the environment variables.
 - `getbyte`, `readbyte` and `each_byte` of an IO are 12 times faster. They
   made a system call for each byte.
 - A write to a listening socket raises at once, and so does a read of one
-  that `TCPServer.for_fd` made. They waited for ever.
+  that `TCPServer.for_fd` or `IO.for_fd` made. They waited for ever.
+- `write_nonblock` and `IO.select` find that an `IO.popen` with mode `r+`
+  takes a write. The first said each time that the write would block.
+- C API: `rb_exc_raise` of an object that is no exception and
+  `rb_must_asciicompat` of one that is no text raise a TypeError. They
+  crashed.
+- C API: `rb_get_kwargs` takes the options out of a frozen Hash too,
+  `rb_enc_raise` and `rb_enc_sprintf` refuse UTF-16, and a text in
+  another encoding, or C's own bytes, keep each character in a formatted
+  text (`rb_sprintf`, `rb_str_catf`), which had a `?` for it. On macOS,
+  where strscan's own C runs in a program, a scan with frozen options
+  raised a FrozenError.
+- `Marshal.dump` and a Ractor refuse an object of a C extension that has
+  no method to dump it. Marshal wrote an object with no contents.
 - `Dir#scan` works for `Dir.for_fd` and after a `Dir.chdir`. It raised a
   NoMethodError for the first, and gave no types after the second.
 - A copy of a Mutex or a Monitor is a free lock of its own. The copy of a

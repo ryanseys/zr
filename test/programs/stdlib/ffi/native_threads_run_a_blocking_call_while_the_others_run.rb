@@ -6,6 +6,7 @@
 # was forked inside a fiber.
 require "ffi"
 require "fiddle"
+require "tempfile"
 
 module C
   extend FFI::Library
@@ -78,4 +79,17 @@ Fiber.new do
   end
   p Process.wait2(child)[1].success?
 end.resume
+
+# With no free descriptor for the pipe that wakes the threads, each call
+# keeps the GVL, and nothing is written to the standard input instead.
+input = Tempfile.create(anonymous: true)
+child = fork do
+  $stdin.reopen(input)
+  Process.setrlimit(:NOFILE, 3)
+  threads = Array.new(3) { |i| Thread.new { C.usleep(5_000) + i } }
+  p threads.map(&:value)
+  $stdout.flush
+  exit!(true)
+end
+p Process.wait2(child)[1].success?, input.size
 # zr-test: needs dlopen processes

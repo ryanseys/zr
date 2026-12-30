@@ -20,18 +20,14 @@ class BasicSocket < IO
       flag
     end
 
-    # bsock_s_for_fd: a socket over a descriptor that must be one. It can
-    # be one that listens already, such as a service manager gives.
+    # bsock_s_for_fd: a socket over a descriptor that must be one.
     def for_fd(descriptor)
       fd = Integer.send(:int_operand, descriptor)
       rows = Primitive.zr_fstat_m(fd)
       Socket.syserr_fail(-rows, "fstat(2)") if rows.is_a?(Integer)
       Socket.syserr_fail(Errno::EBADF::Errno, "not a socket file descriptor") unless rows[2] & 0o170000 == 0o140000
 
-      socket = Socket.new_sock(self, fd)
-      listens = Primitive.zr_sock_getsockopt(fd, Socket::SOL_SOCKET, Socket::SO_ACCEPTCONN)
-      Primitive.zr_hidden_set(socket, :pipe, nil) if listens.is_a?(String) && listens.unpack1("i") != 0
-      socket
+      Socket.new_sock(self, fd)
     end
   end
 

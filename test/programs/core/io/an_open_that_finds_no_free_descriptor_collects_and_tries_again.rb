@@ -20,5 +20,9 @@ Dir.mktmpdir do |root|
   p File.open(IO::NULL).closed?, Dir.new(root).children.sort.size
   [-> { Dir.new(root) }, -> { IO.pipe }, -> { $stdin.dup }, -> { IO.popen("cat", "r+") },
    -> { UNIXSocket.pair }, -> { Socket.new(:INET, :DGRAM) }].each { |make| p 60.times { make.call } }
+  # These keep no descriptor and need one for a moment.
+  [-> { Dir.children(root).size }, -> { Dir.empty?(root) }, -> { system("exit 7", umask: 0o77) }].each do |use|
+    p 60.times.map { $stdin.dup && use.call }.uniq
+  end
 end
 # zr-test: needs rlimits

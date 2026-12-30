@@ -34,6 +34,11 @@ module Zr::Kern
   end
 
   #: (value) -> value
+  def zr_os_unconnected_p(fd)
+    Machine.value(QFALSE)
+  end
+
+  #: (value) -> value
   def zr_os_peereid(fd)
     zr_notimplement(Machine.bytes("getpeereid"), 10)
   end
