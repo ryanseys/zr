@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../native/pools"
 
@@ -60,13 +59,12 @@ module Zr
         module_function
 
         # The registers by number, for a loop that counts over slots.
-        # const_get takes a computed name, so Steep cannot type it.
         #: (Integer i) -> Register
-        def x(i) = const_get(:"X#{i}") # steep:ignore
+        def x(i) = Registers.const_get(:"X#{i}")
         #: (Integer i) -> Register
-        def w(i) = const_get(:"W#{i}") # steep:ignore
+        def w(i) = Registers.const_get(:"W#{i}")
         #: (Integer i) -> Register
-        def d(i) = const_get(:"D#{i}") # steep:ignore
+        def d(i) = Registers.const_get(:"D#{i}")
 
         SP = Register.new(31, wide: true, sp: true)
         WSP = Register.new(31, wide: false, sp: true)

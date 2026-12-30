@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../hir"
 
@@ -32,7 +31,16 @@ module Zr
       # Whether each of `nodes` has a word in a table.
       #: (Array[Hir::node?] nodes) -> bool
       def table?(nodes)
-        !nodes.empty? && nodes.all? { |n| fixed?(n) || (n.is_a?(Hir::Literal) && n.value.is_a?(String) && n.chilled != :debug && n.value.bytesize <= TEXT) }
+        !nodes.empty? && nodes.all? { |n| fixed?(n) || short_text?(n) }
+      end
+
+      # Whether `node` is a String literal that a table can hold.
+      #: (Hir::node? node) -> bool
+      def short_text?(node)
+        return false unless node.is_a?(Hir::Literal) && node.chilled != :debug
+
+        text = node.value
+        text.is_a?(String) && text.bytesize <= TEXT
       end
 
       # Whether the part `node` of an interpolation is a literal, with its text

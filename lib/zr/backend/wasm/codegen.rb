@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../../backend"
 require_relative "../../ir/function"
@@ -608,8 +607,8 @@ module Zr
         #: (String name) -> signature?
         def function_type(name)
           return LIBC_SHIMS[name] if @shims.include?(name)
-          pre = @prelude
-          return pre.sigs[name] if pre&.sigs&.key?(name)
+          known = @prelude&.sigs
+          return known[name] if known&.key?(name)
 
           named = @function_named ||= @functions.to_h { |x| [x.name, x] }
           f = named[name]

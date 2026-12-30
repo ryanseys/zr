@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   class Lower
@@ -448,7 +447,7 @@ module Zr
             literal = part.value if part.is_a?(Hir::Literal)
             next shared_literal(literal) if literal.is_a?(String)
 
-            expr(part.equal?(last) ? part.value : part)
+            expr(last && part.equal?(last) ? last.value : part)
           end
           staged(values, evaluate: text_of) do |argv|
             here = last || node
