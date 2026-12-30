@@ -144,11 +144,12 @@ can change the command line or the environment variables.
   `rjust`, `casecmp`, the questions that a Range answers about a value, and
   Random's generator run in the runtime's own code. They take from a twentieth
   to a half of the time.
-- A call of a Math function, and a Float to a power, takes a third to a half
-  of the time: it makes no Float object for the numbers or for the result.
+- A call of a Math function, and a Float to a power, makes no Float object
+  for the numbers or for the result. `Math.log` takes a quarter of the time,
+  and `gamma` and `log10` less than half.
 - `Integer.sqrt`, `Integer#round` with digits, `Float#step`, and the sums and
   the products of Rational and Complex numbers are faster. The root of a
-  6,000-bit Integer takes an eighth of the time.
+  6,000-bit Integer takes a sixth of the time.
 
 ### Fixed
 
