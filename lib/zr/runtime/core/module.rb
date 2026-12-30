@@ -448,6 +448,34 @@ class << Module
     scope
   end
 
+  # rb_path_to_class: the class or module that the path `A::B` names. Each
+  # part is a constant that the module before it has itself, from Object
+  # on, and const_missing gets no question. An error names the path as far
+  # as the walk read it.
+  def at_path(path)
+    Primitive.attr! :hidden
+    raise ArgumentError, "invalid class path encoding (non ASCII)".b unless path.encoding.ascii_compatible?
+    raise ArgumentError, Primitive.zr_obj_form("can't retrieve anonymous class #{path.send(:quote_unprintable)}") if path.empty? || path.start_with?("#")
+
+    mod = Object
+    read = 0
+    while read < path.bytesize
+      stop = path.byteindex(":", read) || path.bytesize
+      name = path.byteslice(read, stop - read)
+      read = stop
+      own = nil
+      if stop == path.bytesize || path.byteslice(stop, 2) == "::"
+        read += 2 if stop < path.bytesize
+        own = Primitive.zr_const_own_m(mod, name)
+      end
+      raise ArgumentError, Primitive.zr_obj_form("undefined class/module #{path.byteslice(0, read).send(:quote_unprintable)}") unless own
+
+      mod = own[0]
+      raise TypeError, Primitive.zr_obj_form("#{path} does not refer to class/module") unless mod.is_a?(Module)
+    end
+    mod
+  end
+
   # zr_const_wide_name_p (lib/zr/runtime/kernel/const.rb): whether a name
   # with a character past ASCII names a constant, read by character in
   # its own encoding (ISO-8859-15, Shift_JIS or EUC-JP too): an uppercase

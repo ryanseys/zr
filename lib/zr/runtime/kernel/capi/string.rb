@@ -217,13 +217,25 @@ module Zr::Kern
   end
 
   # rb_string_value_cstr (StringValueCStr): the bytes, which are a C
-  # string: ArgumentError if they hold a NUL.
+  # string: ArgumentError if they hold a NUL, in UTF-16 and UTF-32 a NUL
+  # character.
   #: (ptr) -> ptr
   def rb_string_value_cstr(at)
     Machine.gates_enter
     zr_c_entered()
     s = zr_capi_string_at(at)
-    if Libc.memchr(RString[s].ptr, Machine.i32(0), RString[s].len) != 0
+    unit = zr_capi_enc_min_len(zr_str_encoding_index(s))
+    if unit > 1
+      i = 0
+      while i + unit <= RString[s].len
+        p = RString[s].ptr + i
+        c = unit == 2 ? Machine.u8(Machine.load8(p, 0)) | Machine.u8(Machine.load8(p, 1)) : Machine.u32(Machine.load32(p, 0))
+        if c == 0
+          zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("string contains null char"), 25)
+        end
+        i += unit
+      end
+    elsif Libc.memchr(RString[s].ptr, Machine.i32(0), RString[s].len) != 0
       zr_c_raise(zr_global(G_ARGUMENT_ERROR), Machine.bytes("string contains null byte"), 25)
     end
     RString[s].ptr
@@ -232,7 +244,31 @@ module Zr::Kern
   #: (ptr) -> value
   def zr_capi_string_at(at)
     s = zr_c_result(zr_str_operand(Machine.value(Machine.load64(at, 0))))
+    unit = zr_capi_enc_min_len(zr_str_encoding_index(s))
+    if unit > 1
+      s = zr_capi_wide_end(s, unit - 1)
+    end
     Machine.store64(at, 0, Machine.word(s))
+    s
+  end
+
+  # `s` with `more` NULs after the one that ends the text of each String:
+  # C reads a text in UTF-16 or UTF-32 up to a NUL as wide as its
+  # characters (rb_str_fill_terminator). The bytes of a frozen String can be
+  # other Strings' too, so one with no room gives a copy.
+  #: (value, word) -> value
+  def zr_capi_wide_end(s, more)
+    n = RString[s].len + more
+    if zr_frozen_p(s) && RString[s].capa < n
+      copy = zr_str_exact_copy(zr_str_new(RString[s].ptr, RString[s].len), s)
+      RBasic[copy].klass = zr_str_class(s)
+      zr_capi_str_room(copy, n)
+      RBasic[copy].flags = RBasic[copy].flags | FL_FREEZE
+      s = copy
+    else
+      zr_capi_str_room(s, n)
+    end
+    Libc.memset(RString[s].ptr + RString[s].len, Machine.i32(0), more + 1)
     s
   end
 
@@ -452,12 +488,13 @@ module Zr::Kern
   end
 
   # rb_str_append and rb_str_buf_append: `str << other` for a String,
-  # with the encodings that `<<` checks.
+  # with the encodings that `<<` checks. The first also takes what to_str
+  # gives.
   #: (value, value) -> value
   def rb_str_append(str, other)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_call1(str, Machine.id(:<<), other)
+    zr_capi_call1(str, Machine.id(:<<), zr_c_result(zr_str_operand(other)))
   end
 
   #: (value, value) -> value

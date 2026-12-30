@@ -70,10 +70,8 @@ module ObjectSpace
     end
 
     def inspect
-      head = Primitive.zr_obj_head(self)
-      return "#{head}>" if @table.empty?
-
-      "#{head}: #{@table.map { |k, v| "#{WeakMap.show(k)} => #{WeakMap.show(v)}" }.join(', ')}>"
+      pairs = @table.map { |k, v| "#{WeakMap.show(k)} => #{WeakMap.show(v)}" }
+      Primitive.zr_obj_form("#{Primitive.zr_obj_head(self)}#{": #{pairs.join(', ')}" unless pairs.empty?}>")
     end
 
     # A special value by `inspect`, an object by its address form.
@@ -131,7 +129,7 @@ module ObjectSpace
       self
     end
 
-    def inspect = "#{Primitive.zr_obj_head(self)} size=#{@table.size}>"
+    def inspect = Primitive.zr_obj_form("#{Primitive.zr_obj_head(self)} size=#{@table.size}>")
   end
 
   module_function

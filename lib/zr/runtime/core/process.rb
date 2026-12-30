@@ -181,7 +181,7 @@ module Process
     # `other`, so a Float or another Status compares by its value.
     def ==(other) = Primitive.zr_rb_equal(@to_i, other)
 
-    def to_s = "pid #{@pid} #{message}"
+    def to_s = Primitive.zr_obj_form("pid #{@pid} #{message}")
 
     # pst_message_status: how the child ended, as to_s and a failed
     # system call name it.

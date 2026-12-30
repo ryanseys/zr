@@ -7,3 +7,11 @@
 #<Encoding:US-ASCII>
 "\xC3\xA9"
 #<Encoding:BINARY (ASCII-8BIT)>
+"\u00E9"
+[:"\u00E9"]
+{"\u00E9": 1}
+#<Encoding:US-ASCII>
+#<Encoding:UTF-8>
+#<Encoding:US-ASCII>
+"Object#\u00E9"
+#<Encoding:UTF-8>

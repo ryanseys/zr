@@ -161,7 +161,6 @@ module Zr::Kern
   end
 
   T_BACKTRACE = 16
-  T_EXCEPTION = 24
 
   G_EXCEPTION = 16
   G_STANDARD_ERROR = 17
@@ -363,7 +362,7 @@ end
       return true
     end
     me = Frame[rec].self
-    !zr_special_p(me) && (zr_type(me) == T_OBJECT || zr_type(me) == T_STRUCT || zr_type(me) == T_RATIONAL || zr_type(me) == T_COMPLEX) && me != Frame[helper].self
+    !zr_special_p(me) && RBasic[me].flags < 0 && me != Frame[helper].self
   end
 
   # Whether `rec` runs a helper: a hidden def, a block written in one, or
@@ -492,9 +491,16 @@ end
     i
   end
 
+  # Whether `v` is an exception. C sees ruby's T_OBJECT in its header, which
+  # no other cell has without SHAPED.
+  #: (value) -> bool
+  def zr_exception_p(v)
+    zr_cell_p(v, T_OBJECT) && RBasic[v].flags > 0
+  end
+
   #: (value, value) -> value
   def zr_exc_new(klass, message)
-    e = zr_alloc(T_EXCEPTION, klass, RException.size)
+    e = zr_alloc(T_OBJECT, klass, RException.size)
     RException[e].message = message
     RException[e].frames = Machine.value(QNIL)
     RException[e].bt = Machine.value(QNIL)
@@ -520,7 +526,7 @@ end
   #: (value, ptr, value) -> value
   def zr_raise_caused(exc, top, cause)
     if cause == QUNDEF && RException[exc].cause == QUNDEF
-      cause = Task[zr_task()].errinfo
+      cause = zr_current_error()
     end
     if cause != QUNDEF
       r = zr_exc_check_cause(exc, cause)
@@ -673,6 +679,7 @@ end
     arg = Machine.slot(8)
     Machine.store64(arg, 0, Machine.word(at))
     Task[t].errinfo = Machine.value(QNIL)
+    Task[t].left_error = Machine.value(QNIL)
     r = zr_core_send(exc, Machine.id(:debug_report), 1, arg)
     if r != QUNDEF
       Task[t].errinfo = exc
@@ -803,19 +810,24 @@ end
   # `$!`. Returns the previous `$!`, for the end of the clause.
   #: () -> value
   def zr_rescue_enter
-    t = zr_task()
-    prev = Task[t].errinfo
-    Task[t].errinfo = Task[t].pending
-    Task[t].pending = Machine.value(QNIL)
-    prev
+    zr_rescue_take(Task[zr_task()].pending)
   end
 
   # Starts the rescue clause that matched `exc`, the exception that the
-  # landing took: it becomes `$!`, and nothing is pending. A clause's
-  # test runs code that can raise and rescue, which clears the pending
-  # slot, so the clause does not read it. Returns the previous `$!`.
+  # landing took: it becomes `$!`, nothing is pending, and no error is left
+  # from before. A clause's test runs code that can raise and rescue,
+  # which clears the pending slot, so the clause does not read it. Returns
+  # the previous `$!`.
   #: (value) -> value
   def zr_rescue_take(exc)
+    Task[zr_task()].left_error = Machine.value(QNIL)
+    zr_rescue_take_core(exc)
+  end
+
+  # The same for the core library, where ruby's C has rb_rescue2, which
+  # keeps an error that was left.
+  #: (value) -> value
+  def zr_rescue_take_core(exc)
     t = zr_task()
     prev = Task[t].errinfo
     Task[t].errinfo = exc
@@ -843,8 +855,16 @@ end
   # a fiber is killed (get_errinfo).
   #: () -> value
   def zr_gvar_errinfo
-    v = zr_errinfo()
+    v = zr_current_error()
     zr_special_p(v) ? Machine.value(QNIL) : v
+  end
+
+  # rb_ec_get_errinfo: the error of the innermost rescue or ensure clause
+  # that runs, else the one that was left (`Task.left_error`), or nil.
+  #: () -> value
+  def zr_current_error
+    t = zr_task()
+    Task[t].errinfo == QNIL ? Task[t].left_error : Task[t].errinfo
   end
 
   #: (value) -> void
@@ -936,7 +956,7 @@ end
       if cause != QUNDEF
         return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("only cause is given with no arguments"), 37)
       end
-      e = Task[zr_task()].errinfo
+      e = zr_current_error()
       if e == QNIL
         e = zr_exc_blank()
       end
@@ -951,7 +971,7 @@ end
     end
     # The cause is checked once the exception is made, as rb_f_raise
     # reads the first argument first.
-    if cause != QUNDEF && cause != QNIL && !zr_cell_p(cause, T_EXCEPTION)
+    if cause != QUNDEF && cause != QNIL && !zr_exception_p(cause)
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception object expected"), 25)
     end
     r = zr_trace_raise_jump(e)
@@ -1067,7 +1087,7 @@ end
     end
     e = zr_send_for_caller(v, Machine.id(:exception), argc, argv, Machine.value(QNIL))
     return e if e == QUNDEF
-    if !zr_cell_p(e, T_EXCEPTION)
+    if !zr_exception_p(e)
       return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception object expected"), 25)
     end
     e
@@ -1093,9 +1113,9 @@ end
     # The cause replaces any the exception has, nil too; the exception
     # itself as its cause is nil. A frozen exception takes it in a copy.
     if given == QFALSE
-      cause = Task[zr_task()].errinfo
+      cause = zr_current_error()
     elsif cause != QNIL
-      if !zr_cell_p(cause, T_EXCEPTION)
+      if !zr_exception_p(cause)
         return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception object expected"), 25)
       end
       r = zr_exc_check_cause(e, cause)
@@ -1206,7 +1226,7 @@ end
       return zr_make_exception(argc, argv)
     end
     type = zr_type(first)
-    if type == T_EXCEPTION && argc == 1
+    if argc == 1 && zr_exception_p(first)
       return first
     end
     klass = first
@@ -1357,11 +1377,7 @@ end
       zr_buf_init(b)
       row = RBacktrace[bt].rows + (i * BtRow.size)
       zr_buf_row(b, row)
-      line = zr_buf_take(b)
-      if zr_main_file_p(BtRow[row].file, BtRow[row].file_len)
-        line = zr_path_str(line)
-      end
-      zr_ary_push(out, line)
+      zr_ary_push(out, zr_frame_str(zr_buf_take(b), BtRow[row].file, BtRow[row].file_len))
       i += 1
       if i == RBacktrace[bt].own
         i = RBacktrace[bt].at
@@ -1718,13 +1734,21 @@ end
     exc
   end
 
-  # The text that `b` holds for the frame `rec`, as a String: in the path
-  # encoding when the frame's file is the main file.
+  # The text that `b` holds for the frame `rec`, as a String.
   #: (ptr, ptr) -> value
   def zr_frame_text(b, rec)
     line = zr_buf_take(b)
     source = zr_frame_shown_source(rec)
-    if source != 0 && zr_main_file_p(FrameMeta[Frame[source].meta].file, FrameMeta[Frame[source].meta].file_len)
+    source == 0 ? line : zr_frame_str(line, FrameMeta[Frame[source].meta].file, FrameMeta[Frame[source].meta].file_len)
+  end
+
+  # `line`, the text of a frame of the file whose name is the `len` bytes
+  # at `file`: in the path encoding when that is the main file, but for a
+  # label with a character that is not ASCII, which keeps its own
+  # (location_format).
+  #: (value, ptr, word) -> value
+  def zr_frame_str(line, file, len)
+    if zr_main_file_p(file, len) && (zr_str_ascii_bytes_p(line) || !zr_bytes_ascii_only_p(file, len))
       return zr_path_str(line)
     end
     line

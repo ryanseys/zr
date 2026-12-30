@@ -22,6 +22,15 @@ module Zr::Kern
     zr_memcpy(list, ap, VA_LIST_BYTES)
   end
 
+  # A VaList over 64-bit words in memory, as if C had passed them on the
+  # stack: numbers, addresses, a double's bits and Values.
+  #: (ptr, ptr) -> void
+  def zr_va_of_words(list, words)
+    VaList[list].gp_offset = Machine.i32(48)
+    VaList[list].fp_offset = Machine.i32(176)
+    VaList[list].overflow = words
+  end
+
   #: (ptr) -> word
   def zr_va_next_word(list)
     offs = Machine.u32(VaList[list].gp_offset)

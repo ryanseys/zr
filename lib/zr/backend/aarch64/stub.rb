@@ -154,8 +154,8 @@ module Zr
         # The C functions of one Value argument that return a two-word
         # struct by value, in x0 and x1, and the kernel def that fills it
         # for each: C's `struct timespec` and `struct timeval` of a Time.
-        PAIR_RESULTS = { "rb_time_timespec" => "zr_capi_time_timespec", "rb_time_timeval" => "zr_capi_time_timeval",
-                         "rb_time_interval" => "zr_capi_time_interval" }.freeze #: Hash[String, String]
+        PAIR_RESULTS = %w[timespec timespec_interval timeval interval]
+                       .to_h { |name| ["rb_time_#{name}", "zr_capi_time_#{name}"] }.freeze #: Hash[String, String]
 
         # A C function of PAIR_RESULTS. A kernel def returns one word, so
         # the stub gives its filler 16 bytes of its own frame after the

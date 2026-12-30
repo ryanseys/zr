@@ -76,6 +76,7 @@ module Zr
             signals = Signal.list.map { |name, number| "#{name.inspect} => #{number}" }
 
             write("core", "errno.rb", <<~RUBY)
+              # encoding: US-ASCII
               # frozen_string_literal: true
 
               # Written by `zr-dev gen tables` on #{os}; do not edit.

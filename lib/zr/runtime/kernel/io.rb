@@ -584,7 +584,7 @@ module Zr::Kern
     end
     s = zr_str_new(buf, n)
     zr_xfree(buf)
-    s
+    zr_path_str(s)
   end
 
   # stat(2) (or lstat when `follow` is false) as fixnums in an Array:

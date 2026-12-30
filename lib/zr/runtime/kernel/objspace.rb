@@ -8,8 +8,8 @@
 # never sees a cell that it made.
 
 module Zr::Kern
-  # CRuby's type tags of the objects that zr keeps as plain ones, which a
-  # census counts under them (zr_class_census).
+  # CRuby's type tags of two core classes, whose instances zr keeps as plain
+  # objects (zr_class_typed).
   T_COMPLEX = 14
   T_RATIONAL = 15
   # Whether cell `v` is an object that a program can get, as
@@ -91,8 +91,7 @@ module Zr::Kern
     zr_hash_store(result, zr_sym(Machine.id(:FREE)), zr_fix(zr_heap_cells() - total))
     # This runtime gives a tag of its own to some objects that CRuby keeps
     # as one of its types: a Proc, a Method, a Fiber and a backtrace count
-    # as T_DATA, a cref and an env as T_IMEMO, and a tag with no CRuby name
-    # (an exception's) as T_OBJECT.
+    # as T_DATA, and a cref and an env as T_IMEMO.
     named = 0
     t = 0
     while t < 32
@@ -146,18 +145,7 @@ module Zr::Kern
       i = zr_arena_next_allocated(base, 0)
       while i < ARENA_CELLS
         cell = first + (i * bytes)
-        tag = Machine.load64(cell, 0) & T_MASK
-        if tag == T_OBJECT || tag == T_DATA
-          # A cell of the runtime itself may have no class.
-          k = RBasic[Machine.value(cell)].klass
-          if Machine.word(k) != 0 && zr_cell_p(k, T_CLASS)
-            census = zr_class_census(k)
-            if census != T_NONE
-              tag = census
-            end
-          end
-        end
-        slot = counts + (tag * 8)
+        slot = counts + ((Machine.load64(cell, 0) & T_MASK) * 8)
         Machine.store64(slot, 0, Machine.load64(slot, 0) + 1)
         live_cells += 1
         i = zr_arena_next_allocated(base, i + 1)
@@ -165,45 +153,6 @@ module Zr::Kern
       a += 1
     end
     live_cells
-  end
-
-  # The CRuby type of the instances of `klass` that zr keeps as plain
-  # objects: T_STRUCT for a Range, T_FILE for an IO, and T_COMPLEX or
-  # T_RATIONAL; T_NONE for any other class. A subclass has its
-  # superclass's, and the class keeps it.
-  #: (value) -> word
-  def zr_class_census(klass)
-    ext = RClass[klass].ext
-    known = ClassExt[ext].census
-    if known != 0
-      return known - 1
-    end
-    t = T_NONE
-    k = klass
-    while k != QNIL && t == T_NONE
-      t = zr_census_root(k)
-      k = RClass[k].superclass
-    end
-    ClassExt[ext].census = t + 1
-    t
-  end
-
-  # The CRuby type of the core class `k` itself, or T_NONE.
-  #: (value) -> word
-  def zr_census_root(k)
-    if k == zr_core_class(Machine.id(:Range))
-      return T_STRUCT
-    end
-    if k == zr_core_class(Machine.id(:IO))
-      return T_FILE
-    end
-    if k == zr_core_class(Machine.id(:Complex))
-      return T_COMPLEX
-    end
-    if k == zr_core_class(Machine.id(:Rational))
-      return T_RATIONAL
-    end
-    T_NONE
   end
 
   # The heap by type: the total cells, the free cells, then the live cells

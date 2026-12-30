@@ -680,7 +680,7 @@ class IO
       shown << "READONLY" if readonly?
       shown << "SLICE" unless source.nil?
       shown << "INVALID" unless valid?
-      "#{shown.join(' ')}>"
+      Primitive.zr_obj_form("#{shown.join(' ')}>")
     end
 
     # The bytes go under the header, up to the first 256 of them.
@@ -690,7 +690,8 @@ class IO
 
       shown = [size, 256].min
       text = [to_s, *rows(memory, start, 0, shown, 16)].join("\n")
-      size > 256 ? "#{text}\n(and #{size - 256} more bytes not printed)" : text
+      text << "\n(and #{size - 256} more bytes not printed)" if size > 256
+      Primitive.zr_obj_form(text)
     end
 
     # `width` bytes a row: the offset, the bytes in hex in a column of a

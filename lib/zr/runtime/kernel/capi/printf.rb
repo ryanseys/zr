@@ -39,9 +39,31 @@ module Zr::Kern
   def rb_raise(klass, fmt)
     Machine.gates_enter
     zr_c_entered()
-    list = Machine.va_list(VA_LIST_KIND)
+    zr_capi_raise_list(klass, fmt, Machine.va_list(VA_LIST_KIND))
+  end
+
+  #: (value, ptr, ptr) -> void
+  def zr_capi_raise_list(klass, fmt, list)
     message = zr_c_result(zr_c_format(fmt, list))
     zr_c_result(zr_raise(zr_c_result(zr_exc_new_str(klass, message))))
+  end
+
+  # rb_raise in this API's own code, with the format's arguments at `args`:
+  # numbers and addresses in a Machine.slot, or Values in Machine.roots.
+  #: (value, ptr, ptr) -> void
+  def zr_capi_raise(klass, fmt, args)
+    list = Machine.slot(VA_LIST_BYTES)
+    zr_va_of_words(list, args)
+    zr_capi_raise_list(klass, fmt, list)
+  end
+
+  # The same for a format of at most two numbers or C strings.
+  #: (value, ptr, word, word) -> void
+  def zr_capi_raise_of(klass, fmt, a, b)
+    args = Machine.slot(16)
+    Machine.store64(args, 0, a)
+    Machine.store64(args, 8, b)
+    zr_capi_raise(klass, fmt, args)
   end
 
   # rb_name_error: raises NameError with the formatted message, for the
@@ -83,6 +105,9 @@ module Zr::Kern
   def rb_warn(fmt)
     Machine.gates_enter
     zr_c_entered()
+    if zr_gvar_get(Machine.id(:$VERBOSE)) == QNIL
+      return
+    end
     list = Machine.va_list(VA_LIST_KIND)
     zr_capi_warn(zr_c_result(zr_c_format(fmt, list)))
   end

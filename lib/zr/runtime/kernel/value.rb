@@ -165,12 +165,13 @@ module Zr::Kern
 
   # Type tags, with CRuby's numbers, in the low five bits of the flags.
   T_NONE = 0
+  # A plain object, or an exception (zr_exception_p).
   T_OBJECT = 1
   T_CLASS = 2
   T_MODULE = 3
   T_STRING = 5
   T_ARRAY = 7
-  # An instance of a Struct or Data class (struct.rb).
+  # An instance of a Struct or Data class (struct.rb), or a Range.
   T_STRUCT = 9
   # An Integer that is no fixnum (bignum.rb).
   T_BIGNUM = 10

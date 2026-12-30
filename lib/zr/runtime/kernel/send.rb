@@ -816,7 +816,7 @@ module Zr::Kern
   # cmpint).
   #: (value, value, ptr) -> bool
   def zr_operation_sent_p(klass, recv, e)
-    if zr_type(recv) != T_OBJECT || zr_core_class_p(klass)
+    if zr_special_p(recv) || RBasic[recv].flags > 0 || zr_core_class_p(klass)
       return false
     end
     owner = FrameMeta[MEntry[e].meta].owner
@@ -1688,14 +1688,20 @@ module Zr::Kern
       Task[t].backstage = BACKSTAGE_CALLED
       return Machine.value(QNIL)
     end
+    # What runs here can rescue, which must not end the task's left error.
+    left = Task[t].left_error
+    r = zr_interrupts_run()
+    Task[t].left_error = left
+    r
+  end
+
+  #: () -> value
+  def zr_interrupts_run
     if zr_trap_check() == QUNDEF || zr_postponed_run() == QUNDEF
       return Machine.value(QUNDEF)
     end
     mid = Machine.load64(Machine.static(:preempt_mid, 8), 0)
-    if mid == 0
-      return zr_finalizers_due()
-    end
-    zr_preempt_send(mid)
+    mid == 0 ? zr_finalizers_due() : zr_preempt_send(mid)
   end
 
   # Runs the free functions and the finalizers that a collection queued,

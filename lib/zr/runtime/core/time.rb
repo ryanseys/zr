@@ -1419,18 +1419,24 @@ class Time
 
   # time_timespec: a number, or an object that responds to `divmod(1)`,
   # as [seconds, nanoseconds] that fit in a timespec. An `interval` is not
-  # negative.
+  # negative. A Float's nanoseconds round away from zero, as they do in
+  # what C's modf leaves of it.
   def self.timespec(num, interval)
     Primitive.attr! :hidden
     case num
     when Float
       raise ArgumentError, +"time interval must not be negative" if interval && num < 0
-      raise RangeError, "#{Kernel.format("%f", num)} out of Time range" unless num.finite?
+      raise RangeError, "#{Kernel.format("%f", num)} out of Time range".b unless num.finite?
 
-      seconds = num.floor
-      nanoseconds = ((num - seconds) * 1e9 + 0.5).to_i
-      seconds, nanoseconds = seconds + 1, 0 if nanoseconds >= 1_000_000_000
-      raise RangeError, "#{Kernel.format("%f", num)} out of Time range" unless seconds.between?(-2**63, 2**63 - 1)
+      seconds = num.truncate
+      fraction = num - seconds
+      nanoseconds = (fraction.abs * 1e9 + 0.5).to_i
+      if fraction < 0
+        seconds, nanoseconds = seconds - 1, 1_000_000_000 - nanoseconds if nanoseconds > 0
+      elsif nanoseconds >= 1_000_000_000
+        seconds, nanoseconds = seconds + 1, nanoseconds - 1_000_000_000
+      end
+      raise RangeError, "#{Kernel.format("%f", num)} out of Time range".b unless seconds.between?(-2**63, 2**63 - 1)
 
       return [seconds, nanoseconds]
     when Integer

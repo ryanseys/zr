@@ -992,12 +992,7 @@ module Kernel
 
       return nil
     end
-    raise TypeError, "can't convert #{conversion_name(value)} into Integer" unless value.respond_to?(:to_i)
-
-    converted = value.to_i
-    return converted if converted.is_a?(Integer)
-
-    raise TypeError, cant_convert_gives(value, "Integer", :to_i, converted)
+    Primitive.zr_convert_type(value, Integer, :to_i)
   end
   private :convert_to_integer
 
@@ -1019,17 +1014,7 @@ module Kernel
   private :string_integer
 
   # rb_String: to_str, else to_s, each as rb_check_funcall calls it.
-  def String(value)
-    converted = String.try_convert(value)
-    return converted if converted
-
-    converted = Primitive.zr_check_call(value, :to_s)
-    return converted if String === converted
-
-    raise TypeError, cant_convert(value, "String") if converted.nil?
-
-    raise TypeError, cant_convert_gives(value, "String", :to_s, converted)
-  end
+  def String(value) = String.try_convert(value) || Primitive.zr_convert_type(value, String, :to_s)
 
   # rb_Array: to_ary, else to_a, else the value alone. If either returns
   # nil, the next is tried; if either returns a non-Array, it is refused.

@@ -1183,7 +1183,7 @@ module Zr::Kern
   # rb_convert_type: `v` when it is a `klass`, else what its conversion
   # method `name` (a Symbol) gives, which must be a `klass`: nil too.
   # Without the method it is "no implicit conversion", and "can't convert"
-  # for to_f and to_r, which are explicit (conv_method_names).
+  # for the explicit ones (conv_method_names).
   #: (value, value, value) -> value
   def zr_convert_type(v, klass, name)
     if zr_is_a(v, klass)
@@ -1212,7 +1212,7 @@ module Zr::Kern
       zr_buf_cname(b, got)
       zr_buf_push(b, Machine.bytes(")"), 1)
     else
-      if mid == Machine.id(:to_f) || mid == Machine.id(:to_r)
+      if mid == Machine.id(:to_f) || mid == Machine.id(:to_r) || mid == Machine.id(:to_i) || mid == Machine.id(:to_s)
         zr_buf_push(b, Machine.bytes("can't convert "), 14)
       else
         zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
@@ -1224,14 +1224,24 @@ module Zr::Kern
     zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8))
   end
 
-  # rb_no_implicit_conversion: raises the TypeError for a `v` that has no
-  # conversion into the type named by `tname` (`tlen` bytes), in UTF-8 as
-  # rb_enc_raise makes it.
+  # rb_no_implicit_conversion and rb_cant_convert: raise the TypeError for
+  # a `v` that has no conversion into the type named by `tname` (`tlen`
+  # bytes), in UTF-8 as rb_enc_raise makes it.
   #: (value, ptr, word) -> value
   def zr_raise_no_conversion(v, tname, tlen)
+    zr_raise_unconverted(Machine.bytes("no implicit conversion of "), 26, v, tname, tlen)
+  end
+
+  #: (value, ptr, word) -> value
+  def zr_raise_cant_convert(v, tname, tlen)
+    zr_raise_unconverted(Machine.bytes("can't convert "), 14, v, tname, tlen)
+  end
+
+  #: (ptr, word, value, ptr, word) -> value
+  def zr_raise_unconverted(what, wlen, v, tname, tlen)
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
+    zr_buf_push(b, what, wlen)
     zr_buf_cname(b, v)
     zr_buf_push(b, Machine.bytes(" into "), 6)
     zr_buf_push(b, tname, tlen)
@@ -1567,10 +1577,21 @@ module Zr::Kern
   end
 
   # `:name`, with quotes when the name is not a plain identifier or
-  # operator. A name that is not UTF-8 contains non-ASCII bytes, so it is
-  # quoted with those bytes in hex.
+  # operator. A quoted name is in the encoding of String#inspect, and a
+  # bare one in its own.
   #: (value, word, ptr, value, value) -> value
   def zr_sym_inspect(recv, argc, argv, cref, blk)
+    r = zr_sym_inspect_text(recv)
+    if r != QUNDEF && Machine.u8(Machine.load8(RString[r].ptr, 1)) == 34 && zr_str_ascii_only(r)
+      zr_str_set_index(r, zr_inspect_index())
+    end
+    r
+  end
+
+  # A name that is not UTF-8 contains non-ASCII bytes, so it is quoted
+  # with those bytes in hex.
+  #: (value) -> value
+  def zr_sym_inspect_text(recv)
     id = zr_sym2id(recv)
     # A name with a non-ASCII character is shown or escaped by that
     # character's category, and that table is in Ruby. The Ruby code calls
@@ -2003,7 +2024,7 @@ module Zr::Kern
     m = zr_obj_as_string(recv)
     return m if m == QUNDEF
     if RString[m].len == 0
-      return zr_class_name_of(recv)
+      return zr_str_copy_m(zr_class_name_of(recv))
     end
     b = Machine.slot(Buf.size)
     zr_buf_init(b)

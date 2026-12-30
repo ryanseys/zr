@@ -518,7 +518,10 @@ class TracePoint
 
   def enabled? = TracePoint.send(:enabled).include?(self)
 
-  def inspect
+  def inspect = Primitive.zr_obj_form(shown)
+
+  private def shown
+    Primitive.attr! :hidden
     row = TracePoint.send(:current_row)
     return "#<TracePoint:#{enabled? ? 'enabled' : 'disabled'}>" if row.nil?
 

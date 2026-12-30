@@ -189,8 +189,12 @@ module Zr::Kern
   def rb_enc_from_index(index)
     Machine.gates_enter
     zr_c_entered()
-    i = Machine.sword(index)
-    zr_capi_enc_index_p(i) ? zr_capi_encoding(i) : Machine.ptr(0)
+    zr_capi_encoding_at(Machine.sword(index))
+  end
+
+  #: (word) -> ptr
+  def zr_capi_encoding_at(index)
+    zr_capi_enc_index_p(index) ? zr_capi_encoding(index) : Machine.ptr(0)
   end
 
   # Whether `index` is the index of an encoding.
@@ -214,14 +218,24 @@ module Zr::Kern
     enc == 0 ? Machine.value(QNIL) : zr_capi_encoding_object(zr_capi_enc_index(enc))
   end
 
-  # rb_to_encoding: the rb_encoding of an Encoding, or of a name.
+  # rb_to_encoding: the rb_encoding of an Encoding or of a name, as
+  # Encoding.find finds it, which raises for a name of none. NULL is
+  # "internal" with no default one.
   #: (value) -> ptr
   def rb_to_encoding(obj)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_encoding(zr_capi_to_enc_index(obj))
+    zr_capi_encoding_of(zr_capi_call1(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), obj))
   end
 
+  # The rb_encoding of an Encoding, or NULL for nil.
+  #: (value) -> ptr
+  def zr_capi_encoding_of(enc)
+    enc == QNIL ? Machine.ptr(0) : zr_capi_encoding(zr_capi_to_enc_index(enc))
+  end
+
+  # rb_to_encoding_index: the index of an Encoding or of a name, or -1 for
+  # a name of none and for any other value (`Encoding.c_index`).
   #: (value) -> i32
   def rb_to_encoding_index(obj)
     Machine.gates_enter
@@ -229,14 +243,9 @@ module Zr::Kern
     Machine.i32(zr_capi_to_enc_index(obj))
   end
 
-  # The index of an Encoding, or of the encoding that a name finds
-  # (Encoding.find, which raises for an unknown name).
   #: (value) -> word
   def zr_capi_to_enc_index(obj)
-    arg = Machine.slot(8)
-    Machine.store64(arg, 0, Machine.word(obj))
-    enc = zr_c_result(zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg))
-    zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0))))
+    zr_fix2long(zr_capi_call1(zr_core_class(Machine.id(:Encoding)), Machine.id(:c_index), obj))
   end
 
   # rb_define_dummy_encoding: a new dummy encoding named `name`, and its
@@ -260,14 +269,7 @@ module Zr::Kern
 
   #: (ptr) -> word
   def zr_capi_find_index(name)
-    arg = Machine.roots(1)
-    Machine.store64(arg, 0, Machine.word(zr_str_new(name, zr_cstr_len(name))))
-    enc = zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, arg)
-    if enc == QUNDEF
-      Task[zr_task()].pending = Machine.value(QNIL)
-      return 0 - 1
-    end
-    zr_fix2long(zr_c_result(zr_core_send(enc, Machine.id(:index), 0, Machine.ptr(0))))
+    zr_capi_to_enc_index(zr_str_new(name, zr_cstr_len(name)))
   end
 
   # rb_enc_get_index: the encoding index of a String, a Symbol, or an
@@ -322,11 +324,7 @@ module Zr::Kern
       zr_c_result(zr_frozen_error(obj))
     end
     if !zr_capi_enc_index_p(index)
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("encoding index out of bound: "), 29)
-      zr_buf_long(b, index)
-      zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:EncodingError)), b))
+      zr_capi_raise_of(zr_core_class(Machine.id(:EncodingError)), Machine.bytes("encoding index out of bound: %ld\0"), index, 0)
     end
     zr_str_set_index(obj, index)
   end
@@ -410,13 +408,14 @@ module Zr::Kern
   end
 
   # rb_enc_find: the rb_encoding named `name`; ASCII-8BIT for a name
-  # that no encoding has, as ruby gives it.
+  # that no encoding has, as ruby gives it, and NULL for "internal" with no
+  # default one.
   #: (ptr) -> ptr
   def rb_enc_find(name)
     Machine.gates_enter
     zr_c_entered()
     index = zr_capi_find_index(name)
-    zr_capi_encoding(index < 0 ? ENC_BINARY : index)
+    zr_capi_encoding_at(index < 0 ? ENC_BINARY : index)
   end
 
   # rb_enc_dummy_p: 1 for a dummy encoding (UTF-7, ISO-2022-JP), which
@@ -434,7 +433,7 @@ module Zr::Kern
   def rb_filesystem_encoding
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_encoding(zr_capi_to_enc_index(zr_str_new(Machine.bytes("filesystem"), 10)))
+    zr_capi_encoding(zr_capi_find_index(Machine.bytes("filesystem\0")))
   end
 
   # rb_enc_check: the encoding that `a` and `b` have together
@@ -460,7 +459,7 @@ module Zr::Kern
   def rb_locale_encoding
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_encoding(zr_capi_to_enc_index(zr_str_new(Machine.bytes("locale"), 6)))
+    zr_capi_encoding(zr_capi_find_index(Machine.bytes("locale\0")))
   end
 
   # rb_locale_encindex: the index of the locale's encoding.
@@ -468,7 +467,7 @@ module Zr::Kern
   def rb_locale_encindex
     Machine.gates_enter
     zr_c_entered()
-    Machine.i32(zr_capi_to_enc_index(zr_str_new(Machine.bytes("locale"), 6)))
+    Machine.i32(zr_capi_find_index(Machine.bytes("locale\0")))
   end
 
   # rb_enc_copy: `dst` takes the encoding of `src`.
@@ -480,16 +479,11 @@ module Zr::Kern
   end
 
   # rb_find_encoding: the rb_encoding of an Encoding, or of the encoding
-  # that a name names; NULL for a name of none.
+  # that a name names; NULL for a name of none (`Encoding.c_find`).
   #: (value) -> ptr
   def rb_find_encoding(enc)
     Machine.gates_enter
     zr_c_entered()
-    found = zr_core_send(zr_core_class(Machine.id(:Encoding)), Machine.id(:find), 1, zr_capi_one(enc))
-    if found == QUNDEF
-      Task[zr_task()].pending = Machine.value(QNIL)
-      return Machine.ptr(0)
-    end
-    zr_capi_encoding(zr_fix2long(zr_c_result(zr_core_send(found, Machine.id(:index), 0, Machine.ptr(0)))))
+    zr_capi_encoding_of(zr_capi_call1(zr_core_class(Machine.id(:Encoding)), Machine.id(:c_find), enc))
   end
 end

@@ -27,21 +27,33 @@ module Zr::Kern
 
   #: (value, ptr, ptr, ptr) -> bool
   def zr_capi_range_values(range, begp, endp, exclp)
-    if !zr_is_a(range, zr_core_class(Machine.id(:Range)))
-      if zr_is_a(range, zr_capi_arith_seq_class())
-        return false
-      end
-      if zr_c_result(zr_check_funcall(range, Machine.id(:begin))) != QTRUE ||
-         zr_c_result(zr_check_funcall(range, Machine.id(:end))) != QTRUE ||
-         zr_c_result(zr_check_funcall(range, Machine.id(:exclude_end?))) != QTRUE
-        return false
-      end
+    if zr_is_a(range, zr_capi_arith_seq_class())
+      return false
     end
-    Machine.store64(begp, 0, Machine.word(zr_c_result(zr_core_send(range, Machine.id(:begin), 0, Machine.ptr(0)))))
-    Machine.store64(endp, 0, Machine.word(zr_c_result(zr_core_send(range, Machine.id(:end), 0, Machine.ptr(0)))))
-    excl = zr_c_result(zr_core_send(range, Machine.id(:exclude_end?), 0, Machine.ptr(0)))
+    # Each method is asked for and called before the next one.
+    at = Machine.roots(3)
+    if !zr_capi_range_part(range, Machine.id(:begin), at) ||
+       !zr_capi_range_part(range, Machine.id(:end), at + 8) ||
+       !zr_capi_range_part(range, Machine.id(:exclude_end?), at + 16)
+      return false
+    end
+    Machine.store64(begp, 0, Machine.load64(at, 0))
+    Machine.store64(endp, 0, Machine.load64(at, 8))
+    excl = Machine.value(Machine.load64(at, 16))
     Machine.store32(exclp, 0, Machine.i32(excl != QNIL && excl != QFALSE ? 1 : 0))
     true
+  end
+
+  # What `range` answers to `mid`, into `out`: a Range its own begin, end
+  # or exclude_end?, and another object what its method gives
+  # (rb_check_funcall). False when it has no such method.
+  #: (value, word, ptr) -> bool
+  def zr_capi_range_part(range, mid, out)
+    if zr_is_a(range, zr_global(G_RANGE))
+      Machine.store64(out, 0, Machine.word(zr_c_result(zr_core_send(range, mid, 0, Machine.ptr(0)))))
+      return true
+    end
+    zr_c_result(zr_convert_call(range, mid, out)) == QTRUE
   end
 
   # rb_arithmetic_sequence_components_t: the begin, the end and the step,

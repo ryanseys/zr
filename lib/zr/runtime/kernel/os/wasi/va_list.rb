@@ -8,6 +8,11 @@ module Zr::Kern
     zr_bug(Machine.bytes("a wasm32 module has no C arguments\n"), 35)
   end
 
+  #: (ptr, ptr) -> void
+  def zr_va_of_words(list, words)
+    zr_bug(Machine.bytes("a wasm32 module has no C arguments\n"), 35)
+  end
+
   #: (ptr) -> word
   def zr_va_next_word(list)
     zr_bug(Machine.bytes("a wasm32 module has no C arguments\n"), 35)

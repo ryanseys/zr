@@ -236,12 +236,7 @@ module Zr::Kern
   # rb_define_method's `arity out of range: N for -2..15` (ArgumentError).
   #: (word) -> void
   def zr_capi_arity_error(arity)
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("arity out of range: "), 20)
-    zr_buf_long(b, arity)
-    zr_buf_push(b, Machine.bytes(" for -2..15"), 11)
-    zr_c_result(zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b))
+    zr_capi_raise_of(zr_global(G_ARGUMENT_ERROR), Machine.bytes("arity out of range: %ld for -2..15\0"), arity, 0)
   end
 
   # rb_obj_class: the class of `obj`, past singleton classes and module
@@ -313,7 +308,7 @@ module Zr::Kern
   def rb_path2class(path)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_path2class(zr_str_new(path, zr_cstr_len(path)))
+    zr_capi_call1(zr_global(G_MODULE), Machine.id(:at_path), zr_capi_str(path, zr_cstr_len(path), ENC_BINARY))
   end
 
   # rb_path_to_class: the same, of a String.
@@ -321,54 +316,24 @@ module Zr::Kern
   def rb_path_to_class(path)
     Machine.gates_enter
     zr_c_entered()
-    str = zr_capi_string_at(zr_capi_one(path))
-    zr_capi_path2class(zr_str_new(RString[str].ptr, RString[str].len))
+    zr_capi_call1(zr_global(G_MODULE), Machine.id(:at_path), zr_capi_string_at(zr_capi_one(path)))
   end
 
-  # The walk of rb_path2class over `str`, a String that nothing else
-  # changes.
-  #: (value) -> value
-  def zr_capi_path2class(str)
-    len = RString[str].len
-    path = RString[str].ptr
-    c = zr_global(G_OBJECT)
-    at = 0
-    while at < len
-      stop = at
-      while stop < len && Machine.u8(Machine.load8(path + stop, 0)) != 58
-        stop += 1
-      end
-      upto = stop + 2 <= len ? stop + 2 : stop
-      sym = zr_sym(zr_intern(path + at, stop - at))
-      if zr_capi_call1(c, Machine.id(:const_defined?), sym) != QTRUE
-        zr_capi_path_error(zr_global(G_ARGUMENT_ERROR), Machine.bytes("undefined class/module "), 23, zr_str_new(path, upto), Machine.bytes(""), 0)
-      end
-      c = zr_capi_call1(c, Machine.id(:const_get), sym)
-      if zr_special_p(c) || (zr_type(c) != T_CLASS && zr_type(c) != T_MODULE)
-        zr_capi_path_error(zr_global(G_TYPE_ERROR), Machine.bytes(""), 0, str, Machine.bytes(" does not refer to class/module"), 31)
-      end
-      at = upto
-    end
-    c
-  end
-
-  #: (value, ptr, word, value, ptr, word) -> void
-  def zr_capi_path_error(klass, head, hlen, path, tail, tlen)
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, head, hlen)
-    zr_buf_str(b, path)
-    zr_buf_push(b, tail, tlen)
-    zr_c_result(zr_raise_buf(klass, b))
-  end
-
-  # rb_class_name: the path of `klass` as a String, `#<Class:0x...>` for
-  # an anonymous one.
+  # rb_class_name and rb_class_path: the path of `klass` as a new String,
+  # `#<Class:0x...>` for an anonymous one. The first gives a singleton
+  # class the path of its real class.
   #: (value) -> value
   def rb_class_name(klass)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_class_path(zr_real_class_of_class(klass)))
+    zr_str_copy_m(zr_c_result(zr_class_path(zr_real_class_of_class(klass))))
+  end
+
+  #: (value) -> value
+  def rb_class_path(klass)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_str_copy_m(zr_c_result(zr_class_path(klass)))
   end
 
   # rb_prepend_module: prepends `mod` to `klass`, as Module#prepend_features

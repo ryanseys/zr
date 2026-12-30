@@ -1328,9 +1328,32 @@ class Encoding
     found = by_name[text] || (by_name[key] if key)
     return found.send(:load) if found
 
-    yield "unknown encoding name - ".b << text
+    yield Primitive.zr_obj_form("unknown encoding name - #{name}")
   end
   private_class_method :lookup
+
+  # rb_to_encoding_index, for the C API: the index of an Encoding or of
+  # the one that `name` names, and -1 for a name of none and for what is no
+  # name. "internal" with no default one has an index that no encoding
+  # has, ruby's UNSPECIFIED_ENCODING.
+  def self.c_index(name)
+    Primitive.attr! :hidden
+    name = String.try_convert(name) unless name.is_a?(Encoding)
+    return -1 unless name
+
+    found = lookup(name) { return -1 }
+    found ? found.index : 0x7fffffff
+  end
+
+  # rb_find_encoding: find, with nil for a name of no encoding. A text that
+  # cannot be a name is find's error here too.
+  def self.c_find(name)
+    Primitive.attr! :hidden
+    found = lookup(name) { |message| message }
+    return found unless found.is_a?(String)
+
+    raise ArgumentError, found if found.start_with?("invalid")
+  end
 
   # Each name of an encoding, as written and upper-cased, mapped to the
   # first encoding in the list that has it. This makes a lookup by an

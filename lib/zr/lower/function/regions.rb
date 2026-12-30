@@ -177,7 +177,7 @@ module Zr
             switch(handler)
             # The clause takes the exception that the landing took: its test
             # can raise and rescue, which clears the pending slot.
-            kernel("zr_rescue_take", @f.fetch("i64", @rec, exc_at))
+            kernel(c_stand_in? ? "zr_rescue_take_core" : "zr_rescue_take", @f.fetch("i64", @rec, exc_at))
             kernel("zr_spread_give", @f.fetch("i64", @rec, spread_at))
             # `:rescue` fires at the matched clause, so the call is here,
             # not in `zr_rescue_take` (`guarded` discards a raise from

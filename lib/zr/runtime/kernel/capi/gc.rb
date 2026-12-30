@@ -347,14 +347,7 @@ module Zr::Kern
   def ruby_malloc_size_overflow(count, size)
     Machine.gates_enter
     zr_c_entered()
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("malloc: possible integer overflow ("), 35)
-    zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(count))))
-    zr_buf_byte(b, 42)
-    zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(size))))
-    zr_buf_byte(b, 41)
-    zr_c_result(zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b))
+    zr_capi_raise_of(zr_global(G_ARGUMENT_ERROR), Machine.bytes("malloc: possible integer overflow (%lu*%lu)\0"), count, size)
   end
 
   # `n * size`, or CRuby's ArgumentError when the product overflows, as
@@ -362,15 +355,7 @@ module Zr::Kern
   #: (word, word, ptr, word) -> word
   def zr_capi_size(n, size, what, len)
     if size != 0 && Machine.ptr(n) > Machine.ptr(0 - 1) / Machine.ptr(size)
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("integer overflow: "), 18)
-      zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(n))))
-      zr_buf_push(b, Machine.bytes(" * "), 3)
-      zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(size))))
-      zr_buf_push(b, Machine.bytes(" > "), 3)
-      zr_buf_str(b, zr_c_result(zr_obj_as_string(zr_capi_unsigned(0 - 1))))
-      zr_c_result(zr_raise_buf(zr_global(G_ARGUMENT_ERROR), b))
+      zr_capi_raise_of(zr_global(G_ARGUMENT_ERROR), Machine.bytes("integer overflow: %lu * %lu > 18446744073709551615\0"), n, size)
     end
     n * size == 0 ? 1 : n * size
   end

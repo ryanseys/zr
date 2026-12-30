@@ -302,7 +302,7 @@ module Zr::Kern
     end
     # The error that ends the program is not `$!` in a finalizer, so an
     # error that one raises has no cause.
-    Task[zr_task()].errinfo = Machine.value(QNIL)
+    Task[zr_task()].left_error = Machine.value(QNIL)
     zr_finalizers_drain()
     while zr_hash_first(t) < RHash[t].len
       zr_finalizer_row_run(zr_hash_remove(t, zr_hash_at(t, RHash[t].first)))

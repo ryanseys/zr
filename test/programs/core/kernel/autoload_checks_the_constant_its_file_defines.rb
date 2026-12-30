@@ -29,6 +29,19 @@ end
 Warning[:deprecated] = true
 p(warnings { DeprecatedAfterLoad::ZZZ })
 
+# A class or module body and const_get take what the file defined, also
+# when its other constants moved the module's table.
+moved = File.expand_path("autoload_checks/moved", __dir__)
+[-> { class Moved::Made; FROM; end }, -> { module Moved::Made; end }, -> { Moved.const_get(:Made)::FROM }].each do |read|
+  $LOADED_FEATURES.delete("#{moved}.rb")
+  Object.const_set(:Moved, Module.new).autoload(:Made, moved)
+  p read.call
+rescue TypeError => e
+  puts e.message.gsub(__dir__, "DIR")
+ensure
+  Object.send(:remove_const, :Moved)
+end
+
 $VERBOSE = true
 module Namespace
   autoload :Elsewhere, File.expand_path("autoload_checks/elsewhere", __dir__)

@@ -331,8 +331,8 @@ class << ENV
     pair
   end
 
-  def inspect = to_h.inspect
-  def to_s = +"ENV"
+  def inspect = Primitive.zr_obj_form(to_h.inspect)
+  def to_s = Primitive.zr_str_usascii(+"ENV")
 
   # ENV is the process environment itself, so there is nothing to copy
   # or to hold still.
@@ -396,8 +396,12 @@ Primitive.zr_hidden_set(
 $LOADED_FEATURES.insert($LOADED_FEATURES.index("set.rb") + 1, "#{Kernel.archdir}/enc/encdb.#{Kernel.dlext}",
                         "#{Kernel.archdir}/enc/trans/transdb.#{Kernel.dlext}")
 
-# Paths that the system gives take the locale's encoding from the start.
-Encoding.send(:follow_paths) unless Encoding.locale_charmap == +"UTF-8"
+# Paths that the system gives and what inspect returns take the locale's
+# encoding from the start.
+unless Encoding.locale_charmap == +"UTF-8"
+  Encoding.send(:follow_paths)
+  Encoding.send(:inspect_target)
+end
 
 module Kernel
   # Each file's directory once asked, from the working directory as the

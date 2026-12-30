@@ -15,4 +15,12 @@
 2
 :deprecated lang/constants/a_deprecated_constant_of_object_warns_with_a_leading_double_colon.rb:19: warning: constant ::Old is deprecated
 1
+:deprecated lang/constants/a_deprecated_constant_of_object_warns_with_a_leading_double_colon.rb:29: warning: constant Box::Shape is deprecated
+:deprecated lang/constants/a_deprecated_constant_of_object_warns_with_a_leading_double_colon.rb:32: warning: constant Box::Shape is deprecated
+:deprecated lang/constants/a_deprecated_constant_of_object_warns_with_a_leading_double_colon.rb:33: warning: constant Box::Tools is deprecated
+:deprecated lang/constants/a_deprecated_constant_of_object_warns_with_a_leading_double_colon.rb:34: warning: constant Box::Inner is deprecated
+TypeError: Inner is not a class
+lang/constants/a_deprecated_constant_of_object_warns_with_a_leading_double_colon.rb:11: previous definition of Inner was here
+NameError: private constant Box::Hidden referenced
+NameError: private constant Box::Hidden referenced
 1

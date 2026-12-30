@@ -445,7 +445,7 @@ class UncaughtThrowError < ArgumentError
     self
   end
 
-  def to_s = format(Primitive.zr_exc_raw_message(self), tag)
+  def to_s = Primitive.zr_obj_form(format(Primitive.zr_exc_raw_message(self), tag))
 end
 class EncodingError < StandardError; end
 class FiberError < StandardError; end
@@ -659,7 +659,7 @@ class SignalException
       raise ArgumentError, "invalid signal number (#{number})" unless number.between?(0, Primitive.zr_signal_limit)
 
       Primitive.zr_hidden_set(self, :signo, number)
-      super(bare ? "SIG#{Signal.list.key(number) || number}" : message)
+      super(bare ? Primitive.zr_obj_form("SIG#{Signal.list.key(number) || number}") : message)
     elsif none
       Primitive.zr_hidden_set(self, :signo, 2)
       super(message)
@@ -672,7 +672,7 @@ class SignalException
       # signal other than EXIT.
       signo = Signal.send(:number, sig)
       Primitive.zr_hidden_set(self, :signo, signo)
-      super("SIG#{(sig.is_a?(Symbol) ? sig.name : String.try_convert(sig)).delete_prefix("SIG")}")
+      super(Primitive.zr_obj_form("SIG#{(sig.is_a?(Symbol) ? sig.name : String.try_convert(sig)).delete_prefix("SIG")}"))
     end
   end
 

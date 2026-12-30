@@ -100,28 +100,34 @@ module Zr::Kern
     zr_c_result(zr_const_set(klass, zr_capi_mid(mid), v))
   end
 
-  # rb_const_get and rb_const_get_at: `klass::Name`, through the
-  # ancestors or in `klass` alone, with const_missing.
+  # rb_const_get: the constant `mid` of `klass`, its ancestors, or Object
+  # for a module; else what const_missing gives. rb_const_get_at asks
+  # `klass` alone, and rb_const_get_from no constant of Object.
   #: (value, word) -> value
   def rb_const_get(klass, mid)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_const_get(klass, mid, true)
+    zr_capi_const_get(klass, mid, Machine.value(QTRUE), Machine.value(QFALSE))
   end
 
   #: (value, word) -> value
   def rb_const_get_at(klass, mid)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_const_get(klass, mid, false)
+    zr_capi_const_get(klass, mid, Machine.value(QFALSE), Machine.value(QFALSE))
   end
 
-  #: (value, word, bool) -> value
-  def zr_capi_const_get(klass, mid, inherit)
-    args = Machine.slot(16)
-    Machine.store64(args, 0, Machine.word(zr_sym(zr_capi_mid(mid))))
-    Machine.store64(args, 8, Machine.word(zr_bool(inherit)))
-    zr_c_result(zr_core_send(klass, Machine.id(:const_get), 2, args))
+  #: (value, word) -> value
+  def rb_const_get_from(klass, mid)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_const_get(klass, mid, Machine.value(QTRUE), Machine.value(QTRUE))
+  end
+
+  #: (value, word, value, value) -> value
+  def zr_capi_const_get(klass, mid, inherit, later)
+    zr_c_result(zr_namespace_check(klass))
+    zr_c_result(zr_mod_const_read(klass, zr_capi_mid(mid), inherit, later))
   end
 
   # rb_class_inherited_p: `mod <= arg`: true, false, or nil when the two
@@ -335,51 +341,45 @@ module Zr::Kern
 
   # rb_range_beg_len: the start and length in a sequence of `len` that
   # `range` selects, into `*begp` and `*lenp`: true, false when `range`
-  # is not a Range, or nil (with `err`, CRuby's RangeError) when it
-  # starts outside. `err` 0 or 2 also stops the length at the end.
+  # is no range (rb_range_values), or nil (with `err`, CRuby's RangeError)
+  # when it starts outside. `err` 0 or 2 also stops the length at the end.
   #: (value, ptr, ptr, word, i32) -> value
   def rb_range_beg_len(range, begp, lenp, len, err)
     Machine.gates_enter
     zr_c_entered()
-    if zr_special_p(range) || !zr_is_a(range, zr_global(G_RANGE))
+    at = Machine.roots(2)
+    exclp = Machine.slot(8)
+    if !zr_capi_range_values(range, at, at + 8, exclp)
       return Machine.value(QFALSE)
     end
-    first = zr_c_result(zr_core_send(range, Machine.id(:begin), 0, Machine.ptr(0)))
-    last = zr_c_result(zr_core_send(range, Machine.id(:end), 0, Machine.ptr(0)))
-    excl = zr_c_result(zr_core_send(range, Machine.id(:exclude_end?), 0, Machine.ptr(0))) == QTRUE
+    first = Machine.value(Machine.load64(at, 0))
+    last = Machine.value(Machine.load64(at, 8))
     mode = Machine.sword(err)
     beg = first == QNIL ? 0 : zr_capi_long(first)
     stop = last == QNIL ? 0 - 1 : zr_capi_long(last)
-    if last == QNIL
-      excl = false
-    end
     if beg < 0
       beg += len
     end
-    if beg >= 0
-      if stop < 0
-        stop += len
-      end
-      if !excl
-        stop += 1
-      end
-      if (mode == 0 || mode == 2) && stop > len
-        stop = len
-      end
-      if !((mode == 0 || mode == 2) && beg > len)
-        Machine.store64(begp, 0, beg)
-        Machine.store64(lenp, 0, stop - beg < 0 ? 0 : stop - beg)
-        return Machine.value(QTRUE)
-      end
+    if stop < 0
+      stop += len
     end
-    if mode != 0
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_str(b, zr_c_result(zr_inspect(range)))
-      zr_buf_push(b, Machine.bytes(" out of range"), 13)
-      zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:RangeError)), b))
+    # The end counts too, but for the last one that a long can hold.
+    if (last == QNIL || Machine.sword(Machine.load32(exclp, 0)) == 0) && stop < 9223372036854775807
+      stop += 1
     end
-    Machine.value(QNIL)
+    limited = mode == 0 || mode == 2
+    if beg < 0 || (limited && beg > len)
+      if mode != 0
+        zr_capi_raise_of(zr_core_class(Machine.id(:RangeError)), Machine.bytes("%+li\v out of range\0"), Machine.word(range), 0)
+      end
+      return Machine.value(QNIL)
+    end
+    if limited && stop > len
+      stop = len
+    end
+    Machine.store64(begp, 0, beg)
+    Machine.store64(lenp, 0, stop > beg ? stop - beg : 0)
+    Machine.value(QTRUE)
   end
 
   # rb_attr_get: the instance variable `mid` (`@name`), or nil.
@@ -477,25 +477,17 @@ module Zr::Kern
     if zr_symbol_p(v)
       return T_SYMBOL
     end
-    t = RBasic[v].flags & T_MASK
-    # An IO is CRuby's T_FILE, which C reaches through its companion.
-    if t == T_OBJECT && zr_is_a(v, zr_core_class(Machine.id(:IO)))
-      return T_FILE
-    end
-    t
+    RBasic[v].flags & T_MASK
   end
 
   # The type that ruby gives `v` where zr's own tag differs: a Proc, a
-  # Method or a Fiber is T_DATA in ruby, and an Exception T_OBJECT. A
-  # conversion checks this (json's rb_convert_type(x, T_DATA, "Proc",
-  # "to_proc")); C still cannot read such an object as a T_DATA.
+  # Method or a Fiber is T_DATA in ruby. A conversion checks this (json's
+  # rb_convert_type(x, T_DATA, "Proc", "to_proc")); C still cannot read such
+  # an object as a T_DATA.
   #: (value) -> word
   def zr_capi_ruby_type(v)
     t = zr_capi_builtin_type(v)
-    if t == T_PROC || t == T_METHOD || t == T_FIBER
-      return T_DATA
-    end
-    t == T_EXCEPTION ? T_OBJECT : t
+    t == T_PROC || t == T_METHOD || t == T_FIBER ? T_DATA : t
   end
 
   # rb_convert_type: `val` when it is of the builtin type `type`, else
@@ -559,24 +551,10 @@ module Zr::Kern
     if zr_c_result(zr_check_funcall(val, mid)) == QTRUE
       return zr_c_result(zr_send(val, mid, 0, Machine.ptr(0)))
     end
-    if !raise
-      return Machine.value(QNIL)
+    if raise
+      zr_c_result(zr_capi_implicit_p(mid) ? zr_raise_no_conversion(val, tname, tlen) : zr_raise_cant_convert(val, tname, tlen))
     end
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    if zr_capi_implicit_p(mid)
-      zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-    else
-      zr_buf_push(b, Machine.bytes("can't convert "), 14)
-    end
-    if val == QNIL || val == QTRUE || val == QFALSE
-      zr_buf_str(b, zr_c_result(zr_inspect(val)))
-    else
-      zr_buf_str(b, zr_c_result(zr_inspect(zr_real_class(val))))
-    end
-    zr_buf_push(b, Machine.bytes(" into "), 6)
-    zr_buf_push(b, tname, tlen)
-    zr_c_result(zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8)))
+    Machine.value(QNIL)
   end
 
   # Whether `mid` is one of ruby's implicit conversions, whose TypeError
@@ -594,15 +572,14 @@ module Zr::Kern
     if zr_capi_ruby_type(v) == t
       return v
     end
-    shown = zr_c_result(zr_inspect(val == QNIL || val == QTRUE || val == QFALSE ? val : zr_real_class(val)))
     b = Machine.slot(Buf.size)
     zr_buf_init(b)
     zr_buf_push(b, Machine.bytes("can't convert "), 14)
-    zr_buf_str(b, shown)
+    zr_buf_cname(b, val)
     zr_buf_push(b, Machine.bytes(" into "), 6)
     zr_buf_push(b, tname, tlen)
     zr_buf_push(b, Machine.bytes(" ("), 2)
-    zr_buf_str(b, shown)
+    zr_buf_cname(b, val)
     zr_buf_byte(b, 35)
     zr_buf_str(b, zr_c_result(zr_core_send(zr_sym(mid), Machine.id(:to_s), 0, Machine.ptr(0))))
     zr_buf_push(b, Machine.bytes(" gives "), 7)
@@ -931,11 +908,7 @@ module Zr::Kern
   def rb_error_frozen(what)
     Machine.gates_enter
     zr_c_entered()
-    b = Machine.slot(Buf.size)
-    zr_buf_init(b)
-    zr_buf_push(b, Machine.bytes("can't modify frozen "), 20)
-    zr_buf_push(b, what, zr_cstr_len(what))
-    zr_c_result(zr_raise_buf(zr_core_class(Machine.id(:FrozenError)), b))
+    zr_capi_raise_of(zr_core_class(Machine.id(:FrozenError)), Machine.bytes("can't modify frozen %s\0"), Machine.word(what), 0)
   end
 
   # rb_eql: whether `a` and `b` are the same object or `a.eql?(b)`, as 1
@@ -1012,7 +985,7 @@ module Zr::Kern
   def rb_obj_instance_variables(obj)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_core_send(obj, Machine.id(:instance_variables), 0, Machine.ptr(0)))
+    zr_obj_instance_variables(obj, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))
   end
 
   # rb_objspace_internal_object_p: no object that C sees is internal to
@@ -1079,11 +1052,13 @@ module Zr::Kern
     if type == T_OBJECT || type == T_CLASS || type == T_MODULE || type == T_ICLASS
       return
     end
-    if type == T_STRUCT
-      # The members come first, and they are the object's own.
+    if RBasic[obj].flags < 0
+      # A Struct has its members first, which are its own, and any other
+      # class of the core the names that no program sees.
+      struct = zr_struct_size(obj) > 0
       names = zr_ary_new(4)
-      zr_ivar_names(obj, names, true)
-      i = zr_struct_size(obj)
+      zr_ivar_names(obj, names, struct)
+      i = struct ? zr_struct_size(obj) : 0
       while i < RArray[names].len
         id = zr_sym2id(zr_ary_at(names, i))
         zr_c_result(zr_ivar_set(dest, id, zr_ivar_get(obj, id)))

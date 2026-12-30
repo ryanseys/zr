@@ -26,11 +26,12 @@ module Zr::Kern
   # cell, so an object that has such a table gets no more values in its
   # cell.
   #
-  # Four types have this layout: T_OBJECT, T_STRUCT, whose first values are
-  # its members (struct.rb), and the T_RATIONAL and T_COMPLEX that the core
-  # makes of a plain object. The header of each has SHAPED, the sign of the
-  # word, and no other type has it. From its highest bit, the header of such
-  # an object is:
+  # The type is ruby's, for C, which reads it in the header: T_OBJECT, or
+  # what the class says (zr_class_typed). A T_STRUCT is a Range, or a Struct,
+  # whose first values are its members (struct.rb). The header has SHAPED,
+  # the sign of the word, and no cell of another layout has it: an exception
+  # is a T_OBJECT too, and an IO's companion a T_FILE (rfile.rb). From its
+  # highest bit, the header of such an object is:
   #
   #   63      SHAPED
   #   62      FL_ALLOCATED, as in each cell
@@ -290,33 +291,32 @@ module Zr::Kern
     zr_alloc_in(flags, klass, zr_slot_class(zr_obj_slot(flags)))
   end
 
-  # The same, for an object of the type `type`, one that has the layout of
-  # a plain object.
-  #: (word, value) -> value
-  def zr_obj_alloc_as(type, klass)
-    flags = ClassExt[RClass[klass].ext].obj_flags
-    zr_alloc_in((flags & (0 - T_MASK - 1)) | type, klass, zr_slot_class(zr_obj_slot(flags)))
+  # Gives the instances of the core class `klass`, and of its subclasses,
+  # the type `t` that ruby's have: T_FILE for IO, T_RATIONAL. C reads it in
+  # their header (RB_TYPE_P). They keep a plain object's layout.
+  #: (value, value) -> value
+  def zr_class_typed(klass, t)
+    ext = RClass[klass].ext
+    ClassExt[ext].obj_flags = (ClassExt[ext].obj_flags & (0 - T_MASK - 1)) | zr_fix2long(t)
+    klass
   end
 
   # The Rational `num / den` of the class `klass`, reduced, `den` above
   # zero.
   #: (value, value, value) -> value
   def zr_rational_made(klass, num, den)
-    zr_number_made(klass, T_RATIONAL, Machine.id(:__num__), num, Machine.id(:__den__), den)
+    zr_number_made(klass, Machine.id(:__num__), num, Machine.id(:__den__), den)
   end
 
   #: (value, value, value) -> value
   def zr_complex_made(klass, real, imag)
-    zr_number_made(klass, T_COMPLEX, Machine.id(:__real__), real, Machine.id(:__imag__), imag)
+    zr_number_made(klass, Machine.id(:__real__), real, Machine.id(:__imag__), imag)
   end
 
-  # A frozen number of two parts, which are hidden instance variables. It
-  # has the layout of a plain object, and the type that C reads
-  # (RB_TYPE_P), as date's and bigdecimal's do.
-  #: (value, word, word, value, word, value) -> value
-  def zr_number_made(klass, type, a, x, b, y)
+  # A frozen number of two parts, which are hidden instance variables.
+  #: (value, word, value, word, value) -> value
+  def zr_number_made(klass, a, x, b, y)
     r = zr_class_build(klass)
-    RBasic[r].flags = (RBasic[r].flags & (0 - T_MASK - 1)) | type
     zr_ivar_add(r, a, x)
     zr_ivar_add(r, b, y)
     RBasic[r].flags = RBasic[r].flags | FL_FREEZE

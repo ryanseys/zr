@@ -1,0 +1,26 @@
+ASCII-8BIT:
+  object.inspect object.to_s anonymous.inspect anonymous.to_s module.inspect module.to_s data.inspect data.to_s
+  struct.inspect struct.to_s match.inspect proc.inspect proc.to_s method.inspect method.to_s unbound.inspect
+  unbound.to_s enumerator.inspect enumerator.to_s lazy.inspect lazy.to_s sequence.inspect sequence.to_s generator.inspect
+  generator.to_s chain.inspect chain.to_s product.inspect product.to_s error.inspect system.inspect signal.inspect
+  signal.to_s number.inspect number.to_s exit.inspect throw.inspect throw.to_s converter.inspect converter.to_s
+  group.inspect group.to_s mutex.inspect mutex.to_s queue.inspect queue.to_s random.inspect random.to_s
+  binding.inspect binding.to_s main.inspect main.to_s argf.inspect argf.to_s set.inspect set.to_s
+  weak.inspect weak.to_s keys.inspect keys.to_s file.inspect file.to_s io.inspect io.to_s
+  dir.inspect dir.to_s stat.inspect stat.to_s string_io.inspect string_io.to_s status.inspect status.to_s
+  trace.inspect trace.to_s buffer.inspect buffer.to_s signame pack unpack marshal
+  random_bytes argf_name
+US-ASCII:
+  class.inspect class.to_s singleton.inspect singleton.to_s keywords.inspect keywords.to_s nil.inspect nil.to_s
+  true.inspect true.to_s integer.inspect integer.to_s big.inspect big.to_s float.inspect float.to_s
+  rational.inspect rational.to_s complex.inspect complex.to_s symbol.inspect symbol.to_s quoted.to_s array.inspect
+  array.to_s none.inspect none.to_s hash.inspect hash.to_s range.inspect range.to_s regexp.inspect
+  regexp.to_s time.inspect time.to_s empty.inspect exit.to_s encoding.inspect encoding.to_s comparable.inspect
+  comparable.to_s gc.inspect gc.to_s version platform description engine revision
+  signals zone chr radix join base64 separator path_separator
+  null unicode gc_option
+UTF-8:
+  quoted.inspect string.inspect string.to_s texts.inspect texts.to_s match.to_s error.to_s empty.to_s
+  system.to_s location.inspect location.to_s strftime format utf8 dump pwd
+  basename command env
+["nil.to_s", "true.inspect", "true.to_s", "symbol.to_s", "quoted.to_s", "encoding.to_s", :version, :platform, :description, :engine, :revision, :signals, :env, :separator, :path_separator, :null, :unicode, :gc_option]

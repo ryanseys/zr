@@ -36,7 +36,11 @@ class Struct
       Primitive.zr_struct_constructors(klass)
       klass.define_singleton_method(:members) { Primitive.zr_struct_members(self).dup }
       klass.define_singleton_method(:keyword_init?) { Primitive.zr_struct_keyword_init(self) }
-      klass.define_singleton_method(:inspect) { keyword_init? ? "#{self}(keyword_init: true)" : to_s }
+      # rb_struct_s_inspect: the singleton class of an instance has it too.
+      klass.define_singleton_method(:inspect) do
+        path = Primitive.zr_real_class_path(self).dup
+        Primitive.zr_struct_keyword_init(self) ? path << "(keyword_init: true)" : path
+      end
       # The accessors are entries of the kernel's (lib/zr/runtime/kernel/struct.rb).
       Primitive.zr_struct_readers(klass, members)
       Primitive.zr_struct_writers(klass, members)

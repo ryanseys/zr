@@ -1,3 +1,4 @@
+# encoding: US-ASCII
 # frozen_string_literal: true
 
 # wasi-libc's open(2), flock(2) and fnmatch numbers, with File::Constants's

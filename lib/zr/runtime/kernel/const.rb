@@ -581,14 +581,21 @@ module Zr::Kern
       holder = zr_const_holder(klass, first)
       first = false
       unless holder == QNIL || (skip_object && holder == zr_global(G_OBJECT))
-        e = zr_const_row(holder, id)
-        if e != 0 && !zr_const_declared_only(e)
+        e = zr_const_row_read_at(holder, id)
+        if e != 0
           return e
         end
       end
       klass = RClass[klass].superclass
     end
     0
+  end
+
+  # The constant entry that a read finds on `klass` alone, or 0.
+  #: (value, word) -> ptr
+  def zr_const_row_read_at(klass, id)
+    e = zr_const_row(klass, id)
+    e != 0 && zr_const_declared_only(e) ? Machine.ptr(0) : e
   end
 
   # What the core library sees at a constant that the program removed,
@@ -1184,6 +1191,58 @@ module Zr::Kern
     end
   end
 
+  # The entry of the constant that a `class` or `module` body opens, or 0
+  # for a name that no file defined yet, or that the file which loads now
+  # defines with this body.
+  #: (value, word) -> ptr
+  def zr_const_row_to_open(scope, id)
+    e = zr_const_row_opened(scope, id)
+    if e == 0 && zr_box_current() != QNIL
+      e = zr_const_row_in(zr_global(G_OBJECT), id, false)
+    end
+    e != 0 && CEntry[e].value == QUNDEF && zr_autoload_pending(scope, id) < 0 ? Machine.ptr(0) : e
+  end
+
+  # The value of that constant. The word at `found` is 0 when there is none,
+  # so that the body defines the name.
+  #: (value, word, word, ptr) -> value
+  def zr_const_opened(scope, id, scoped, found)
+    Machine.store64(found, 0, 0)
+    checked = zr_namespace_check(scope)
+    return checked if checked == QUNDEF
+    e = zr_const_row_to_open(scope, id)
+    if e != 0
+      loaded = zr_const_searched(e, Machine.slot(16))
+      return loaded if loaded == QUNDEF
+      # The file of an autoload can define more constants, which moves the
+      # table.
+      e = zr_const_row_to_open(scope, id)
+    end
+    return Machine.value(QNIL) if e == 0
+    Machine.store64(found, 0, 1)
+    # vm_const_get_under: a scoped path reads the constant as a public one.
+    if scoped != 0 && CEntry[e].private != 0
+      return zr_private_constant_read(scope, e, id)
+    end
+    v = CEntry[e].value
+    zr_const_deprecated(e, id) == QUNDEF ? Machine.value(QUNDEF) : zr_box_seen(v)
+  end
+
+  # The TypeError for a `class` or `module` body over a constant of another
+  # kind.
+  #: (value, word, ptr, word) -> value
+  def zr_raise_unmatched(scope, id, text, len)
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_sym(b, id)
+    zr_buf_push(b, text, len)
+    e = zr_const_row_to_open(scope, id)
+    if e != 0
+      zr_buf_previous_definition(b, e, id)
+    end
+    zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+  end
+
   # `class Name < sup` under `scope`. Returns the class of the constant when
   # it exists (and its superclass agrees), else a new class. `sup` is undef
   # when the program gave no superclass. `scoped` is 1 for a path with a
@@ -1193,38 +1252,15 @@ module Zr::Kern
   # rb_const_defined_at does: a Kernel::Name is not reopened.
   #: (value, word, value, word) -> value
   def zr_class_define(scope, id, sup, scoped)
-    checked = zr_namespace_check(scope)
-    return checked if checked == QUNDEF
-    e = zr_const_row_opened(scope, id)
-    if e == 0 && zr_box_current() != QNIL
-      e = zr_const_row_in(zr_global(G_OBJECT), id, false)
+    if sup != QUNDEF && !zr_cell_p(sup, T_CLASS)
+      return zr_check_inheritable(sup)
     end
-    if e != 0 && CEntry[e].value == QUNDEF && zr_autoload_pending(scope, id) < 0
-      e = 0
-    end
-    k = Machine.value(QUNDEF)
-    # vm_const_get_under: a scoped path reads the constant as a public one.
-    if e != 0 && scoped != 0 && CEntry[e].private != 0
-      return zr_private_constant_read(scope, e, id)
-    end
-    if e != 0
-      # If the autoload file leaves the name undefined, or is the file that
-      # loads now, this definition defines the name.
-      gone = Machine.slot(16)
-      k = zr_const_searched(e, gone)
-      return k if k == QUNDEF
-      if Machine.load64(gone, 0) != 0
-        e = 0
-      end
-    end
-    if e != 0
+    found = Machine.slot(8)
+    k = zr_const_opened(scope, id, scoped, found)
+    return k if k == QUNDEF
+    if Machine.load64(found, 0) != 0
       if !zr_cell_p(k, T_CLASS)
-        b = Machine.slot(Buf.size)
-        zr_buf_init(b)
-        zr_buf_sym(b, id)
-        zr_buf_push(b, Machine.bytes(" is not a class"), 15)
-        zr_buf_previous_definition(b, e, id)
-        return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+        return zr_raise_unmatched(scope, id, Machine.bytes(" is not a class"), 15)
       end
       if sup != QUNDEF && zr_real_superclass(k) != sup
         b = Machine.slot(Buf.size)
@@ -1251,40 +1287,11 @@ module Zr::Kern
 
   #: (value, word, word) -> value
   def zr_module_define(scope, id, scoped)
-    checked = zr_namespace_check(scope)
-    return checked if checked == QUNDEF
-    e = zr_const_row_opened(scope, id)
-    if e == 0 && zr_box_current() != QNIL
-      e = zr_const_row_in(zr_global(G_OBJECT), id, false)
-    end
-    if e != 0 && CEntry[e].value == QUNDEF && zr_autoload_pending(scope, id) < 0
-      e = 0
-    end
-    m = Machine.value(QUNDEF)
-    # vm_const_get_under: a scoped path reads the constant as a public one.
-    if e != 0 && scoped != 0 && CEntry[e].private != 0
-      return zr_private_constant_read(scope, e, id)
-    end
-    if e != 0
-      # If the autoload file leaves the name undefined, or is the file that
-      # loads now, this definition defines the name.
-      gone = Machine.slot(16)
-      m = zr_const_searched(e, gone)
-      return m if m == QUNDEF
-      if Machine.load64(gone, 0) != 0
-        e = 0
-      end
-    end
-    if e != 0
-      if !zr_cell_p(m, T_MODULE)
-        b = Machine.slot(Buf.size)
-        zr_buf_init(b)
-        zr_buf_sym(b, id)
-        zr_buf_push(b, Machine.bytes(" is not a module"), 16)
-        zr_buf_previous_definition(b, e, id)
-        return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
-      end
-      return m
+    found = Machine.slot(8)
+    m = zr_const_opened(scope, id, scoped, found)
+    return m if m == QUNDEF
+    if Machine.load64(found, 0) != 0
+      return zr_cell_p(m, T_MODULE) ? m : zr_raise_unmatched(scope, id, Machine.bytes(" is not a module"), 16)
     end
     m = zr_module_new()
     zr_const_set(scope, id, m)
@@ -1385,7 +1392,7 @@ module Zr::Kern
     depth = Machine.static(:const_reflective, 8)
     Machine.store64(depth, 0, Machine.load64(depth, 0) + 1)
     e = if inherit == QFALSE || inherit == QNIL
-          zr_const_row(recv, id)
+          zr_const_row_read_at(recv, id)
         elsif later == QTRUE
           zr_const_row_read_in(recv, id, recv != zr_global(G_OBJECT))
         else
@@ -1399,22 +1406,54 @@ module Zr::Kern
   def zr_mod_const_get_m(recv, name, inherit, later)
     slot = Machine.slot(8)
     r = zr_const_name_id(recv, name, slot)
-    return r if r == QUNDEF
-    id = Machine.load64(slot, 0)
+    r == QUNDEF ? r : zr_mod_const_read(recv, Machine.load64(slot, 0), inherit, later)
+  end
+
+  # The constant `id` that zr_const_row_segment finds, or what const_missing
+  # gives (rb_const_get_0).
+  #: (value, word, value, value) -> value
+  def zr_mod_const_read(recv, id, inherit, later)
+    found = Machine.slot(8)
+    v = zr_mod_const_search(recv, id, inherit, later, found)
+    Machine.load64(found, 0) == 0 ? zr_uninitialized_constant(recv, id) : v
+  end
+
+  # The same without const_missing (rb_const_search): the word at `found` is
+  # 0 when there is no such constant.
+  #: (value, word, value, value, ptr) -> value
+  def zr_mod_const_search(recv, id, inherit, later, found)
+    gone = Machine.slot(16)
+    Machine.store64(found, 0, 1)
     e = zr_const_row_segment(recv, id, inherit, later)
-    if e == 0
-      return zr_uninitialized_constant(recv, id)
+    while e != 0
+      owner = CEntry[e].owner
+      ready = CEntry[e].value != QUNDEF && !zr_autoload_busy(owner, id)
+      v = zr_const_searched(e, gone)
+      return v if v == QUNDEF
+      # The file of an autoload can define more constants, which moves the
+      # table, so the name is read again after it.
+      if ready
+        # rb_const_get warns for a deprecated constant, a private one too.
+        return zr_const_deprecated(e, id) == QUNDEF ? Machine.value(QUNDEF) : zr_ractor_const(owner, id, v)
+      end
+      e = zr_const_row_segment(recv, id, inherit, later)
     end
-    # rb_const_get warns for a deprecated constant, a private one too.
-    r = zr_const_deprecated(e, id)
-    return r if r == QUNDEF
-    e = zr_const_row_segment(recv, id, inherit, later)
-    if e == 0
-      return zr_uninitialized_constant(recv, id)
-    end
-    v = zr_const_value(e)
-    return v if v == QUNDEF
-    zr_ractor_const(CEntry[e].owner, id, v)
+    Machine.store64(found, 0, 0)
+    Machine.value(QNIL)
+  end
+
+  # The value of the constant `name`, a String, that `mod` itself has, in an
+  # Array of its own, or nil when it has none.
+  #: (value, value) -> value
+  def zr_const_own_m(mod, name)
+    sym = zr_str_known_symbol(name)
+    return sym if sym == QUNDEF || sym == QNIL
+    found = Machine.slot(8)
+    v = zr_mod_const_search(mod, zr_sym2id(sym), Machine.value(QFALSE), Machine.value(QFALSE), found)
+    return v if v == QUNDEF || Machine.load64(found, 0) == 0
+    one = Machine.slot(8)
+    Machine.store64(one, 0, Machine.word(v))
+    zr_ary_of(1, one)
   end
 
   # Returns `[file, line]` of the entry, `[]` for an entry that the runtime
@@ -1428,7 +1467,7 @@ module Zr::Kern
     # A name whose autoload file this task reads now is not defined for
     # it yet, but its place is still where `autoload` declared it.
     if e == 0
-      e = zr_const_row_segment(recv, Machine.load64(slot, 0), Machine.value(QFALSE), later)
+      e = zr_const_row_segment_defined(recv, Machine.load64(slot, 0), Machine.value(QFALSE), later)
     end
     if e == 0
       return Machine.value(QNIL)

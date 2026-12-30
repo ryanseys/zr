@@ -5,6 +5,8 @@ exist? NUL: ArgumentError: path name contains null byte
 file? Pathname: true
 directory? to_str: true
 readable? to_path: true
+exist? to_str nil: TypeError: can't convert Object into String (Object#to_str gives nil)
+path frozen: [[true, #<Encoding:UTF-8>], [true, #<Encoding:UTF-8>], [false, #<Encoding:BINARY (ASCII-8BIT)>]]
 size NUL: ArgumentError: path name contains null byte
 read NUL: ArgumentError: path name contains null byte
 new nil: TypeError: no implicit conversion of nil into String

@@ -27,7 +27,7 @@ class Data
       klass.singleton_class.undef_method(:define)
       Primitive.zr_data_constructors(klass)
       klass.define_singleton_method(:members) { Primitive.zr_struct_members(self).dup }
-      klass.define_singleton_method(:inspect) { to_s }
+      klass.define_singleton_method(:inspect) { +Primitive.zr_real_class_path(self) }
       Primitive.zr_struct_readers(klass, members)
       Primitive.zr_class_inherited_m(self, klass)
       Primitive.zr_mod_eval_block(klass, body) if body

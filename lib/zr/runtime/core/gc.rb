@@ -358,7 +358,7 @@ module GC
 
   # The build options CRuby reports; this collector is built with none
   # of its own to add.
-  OPTS = %w[USE_RGENGC RGENGC_ESTIMATE_OLDMALLOC GC_ENABLE_LAZY_SWEEP GC_COMPACTION_SUPPORTED].freeze
+  OPTS = %i[USE_RGENGC RGENGC_ESTIMATE_OLDMALLOC GC_ENABLE_LAZY_SWEEP GC_COMPACTION_SUPPORTED].map(&:name).freeze
 
   # The sizes that CRuby's heap reports (RVALUE_SIZE and the rest); this
   # heap's own cells and arenas differ, and nothing here reads them.

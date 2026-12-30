@@ -16,6 +16,8 @@ show("exist? NUL") { File.exist?("a\0b") }
 show("file? Pathname") { File.file?(Pathname(__FILE__)) }
 show("directory? to_str") { o = Object.new; def o.to_str = "."; File.directory?(o) }
 show("readable? to_path") { o = Object.new; def o.to_path = __FILE__; File.readable?(o) }
+show("exist? to_str nil") { o = Object.new; def o.to_str = nil; File.exist?(o) }
+show("path frozen") { [File.path("x"), File.path(Pathname("x")), $stdin.path].map { |path| [path.frozen?, path.encoding] } }
 show("size NUL") { File.size("a\0b") }
 show("read NUL") { File.read("a\0b") }
 show("new nil") { File.new(nil) }

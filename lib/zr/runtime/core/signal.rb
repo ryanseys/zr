@@ -25,7 +25,7 @@ module Signal
 
   def signame(number)
     number = Primitive.zr_index_operand_m(number)
-    LIST.key(number)&.dup
+    LIST.key(number)&.b
   end
 
   def trap(*args, &block) = Signal.send(:trap_signal, args, block)

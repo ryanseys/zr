@@ -58,7 +58,7 @@ module Zr::Kern
     if enc == 0 || zr_bytes_ascii_only_p(name, len)
       return zr_capi_id(zr_intern(name, len))
     end
-    zr_capi_id(zr_sym2id(zr_c_result(zr_core_send(zr_capi_str(name, len, zr_capi_enc_index(enc)), Machine.id(:to_sym), 0, Machine.ptr(0)))))
+    zr_capi_id(zr_sym2id(zr_c_result(zr_str_to_sym(zr_capi_str(name, len, zr_capi_enc_index(enc))))))
   end
 
   # rb_id2name: the name of an ID as a C string, which stays valid for
@@ -102,42 +102,74 @@ module Zr::Kern
     zr_c_result(zr_core_send(zr_sym(zr_capi_mid(mid)), Machine.id(:name), 0, Machine.ptr(0)))
   end
 
-  # rb_check_symbol_cstr: the Symbol of the `len` bytes at `name` in
-  # `enc` when one exists, else nil: it makes none.
-  #: (ptr, word, ptr) -> value
-  def rb_check_symbol_cstr(name, len, enc)
-    Machine.gates_enter
-    zr_c_entered()
-    index = zr_capi_enc_index(enc)
-    tag = zr_bytes_ascii_only_p(name, len) ? 0 : (index < 2 ? 1 - index : index)
-    id = zr_symbol_index_find(name, len, tag)
-    id < 0 ? Machine.value(QNIL) : zr_sym(id)
+  # The String that gives a Symbol its name: a String itself, or what
+  # `to_str` gives. Any other value is a TypeError.
+  #: (value) -> value
+  def zr_capi_name_string(name)
+    str = zr_capi_check_convert(name, T_STRING, Machine.bytes("String"), 6, Machine.id(:to_str))
+    if str == QNIL
+      args = Machine.roots(1)
+      Machine.store64(args, 0, Machine.word(name))
+      zr_capi_raise(zr_global(G_TYPE_ERROR), Machine.bytes("%+li\v is not a symbol nor a string\0"), args)
+    end
+    str
   end
 
-  # rb_check_id: the ID of the name at `*namep`, a Symbol or a String
-  # (or what `to_str` gives, which goes back to `*namep`), when a Symbol
-  # of it exists, else 0: it makes none. Any other value is a TypeError.
+  # `name` as a Symbol: a Symbol itself, or the Symbol of a String (or of
+  # what `to_str` gives), which it makes.
+  #: (value) -> value
+  def zr_capi_to_symbol(name)
+    zr_symbol_p(name) ? name : zr_c_result(zr_str_to_sym(zr_capi_name_string(name)))
+  end
+
+  # The Symbol of the name at `*namep`, or nil when there is none yet: it
+  # makes none. The name is a Symbol, a String, or what `to_str` gives,
+  # which goes back to `*namep`.
+  #: (ptr) -> value
+  def zr_capi_check_name(namep)
+    name = Machine.value(Machine.load64(namep, 0))
+    if zr_symbol_p(name)
+      return name
+    end
+    str = zr_capi_name_string(name)
+    Machine.store64(namep, 0, Machine.word(str))
+    zr_c_result(zr_str_known_symbol(str))
+  end
+
+  # rb_check_symbol: the Symbol of the name at `*namep`, or nil.
+  #: (ptr) -> value
+  def rb_check_symbol(namep)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_check_name(namep)
+  end
+
+  # rb_check_id: the ID of the name at `*namep`, or 0 for a name that has
+  # none yet.
   #: (ptr) -> word
   def rb_check_id(namep)
     Machine.gates_enter
     zr_c_entered()
-    name = Machine.value(Machine.load64(namep, 0))
-    if zr_symbol_p(name)
-      return zr_capi_id(zr_sym2id(name))
-    end
-    str = zr_capi_check_convert(name, T_STRING, Machine.bytes("String"), 6, Machine.id(:to_str))
-    if str == QNIL
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_str(b, zr_c_result(zr_inspect(name)))
-      zr_buf_push(b, Machine.bytes(" is not a symbol nor a string"), 29)
-      zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
-    end
-    Machine.store64(namep, 0, Machine.word(str))
-    index = zr_str_encoding_index(str)
-    tag = zr_bytes_ascii_only_p(RString[str].ptr, RString[str].len) ? 0 : (index < 2 ? 1 - index : index)
-    id = zr_symbol_index_find(RString[str].ptr, RString[str].len, tag)
-    id < 0 ? 0 : zr_capi_id(id)
+    sym = zr_capi_check_name(namep)
+    sym == QNIL ? 0 : zr_capi_id(zr_sym2id(sym))
+  end
+
+  # rb_check_symbol_cstr: the Symbol of the `len` bytes at `name` in
+  # `enc`, or nil.
+  #: (ptr, word, ptr) -> value
+  def rb_check_symbol_cstr(name, len, enc)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_c_result(zr_str_known_symbol(zr_capi_str(name, len, zr_capi_enc_index(enc))))
+  end
+
+  # rb_check_id_cstr: the ID of the `len` bytes at `name` in `enc`, or 0.
+  #: (ptr, word, ptr) -> word
+  def rb_check_id_cstr(name, len, enc)
+    Machine.gates_enter
+    zr_c_entered()
+    sym = zr_c_result(zr_str_known_symbol(zr_capi_str(name, len, zr_capi_enc_index(enc))))
+    sym == QNIL ? 0 : zr_capi_id(zr_sym2id(sym))
   end
 
   # rb_to_id: the ID of a Symbol, or of a String (or what `to_str`
@@ -146,18 +178,15 @@ module Zr::Kern
   def rb_to_id(name)
     Machine.gates_enter
     zr_c_entered()
-    if zr_symbol_p(name)
-      return zr_capi_id(zr_sym2id(name))
-    end
-    str = zr_capi_check_convert(name, T_STRING, Machine.bytes("String"), 6, Machine.id(:to_str))
-    if str == QNIL
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_str(b, zr_c_result(zr_inspect(name)))
-      zr_buf_push(b, Machine.bytes(" is not a symbol nor a string"), 29)
-      zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
-    end
-    zr_capi_id(zr_sym2id(zr_c_result(zr_core_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))))
+    zr_capi_id(zr_sym2id(zr_capi_to_symbol(name)))
+  end
+
+  # rb_to_symbol: the Symbol of the same values.
+  #: (value) -> value
+  def rb_to_symbol(name)
+    Machine.gates_enter
+    zr_c_entered()
+    zr_capi_to_symbol(name)
   end
 
   # rb_intern_str: the ID of the String `str`.
@@ -165,37 +194,14 @@ module Zr::Kern
   def rb_intern_str(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_id(zr_sym2id(zr_c_result(zr_core_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))))
+    zr_capi_id(zr_sym2id(zr_c_result(zr_str_to_sym(str))))
   end
 
-  # rb_to_symbol: `name` as a Symbol: a Symbol itself, or the Symbol of a
-  # String (or of what `to_str` gives).
-  #: (value) -> value
-  def rb_to_symbol(name)
-    Machine.gates_enter
-    zr_c_entered()
-    if zr_symbol_p(name)
-      return name
-    end
-    str = zr_capi_check_convert(name, T_STRING, Machine.bytes("String"), 6, Machine.id(:to_str))
-    if str == QNIL
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_str(b, zr_c_result(zr_inspect(name)))
-      zr_buf_push(b, Machine.bytes(" is not a symbol nor a string"), 29)
-      zr_c_result(zr_raise_buf(zr_global(G_TYPE_ERROR), b))
-    end
-    zr_c_result(zr_core_send(str, Machine.id(:to_sym), 0, Machine.ptr(0)))
-  end
-
-  # rb_is_const_id: whether `id` names a constant (its first letter is a
-  # capital), as 1 or 0.
+  # rb_is_const_id: whether `id` names a constant, as 1 or 0.
   #: (word) -> i32
   def rb_is_const_id(id)
     Machine.gates_enter
     zr_c_entered()
-    name = zr_c_result(zr_core_send(zr_sym(zr_capi_mid(id)), Machine.id(:name), 0, Machine.ptr(0)))
-    first = RString[name].len > 0 ? Machine.u8(Machine.load8(RString[name].ptr, 0)) : 0
-    first >= 65 && first <= 90 ? Machine.i32(1) : Machine.i32(0)
+    zr_const_name_p(zr_capi_mid(id)) ? Machine.i32(1) : Machine.i32(0)
   end
 end

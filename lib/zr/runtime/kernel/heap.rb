@@ -1507,6 +1507,11 @@ module Zr::Kern
     # Whether the task is backstage (zr_backstage): 0, BACKSTAGE or
     # BACKSTAGE_CALLED.
     attr_accessor :backstage #: word
+    # What ruby's ec->errinfo holds outside of an unwind, or nil: the error
+    # that rb_protect stopped or rb_set_errinfo set, or the one that ends
+    # the program while its exit handlers run. It is `$!` where no rescue
+    # or ensure clause runs (zr_current_error), until the next rescue.
+    attr_accessor :left_error #: value
   end
 
   # The runtime's own roots: the core classes and the main object.
@@ -2108,6 +2113,7 @@ module Zr::Kern
   def zr_mark_task(t)
     zr_mark(Task[t].pending)
     zr_mark(Task[t].errinfo)
+    zr_mark(Task[t].left_error)
     zr_mark(Task[t].guards)
     zr_mark(Task[t].guard_counts)
     zr_mark(Task[t].recursive)
