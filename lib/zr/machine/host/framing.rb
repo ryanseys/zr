@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 # `Host`'s frames: which kernel defs need one, and the method that wraps each.
 

@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 # The runtime's own libraries (lib/zr/runtime/lib/zr) call `Primitive`, so they
 # run only inside a zr binary. Under ruby, nothing loads this file.

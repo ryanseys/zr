@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   module Hir
@@ -82,7 +81,7 @@ module Zr
 
       # An error that stops the parse, shown alone. Its message is bytes,
       # as CRuby's `rb_exc_new` makes it.
-      #: (Class type, Prism::ParseError e) -> Exception
+      #: (singleton(Exception) type, Prism::ParseError e) -> Exception
       def snippet_error(type, e)
         text = summary(e.location.start_line, e.message)
         rows = sorted([e])

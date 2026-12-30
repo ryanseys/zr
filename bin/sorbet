@@ -54,6 +54,7 @@ QUIET = {
   5040 => "a type that belongs to no method",
   5045 => "a generic class without its types",
   5051 => "an `each` whose block has another shape than that of Enumerable",
+  5064 => "a module that wants an interface: its class has the methods, and does not name it",
   5078 => "another count of types of a generic class",
   7001 => "a variable that changes its type in a loop",
   7006 => "code that the types say does not run",
@@ -70,7 +71,7 @@ ERROR = %r{\A(?<file>lib/[\w/]+\.rb):\d+: .* https://srb\.help/\d+$}
 # Mistakes of Sorbet: an `&&` of an untyped value is a bool, and a lambda that
 # calls itself, or a block that calls a method named `sig`, has the variables
 # that its method has set.
-MISTAKEN = Regexp.union("Expected `T::Boolean` but found `T.nilable(FalseClass)`", "does not exist on `NilClass` https")
+MISTAKEN = Regexp.union(/Expected `T::Boolean` but found `T\.nilable\((?:FalseClass|T::Boolean)\)`/, "does not exist on `NilClass` https")
 
 files = Dir.glob("lib/**/*.rb", base: ROOT).reject { |file| file.start_with?(RUNTIME) } + LOADED_RUNTIME - UNREAD
 named = ARGV.map { |path| File.expand_path(path).delete_prefix("#{ROOT}/") }
