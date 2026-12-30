@@ -103,6 +103,11 @@ jobs:
       # Every file of the compiler, in a few seconds.
       - name: Sorbet
         run: bin/sorbet
+      # Each file of vendor/ hashes to its line of vendor/vendor.lock, which
+      # `zr-dev vendor` writes from upstream (hours, so CI checks the lock
+      # and writes nothing).
+      - name: vendor/ matches its lock
+        run: ruby tool/zr-dev.rb vendor --check
       - name: RuboCop (report only)
         continue-on-error: true
         run: bundle exec rubocop --format github --format progress

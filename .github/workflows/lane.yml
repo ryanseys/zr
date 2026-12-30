@@ -247,14 +247,10 @@ jobs:
           mkdir -p tmp && echo 'puts [3, 1, 2].sort.inspect' > tmp/glibc.rb
           bin/zr build tmp/glibc.rb -o tmp/glibc
           objdump -T tmp/glibc | grep -o 'GLIBC_[0-9.]*  *[A-Za-z_0-9]*' | sort -t_ -k2 -V | uniq | tail -20
-      # Each file of vendor/ hashes to its line of vendor/vendor.lock, which
-      # `zr-dev vendor` writes from upstream (hours, so CI checks the lock
-      # and writes nothing). Then the linux tables, written again.
-      - name: Check vendor/ against its lock, and the linux tables
+      # The linux tables of vendor/, written again.
+      - name: Check the linux tables
         if: fromJSON(inputs.lane).vendor
-        run: |
-          .github/scripts/in_lane.sh ruby tool/zr-dev.rb vendor --check
-          .github/scripts/in_lane.sh ruby tool/zr-dev.rb gen tables --check
+        run: .github/scripts/in_lane.sh ruby tool/zr-dev.rb gen tables --check
       # The release takes this lane only when this marker exists: one
       # result for the whole lane matrix cannot say which lane passed.
       - name: The lane passed
