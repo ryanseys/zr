@@ -203,10 +203,9 @@ class Socket < BasicSocket
     def listen_on(socket, backlog)
       Primitive.attr! :hidden
       backlog = Integer.send(:int_operand, backlog)
-      result = Primitive.zr_sock_listen(socket.__send__(:descriptor), backlog)
+      result = socket.__send__(:start_listening, backlog)
       Socket.syserr_fail(-result, "listen(2)") if result.negative?
 
-      Primitive.zr_hidden_set(socket, :__listening__, true)
       0
     end
 
@@ -216,7 +215,8 @@ class Socket < BasicSocket
       Primitive.attr! :hidden
       domain = Socket.family_arg(domain)
       type = Socket.socktype_arg(type)
-      fds = Primitive.zr_sock_socketpair(domain, type, Integer.send(:int_operand, protocol.nil? ? 0 : protocol))
+      protocol = Integer.send(:int_operand, protocol.nil? ? 0 : protocol)
+      fds = IO.send(:gc_for_fd) { Primitive.zr_sock_socketpair(domain, type, protocol) }
       Socket.syserr_fail(-fds, "socketpair(2)") if fds.is_a?(Integer)
 
       pair = fds.map { |fd| Socket.new_sock(klass, fd) }

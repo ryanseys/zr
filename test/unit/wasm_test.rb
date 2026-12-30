@@ -128,7 +128,8 @@ class WasmTest < Minitest::Test
   # bump: a freed block serves the next request of its class, a class is
   # at most a quarter larger than its request, a block of posix_memalign
   # is cut at its alignment, a small block of malloc takes the gap before
-  # it, and a freed aligned block serves the next posix_memalign.
+  # it, and a freed aligned block serves the next posix_memalign. A
+  # request that would pass 4 GiB with what the heap has gives 0.
   ALLOCATOR = <<~RUBY
     module Zr::Kern
       module Libc
@@ -197,7 +198,7 @@ class WasmTest < Minitest::Test
           say(Machine.bytes("again\\n"), 6)
           return 1
         end
-        if malloc(5000000000) != 0
+        if malloc(5000000000) != 0 || Libc.zr_wasm_sbrk(4294901744) != 0
           say(Machine.bytes("huge\\n"), 5)
           return 1
         end

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require_relative "../config"
 require_relative "../session"
+require_relative "../target"
 
 module Zr
   module Native
@@ -34,18 +34,18 @@ module Zr
       # name that `cc -fuse-ld` takes, with their programs.
       FAST_LINKERS = { "mold" => "mold", "lld" => "ld.lld" }.freeze #: Hash[String, String]
 
-      # The flag for the first of FAST_LINKERS that is on PATH, else
-      # nothing. An ELF link reads the whole runtime object, tens of
-      # thousands of sections (one for each function and datum), and GNU ld
-      # takes a second for that, or four with eval support, which is most of
-      # a small program's build.
-      #: () -> Array[String]
-      def elf_linker_flags
-        Session.current.memo(:elf_linker_flags) do
-          dirs = Config.readable(ENV.fetch("PATH", "")).split(File::PATH_SEPARATOR)
-          name, = FAST_LINKERS.find { |_, tool| dirs.any? { |dir| File.executable?(File.join(dir, tool)) } }
-          name ? ["-fuse-ld=#{name}"] : []
-        end
+      # The flag for the first of FAST_LINKERS that `target`'s `cc` finds on
+      # PATH, else nothing. An ELF link reads the whole runtime object, tens
+      # of thousands of sections (one for each function and datum), and GNU
+      # ld takes a second for that, or four with eval support, which is most
+      # of a small program's build. The gcc of a cross toolchain takes only
+      # a linker named as its own (`aarch64-linux-gnu-ld.mold`).
+      #: (Target target) -> Array[String]
+      def elf_linker_flags(target)
+        prefix = "#{target.triple}-"
+        cross = command(target, "cc").start_with?(prefix)
+        name, = FAST_LINKERS.find { |name, tool| Target.tool?(cross ? "#{prefix}ld.#{name}" : tool) }
+        name ? ["-fuse-ld=#{name}"] : []
       end
 
       # Runs `argv` under `env`. Returns `[output, success]`; the output

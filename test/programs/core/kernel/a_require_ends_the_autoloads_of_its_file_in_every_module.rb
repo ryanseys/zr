@@ -31,6 +31,14 @@ Dir.mktmpdir do |dir|
   many = Array.new(2000) { |i| Module.new.tap { |m| m.autoload(:Thing, "nothing_#{i}") } }
   p many.count { |m| m.autoload?(:Thing) }
   p many[1234].autoload?(:Thing)
+
+  # Code that is compiled at run time reads the file of an autoload when
+  # the constant is first read.
+  late_file = File.join(dir, "read_late.rb")
+  File.write(late_file, "ReadLate = :too_early\n")
+  eval("autoload :ReadLate, #{late_file.dump}")
+  File.write(late_file, "ReadLate = :in_time\n")
+  p ReadLate
 ensure
   $LOAD_PATH.delete(dir)
 end

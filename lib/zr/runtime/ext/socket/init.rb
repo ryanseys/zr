@@ -206,7 +206,7 @@ class Socket < BasicSocket
     # rsock_socket: a descriptor of the requested kind, or the errno.
     def socket_fd(domain, type, protocol)
       Primitive.attr! :hidden
-      Primitive.zr_sock_socket(domain, type, protocol)
+      IO.send(:gc_for_fd) { Primitive.zr_sock_socket(domain, type, protocol) }
     end
 
     # raddrinfo_host_str: the host to give the resolver, and the flags
@@ -489,11 +489,20 @@ class BasicSocket < IO
   # rsock_init_sock, on the socket itself.
   def open_socket(fd)
     Primitive.attr! :hidden
-    IO.instance_method(:initialize).bind_call(self, fd, "r+", binmode: true)
+    attach(fd, IO.send(:open_options, "r+", { binmode: true }))
     @sync = true
     @nonblock = true
     @norevlookup = BasicSocket.do_not_reverse_lookup
     self
+  end
+
+  # listen(2): 0, or the negated errno. No read or write waits for the
+  # socket from then on (IO#park_until).
+  def start_listening(backlog)
+    Primitive.attr! :hidden
+    result = Primitive.zr_sock_listen(descriptor, backlog)
+    @pipe = nil unless result.negative?
+    result
   end
 
   # GetOpenFile: the open descriptor.

@@ -24,3 +24,10 @@
 ["w", {}, :ok]
 ["abc", ArgumentError, "invalid access mode abc"]
 ["r:bogus", ArgumentError, "mode specified twice"]
+[{encoding: "utf-8"}, ArgumentError, "encoding specified twice"]
+[{external_encoding: "bogus"}, ArgumentError, "unknown encoding name - bogus"]
+[{encoding: 5}, TypeError, "no implicit conversion of Integer into String"]
+[{newline: :bogus}, ArgumentError, "unexpected value for newline option: bogus"]
+[{undef: 1}, ArgumentError, "unknown value for undefined character option"]
+[{perm: "x"}, TypeError, "no implicit conversion of String into Integer"]
+"text"

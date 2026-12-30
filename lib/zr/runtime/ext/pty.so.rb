@@ -16,7 +16,7 @@ module PTY
   # path refers to the pair, not to a file; the slave is a File on the
   # device itself. A block takes the pair and leaves both closed.
   def self.open
-    answer = Primitive.zr_pty_open
+    answer = IO.send(:gc_for_fd) { Primitive.zr_pty_open }
     raise RuntimeError, "can't get Master/Slave device" if answer.is_a?(Integer)
 
     descriptor, name = answer
@@ -48,7 +48,7 @@ module PTY
   def self.pty_getpty(command)
     Primitive.attr! :hidden
     command = [login_shell] if command.empty?
-    answer = Primitive.zr_pty_open
+    answer = IO.send(:gc_for_fd) { Primitive.zr_pty_open }
     raise RuntimeError, "can't get Master/Slave device" if answer.is_a?(Integer)
 
     master, name = answer
@@ -58,7 +58,12 @@ module PTY
       raise SystemCallError.new("open: pty slave", -slave)
     end
     # tty_spawn closes the slave in this process (zr_spawn_forked).
-    pid = Process.send(:tty_spawn, command, master, slave)
+    begin
+      pid = Process.send(:tty_spawn, command, master, slave)
+    ensure
+      # A command that is none raises before a child starts.
+      [master, slave].each { |fd| Primitive.zr_io_close(fd) } unless pid
+    end
     if pid.negative?
       Primitive.zr_io_close(master)
       raise SystemCallError.new("fork failed", -pid)
@@ -137,9 +142,7 @@ module PTY
   # A File on a descriptor, named `path`.
   def self.stream(fd, mode, path)
     Primitive.attr! :hidden
-    file = File.allocate
-    IO.instance_method(:initialize).bind_call(file, fd, mode, path: path)
-    file
+    File.allocate.send(:attach, fd, IO.send(:open_options, mode, {}), path: path)
   end
 
   # pty_detach_process: a child already gone is reaped, else a thread

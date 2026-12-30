@@ -74,6 +74,7 @@ module Zr
           freeifaddrs
           frexp
           fstat
+          fstatat
           fsync
           ftruncate
           gai_strerror

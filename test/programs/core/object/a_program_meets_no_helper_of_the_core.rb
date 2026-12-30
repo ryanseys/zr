@@ -55,3 +55,9 @@ p Thread.current.frozen?, Thread.current.freeze.frozen?
 p ObjectSpace::WeakMap.method(:allocate).owner, ObjectSpace::WeakMap.allocate.size, ObjectSpace::WeakKeyMap.allocate.inspect[/size=\d+/]
 p Thread::Queue.allocate.class, Monitor.instance_method(:initialize).owner
 puts said { Process::Status.allocate }, said { Process::Status.new }
+
+# Nor does it meet a class of the core's own, which the core still finds,
+# however the program calls it.
+puts said { IO.const_get(:Closer) }, said { Object.const_get("IO::Closer") }
+p Object.const_defined?("Dir::Glob"), Object.const_source_location("Dir::Glob"), Dir.public_send(:new, ".").class
+p File.public_send(:fnmatch, "{a,b}", "b", File::FNM_EXTGLOB), ObjectSpace.public_send(:undefine_finalizer, "x")

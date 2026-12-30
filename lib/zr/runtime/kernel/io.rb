@@ -340,15 +340,14 @@ module Zr::Kern
     if master < Machine.i32(0)
       return zr_fix(0 - zr_errno())
     end
-    if Libc.grantpt(master) < Machine.i32(0)
-      return zr_fix(0 - zr_errno())
+    name = Machine.ptr(0)
+    if Libc.grantpt(master) == Machine.i32(0) && Libc.unlockpt(master) == Machine.i32(0)
+      name = Libc.ptsname(master)
     end
-    if Libc.unlockpt(master) < Machine.i32(0)
-      return zr_fix(0 - zr_errno())
-    end
-    name = Libc.ptsname(master)
     if Machine.word(name) == 0
-      return zr_fix(0 - zr_errno())
+      code = zr_errno()
+      Libc.close(master)
+      return zr_fix(0 - code)
     end
     out = zr_ary_new(2)
     zr_ary_push(out, zr_fix(Machine.sword(master)))
@@ -608,6 +607,17 @@ module Zr::Kern
   def zr_fstat_m(fd)
     buf = Machine.slot(STAT_LEN)
     if Libc.fstat(Machine.i32(zr_fix2long(fd)), buf) < Machine.i32(0)
+      return zr_fix(0 - zr_errno())
+    end
+    zr_os_stat_rows(buf)
+  end
+
+  # The same fields for the entry `name` of the directory that is open on
+  # `fd`, and not for the target of a link.
+  #: (value, value) -> value
+  def zr_fstatat_m(fd, name)
+    buf = Machine.slot(STAT_LEN)
+    if Libc.fstatat(Machine.i32(zr_fix2long(fd)), RString[name].ptr, buf, Machine.i32(AT_SYMLINK_NOFOLLOW)) < Machine.i32(0)
       return zr_fix(0 - zr_errno())
     end
     zr_os_stat_rows(buf)

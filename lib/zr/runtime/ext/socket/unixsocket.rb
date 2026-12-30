@@ -148,12 +148,11 @@ class UNIXSocket < BasicSocket
     end
     return self unless server
 
-    result = Primitive.zr_sock_listen(fd, Socket::SOMAXCONN)
+    result = start_listening(Socket::SOMAXCONN)
     if result.negative?
       close
       Socket.syserr_fail_path(-result, "listen(2)", path)
     end
-    Primitive.zr_hidden_set(self, :__listening__, true)
     @path = path.dup.freeze
     self
   end

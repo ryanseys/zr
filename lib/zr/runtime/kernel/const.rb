@@ -229,24 +229,28 @@ module Zr::Kern
     asking == 0 || FrameMeta[Frame[asking].meta].hidden != 0
   end
 
-  # Whether the core method that frame `asking` called, the frame just
-  # above it from `top`, is another method than the reflective one: then
-  # that core method asks, as the runtime's own code.
+  # Whether the core library itself asks: another of its methods stands
+  # between the reflective read on top and the program's frame `asking`.
   #: (ptr, ptr) -> bool
   def zr_core_asks_reflectively(top, asking)
-    above = 0
     rec = top
     while rec != 0 && rec != asking
-      above = rec
+      if !zr_reflects_p(FrameMeta[Frame[rec].meta].name)
+        return true
+      end
       rec = Frame[rec].prev
     end
-    if above == 0
-      return false
-    end
-    name = FrameMeta[Frame[above].meta].name
-    name != Machine.id(:const_get) && name != Machine.id(:constants) && name != Machine.id(:const_defined?) &&
-      name != Machine.id(:const_source_location) && name != Machine.id(:send) && name != Machine.id(:__send__) &&
-      name != Machine.id(:public_send) && name != Machine.id(:call)
+    false
+  end
+
+  # Whether a core frame of this name belongs to a reflective read: the
+  # method itself, the walk of an `A::B` path with its blocks (a block has
+  # no name), or a send, which reads for its caller.
+  #: (word) -> bool
+  def zr_reflects_p(name)
+    name == 0 || name == Machine.id(:const_get) || name == Machine.id(:const_defined?) || name == Machine.id(:const_source_location) ||
+      name == Machine.id(:constants) || name == Machine.id(:walk_const_path) || name == Machine.id(:each_index) ||
+      name == Machine.id(:send) || name == Machine.id(:__send__) || name == Machine.id(:public_send) || name == Machine.id(:call)
   end
 
   # Whether a reflective read, such as Module#constants, sees a hidden
@@ -1424,7 +1428,7 @@ module Zr::Kern
     # A name whose autoload file this task reads now is not defined for
     # it yet, but its place is still where `autoload` declared it.
     if e == 0
-      e = zr_const_row(recv, Machine.load64(slot, 0))
+      e = zr_const_row_segment(recv, Machine.load64(slot, 0), Machine.value(QFALSE), later)
     end
     if e == 0
       return Machine.value(QNIL)

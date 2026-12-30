@@ -9,4 +9,7 @@ File.open(path) { |f| p [f.sysseek(1), f.sysread(1)] }
 File.open(path, "r+") { |f| f.ungetc("z"); p((f.sysseek(0) rescue $!)) }
 File.open(path, "w") { |f| f.write("x"); f.syswrite("y") }
 p File.read(path)
+# sysseek warns too, and what waits goes where it moved the stream.
+File.open(path, "r+") { |f| f.write("z"); p f.sysseek(1) }
+p File.read(path)
 File.delete(path)

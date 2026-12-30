@@ -15,3 +15,10 @@ File.open("tmp", "r:iso-2022-jp:euc-jp") do |f|
   p f.read
 end
 File.open("tmp", "r:iso-2022-jp:euc-jp") { |f| p f.read, f.read.encoding }
+
+# Past its end such a stream starts anew: a rewind reads it again, and a
+# limit there gives nil, also where the encoding has no state.
+File.binwrite("w", "one\ntwo\n".encode("UTF-16LE"))
+File.open("w", "rb:UTF-16LE:UTF-8") { |f| 2.times { p f.readlines, f.gets, f.rewind } }
+File.binwrite("l", "\xE9\xE9\n".b)
+File.open("l", "r:ISO-8859-1:UTF-8") { |f| p f.readlines(3), f.gets(3), f.readlines(3) }

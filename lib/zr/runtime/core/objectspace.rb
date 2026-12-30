@@ -18,6 +18,12 @@ module ObjectSpace
       @table = Primitive.zr_weak_table_new_m(1, true)
     end
 
+    # A copy is empty, as ruby's is.
+    def initialize_copy(_other)
+      Primitive.attr! :hidden
+      @table = Primitive.zr_weak_table_new_m(1, true)
+    end
+
     def [](key) = @table[key]
 
     def []=(key, value)
@@ -34,11 +40,7 @@ module ObjectSpace
     def keys = @table.keys
     def values = @table.values
 
-    def delete(key)
-      return @table.delete(key) if @table.key?(key)
-
-      block_given? ? yield(key) : nil
-    end
+    def delete(key) = @table.delete(key) { block_given? ? yield(key) : nil }
 
     # wmap_each and its kin yield with no enumerator: no block is a
     # LocalJumpError.
@@ -101,6 +103,12 @@ module ObjectSpace
       @table = Primitive.zr_weak_table_new_m(2, false)
     end
 
+    # A copy is empty, as ruby's is.
+    def initialize_copy(_other)
+      Primitive.attr! :hidden
+      @table = Primitive.zr_weak_table_new_m(2, false)
+    end
+
     def [](key) = @table[key]
 
     def []=(key, value)
@@ -114,16 +122,9 @@ module ObjectSpace
 
     def key?(key) = @table.key?(key)
 
-    def getkey(key)
-      @table.each_key { |k| return k if k.eql?(key) }
-      nil
-    end
+    def getkey(key) = Primitive.zr_hash_stored_key_m(@table, key)
 
-    def delete(key)
-      return @table.delete(key) if @table.key?(key)
-
-      block_given? ? yield(key) : nil
-    end
+    def delete(key) = @table.delete(key) { block_given? ? yield(key) : nil }
 
     def clear
       @table.clear

@@ -138,7 +138,7 @@ module Zr
           zr_entry_hidden_p zr_core_integer_def_zero zr_str_concat zr_str_length zr_str_char_count zr_core_bignum_def_big_chunk
           zr_core_bignum_def_big_limbs_of zr_core_bignum_def_big_mul_small_mag zr_big_mul_small_mag zr_big_mul_word
           zr_core_bignum_def_big_add_mag zr_big_add_mag zr_core_bignum_def_big_build zr_core_array_def_last zr_big_alloc zr_core_io_def_new
-          zr_kw_rest_tab zr_core_io_def_built zr_kw_lend zr_hash_convert zr_core_io_def_initialize~2 zr_index_operand_m zr_fstat_m
+          zr_kw_rest_tab zr_core_io_def_standard zr_kw_lend zr_hash_convert zr_core_io_def_attach zr_index_operand_m zr_fstat_m
           zr_os_stat_rows zr_core_io_def_open_options zr_hash_missing zr_basic_method_p zr_hash_default zr_convert_type
           zr_core_string_def_split zr_mod_eqq zr_core_string_def_awk_pattern zr_core_encoding_def_ascii_compatible zr_native_eq_kind
           zr_str_empty_p zr_core_string_def_split_by_string zr_str_unit_m zr_str_ascii_only_m zr_str_split_by zr_bytes_find
@@ -150,7 +150,7 @@ module Zr
           zr_core_hash_def_identity_shaped zr_core_hash_def_slice/1 zr_core_hash_def_compact zr_hash_dup_m zr_hash_copy_from
           zr_hash_foreach zr_core_io_def_check_binmode zr_core_encoding_def_default_external zr_core_encoding_def_locale_encoding
           zr_core_hash_def_merge zr_kw_undeclared zr_kw_hash_in zr_kw_tab_in zr_core_hash_def_update_from zr_core_hash_def_update_from/1
-          zr_hash_aset_m zr_core_io_def_default_encodings zr_core_encoding_def_default_internal zr_core_io_def_check_access zr_io_flags
+          zr_hash_aset_m zr_core_encoding_def_default_internal
           zr_core_io_def_converting zr_core_array_def_797_ zr_core_array_def_ary_operand zr_core_array_def_try_convert
           zr_core_hash_def_except zr_core_hash_def_except/2 zr_core_hash_def_delete zr_hash_delete_m zr_hash_delete zr_hash_initialize_copy
           zr_core_io_def_own_descriptor zr_io_tty_p zr_core_io_def_clear_buffer zr_core_io_def_fresh_buffer zr_core_io_def_read_encoding
@@ -468,7 +468,7 @@ module Zr
           zr_core_io_def_buffered_separator zr_core_io_def_call zr_core_io_def_char_boundary zr_core_io_def_check_readable
           zr_core_io_def_close zr_core_io_def_close/2 zr_core_io_def_closed zr_core_io_def_closing zr_core_io_def_cook zr_core_io_def_fill
           zr_core_io_def_fill_cooked zr_core_io_def_finish_writing zr_core_io_def_gc_for_fd zr_core_io_def_getline_args
-          zr_core_io_def_interrupt_blocking zr_core_io_def_open zr_core_io_def_p zr_core_io_def_p_to zr_core_io_def_park_to_read
+          zr_core_io_def_interrupt_blocking zr_core_io_def_open zr_core_io_def_p zr_core_io_def_p_to
           zr_core_io_def_park_until zr_core_io_def_pipe_ends zr_core_io_def_print_to zr_core_io_def_print_to/1 zr_core_io_def_print~2
           zr_core_io_def_read_line zr_core_io_def_read_memory zr_core_io_def_stream_separator zr_core_io_def_take zr_core_io_def_transcoded
           zr_core_kernel_def_tap zr_core_kernel_def_to_i zr_core_pack_def_associated zr_core_pack_def_from zr_core_pack_def_unpack

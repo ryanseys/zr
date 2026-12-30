@@ -24,8 +24,9 @@ module Zr
         # How many i32 locals a shim body declares.
         LOCALS = { "malloc" => 1, "zr_wasm_sbrk" => 1 }.freeze #: Hash[String, Integer]
 
-        # The largest request that the heap tries: a wasm32 memory has 4 GiB,
-        # and a larger size would wrap when the bump takes its low 32 bits.
+        # The highest address that the heap can end at: a wasm32 memory has
+        # 4 GiB, and an end past them would wrap to a low address, where the
+        # next blocks would lie over the module's data.
         BUMP_MAX = 0xFFFF_0000
 
         private
@@ -48,11 +49,12 @@ module Zr
           when "malloc", "zr_wasm_sbrk"
             # r = heap; heap += n rounded to 16; grow when heap passes the
             # memory's end; return r. When the memory cannot grow (its
-            # limit), or n is past BUMP_MAX, heap = r and return 0, as libc's
-            # malloc does: then `zr_xmalloc` ends the program with ruby's
-            # message, where an address past the end would trap at its first
-            # write.
-            code << "\x20\x00".b << "\x42".b << sleb(BUMP_MAX) << "\x56".b << "\x04\x40".b << "\x42\x00".b << "\x0F".b << "\x0B".b
+            # limit), or heap + n is past BUMP_MAX, heap = r and return 0, as
+            # libc's malloc does: then `zr_xmalloc` ends the program with
+            # ruby's message, where an address past the end would trap at its
+            # first write.
+            code << "\x20\x00".b << "\x42".b << sleb(BUMP_MAX) << "\x23\x01".b << "\xAD\x7D".b << "\x56".b
+            code << "\x04\x40".b << "\x42\x00".b << "\x0F".b << "\x0B".b
             code << "\x23\x01".b << "\x21\x01".b
             code << "\x23\x01".b << "\x20\x00".b << "\xA7".b << i32c(15) << "\x6A".b << i32c(-16) << "\x71".b << "\x6A".b << "\x24\x01".b
             code << "\x23\x01".b << "\x3F\x00".b << i32c(16) << "\x74".b << "\x4B".b

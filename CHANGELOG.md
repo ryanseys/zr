@@ -174,6 +174,62 @@ can change the command line or the environment variables.
   take a start of the Gregorian calendar outside the years of the reform
   as ruby does.
 - `Enumerator::Lazy#each_with_index` with a block runs at once.
+- A key or a member whose own `inspect` or `eql?` clears its Hash or Set,
+  or takes itself out, no longer crashes `inspect`, `==`, `eql?`, `<=` or
+  `&`, and they show no other object in the place of a value.
+- `keys`, `values` and `each` of an `ObjectSpace::WeakMap` no longer crash
+  when the collector takes a pair out inside the call. A copy of a WeakMap
+  or a WeakKeyMap is empty, as in ruby, and `WeakKeyMap#getkey` looks its
+  key up by the hash. It asked every key.
+- A wrong option to `File.open` or `IO.popen` raises before the file opens
+  or the command starts. `File.open` with mode `w` had emptied the file by
+  then, `IO.popen` had started the command, and both left a descriptor
+  open for good.
+- The collector closes the descriptor of a `Dir`, and both ends of an
+  `IO.popen` with mode `r+`, that the program dropped. After a
+  `close_read` of such a stream it closed a number that could belong to
+  another file by then.
+- A `dup` or a `clone` of a File that the program drops takes only its own
+  descriptor with it. The collector closed the first File's too, and later
+  reads raised Errno::EBADF.
+- A pipe, a `dup`, a socket or a pseudo-terminal that finds no free
+  descriptor collects and tries once more, as an open does.
+- `File.open` of a FIFO with `File::NONBLOCK` returns at once in a program
+  with threads too. It waited until the other end opened.
+- `internal_encoding: nil` and the `-` of `r:utf-8:-` ask for no
+  conversion when `Encoding.default_internal` is set too.
+- `zr build --target aarch64-linux-gnu` on an x86-64 Linux host links when
+  mold or lld is installed too. A cross gcc takes them only under a name
+  with its own prefix, so the link failed.
+- A file that is loaded at run time compiles the library of an `autoload`
+  when the constant is first read. It compiled all of them as the file
+  loaded, which could take minutes.
+- The names that `English` gives the last match, such as
+  `$LAST_MATCH_INFO`, work in a file that is loaded at run time and
+  requires `English` itself. They were nil.
+- A file that converts as it is read, such as `r:UTF-16LE:UTF-8`, reads
+  again after its end, and `gets`, `readlines` and `each_line` with a limit
+  end with it. Each of them looped for ever.
+- `File#truncate` writes what waits before it cuts, so the bytes no longer
+  land after the cut. `sysseek` leaves them waiting. A `seek` that fails
+  leaves the position where it was. It lost the bytes read ahead.
+- A `dup` or a `clone` of a File goes on where the first one is. It started
+  after the bytes read ahead, and what the first one had not written yet
+  came after the copy's bytes.
+- `getbyte`, `readbyte` and `each_byte` of an IO are 12 times faster. They
+  made a system call for each byte.
+- A write to a listening socket raises at once, and so does a read of one
+  that `TCPServer.for_fd` made. They waited for ever.
+- `Dir#scan` works for `Dir.for_fd` and after a `Dir.chdir`. It raised a
+  NoMethodError for the first, and gave no types after the second.
+- A copy of a Mutex or a Monitor is a free lock of its own. The copy of a
+  locked one stayed locked.
+- `public_send` and `Method#call` reach the core methods that use a class of
+  the core library's own, such as `File.public_send(:fnmatch, "{a,b}", "b",
+  File::FNM_EXTGLOB)`. They raised a NameError for that class.
+- A WebAssembly program whose objects need more than 4 GiB together gets a
+  NoMemoryError. The address wrapped, and new objects lay over the
+  program's data.
 - A signal's command, a finalizer, `Thread#raise`, `Timeout` and the other
   threads wait while zr compiles an `eval`; the compile of a long file has
   a pause for them after each function. In the middle of a compile, a

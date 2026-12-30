@@ -247,12 +247,14 @@ module Zr
         Stop.new(UNSUPPORTED_LIBRARIES[name] || "#{node.name} of #{feature.inspect}", line)
       end
 
-      # An eval's code has no file for autoload_relative: its call raises.
-      # A name that is no constant name goes to the call, which raises
-      # NameError as rb_autoload_str does.
+      # Code that is compiled at run time leaves an autoload to its call, as
+      # it does a require: the call finds the file that a require would find
+      # then, and nothing is compiled before the constant is read. A name
+      # that is no constant name goes to the call too, which raises NameError
+      # as rb_autoload_str does.
       #: (untyped node) -> boolish
       def literal_autoload?(node)
-        return false if node.name == :autoload_relative && @loader&.eval?
+        return false if @loader&.eval?
 
         args = node.arguments&.arguments
         args&.size == 2 && args[0].is_a?(Prism::SymbolNode) && args[0].unescaped.match?(/\A[\p{Lu}\p{Lt}]\p{Word}*\z/) && feature_name(args[1])

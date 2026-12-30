@@ -18,3 +18,18 @@ p pairs
 empty = ObjectSpace::WeakMap.new
 p(empty.inspect.start_with?("#<ObjectSpace::WeakMap:0x"))
 p empty.inspect.end_with?(">")
+
+# A pair that nothing else holds can go at any allocation, also at one that
+# a walk makes.
+def strings
+  map = ObjectSpace::WeakMap.new
+  100.times { |i| map["key #{i}"] = "value #{i}" }
+  GC.stress = true
+  yield map
+ensure
+  GC.stress = false
+end
+p strings(&:keys).all?(String), strings(&:values).all?(String)
+strings { |map| map.each { |pair| p pair unless pair in [String, String] } }
+# a copy is empty
+p m.dup.size, m.clone.key?(a), m.size

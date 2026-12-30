@@ -1,7 +1,9 @@
 # An open, a glob or a Dir.new that finds no free descriptor (EMFILE)
 # collects, which closes the Files that the program dropped, and tries
-# once more, as rb_gc_for_fd does (test_dir.rb's test_glob_gc_for_fd).
+# once more, as rb_gc_for_fd does (test_dir.rb's test_glob_gc_for_fd). So
+# does all else that makes a descriptor.
 # An eval needs no descriptor, also when it is the program's first.
+require "socket"
 require "tmpdir"
 Dir.mktmpdir do |root|
   ("a".."e").each { |name| File.write(File.join(root, name), "") }
@@ -16,5 +18,7 @@ Dir.mktmpdir do |root|
   end
   p Dir.glob("*", base: root).sort
   p File.open(IO::NULL).closed?, Dir.new(root).children.sort.size
+  [-> { Dir.new(root) }, -> { IO.pipe }, -> { $stdin.dup }, -> { IO.popen("cat", "r+") },
+   -> { UNIXSocket.pair }, -> { Socket.new(:INET, :DGRAM) }].each { |make| p 60.times { make.call } }
 end
 # zr-test: needs rlimits

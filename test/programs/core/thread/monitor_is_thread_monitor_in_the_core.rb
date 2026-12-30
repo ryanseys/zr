@@ -30,3 +30,11 @@ end
 b = Box.new
 p b.new_cond.class, b.synchronize { :inside }
 p MonitorMixin.instance_method(:synchronize).original_name
+
+# A copy is a lock of its own, which nothing holds.
+m.enter
+copy = m.dup
+p copy.mon_locked?, copy.try_enter, m.mon_owned?
+lock = Mutex.new.lock
+copy = lock.clone
+p copy.locked?, copy.try_lock, lock.unlock.locked?, copy.owned?

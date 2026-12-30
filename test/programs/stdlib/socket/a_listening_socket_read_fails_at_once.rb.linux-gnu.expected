@@ -4,3 +4,9 @@ accepted
 Errno::ENOTCONN
 "This is the content\n"
 :done
+Errno::ENOTCONN
+refused
+Errno::ENOTCONN
+refused
+Errno::ENOTCONN
+refused
