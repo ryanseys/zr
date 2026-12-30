@@ -97,22 +97,11 @@ class Data
   end
   private :member_names
 
-  # rb_struct_to_h without a block, which a member named to_h does not
-  # reach.
-  def fields_hash
-    Primitive.attr! :hidden
-    names = member_names
-    out = {}
-    names.each_index { |i| out[names[i]] = Primitive.zr_struct_get_m(self, i) }
-    out
-  end
-  private :fields_hash
-
   def to_h
-    return fields_hash unless block_given?
+    return Primitive.zr_struct_to_h_m(self) unless block_given?
 
     names = member_names
-    out = {}
+    out = Primitive.zr_hash_new_for_m(Hash, names.size)
     names.each_index do |i|
       # rb_hash_set_pair names a bad pair without its index.
       pair = yield(names[i], Primitive.zr_struct_get_m(self, i))
@@ -125,20 +114,21 @@ class Data
   end
 
   def deconstruct_keys(keys)
-    return fields_hash if keys.nil?
+    return Primitive.zr_struct_to_h_m(self) if keys.nil?
     raise TypeError, "wrong argument type #{keys.class} (expected Array or nil)" unless keys.is_a?(Array)
     names = member_names
     return {} if keys.size > names.size
 
-    out = {}
-    keys.each do |k|
+    out = Primitive.zr_hash_new_for_m(Hash, keys.size)
+    i = Primitive.zr_struct_part_m(self, keys, out)
+    while i < keys.size
+      key = keys[i]
       # A key that converts with to_str is its String (rb_data_deconstruct_keys).
-      k = String.try_convert(k) || raise(TypeError, "#{k.inspect} is not a symbol nor a string") unless k.is_a?(Symbol) || k.is_a?(String)
+      key = String.try_convert(key) || raise(TypeError, "#{key.inspect} is not a symbol nor a string") unless key.is_a?(Symbol) || key.is_a?(String)
+      at = names.index(key.to_sym) or break
 
-      i = names.index(k.to_sym)
-      break unless i
-
-      out[k] = Primitive.zr_struct_get_m(self, i)
+      out[key] = Primitive.zr_struct_get_m(self, at)
+      i += 1
     end
     out
   end
@@ -151,7 +141,7 @@ class Data
     # rb_data_with: a new object of the class gets `initialize`, and the
     # class's own `new` is not called.
     copy = Primitive.zr_class_allocate(Primitive.zr_real_class(self))
-    copy.send(:initialize, **fields_hash.merge(kwargs))
+    copy.send(:initialize, **Primitive.zr_struct_to_h_m(self).merge(kwargs))
     copy
   end
 

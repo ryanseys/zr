@@ -41,3 +41,24 @@ t { k = kr(**d); [k, k.default] }
 t { [kr(**h).class, kr(**i).compare_by_identity?, m(**H[a: 1]).class, m(**d).default] }
 t { x = m(**d); x[:new] = 1; d.key?(:new) }
 t { y = {a: 1}; z = m(**y); z.equal?(y) }
+
+# The copy of a lone **h keeps the instance variables of h too, in each
+# kind of method, also when a declared keyword is taken out of it.
+h.default = 5
+h[:b] = 2
+def facts(kw) = [kw, kw.class, kw.default, kw.instance_variables, kw.instance_variable_get(:@iv)]
+def all(...) = m(...)
+def many(*a, **kw) = [a, *facts(kw)]
+define_method(:block) { |a: 0, **kw| facts(kw) }
+def o.method_missing(name, *a, **kw) = [name, a, kw.class, kw.instance_variables]
+t { facts(m(**h)) }
+t { facts(kr(**h)) }
+t { facts(m(**h, c: 1)) }
+t { facts(m(c: 1, **h)) }
+t { facts(all(**h)) }
+t { many(1, **h) }
+t { block(**h) }
+t { ->(**kw) { facts(kw) }.call(**h) }
+t { proc { |a: 0, **kw| facts(kw) }.call(**h) }
+t { [o.foo(1, **h), o.send(:bar, **h), o.public_send(:baz, 2, **h)] }
+t { x = m(**h); x.instance_variable_set(:@more, 1); h.instance_variables }

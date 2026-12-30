@@ -63,6 +63,29 @@ module Zr
         end
       end
 
+      # The names of the keys of a Hash literal, given as one flat list of
+      # its pairs, if they are all Symbols and all different.
+      #: (Array[Hir::node?] pairs) -> Array[Symbol]?
+      def names(pairs)
+        names = pairs.each_slice(2).filter_map { |key, _| key.value if key.is_a?(Hir::Literal) && key.value.is_a?(Symbol) } #: Array[Symbol]
+        names if names.size * 2 == pairs.size && names.uniq.size == names.size
+      end
+
+      # The nodes of the keys, if each is a literal with one object
+      # (`fixed?`), and they are all different.
+      #: (Array[Hir::node?] pairs) -> Array[Hir::node?]?
+      def keys(pairs)
+        keys = pairs.each_slice(2).map(&:first)
+        keys if keys.all? { |key| fixed?(key) } && keys.uniq { |key| value(key) }.size == keys.size
+      end
+
+      # The value of a literal.
+      #: (Hir::node? node) -> untyped
+      def value(node)
+        literal = node #: Hir::Literal | Hir::FrozenString
+        literal.value
+      end
+
       # Whether the double `v` fits a flonum.
       #: (Float v) -> bool
       def flonum?(v)

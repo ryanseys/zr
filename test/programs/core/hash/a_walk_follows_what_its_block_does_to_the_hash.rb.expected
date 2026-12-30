@@ -1,0 +1,379 @@
+any? small: [true, true, true, true, true, true]
+any? big: [true, false, true, true, false, true]
+any? empty: [false, false, false, false, false, false]
+any? identity: [true, true, true, false, false, true]
+any? subclass: [true, true, true, false, true, true]
+any? default: [true, false, true, false, true, true]
+any? default_proc: [true, false, true, false, true, true]
+any? with two arguments: ArgumentError: wrong number of arguments (given 2, expected 0..1)
+any? lambda of one: true
+any? lambda of two: ArgumentError: wrong number of arguments (given 1, expected 2)
+any? lambda of three: ArgumentError: wrong number of arguments (given 1, expected 3)
+any? symbol: true
+any? break: ["b", 2]
+any? numbered: [true, true, true]
+any? adds a key: RuntimeError: can't add a new key into hash during iteration
+any? raises: {a: 1, b: 1}
+any? deletes: [false, {}]
+each small: [true, true, true, true, 25, [:a, 1, "b", 2, 3, nil, nil, 4]]
+each big: [true, true, true, true, 200, [1, 1, 2, 4, 3, 9, 4, 16]]
+each empty: [true, true, true, true, 0, []]
+each identity: [true, true, true, true, 10, ["a", 1, "b", 2, ["a", 1], ["b", 2], "a", "b"]]
+each subclass: [true, true, true, true, 10, [:a, 1, :b, 2, [:a, 1], [:b, 2], :a, :b]]
+each default: [true, true, true, true, 5, [:a, 1, [:a, 1], :a, 1]]
+each default_proc: [true, true, true, true, 5, [:a, 1, [:a, 1], :a, 1]]
+each lambda of one: [[:a, 1], ["b", 2], [3, nil], [nil, 4], [2.5, :x]]
+each lambda of two: ArgumentError: wrong number of arguments (given 1, expected 2)
+each default: [[:a, 1], ["b", 2], [3, nil], [nil, 4], [2.5, :x]]
+each splat: [[[:a, 1]], [["b", 2]], [[3, nil]], [[nil, 4]], [[2.5, :x]]]
+each one and splat: [[:a, [1]], ["b", [2]], [3, [nil]], [nil, [4]], [2.5, [:x]]]
+each splat and one: [[[:a], 1], [["b"], 2], [[3], nil], [[nil], 4], [[2.5], :x]]
+each keyword: [[[:a, 1], 1], [["b", 2], 1], [[3, nil], 1], [[nil, 4], 1], [[2.5, :x], 1]]
+each nested: [[:a, 1, 2]]
+each_key of Arrays: [[1, 2]]
+each_value of Arrays: [[3, 4]]
+break: ["b", 3, 4]
+each adds: RuntimeError: can't add a new key into hash during iteration
+each_pair adds: RuntimeError: can't add a new key into hash during iteration
+each_key adds: RuntimeError: can't add a new key into hash during iteration
+each_value adds: RuntimeError: can't add a new key into hash during iteration
+each changes a value: {a: 2, b: 3}
+each deletes the pair itself: [20, [1, 3, 5]]
+each clears: [1, {}]
+each deletes a later pair: [[:a, :c], {a: 1, c: 3}]
+each replaces: RuntimeError: can't replace hash during iteration
+each rehashes: RuntimeError: rehash during iteration
+each compares by identity: RuntimeError: compare_by_identity during iteration
+each freezes: [[:a, :b], true]
+each of a frozen Hash adds: FrozenError: can't modify frozen Hash: {a: 1}
+each asks a default proc that adds: RuntimeError: can't add a new key into hash during iteration
+a walk in a walk: [[[:a, :a], [:a, :b], [:b, :a], [:b, :b]], {a: 1, b: 2, c: 3}]
+throw out of a walk: {a: 1, b: 2, c: 3}
+sizes: [5, 5, 5, [[:a, 1], ["b", 2], [3, nil], [nil, 4], [2.5, :x]]]
+select small: [{"b" => 2, nil => 4}, Hash, false, nil, true]
+select big: [{2 => 4}, Hash, false, nil, true]
+select empty: [{}, Hash, false, nil, true]
+select identity: [{"b" => 2}, Hash, true, nil, true]
+select subclass: [{b: 2}, Hash, false, nil, true]
+select default: [{}, Hash, false, nil, true]
+select default_proc: [{}, Hash, false, nil, true]
+select one: {a: 1}
+select splat: {a: 1}
+select lambda of one: ArgumentError: wrong number of arguments (given 2, expected 1)
+select lambda of two: {a: 1, "b" => 2, nil => 4, 2.5 => :x}
+select break: 5
+select frozen: false
+select no block: 5
+filter small: [{"b" => 2, nil => 4}, Hash, false, nil, true]
+filter big: [{2 => 4}, Hash, false, nil, true]
+filter empty: [{}, Hash, false, nil, true]
+filter identity: [{"b" => 2}, Hash, true, nil, true]
+filter subclass: [{b: 2}, Hash, false, nil, true]
+filter default: [{}, Hash, false, nil, true]
+filter default_proc: [{}, Hash, false, nil, true]
+filter one: {a: 1}
+filter splat: {a: 1}
+filter lambda of one: ArgumentError: wrong number of arguments (given 2, expected 1)
+filter lambda of two: {a: 1, "b" => 2, nil => 4, 2.5 => :x}
+filter break: 5
+filter frozen: false
+filter no block: 5
+reject small: [{a: 1, 3 => nil, 2.5 => :x}, Hash, false, nil, true]
+reject big: [{1 => 1, 3 => 9, 4 => 16, 5 => 25, 6 => 36, 7 => 49, 8 => 64, 9 => 81, 10 => 100, 11 => 121, 12 => 144, 13 => 169, 14 => 196, 15 => 225, 16 => 256, 17 => 289, 18 => 324, 19 => 361, 20 => 400, 21 => 441, 22 => 484, 23 => 529, 24 => 576, 25 => 625, 26 => 676, 27 => 729, 28 => 784, 29 => 841, 30 => 900, 31 => 961, 32 => 1024, 33 => 1089, 34 => 1156, 35 => 1225, 36 => 1296, 37 => 1369, 38 => 1444, 39 => 1521, 40 => 1600}, Hash, false, nil, true]
+reject empty: [{}, Hash, false, nil, true]
+reject identity: [{"a" => 1}, Hash, true, nil, true]
+reject subclass: [{a: 1}, Hash, false, nil, true]
+reject default: [{a: 1}, Hash, false, nil, true]
+reject default_proc: [{a: 1}, Hash, false, nil, true]
+reject one: {"b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+reject splat: {"b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+reject lambda of one: ArgumentError: wrong number of arguments (given 2, expected 1)
+reject lambda of two: {3 => nil}
+reject break: 5
+reject frozen: false
+reject no block: 5
+select! small: [{"b" => 2, nil => 4}, {"b" => 2, nil => 4}, true, false]
+select! small none: [true, 2]
+select! small all: [false, {x: 1}]
+select! big: [{2 => 4}, {2 => 4}, true, false]
+select! big none: [true, 1]
+select! big all: [false, {x: 1}]
+select! empty: [nil, {}, false, false]
+select! empty none: [true, 0]
+select! empty all: [true, {x: 1}]
+select! identity: [{"b" => 2}, {"b" => 2}, true, true]
+select! identity none: [true, 1]
+select! identity all: [false, {x: 1}]
+select! subclass: [{b: 2}, {b: 2}, true, false]
+select! subclass none: [true, 1]
+select! subclass all: [false, {x: 1}]
+select! default: [{}, {}, true, false]
+select! default none: [true, 0]
+select! default all: [true, {x: 1}]
+select! default_proc: [{}, {}, true, false]
+select! default_proc none: [true, 0]
+select! default_proc all: [true, {x: 1}]
+select! frozen: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+select! frozen and empty: FrozenError: can't modify frozen Hash: {}
+select! freezes: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+select! adds: RuntimeError: can't add a new key into hash during iteration
+select! clears: [{}, {}]
+select! deletes the pair itself: [{}, {}]
+select! breaks: [:b, {b: 2, c: 3}]
+select! raises: {b: 2, c: 3, new: 1}
+select! no block: 5
+filter! small: [{"b" => 2, nil => 4}, {"b" => 2, nil => 4}, true, false]
+filter! small none: [true, 2]
+filter! small all: [false, {x: 1}]
+filter! big: [{2 => 4}, {2 => 4}, true, false]
+filter! big none: [true, 1]
+filter! big all: [false, {x: 1}]
+filter! empty: [nil, {}, false, false]
+filter! empty none: [true, 0]
+filter! empty all: [true, {x: 1}]
+filter! identity: [{"b" => 2}, {"b" => 2}, true, true]
+filter! identity none: [true, 1]
+filter! identity all: [false, {x: 1}]
+filter! subclass: [{b: 2}, {b: 2}, true, false]
+filter! subclass none: [true, 1]
+filter! subclass all: [false, {x: 1}]
+filter! default: [{}, {}, true, false]
+filter! default none: [true, 0]
+filter! default all: [true, {x: 1}]
+filter! default_proc: [{}, {}, true, false]
+filter! default_proc none: [true, 0]
+filter! default_proc all: [true, {x: 1}]
+filter! frozen: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+filter! frozen and empty: FrozenError: can't modify frozen Hash: {}
+filter! freezes: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+filter! adds: RuntimeError: can't add a new key into hash during iteration
+filter! clears: [{}, {}]
+filter! deletes the pair itself: [{}, {}]
+filter! breaks: [:b, {b: 2, c: 3}]
+filter! raises: {b: 2, c: 3, new: 1}
+filter! no block: 5
+reject! small: [{a: 1, 3 => nil, 2.5 => :x}, {a: 1, 3 => nil, 2.5 => :x}, true, false]
+reject! small none: [true, 3]
+reject! small all: [false, {x: 1}]
+reject! big: [{1 => 1, 3 => 9, 4 => 16, 5 => 25, 6 => 36, 7 => 49, 8 => 64, 9 => 81, 10 => 100, 11 => 121, 12 => 144, 13 => 169, 14 => 196, 15 => 225, 16 => 256, 17 => 289, 18 => 324, 19 => 361, 20 => 400, 21 => 441, 22 => 484, 23 => 529, 24 => 576, 25 => 625, 26 => 676, 27 => 729, 28 => 784, 29 => 841, 30 => 900, 31 => 961, 32 => 1024, 33 => 1089, 34 => 1156, 35 => 1225, 36 => 1296, 37 => 1369, 38 => 1444, 39 => 1521, 40 => 1600}, {1 => 1, 3 => 9, 4 => 16, 5 => 25, 6 => 36, 7 => 49, 8 => 64, 9 => 81, 10 => 100, 11 => 121, 12 => 144, 13 => 169, 14 => 196, 15 => 225, 16 => 256, 17 => 289, 18 => 324, 19 => 361, 20 => 400, 21 => 441, 22 => 484, 23 => 529, 24 => 576, 25 => 625, 26 => 676, 27 => 729, 28 => 784, 29 => 841, 30 => 900, 31 => 961, 32 => 1024, 33 => 1089, 34 => 1156, 35 => 1225, 36 => 1296, 37 => 1369, 38 => 1444, 39 => 1521, 40 => 1600}, true, false]
+reject! big none: [true, 39]
+reject! big all: [false, {x: 1}]
+reject! empty: [nil, {}, false, false]
+reject! empty none: [true, 0]
+reject! empty all: [true, {x: 1}]
+reject! identity: [{"a" => 1}, {"a" => 1}, true, true]
+reject! identity none: [true, 1]
+reject! identity all: [false, {x: 1}]
+reject! subclass: [{a: 1}, {a: 1}, true, false]
+reject! subclass none: [true, 1]
+reject! subclass all: [false, {x: 1}]
+reject! default: [nil, {a: 1}, false, false]
+reject! default none: [true, 1]
+reject! default all: [false, {x: 1}]
+reject! default_proc: [nil, {a: 1}, false, false]
+reject! default_proc none: [true, 1]
+reject! default_proc all: [false, {x: 1}]
+reject! frozen: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+reject! frozen and empty: FrozenError: can't modify frozen Hash: {}
+reject! freezes: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+reject! adds: RuntimeError: can't add a new key into hash during iteration
+reject! clears: [{}, {}]
+reject! deletes the pair itself: [{}, {}]
+reject! breaks: [:b, {b: 2, c: 3}]
+reject! raises: {b: 2, c: 3, new: 1}
+reject! no block: 5
+keep_if small: [{"b" => 2, nil => 4}, {"b" => 2, nil => 4}, true, false]
+keep_if small none: [false, 2]
+keep_if small all: [false, {x: 1}]
+keep_if big: [{2 => 4}, {2 => 4}, true, false]
+keep_if big none: [false, 1]
+keep_if big all: [false, {x: 1}]
+keep_if empty: [{}, {}, true, false]
+keep_if empty none: [false, 0]
+keep_if empty all: [false, {x: 1}]
+keep_if identity: [{"b" => 2}, {"b" => 2}, true, true]
+keep_if identity none: [false, 1]
+keep_if identity all: [false, {x: 1}]
+keep_if subclass: [{b: 2}, {b: 2}, true, false]
+keep_if subclass none: [false, 1]
+keep_if subclass all: [false, {x: 1}]
+keep_if default: [{}, {}, true, false]
+keep_if default none: [false, 0]
+keep_if default all: [false, {x: 1}]
+keep_if default_proc: [{}, {}, true, false]
+keep_if default_proc none: [false, 0]
+keep_if default_proc all: [false, {x: 1}]
+keep_if frozen: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+keep_if frozen and empty: FrozenError: can't modify frozen Hash: {}
+keep_if freezes: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+keep_if adds: RuntimeError: can't add a new key into hash during iteration
+keep_if clears: [{}, {}]
+keep_if deletes the pair itself: [{}, {}]
+keep_if breaks: [:b, {b: 2, c: 3}]
+keep_if raises: {b: 2, c: 3, new: 1}
+keep_if no block: 5
+delete_if small: [{a: 1, 3 => nil, 2.5 => :x}, {a: 1, 3 => nil, 2.5 => :x}, true, false]
+delete_if small none: [false, 3]
+delete_if small all: [false, {x: 1}]
+delete_if big: [{1 => 1, 3 => 9, 4 => 16, 5 => 25, 6 => 36, 7 => 49, 8 => 64, 9 => 81, 10 => 100, 11 => 121, 12 => 144, 13 => 169, 14 => 196, 15 => 225, 16 => 256, 17 => 289, 18 => 324, 19 => 361, 20 => 400, 21 => 441, 22 => 484, 23 => 529, 24 => 576, 25 => 625, 26 => 676, 27 => 729, 28 => 784, 29 => 841, 30 => 900, 31 => 961, 32 => 1024, 33 => 1089, 34 => 1156, 35 => 1225, 36 => 1296, 37 => 1369, 38 => 1444, 39 => 1521, 40 => 1600}, {1 => 1, 3 => 9, 4 => 16, 5 => 25, 6 => 36, 7 => 49, 8 => 64, 9 => 81, 10 => 100, 11 => 121, 12 => 144, 13 => 169, 14 => 196, 15 => 225, 16 => 256, 17 => 289, 18 => 324, 19 => 361, 20 => 400, 21 => 441, 22 => 484, 23 => 529, 24 => 576, 25 => 625, 26 => 676, 27 => 729, 28 => 784, 29 => 841, 30 => 900, 31 => 961, 32 => 1024, 33 => 1089, 34 => 1156, 35 => 1225, 36 => 1296, 37 => 1369, 38 => 1444, 39 => 1521, 40 => 1600}, true, false]
+delete_if big none: [false, 39]
+delete_if big all: [false, {x: 1}]
+delete_if empty: [{}, {}, true, false]
+delete_if empty none: [false, 0]
+delete_if empty all: [false, {x: 1}]
+delete_if identity: [{"a" => 1}, {"a" => 1}, true, true]
+delete_if identity none: [false, 1]
+delete_if identity all: [false, {x: 1}]
+delete_if subclass: [{a: 1}, {a: 1}, true, false]
+delete_if subclass none: [false, 1]
+delete_if subclass all: [false, {x: 1}]
+delete_if default: [{a: 1}, {a: 1}, true, false]
+delete_if default none: [false, 1]
+delete_if default all: [false, {x: 1}]
+delete_if default_proc: [{a: 1}, {a: 1}, true, false]
+delete_if default_proc none: [false, 1]
+delete_if default_proc all: [false, {x: 1}]
+delete_if frozen: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+delete_if frozen and empty: FrozenError: can't modify frozen Hash: {}
+delete_if freezes: FrozenError: can't modify frozen Hash: {a: 1, "b" => 2, 3 => nil, nil => 4, 2.5 => :x}
+delete_if adds: RuntimeError: can't add a new key into hash during iteration
+delete_if clears: [{}, {}]
+delete_if deletes the pair itself: [{}, {}]
+delete_if breaks: [:b, {b: 2, c: 3}]
+delete_if raises: {b: 2, c: 3, new: 1}
+delete_if no block: 5
+transform_values small: [5, [[:a, [1]], ["b", [2]], [3, [nil]]], Hash, false, nil, true]
+transform_values! small: [true, [5, [[:a, "1"], ["b", "2"], [3, ""]], Hash, false, nil, true]]
+transform_keys small: [5, [["a", 1], ["b", 2], ["3", nil]], Hash, false, nil, true]
+transform_keys mapping small: [5, [[:z, 1], [1, 2], [3, nil]], Hash, false, nil, true]
+transform_keys mapping and block small: [5, [[:z, 1], [1, 2], [[3], nil]], Hash, false, nil, true]
+transform_keys! small: [true, [5, [["a", 1], ["b", 2], [4, nil]], Hash, false, nil, true]]
+transform_values big: [40, [[1, [1]], [2, [4]], [3, [9]]], Hash, false, nil, true]
+transform_values! big: [true, [40, [[1, "1"], [2, "4"], [3, "9"]], Hash, false, nil, true]]
+transform_keys big: [40, [["1", 1], ["2", 4], ["3", 9]], Hash, false, nil, true]
+transform_keys mapping big: [40, [[1, 1], [2, 4], [3, 9]], Hash, false, nil, true]
+transform_keys mapping and block big: [40, [[[1], 1], [[2], 4], [[3], 9]], Hash, false, nil, true]
+transform_keys! big: [true, [40, [[2, 1], [3, 4], [4, 9]], Hash, false, nil, true]]
+transform_values empty: [0, [], Hash, false, nil, true]
+transform_values! empty: [true, [0, [], Hash, false, nil, true]]
+transform_keys empty: [0, [], Hash, false, nil, true]
+transform_keys mapping empty: [0, [], Hash, false, nil, true]
+transform_keys mapping and block empty: [0, [], Hash, false, nil, true]
+transform_keys! empty: [true, [0, [], Hash, false, nil, true]]
+transform_values identity: [2, [["a", [1]], ["b", [2]]], Hash, true, nil, true]
+transform_values! identity: [true, [2, [["a", "1"], ["b", "2"]], Hash, true, nil, true]]
+transform_keys identity: [2, [["a", 1], ["b", 2]], Hash, false, nil, true]
+transform_keys mapping identity: [2, [["a", 1], [1, 2]], Hash, false, nil, true]
+transform_keys mapping and block identity: [2, [[["a"], 1], [1, 2]], Hash, false, nil, true]
+transform_keys! identity: [true, [2, [["a", 1], ["b", 2]], Hash, true, nil, true]]
+transform_values subclass: [2, [[:a, [1]], [:b, [2]]], Hash, false, nil, true]
+transform_values! subclass: [true, [2, [[:a, "1"], [:b, "2"]], Sub, false, nil, true]]
+transform_keys subclass: [2, [["a", 1], ["b", 2]], Hash, false, nil, true]
+transform_keys mapping subclass: [2, [[:z, 1], [:b, 2]], Hash, false, nil, true]
+transform_keys mapping and block subclass: [2, [[:z, 1], [[:b], 2]], Hash, false, nil, true]
+transform_keys! subclass: [true, [2, [["a", 1], ["b", 2]], Sub, false, nil, true]]
+transform_values default: [1, [[:a, [1]]], Hash, false, nil, true]
+transform_values! default: [true, [1, [[:a, "1"]], Hash, false, 7, true]]
+transform_keys default: [1, [["a", 1]], Hash, false, nil, true]
+transform_keys mapping default: [1, [[:z, 1]], Hash, false, nil, true]
+transform_keys mapping and block default: [1, [[:z, 1]], Hash, false, nil, true]
+transform_keys! default: [true, [1, [["a", 1]], Hash, false, 7, true]]
+transform_values default_proc: [1, [[:a, [1]]], Hash, false, nil, true]
+transform_values! default_proc: [true, [1, [[:a, "1"]], Hash, false, nil, false]]
+transform_keys default_proc: [1, [["a", 1]], Hash, false, nil, true]
+transform_keys mapping default_proc: [1, [[:z, 1]], Hash, false, nil, true]
+transform_keys mapping and block default_proc: [1, [[:z, 1]], Hash, false, nil, true]
+transform_keys! default_proc: [true, [1, [["a", 1]], Hash, false, nil, false]]
+transform_values! frozen: FrozenError: can't modify frozen Hash: {a: 1}
+transform_values! frozen and empty: FrozenError: can't modify frozen Hash: {}
+transform_values! freezes: FrozenError: can't modify frozen Hash: {a: 1, b: 2}
+transform_values! adds: RuntimeError: can't add a new key into hash during iteration
+transform_values! deletes: {a: 2, c: 6}
+transform_values! deletes the pair itself: {b: 4}
+transform_values! clears: {}
+transform_values break: 3
+transform_values of Arrays: {a: [2, 1]}
+transform_values lambda of two: ArgumentError: wrong number of arguments (given 1, expected 2)
+transform_values method: {a: "X"}
+transform_values no block: [5, {a: [1, 0]}]
+transform_keys to one key: {x: 3}
+transform_keys! to the next key: {b: 2, c: 3}
+transform_keys! shifts: {2 => :a, 3 => :b, 4 => :c}
+transform_keys to a String: [{"abc" => 1}, true, false]
+transform_keys with a number: TypeError: no implicit conversion of Integer into Hash
+transform_keys with two: ArgumentError: wrong number of arguments (given 2, expected 0..1)
+to_h small: [true, Hash, 5, nil]
+to_h block small: [5, [1, :a], Hash, false]
+to_a small: [[:a, 1], ["b", 2], [3, nil]]
+invert small: [5, [1, :a], Hash, false]
+flatten small: [[:a, 1, "b", 2], [[:a, 1]], 10, 10]
+compact small: [Hash, false, nil, false]
+compact! small: [false, 4]
+to_h big: [true, Hash, 40, nil]
+to_h block big: [40, [1, 1], Hash, false]
+to_a big: [[1, 1], [2, 4], [3, 9]]
+invert big: [40, [1, 1], Hash, false]
+flatten big: [[1, 1, 2, 4], [[1, 1]], 80, 80]
+compact big: [Hash, false, nil, false]
+compact! big: [true, 40]
+to_h empty: [true, Hash, 0, nil]
+to_h block empty: [0, nil, Hash, false]
+to_a empty: []
+invert empty: [0, nil, Hash, false]
+flatten empty: [[], [], 0, 0]
+compact empty: [Hash, false, nil, false]
+compact! empty: [true, 0]
+to_h identity: [true, Hash, 2, nil]
+to_h block identity: [2, [1, "a"], Hash, false]
+to_a identity: [["a", 1], ["b", 2]]
+invert identity: [2, [1, "a"], Hash, false]
+flatten identity: [["a", 1, "b", 2], [["a", 1]], 4, 4]
+compact identity: [Hash, false, nil, true]
+compact! identity: [true, 2]
+to_h subclass: [false, Hash, 2, nil]
+to_h block subclass: [2, [1, :a], Hash, false]
+to_a subclass: [[:a, 1], [:b, 2]]
+invert subclass: [2, [1, :a], Hash, false]
+flatten subclass: [[:a, 1, :b, 2], [[:a, 1]], 4, 4]
+compact subclass: [Sub, false, nil, false]
+compact! subclass: [true, 2]
+to_h default: [true, Hash, 1, 7]
+to_h block default: [1, [1, :a], Hash, false]
+to_a default: [[:a, 1]]
+invert default: [1, [1, :a], Hash, false]
+flatten default: [[:a, 1], [[:a, 1]], 2, 2]
+compact default: [Hash, false, 7, false]
+compact! default: [true, 1]
+to_h default_proc: [true, Hash, 1, nil]
+to_h block default_proc: [1, [1, :a], Hash, false]
+to_a default_proc: [[:a, 1]]
+invert default_proc: [1, [1, :a], Hash, false]
+flatten default_proc: [[:a, 1], [[:a, 1]], 2, 2]
+compact default_proc: [Hash, false, nil, false]
+compact! default_proc: [true, 1]
+to_h a pair by to_ary: {from: :to_ary}
+to_h a wrong to_ary: TypeError: can't convert Pair into Array (Pair#to_ary gives Integer)
+to_h nil: TypeError: wrong element type nil (expected array)
+to_h true: TypeError: wrong element type true (expected array)
+to_h 5: TypeError: wrong element type Integer (expected array)
+to_h :sym: TypeError: wrong element type Symbol (expected array)
+to_h 2.5: TypeError: wrong element type Float (expected array)
+to_h []: ArgumentError: element has wrong array length (expected 2, was 0)
+to_h [1]: ArgumentError: element has wrong array length (expected 2, was 1)
+to_h [1, 2, 3]: ArgumentError: element has wrong array length (expected 2, was 3)
+to_h one parameter: {a: :a}
+to_h lambda of one: ArgumentError: wrong number of arguments (given 2, expected 1)
+to_h lambda of two: {a: 2}
+to_h a String key: [{"abc" => 1}, true, false, false]
+to_h adds: RuntimeError: can't add a new key into hash during iteration
+to_h break: 5
+flatten nested: [[:a, [1, [2, [3]]]], [:a, [1, [2, [3]]]], [:a, 1, [2, [3]]], [:a, 1, 2, [3]], [:a, 1, 2, 3], [[:a, [1, [2, [3]]]]]]
+flatten "x": TypeError: no implicit conversion of String into Integer
+flatten nil: TypeError: no implicit conversion of nil into Integer
+flatten 1099511627776: RangeError: integer 1099511627776 too big to convert to 'int'
+flatten [1]: TypeError: no implicit conversion of Array into Integer
+flatten 2.9: [:a, 1]
+flatten two levels: ArgumentError: wrong number of arguments (given 2, expected 0..1)
+compact! frozen: FrozenError: can't modify frozen Hash: {a: nil}
+compact! frozen without nil: FrozenError: can't modify frozen Hash: {a: 1}
+invert Strings: [{"x" => :a}, true]

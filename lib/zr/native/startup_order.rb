@@ -147,7 +147,7 @@ module Zr
           zr_core_string_def_include zr_core_string_def_byte_index zr_str_find_from zr_str_find zr_core_enumerable_def_all
           zr_core_string_def_initialize zr_core_string_def_zr_fill zr_str_initialize_m zr_core_io_def_binmode_options zr_hash_key_p
           zr_core_io_def_conversion_options zr_core_encoding_def_check_options zr_core_io_def_conversion_options/1 zr_core_hash_def_slice
-          zr_core_hash_def_identity_shaped zr_core_hash_def_slice/1 zr_hash_key_p_m zr_core_hash_def_compact zr_hash_dup_m zr_hash_copy_from
+          zr_core_hash_def_identity_shaped zr_core_hash_def_slice/1 zr_core_hash_def_compact zr_hash_dup_m zr_hash_copy_from
           zr_hash_foreach zr_core_io_def_check_binmode zr_core_encoding_def_default_external zr_core_encoding_def_locale_encoding
           zr_core_hash_def_merge zr_kw_undeclared zr_kw_hash_in zr_kw_tab_in zr_core_hash_def_update_from zr_core_hash_def_update_from/1
           zr_hash_aset_m zr_core_io_def_default_encodings zr_core_encoding_def_default_internal zr_core_io_def_check_access zr_io_flags
@@ -535,8 +535,8 @@ module Zr
           zr_core_array_def_compact zr_core_array_def_compact~2 zr_core_array_def_compact~2/1 zr_core_array_def_delete_at
           zr_core_array_def_delete_if zr_core_array_def_delete_if/2 zr_core_array_def_deleted_at zr_core_array_def_eql
           zr_core_array_def_fetch zr_core_array_def_fill zr_core_array_def_flatten zr_core_array_def_flattened zr_core_array_def_float_sum
-          zr_core_array_def_hash/1 zr_core_array_def_includes_by_eql zr_core_array_def_intersect zr_core_array_def_joined_part
-          zr_core_array_def_map zr_core_array_def_merge_by_eql zr_core_array_def_minmax zr_core_array_def_newarray_hash
+          zr_core_array_def_hash/1 zr_ary_has_eql zr_core_array_def_intersect zr_core_array_def_joined_part
+          zr_core_array_def_map zr_ary_add_short zr_core_array_def_minmax zr_core_array_def_newarray_hash
           zr_core_array_def_newarray_include zr_core_array_def_newarray_max zr_core_array_def_newarray_min
           zr_core_array_def_newarray_optimized zr_core_array_def_none zr_core_array_def_none/1 zr_core_array_def_one
           zr_core_array_def_product zr_core_array_def_product/3 zr_core_array_def_product_walk zr_core_array_def_replace
@@ -796,9 +796,9 @@ module Zr
           zr_fixed_name zr_flo_abs zr_flo_cmp zr_flo_div zr_flo_infinite_p zr_flo_lt zr_flo_minus zr_flo_mul zr_flo_nan_p zr_flo_relate
           zr_flo_uminus zr_float_cut_fraction zr_float_halves zr_float_number_end zr_float_p_m zr_float_scan zr_float_second_pass
           zr_floor_div zr_frame_env zr_frame_place_id zr_frame_places zr_gc_set_stress zr_gvar_defined zr_gvar_get_m zr_gvar_hooked
-          zr_gvar_set_m zr_hash_add_new_m zr_hash_clear zr_hash_compare_by_identity zr_hash_empty zr_hash_eq zr_hash_eq_entries
+          zr_gvar_set_m zr_hash_add_new_m zr_hash_clear zr_hash_compare_by_identity zr_hash_empty zr_hash_eq zr_hash_equal_entries
           zr_hash_inspect zr_hash_recode zr_hash_release zr_hash_remove zr_hash_s_new zr_hash_set_default zr_hash_set_delete_m
-          zr_hash_set_entry zr_hash_set_lookup_m zr_hidden_add zr_hidden_defined zr_hidden_defined_const zr_hidden_defined_in
+          zr_hash_set_lookup_m zr_hidden_add zr_hidden_defined zr_hidden_defined_const zr_hidden_defined_in
           zr_hidden_defined_method zr_holder_activation zr_include_singleton zr_int_bound zr_int_downto zr_int_ge zr_int_le zr_int_step_size
           zr_int_xor zr_integer_p_m zr_intern_id zr_interp_plain_p zr_io_chdir zr_io_dir_kinds zr_io_mkdir zr_io_rename zr_io_retry
           zr_io_strerror zr_io_unlink zr_ivar_names_m zr_ivtab_copy zr_ivtab_names zr_ivtab_visible_len zr_jit_write_data

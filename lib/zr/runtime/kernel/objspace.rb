@@ -320,7 +320,7 @@ module Zr::Kern
   def zr_objspace_row_p(out, v)
     i = 0
     while i < RHash[out].len
-      e = RHash[out].entries + (i * HEntry.size)
+      e = zr_hash_at(out, i)
       if HEntry[e].key == v || HEntry[e].value == v
         return true
       end
@@ -375,8 +375,7 @@ module Zr::Kern
     elsif t == T_ARRAY
       bits = bits | (zr_ary_embedded_p(v) ? DUMP_EMBEDDED : 0)
     elsif t == T_HASH
-      # A copy can fill a Hash without zr_hash_append, so the size counts too.
-      bits = bits | ((RBasic[v].flags & FL_HASH_ST) == 0 && RHash[v].live <= zr_hash_ar_bound(v) ? DUMP_AR_TABLE : 0)
+      bits = bits | ((RBasic[v].flags & FL_HASH_ST) == 0 ? DUMP_AR_TABLE : 0)
     elsif RBasic[v].flags < 0
       bits = bits | (zr_obj_embedded_p(v) ? DUMP_EMBEDDED : 0)
     end
@@ -417,7 +416,7 @@ module Zr::Kern
     elsif t == T_ARRAY
       n += zr_ary_embedded_p(v) ? 0 : RArray[v].capa * 8
     elsif t == T_HASH
-      n += (RHash[v].cap * HEntry.size) + (RHash[v].nbins * 8)
+      n += zr_hash_outside(v)
     elsif t == T_BIGNUM
       n += (RBasic[v].flags & FL_EMBED) != 0 ? 0 : RBignum[v].len * 8
     end

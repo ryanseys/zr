@@ -44,8 +44,63 @@ module Zr::Kern
   # A Hash of the `n` pairs in the table at `words`.
   #: (word, ptr, ptr) -> value
   def zr_hash_of_literals(n, words, text)
-    zr_hash_store_literals(zr_hash_new(), n, words, text)
+    zr_hash_store_literals(zr_hash_new_for(n), n, words, text)
   end
+
+  # The same for a site that can run again, and whose values are the same
+  # objects each time. The first run keeps the Hash in the site's word at
+  # `cell`, and each run gives a copy of it, as CRuby's duphash does. The
+  # kept one has no class, so no walk of ObjectSpace finds it.
+  #: (ptr, word, ptr, ptr) -> value
+  def zr_hash_of_kept(cell, n, words, text)
+    kept = Machine.value(Machine.load64(cell, 0))
+    if Machine.word(kept) == 0
+      made = zr_hash_of_literals(n, words, text)
+      return made if made == QUNDEF
+      RBasic[made].klass = Machine.value(0)
+      kept = zr_literal_keep(cell, made)
+    end
+    zr_hash_new_copy(kept)
+  end
+
+  # A Hash of the values in `argv` under `n` literal keys, all of them
+  # different, which are in the table at `words`. The first run keeps a Hash
+  # of the keys in the site's word at `cell`, so no later run computes a
+  # key's code.
+  #: (ptr, word, ptr, ptr, ptr) -> value
+  def zr_hash_of_keys(cell, n, words, text, argv)
+    kept = Machine.value(Machine.load64(cell, 0))
+    if Machine.word(kept) == 0
+      kept = zr_hash_keep_keys(cell, n, words, text)
+    end
+    h = zr_hash_new_filled(n)
+    from = RHash[kept].entries
+    e = RHash[h].entries
+    stop = argv + (n * 8)
+    # The new Hash is a young cell, so its entries need no write barrier.
+    while argv < stop
+      HEntry[e].key = HEntry[from].key
+      HEntry[e].value = Machine.value(Machine.load64(argv, 0))
+      HEntry[e].hash = HEntry[from].hash
+      from += HEntry.size
+      e += HEntry.size
+      argv += 8
+    end
+    zr_hash_filled(h, n)
+  end
+
+  #: (ptr, word, ptr, ptr) -> value
+  def zr_hash_keep_keys(cell, n, words, text)
+    made = zr_hash_new_for(n)
+    i = 0
+    while i < n
+      zr_hash_store(made, zr_literal_value(words + (i * 8), text), Machine.value(QNIL))
+      i += 1
+    end
+    RBasic[made].klass = Machine.value(0)
+    zr_literal_keep(cell, made)
+  end
+  slow :zr_hash_keep_keys
 
   # Stores the pairs in `h`. A Hash keeps the frozen String of a key's text,
   # so no new String is made for a key.

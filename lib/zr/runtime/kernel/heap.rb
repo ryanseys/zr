@@ -2230,7 +2230,7 @@ module Zr::Kern
     elsif t == T_ARRAY || t == T_BIGNUM
       owns = (flags & FL_EMBED) == 0
     elsif t == T_HASH
-      owns = RHash[v].entries != 0
+      owns = zr_hash_block_p(v)
     else
       owns = (first & 1) != 0
     end

@@ -556,7 +556,7 @@ module Zr
           field = args.first if args&.one?
           refuse(attr, LAYOUT_FIELD) unless field.is_a?(Prism::SymbolNode)
           type = annotations.delete(attr.location.start_line).to_s[/\A#:\s*(\w+)\s*\z/, 1] or refuse(attr, LAYOUT_FIELD)
-          [field.unescaped, RBS_TYPES.fetch(type, type), attr]
+          [field.unescaped, FIELD_TYPES.fetch(type, type), attr]
         end
         add_struct(node, name)
       end
@@ -753,6 +753,7 @@ module Zr
         if (layout = struct_for(type))
           return [layout.size, layout.align]
         end
+        return [4, 4] if type == HALF
 
         case TYPES.fetch(type) { refuse(node, "a field's type is a type or a struct") }
         when "i8" then [1, 1]

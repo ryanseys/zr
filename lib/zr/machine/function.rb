@@ -418,6 +418,8 @@ module Zr
         if @unit.struct_for(type)
           refuse(node, "#{fname} is a #{type}; set its fields instead") if value_node
           [off.zero? ? ptr : @f.iadd(ptr, @f.iconst("i64", off)), view ? type : "Ptr"]
+        elsif type == HALF
+          half(layout, fname, off, ptr, value_node)
         elsif value_node
           value, vt = expr(value_node, type)
           refuse(value_node, "#{layout.name}.#{fname} is a #{type}, not a #{vt}") unless ir_type(vt) == ir_type(type)
@@ -427,6 +429,17 @@ module Zr
         else
           [@f.fetch(ir_type(type), ptr, off, region: region(layout)), type]
         end
+      end
+
+      # `access` of a field of type HALF: a Word in four bytes.
+      #: (Layout layout, String fname, Integer off, String ptr, Prism::node? value_node) -> typed
+      def half(layout, fname, off, ptr, value_node)
+        return [@f.uextend("i64", @f.fetch("i32", ptr, off, region: region(layout))), "Word"] unless value_node
+
+        value, type = expr(value_node, "Word")
+        refuse(value_node, "#{layout.name}.#{fname} is a Word, not a #{type}") unless type == "Word"
+        @f.store(@f.ireduce("i32", value), ptr, off, region: region(layout))
+        [nil, "Void"]
       end
 
       # The fields that lead to a call record (`Frame`), by layout: the top
@@ -497,7 +510,7 @@ module Zr
       # arena.
       LAYOUT_REGIONS = {
         "IvarCache" => :sites, "SelfCache" => :sites, "SelfIvar" => :sites, "IvarStore" => :sites, "CallCache" => :sites,
-        "ConstCache" => :sites, "SuperCache" => :sites, "CaseCache" => :sites, "FrameMeta" => :sites,
+        "ConstCache" => :sites, "SuperCache" => :sites, "CaseCache" => :sites, "KeySite" => :sites, "FrameMeta" => :sites,
         "ArenaHead" => :marks, "MapWord" => :marks
       }.freeze #: Hash[String, IR::region]
 

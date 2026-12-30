@@ -101,21 +101,17 @@ module Zr::Kern
   #: (value, bool) -> void
   def zr_weak_prune_table(h, finalizer)
     both = (RBasic[h].flags & FL_WEAK) != 0
-    n = RHash[h].len
     i = 0
-    while i < n
-      e = RHash[h].entries + (i * HEntry.size)
-      dead = HEntry[e].live != 0 && (zr_dead_p(HEntry[e].key) || (both && zr_dead_p(HEntry[e].value)))
+    while i < RHash[h].len
+      e = zr_hash_at(h, i)
+      dead = zr_hash_live_p(e) && (zr_dead_p(HEntry[e].key) || (both && zr_dead_p(HEntry[e].value)))
       if dead
         if finalizer
           zr_weak_list_push(zr_finalizer_queue(), HEntry[e].value)
           # It runs at the next safe point.
           zr_poll_set()
         end
-        HEntry[e].live = 0
-        HEntry[e].key = Machine.value(QNIL)
-        HEntry[e].value = Machine.value(QNIL)
-        RHash[h].live = RHash[h].live - 1
+        zr_hash_kill(h, e)
       end
       i += 1
     end
@@ -308,7 +304,7 @@ module Zr::Kern
     Task[zr_task()].errinfo = Machine.value(QNIL)
     zr_finalizers_drain()
     while zr_hash_first(t) < RHash[t].len
-      zr_finalizer_row_run(zr_hash_remove(t, RHash[t].entries + (RHash[t].first * HEntry.size)))
+      zr_finalizer_row_run(zr_hash_remove(t, zr_hash_at(t, RHash[t].first)))
       if zr_hash_first(t) == RHash[t].len
         zr_finalizers_drain()
       end

@@ -17,6 +17,7 @@ module Zr
         # @type instance: Function
         # @rbs @cref: String
         # @rbs @f: IR::Function
+        # @rbs @key_slots: Hash[Hir::node?, Integer]?
         # @rbs @l: Lower
         # @rbs @name: String
         # @rbs @qnil: String
@@ -131,6 +132,8 @@ module Zr
         # once into slots, then `[]`, the operation, and `[]=` are sent.
         #: (Hir::IndexOpAssign node) -> String
         def index_op_assign(node)
+          return keyed_op_assign(node) if keyed_op_assign?(node)
+
           base = @sp
           slots = reserve(1 + node.args.size)
           @f.store(expr(node.recv), @rec, value_offset(slots))
@@ -157,6 +160,33 @@ module Zr
           opt = node.args.none?(Hir::Splat) && !node.recv.is_a?(Hir::SelfRef)
           read = @l.noted(Hir::Send.of(recv, :[], args, node.line, opt: opt, using: node.using), node)
           result = op_assign(node, read) { |v| @l.noted(Hir::Send.of(recv, :[]=, args + [v], node.line, opt: opt, using: node.using), node) }
+          release(base)
+          result
+        end
+
+        # Whether `node` is `h[:name] += 1` or the like, whose two sends find
+        # the pair by the literal key themselves (`Sends#keyed`).
+        #: (Hir::IndexOpAssign node) -> bool
+        def keyed_op_assign?(node)
+          node.args.size == 1 && !node.recv.is_a?(Hir::SelfRef) && literal_key?(node.args.first) &&
+            !one_time? && node.using != :owner && !traced?
+        end
+
+        # Both sends get the literal itself. If they make a String of it, it
+        # is one String for both, which a slot keeps.
+        #: (Hir::IndexOpAssign node) -> String
+        def keyed_op_assign(node)
+          key = node.args.first
+          base = reserve(2)
+          @f.store(expr(node.recv), @rec, value_offset(base))
+          @f.store(@qnil, @rec, value_offset(base + 1))
+          fresh = {} #: Hash[Hir::node?, Integer]
+          slots = @key_slots ||= fresh.compare_by_identity
+          slots[key] = base + 1 if key.is_a?(Hir::Literal) && key.value.is_a?(String)
+          recv = Hir::Slot.new(base, node.line)
+          read = @l.noted(Hir::Send.of(recv, :[], [key], node.line, opt: true, using: node.using), node)
+          result = op_assign(node, read) { |v| @l.noted(Hir::Send.of(recv, :[]=, [key, v], node.line, opt: true, using: node.using), node) }
+          slots.delete(key)
           release(base)
           result
         end

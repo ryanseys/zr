@@ -1,0 +1,21 @@
+hashes and arrays: 2
+nil ends it: [nil, nil, nil, nil]
+arrays: [2, nil, 2, 2]
+one step: [1, 1]
+defaults: [5, 1]
+a Hash as a key: 2
+own dig: ["own [1, 2]", "own [1]", "own [3]", [1, 2]]
+own []: [nil, nil]
+a Struct: [7, 1]
+a private dig: [1]
+an Integer in the way: TypeError: Integer does not have #dig method ["core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:41:in 'Hash#dig'", "core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:41:in 'block in <main>'"]
+no key: ArgumentError: wrong number of arguments (given 0, expected 1+) ["core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:42:in 'Hash#dig'", "core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:42:in 'block in <main>'"]
+no index: ArgumentError: wrong number of arguments (given 0, expected 1+) ["core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:43:in 'Array#dig'", "core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:43:in 'block in <main>'"]
+a String as an index: TypeError: no implicit conversion of String into Integer ["core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:44:in 'Array#dig'", "core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:44:in 'block in <main>'"]
+a String as an index later on: TypeError: no implicit conversion of String into Integer ["core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:45:in 'Hash#dig'", "core/hash/dig_walks_hashes_arrays_and_what_answers_dig.rb:45:in 'block in <main>'"]
+a Float as an index: 2
+many steps: :end
+-1
+[[:rest]]
+-1
+[[:rest]]

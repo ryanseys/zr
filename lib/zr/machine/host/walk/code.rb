@@ -317,8 +317,9 @@ module Zr
               end
             end
             frozen = node.frozen
+            room = node.pairs.each_slice(2).take_while { |key, _| !key.is_a?(Hir::HashSplat) }.size
             lambda do |f|
-              h = @host.pin(@kern.zr_hash_new)
+              h = @host.pin(@kern.zr_hash_new_for(room))
               steps.each { |step| step.call(f, h) }
               frozen ? @kern.zr_literal_freeze(h) : h
             end

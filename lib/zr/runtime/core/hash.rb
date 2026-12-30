@@ -40,15 +40,17 @@ class Hash
   # default nor its compare_by_identity.
   def self.[](*args)
     if args.size == 1 && (given = Hash.try_convert(args[0]))
-      out = allocate
+      return Primitive.zr_hash_made_from_m(self, given) unless given.compare_by_identity?
+
+      out = Primitive.zr_hash_new_for_m(self, given.size)
       Primitive.zr_hash_foreach(given) { |k, v| Primitive.zr_hash_aset_m(out, k, v) }
       return out
     end
     # rb_hash_s_create: one argument that converts with to_ary is the
-    # pairs, each converted the same way.
+    # pairs, each converted the same way. The kernel takes the plain ones.
     if args.size == 1 && (list = Array.try_convert(args[0]))
-      out = allocate
-      list.size.times do |i|
+      out = Primitive.zr_hash_new_for_m(self, list.size)
+      Primitive.zr_hash_set_pairs_m(out, list).upto(list.size - 1) do |i|
         item = list[i]
         pair = Array.try_convert(item)
         raise ArgumentError, "wrong element type #{item.nil? || item == true || item == false ? item.inspect : item.class} at #{i} (expected array)" unless pair
@@ -60,7 +62,7 @@ class Hash
     end
     raise ArgumentError, +"odd number of arguments for Hash" if args.size.odd?
 
-    out = allocate
+    out = Primitive.zr_hash_new_for_m(self, args.size / 2)
     i = 0
     while i < args.size
       Primitive.zr_hash_aset_m(out, args[i], args[i + 1])
@@ -69,36 +71,16 @@ class Hash
     out
   end
 
-  # An empty plain Hash with this one's compare_by_identity and nothing
-  # else of it, as hash_dup_with_compare_by_id starts one.
-  def identity_shaped
-    Primitive.attr! :hidden
-    out = {}
-    Primitive.zr_hash_identity_p(self) ? out.compare_by_identity : out
-  end
-
-  # hash_dup_with_compare_by_id: a plain Hash with a copy of the table
-  # and compare_by_identity, and no default. The keys are not hashed
-  # again.
-  def table_copy
-    Primitive.attr! :hidden
-    out = Primitive.zr_hash_copy_from({}, self)
-    out.default = nil
-    out
-  end
-
   def each_key
     return to_enum(:each_key) { size } unless block_given?
 
-    Primitive.zr_hash_foreach(self) { |k, _| yield(k) }
-    self
+    Primitive.zr_hash_each_key_m(self)
   end
 
   def each_value
     return to_enum(:each_value) { size } unless block_given?
 
-    Primitive.zr_hash_foreach(self) { |_, v| yield(v) }
-    self
+    Primitive.zr_hash_each_value_m(self)
   end
 
   def select
@@ -106,18 +88,14 @@ class Hash
 
     # rb_hash_select walks a copy and deletes from it, so the block can
     # change the receiver.
-    out = table_copy
-    Primitive.zr_hash_delete_where(out) { |k, v| !yield(k, v) }
-    out
+    Primitive.zr_hash_keep_if_m(Primitive.zr_hash_table_copy_m(self))
   end
   alias filter select
 
   def reject
     return to_enum(:reject) { size } unless block_given?
 
-    out = table_copy
-    Primitive.zr_hash_delete_where(out) { |k, v| yield(k, v) }
-    out
+    Primitive.zr_hash_delete_if_m(Primitive.zr_hash_table_copy_m(self))
   end
 
   def select!
@@ -125,7 +103,7 @@ class Hash
 
     before = Primitive.zr_hash_len_m(self)
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_delete_where(self) { |k, v| !yield(k, v) }
+    Primitive.zr_hash_keep_if_m(self)
     Primitive.zr_hash_len_m(self) == before ? nil : self
   end
   alias filter! select!
@@ -134,8 +112,7 @@ class Hash
     return to_enum(:keep_if) { size } unless block_given?
 
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_delete_where(self) { |k, v| !yield(k, v) }
-    self
+    Primitive.zr_hash_keep_if_m(self)
   end
 
   def reject!
@@ -143,7 +120,7 @@ class Hash
 
     before = Primitive.zr_hash_len_m(self)
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_delete_where(self) { |k, v| yield(k, v) }
+    Primitive.zr_hash_delete_if_m(self)
     Primitive.zr_hash_len_m(self) == before ? nil : self
   end
 
@@ -151,46 +128,18 @@ class Hash
     return to_enum(:delete_if) { size } unless block_given?
 
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_delete_where(self) { |k, v| yield(k, v) }
-    self
+    Primitive.zr_hash_delete_if_m(self)
   end
 
   # A subclass returns a plain Hash with the same pairs, default and
   # compare_by_identity, as rb_hash_to_h copies them.
-  def to_h(&block)
-    unless block
-      return self if instance_of?(Hash)
+  def to_h
+    return Primitive.zr_hash_to_h_m(self) if block_given?
 
-      return Primitive.zr_hash_replace_m({}, self)
-    end
-
-    mapped_to_h(&block)
-  end
-
-  # rb_hash_to_h_block: a Hash of the pair that the block gives for each
-  # pair. ENV#to_h shares it.
-  def mapped_to_h
-    Primitive.attr! :hidden
-    out = {}
-    Primitive.zr_hash_foreach(self) do |k, v|
-      given = yield(k, v)
-      # rb_check_array_type: a pair that converts with to_ary.
-      pair = Array.try_convert(given)
-      raise TypeError, "wrong element type #{given.class} (expected array)" unless pair
-      raise ArgumentError, "element has wrong array length (expected 2, was #{pair.size})" unless pair.size == 2
-
-      out[pair[0]] = pair[1]
-    end
-    out
+    instance_of?(Hash) ? self : Primitive.zr_hash_plain_m(self)
   end
 
   def to_hash = self
-
-  def to_a
-    out = []
-    Primitive.zr_hash_foreach(self) { |k, v| out << [k, v] }
-    out
-  end
 
   # rb_hash_merge: a copy of the receiver as rb_hash_dup makes one, with
   # no `initialize_copy`, updated as merge! updates.
@@ -221,54 +170,28 @@ class Hash
   def update_from(other)
     Primitive.attr! :hidden
     hash = Primitive.zr_convert_type(other, Hash, :to_hash)
-    Primitive.zr_hash_foreach(hash) do |k, v|
-      if block_given? && Primitive.zr_hash_key_p_m(self, k)
-        # rb_hash_update_block_i: the block runs inside the update of the
-        # receiver, which counts as an iteration of it.
-        Primitive.zr_hash_iter_enter(self)
-        begin
-          v = yield(k, Primitive.zr_hash_fetch_m(self, k, nil), v)
-        ensure
-          Primitive.zr_hash_iter_leave(self)
-        end
-      end
-      Primitive.zr_hash_aset_m(self, k, v)
-    end
+    block_given? ? Primitive.zr_hash_merge_block_m(self, hash) : Primitive.zr_hash_merge_m(self, hash)
   end
 
   def store(key, value) = Primitive.zr_hash_aset_m(self, key, value)
 
-  def key(value)
-    Primitive.zr_hash_foreach(self) { |k, v| return k if Primitive.zr_rb_equal(v, value) }
-    nil
-  end
-
-  def value?(value)
-    Primitive.zr_hash_foreach(self) { |_, v| return true if Primitive.zr_rb_equal(v, value) }
-    false
-  end
+  def key(value) = Primitive.zr_hash_key_m(self, value)
+  def value?(value) = Primitive.zr_hash_value_p_m(self, value)
   alias has_value? value?
 
-  def invert
-    out = {}
-    Primitive.zr_hash_foreach(self) { |k, v| out[v] = k }
-    out
-  end
+  def invert = Primitive.zr_hash_invert_m(self)
 
   def transform_values
     return to_enum(:transform_values) { size } unless block_given?
 
-    out = table_copy
-    Primitive.zr_hash_replace_values(out) { |_, v| yield(v) }
-    out
+    Primitive.zr_hash_transform_values_m(Primitive.zr_hash_table_copy_m(self))
   end
 
   def transform_values!
     return to_enum(:transform_values!) { size } unless block_given?
 
     Primitive.zr_frozen_error(self) if frozen?
-    Primitive.zr_hash_replace_values(self) { |_, v| yield(v) }
-    self
+    Primitive.zr_hash_transform_values_m(self)
   end
 
   # A mapping that is given must be a Hash, nil too.
@@ -276,39 +199,16 @@ class Hash
     return to_enum(:transform_keys) { size } if none && !block_given?
 
     mapping = Primitive.zr_convert_type(mapping, Hash, :to_hash) unless none
-    out = {}
-    Primitive.zr_hash_foreach(self) do |k, v|
-      new_key = if mapping && Primitive.zr_hash_key_p_m(mapping, k) then Primitive.zr_hash_fetch_m(mapping, k, nil)
-                elsif block_given? then yield(k)
-                else k
-                end
-      out[new_key] = v
-    end
-    out
+    Primitive.zr_hash_transform_keys_m(self, mapping)
   end
 
-  # rb_hash_transform_keys_bang: each pair taken out and put back under
-  # its new key, in the order the pairs were, a key another pair has
-  # already moved to left where it is. A given mapping, nil too,
-  # converts before the frozen check.
+  # A given mapping, nil too, converts before the frozen check.
   def transform_keys!(mapping = (none = true; nil))
     return to_enum(:transform_keys!) { size } if none && !block_given?
 
     mapping = Primitive.zr_convert_type(mapping, Hash, :to_hash) unless none
     Primitive.zr_frozen_error(self) if frozen?
-    moved = {}
-    pairs = []
-    Primitive.zr_hash_foreach(self) { |k, v| pairs << [k, v] }
-    pairs.each do |k, v|
-      new_key = if mapping && Primitive.zr_hash_key_p_m(mapping, k) then Primitive.zr_hash_fetch_m(mapping, k, nil)
-                elsif block_given? then yield(k)
-                else k
-                end
-      Primitive.zr_hash_delete_m(self, k) unless Primitive.zr_hash_key_p_m(moved, k)
-      Primitive.zr_hash_aset_m(self, new_key, v)
-      Primitive.zr_hash_aset_m(moved, new_key, nil)
-    end
-    self
+    Primitive.zr_hash_transform_keys_bang_m(self, mapping)
   end
 
   # rb_hash_replace: the other's pairs, default and compare_by_identity,
@@ -343,46 +243,15 @@ class Hash
     Primitive.zr_hash_set_default_proc(self, pr)
   end
 
-  def dig(key, *rest)
-    v = Primitive.zr_hash_aref_m(self, key)
-    rest.empty? || v.nil? ? v : Primitive.zr_dig_into(v, rest)
-  end
-
-  def fetch_values(*keys, &block)
-    keys.map { |k| Primitive.zr_hash_fetch_m(self, k, block) }
-  end
-
-  def values_at(*keys)
-    keys.map { |k| Primitive.zr_hash_aref_m(self, k) }
-  end
-
-  def slice(*keys)
-    out = identity_shaped
-    keys.each { |k| out[k] = Primitive.zr_hash_fetch_m(self, k, nil) if Primitive.zr_hash_key_p_m(self, k) }
-    out
-  end
-
-  # A plain Hash: the default and default proc are not copied.
-  def except(*keys)
-    out = Primitive.zr_hash_copy_from({}, self)
-    out.default = nil
-    keys.each { |k| out.delete(k) }
-    out
-  end
-
   # rb_hash_any_p: each pair, as one value that a two-parameter block
   # splits, against the pattern or the block. The walk is the Hash's
   # own, not a send of `each`.
-  def any?(pattern = (bare = true; nil), &block)
+  def any?(pattern = (bare = true; nil))
     return false if Primitive.zr_hash_len_m(self) == 0
+    return block_given? ? Primitive.zr_hash_any_m(self) : true if bare
 
-    Primitive.zr_warn_here_m("given block not used") if block && !bare
-    return true if bare && !block
-
-    Primitive.zr_hash_foreach(self) do |k, v|
-      pair = [k, v]
-      return true if bare ? yield(pair) : pattern === pair
-    end
+    Primitive.zr_warn_here_m("given block not used") if block_given?
+    Primitive.zr_hash_foreach(self) { |k, v| return true if pattern === [k, v] }
     false
   end
 
@@ -396,33 +265,25 @@ class Hash
   end
 
   # `delete(key) { |key| }`: the block's return value for a missing key.
-  def delete(key)
-    Primitive.zr_frozen_error(self) if frozen?
-    return Primitive.zr_hash_delete_m(self, key) if !block_given? || Primitive.zr_hash_key_p_m(self, key)
-
-    yield key
-  end
+  def delete(key) = Primitive.zr_hash_delete1(self, key)
 
   # The whole Hash copied, as rb_hash_compact copies it, less the nils.
   def compact
-    out = Primitive.zr_hash_dup_m(self)
-    Primitive.zr_hash_delete_where(out) { |_, v| v.nil? }
-    out
+    Primitive.zr_hash_compact_m(Primitive.zr_hash_dup_m(self))
   end
 
   def compact!
     Primitive.zr_frozen_error(self) if frozen?
     before = Primitive.zr_hash_len_m(self)
-    Primitive.zr_hash_delete_where(self) { |_, v| v.nil? }
+    Primitive.zr_hash_compact_m(self)
     Primitive.zr_hash_len_m(self) == before ? nil : self
   end
 
   def flatten(depth = 1)
-    depth = Primitive.zr_index_operand_m(depth)
+    depth = Integer.send(:int_operand, depth)
     return to_a if depth.zero?
 
-    out = []
-    Primitive.zr_hash_foreach(self) { |k, v| out << k << v }
+    out = Primitive.zr_hash_flat_m(self)
     return out if depth == 1
 
     # A negative depth flattens all the way down, as Array#flatten has it.
@@ -431,78 +292,45 @@ class Hash
 
   def rehash = Primitive.zr_hash_rehash(self)
 
-  def assoc(key)
-    # assoc_i: rb_equal(key, k), so the key given is asked.
-    Primitive.zr_hash_foreach(self) { |k, v| return [k, v] if Primitive.zr_rb_equal(key, k) }
-    nil
-  end
-
-  def rassoc(value)
-    Primitive.zr_hash_foreach(self) { |k, v| return [k, v] if Primitive.zr_rb_equal(value, v) }
-    nil
-  end
+  def assoc(key) = Primitive.zr_hash_assoc_m(self, key)
+  def rassoc(value) = Primitive.zr_hash_rassoc_m(self, value)
 
   def shift
     Primitive.zr_frozen_error(self) if frozen?
     Primitive.zr_hash_shift(self)
   end
 
-  # The same two Hashes compared again inside their own comparison is a
-  # recursion, which gives equal, as rb_exec_recursive_paired does.
-  def eql?(other)
-    return true if equal?(other)
-    # hash_equal: an object that is not a Hash but responds to to_hash
-    # answers by its own eql?.
-    return Kernel === other && other.respond_to?(:to_hash) && !!other.eql?(self) unless Hash === other
-    return false unless Primitive.zr_hash_len_m(self) == Primitive.zr_hash_len_m(other)
-    return false unless Primitive.zr_hash_len_m(self).zero? || compare_by_identity? == other.compare_by_identity?
-    return true if Primitive.zr_recursive_enter_paired(self, other, :eql?)
-
-    begin
-      Primitive.zr_hash_foreach(self) do |k, v|
-        return false unless Primitive.zr_hash_key_p_m(other, k) && Primitive.zr_rb_eql(v, Primitive.zr_hash_fetch_m(other, k, nil))
-      end
-      true
-    ensure
-      Primitive.zr_recursive_leave(self, :eql?)
-    end
-  end
-
-  # Order does not matter: the pairs' hashes combine by a sum.
-  # A hash that contains itself uses a fixed value for the reference
-  # back, so the walk ends.
+  # The order of the pairs does not matter. A Hash that contains itself uses
+  # a fixed value for the reference back, so the walk ends. Pairs that hash
+  # with no call need no recursion guard (`zr_hash_leaf_hash`, which adds
+  # them as this does).
   def hash
+    leaf = Primitive.zr_hash_leaf_hash(self)
+    return leaf if leaf
+
     Kernel.send(:outer_hash, self, (Primitive.zr_hash_len_m(self) * 31) + 2) do
-      # rb_hash_start: an empty Hash does not hash to 0.
-      total = Primitive.zr_hash_len_m(self) + 0x2545F4914F6CDD
-      Primitive.zr_hash_foreach(self) { |k, v| total = (total + [k, v].hash) & 0x3FFFFFFFFFFFFFFF }
+      total = Primitive.zr_hash_hash_start_m(self)
+      Primitive.zr_hash_foreach(self) do |k, v|
+        total = Primitive.zr_hash_add_pair_m(total, Kernel.send(:element_hash, k), Kernel.send(:element_hash, v))
+      end
       total
     end
   end
 
   # Each comparison reads the other side as a Hash, and gives the class
   # that it got when the argument is not one.
-  def <=(other) = within(hash_operand(other))
+  def <=(other) = Primitive.zr_hash_within_m(self, hash_operand(other))
 
   def <(other)
     other = hash_operand(other)
-    Primitive.zr_hash_len_m(self) < Primitive.zr_hash_len_m(other) && within(other)
+    Primitive.zr_hash_len_m(self) < Primitive.zr_hash_len_m(other) && Primitive.zr_hash_within_m(self, other)
   end
 
-  def >=(other) = hash_operand(other).within(self)
+  def >=(other) = Primitive.zr_hash_within_m(hash_operand(other), self)
 
   def >(other)
     other = hash_operand(other)
-    Primitive.zr_hash_len_m(other) < Primitive.zr_hash_len_m(self) && other.within(self)
-  end
-
-  # hash_le: every pair of the receiver is a pair of `other`.
-  def within(other)
-    Primitive.attr! :hidden
-    Primitive.zr_hash_foreach(self) do |k, v|
-      return false unless Primitive.zr_hash_key_p_m(other, k) && Primitive.zr_rb_equal(Primitive.zr_hash_fetch_m(other, k, nil), v)
-    end
-    true
+    Primitive.zr_hash_len_m(other) < Primitive.zr_hash_len_m(self) && Primitive.zr_hash_within_m(other, self)
   end
 
   # rb_to_hash_type: to_hash must give a Hash, nil too.

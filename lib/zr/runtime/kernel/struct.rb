@@ -286,6 +286,50 @@ module Zr::Kern
     values
   end
 
+  # `to_h` without a block: the members of `s` under their names, which are
+  # all different, so no key is looked up.
+  #: (value) -> value
+  def zr_struct_to_h_m(s)
+    n = zr_struct_size(s)
+    names = zr_struct_members(zr_real_class(s))
+    h = zr_hash_new_filled(n)
+    e = RHash[h].entries
+    i = 0
+    # The new Hash is a young cell, so its entries need no write barrier.
+    while i < n
+      name = zr_ary_at(names, i)
+      HEntry[e].key = name
+      HEntry[e].value = zr_struct_get(s, i)
+      HEntry[e].hash = zr_word_code(name)
+      e += HEntry.size
+      i += 1
+    end
+    zr_hash_filled(h, n)
+  end
+
+  # `deconstruct_keys` for the Symbols that `keys` begins with, up to the
+  # first that names no member: stores those members of `s` in `h`, and
+  # returns how many there are.
+  #: (value, value, value) -> value
+  def zr_struct_part_m(s, keys, h)
+    names = zr_struct_members(zr_real_class(s))
+    n = zr_struct_size(s)
+    i = 0
+    while i < RArray[keys].len
+      key = zr_ary_at(keys, i)
+      at = 0
+      while at < n && zr_ary_at(names, at) != key
+        at += 1
+      end
+      if at == n
+        break
+      end
+      zr_hash_store(h, key, zr_struct_get(s, at))
+      i += 1
+    end
+    zr_fix(i)
+  end
+
   # Gives the struct `s` the members of `other`, which has as many.
   #: (value, value) -> value
   def zr_struct_take(s, other)
@@ -561,8 +605,7 @@ module Zr::Kern
   def zr_struct_hash(recv, argc, argv, cref, blk)
     seed = zr_rb_hash(zr_real_class(recv))
     return seed if seed == QUNDEF
-    mask = 72057594037927935
-    h = zr_fix2long(seed) & mask
+    h = zr_fix2long(seed) & HASH_JOINED
     n = zr_struct_size(recv)
     i = 0
     while i < n
@@ -570,10 +613,10 @@ module Zr::Kern
       if !zr_special_p(v) && !zr_float_p(v) && zr_type(v) != T_STRING
         args = Machine.slot(16)
         Machine.store64(args, 0, Machine.word(recv))
-        Machine.store64(args, 8, Machine.word(zr_fix(zr_fix2long(seed) & mask)))
+        Machine.store64(args, 8, Machine.word(zr_fix(zr_fix2long(seed) & HASH_JOINED)))
         return zr_core_send(zr_core_class(Machine.id(:Struct)), Machine.id(:hash_members), 2, args)
       end
-      h = ((h * 31) + (zr_value_hash(v) & mask)) & mask
+      h = zr_hash_join(h, zr_value_code(v))
       i += 1
     end
     zr_fix(h)

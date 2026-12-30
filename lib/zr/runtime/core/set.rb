@@ -6,32 +6,32 @@
 # set.c, in ruby: ruby's core Set. Its table is a Hash from each
 # member to true, in insertion order, kept in a hidden slot as the C
 # struct keeps its set_table, so a program sees no instance variable on
-# a Set. So is the iteration level: a Set that is being walked takes no
-# new member, and a frozen one is walked without counting.
+# a Set. The table counts how often it is walked now, and a Set that is
+# walked takes no new member.
 class Set
   include Enumerable
 
   def self.[](*items)
     set = allocate
-    table = set.send(:table)
-    items.each { |item| table[item] = true }
+    Primitive.zr_set_fill_m(set.send(:table), items)
     set
   end
 
   def initialize(enum = nil, &block)
     Primitive.zr_frozen_error(self) if frozen?
-    raise RuntimeError, +"cannot reinitialize set" if Primitive.zr_hidden_get(self, :__initialized__)
+    raise RuntimeError, +"cannot reinitialize set" if Primitive.zr_hidden_get(self, :__built__)
 
-    Primitive.zr_state_set(self, :__initialized__, true)
+    Primitive.zr_state_set(self, :__built__, true)
     into = table
     return self if enum.nil?
 
     if enum.is_a?(Array)
-      # The length is read again each time: an element's hash may change it.
+      return Primitive.zr_set_fill_m(into, enum) && self unless block
+
+      # The length is read again each time: the block may change it.
       i = 0
       while i < Primitive.zr_ary_len_m(enum)
-        item = Primitive.zr_ary_at_m(enum, i)
-        into[block ? yield(item) : item] = true
+        into[yield(Primitive.zr_ary_at_m(enum, i))] = true
         i += 1
       end
     else
@@ -47,7 +47,9 @@ class Set
   # initialize_copy and replace both copy.
   def copy_from(other)
     Primitive.attr! :hidden
+    check_frozen
     return self if equal?(other)
+
     raise RuntimeError, +"cannot replace set during iteration" if iterating?
     raise TypeError, "wrong argument type #{Primitive.zr_class_name_of(other)} (expected set)" unless other.is_a?(Set)
 
@@ -59,10 +61,14 @@ class Set
     result = alike(self.class)
     into = result.send(:table)
     if other.is_a?(Set)
-      small, large = size < other.size ? [self, other] : [other, self]
-      small.send(:walk) { |item| into[item] = true if large.send(:table).key?(item) }
+      members = other.send(:table)
+      if size < other.size
+        Primitive.zr_set_common_m(table, members, into)
+      else
+        Primitive.zr_set_common_m(members, table, into)
+      end
     else
-      other.__send__(Set.send(:enum_method, other)) { |item| into[item] = true if table.key?(item) }
+      other.__send__(Set.send(:enum_method, other)) { |item| into[item] = true if Primitive.zr_hash_set_lookup_m(table, item) }
     end
     result
   end
@@ -75,7 +81,7 @@ class Set
     result = dup
     source = other.is_a?(Set) ? other : alike(Primitive.zr_real_class(self)).send(:merge_from, other)
     into = result.send(:table)
-    source.send(:walk) { |item| into.key?(item) ? into.delete(item) : into[item] = true }
+    source.send(:walk) { |item| Primitive.zr_set_add_p_m(into, item) || Primitive.zr_hash_set_delete_m(into, item) }
     result
   end
 
@@ -113,9 +119,11 @@ class Set
   alias eql? ==
 
   def add(item)
+    return self if Primitive.zr_set_add_m(self, @__table__, item)
+
     check_frozen
     if iterating?
-      raise RuntimeError, +"can't add a new item into set during iteration" unless table.key?(item)
+      raise RuntimeError, +"can't add a new item into set during iteration" unless Primitive.zr_hash_set_lookup_m(table, item)
     else
       table[item] = true
     end
@@ -126,14 +134,11 @@ class Set
   def add?(item)
     check_frozen
     if iterating?
-      raise RuntimeError, +"can't add a new item into set during iteration" unless table.key?(item)
+      raise RuntimeError, +"can't add a new item into set during iteration" unless Primitive.zr_hash_set_lookup_m(table, item)
 
       return nil
     end
-    return nil if table.key?(item)
-
-    table[item] = true
-    self
+    Primitive.zr_set_add_p_m(table, item) ? self : nil
   end
 
   def classify(&block)
@@ -186,16 +191,13 @@ class Set
 
   def delete(item)
     check_frozen
-    table.delete(item)
+    Primitive.zr_hash_set_delete_m(table, item)
     self
   end
 
   def delete?(item)
     check_frozen
-    return nil unless table.key?(item)
-
-    table.delete(item)
-    self
+    Primitive.zr_hash_set_delete_m(table, item) ? self : nil
   end
 
   def delete_if
@@ -236,10 +238,10 @@ class Set
     answer
   end
 
-  def each(&block)
-    return enum_for(:each) { size } unless block
+  def each
+    return enum_for(:each) { size } unless block_given?
 
-    walk(&block)
+    Primitive.zr_hash_each_key_m(table)
     self
   end
 
@@ -260,16 +262,21 @@ class Set
 
   # A Set that a walk meets inside itself hashes as rb_hash does under
   # rb_exec_recursive_outer: the outermost set gives a hash of its size
-  # alone, so equal recursive sets hash the same.
+  # alone, so equal recursive sets hash the same. Otherwise a Set hashes as
+  # the Hash that it keeps its members in.
   def hash
+    leaf = Primitive.zr_hash_leaf_hash(table)
+    return leaf if leaf
+
     Kernel.send(:outer_hash, self, (table.size * 31) + 3) do
-      sum = table.size
-      walk { |item| sum ^= item.hash }
-      sum
+      total = Primitive.zr_hash_hash_start_m(table)
+      member = Kernel.send(:element_hash, true)
+      walk { |item| total = Primitive.zr_hash_add_pair_m(total, Kernel.send(:element_hash, item), member) }
+      total
     end
   end
 
-  def include?(item) = table.key?(item)
+  def include?(item) = Primitive.zr_hash_set_lookup_m(@__table__ || table, item)
   alias member? include?
   alias === include?
 
@@ -295,7 +302,7 @@ class Set
   def intersect?(other)
     if other.is_a?(Set)
       small, large = size < other.size ? [self, other] : [other, self]
-      small.send(:walk) { |item| return true if large.send(:table).key?(item) }
+      small.send(:walk) { |item| return true if Primitive.zr_hash_set_lookup_m(large.send(:table), item) }
       false
     elsif other.is_a?(Enumerable)
       other.send(:any?, self)
@@ -382,11 +389,11 @@ class Set
   def subtract(other)
     check_frozen
     if other.is_a?(Set)
-      other.send(:walk) { |item| table.delete(item) }
+      Primitive.zr_set_take_m(other.send(:table), table)
     else
       other.__send__(Set.send(:enum_method, other)) do |item|
         check_frozen
-        table.delete(item)
+        Primitive.zr_hash_set_delete_m(table, item)
       end
     end
     self
@@ -445,7 +452,7 @@ class Set
       elsif enum.respond_to?(:each)
         enum.each(&block) if block
       else
-        raise ArgumentError, +"value must be enumerable"
+        raise ArgumentError, "value must be enumerable"
       end
     end
     private :do_with_enum
@@ -470,7 +477,7 @@ class Set
         if e.is_a?(Set)
           case seen[e_id = e.object_id]
           when true
-            raise ArgumentError, +"tried to flatten recursive Set"
+            raise ArgumentError, "tried to flatten recursive Set"
           when false
             next
           end
@@ -502,7 +509,7 @@ class Set
       when set.is_a?(Set)
         size >= set.size && set.all?(self)
       else
-        raise ArgumentError, +"value must be a set"
+        raise ArgumentError, "value must be a set"
       end
     end
     alias >= superset?
@@ -514,7 +521,7 @@ class Set
       when set.is_a?(Set)
         size > set.size && set.all?(self)
       else
-        raise ArgumentError, +"value must be a set"
+        raise ArgumentError, "value must be a set"
       end
     end
     alias > proper_superset?
@@ -526,7 +533,7 @@ class Set
       when set.is_a?(Set)
         size <= set.size && all?(set)
       else
-        raise ArgumentError, +"value must be a set"
+        raise ArgumentError, "value must be a set"
       end
     end
     alias <= subset?
@@ -538,7 +545,7 @@ class Set
       when set.is_a?(Set)
         size < set.size && all?(set)
       else
-        raise ArgumentError, +"value must be a set"
+        raise ArgumentError, "value must be a set"
       end
     end
     alias < proper_subset?
@@ -564,7 +571,7 @@ class Set
       when Enumerable
         set.any?(self)
       else
-        raise ArgumentError, +"value must be enumerable"
+        raise ArgumentError, "value must be enumerable"
       end
     end
 
@@ -771,28 +778,19 @@ class Set
   # The table, which an allocated Set makes empty on first use.
   def table
     Primitive.attr! :hidden
-    Primitive.zr_hidden_get(self, :__table__) || Primitive.zr_state_set(self, :__table__, {})
+    @__table__ || Primitive.zr_state_set(self, :__table__, {})
   end
 
   def iterating?
     Primitive.attr! :hidden
-    Primitive.zr_hidden_get(self, :__level__).to_i.positive?
+    @__table__ ? Primitive.zr_hash_iterating_p(@__table__) : false
   end
 
-  # set_iter: each member, the Set counted as iterating unless frozen.
-  # With `deleting`, a member goes from its place in the table when the
-  # block's value is true.
-  def walk(deleting = false, &block)
+  # set_iter: each member. With `deleting`, a member goes from its place in
+  # the table when the block's value is true.
+  def walk(deleting = false)
     Primitive.attr! :hidden
-    return if table.empty?
-    return table.each_key(&block) if frozen?
-
-    Primitive.zr_state_set(self, :__level__, Primitive.zr_hidden_get(self, :__level__).to_i + 1)
-    begin
-      deleting ? table.delete_if(&block) : table.each_key(&block)
-    ensure
-      Primitive.zr_state_set(self, :__level__, Primitive.zr_hidden_get(self, :__level__) - 1)
-    end
+    deleting ? Primitive.zr_hash_delete_if_m(table) : Primitive.zr_hash_each_key_m(table)
   end
 
   # set_delete_if_i: a member that changed after it was added goes too.
@@ -812,7 +810,7 @@ class Set
       next if yield(item)
 
       check_frozen
-      table.delete(item)
+      Primitive.zr_hash_set_delete_m(table, item)
     end
   end
 
@@ -855,9 +853,7 @@ class Set
   # set_le: every member of this Set is one of `other`'s.
   def within?(other)
     Primitive.attr! :hidden
-    into = other.send(:table)
-    walk { |item| return false unless into.key?(item) }
-    true
+    Primitive.zr_set_within_m(table, other.send(:table))
   end
 
   # set_merge_enum_into.
@@ -865,14 +861,9 @@ class Set
     Primitive.attr! :hidden
     into = table
     if other.is_a?(Set)
-      other.send(:walk) { |item| into[item] = true }
+      Primitive.zr_hash_merge_m(into, other.send(:table))
     elsif other.is_a?(Array)
-      # The length is read again each time: an element's hash may change it.
-      i = 0
-      while i < Primitive.zr_ary_len_m(other)
-        into[Primitive.zr_ary_at_m(other, i)] = true
-        i += 1
-      end
+      Primitive.zr_set_fill_m(into, other)
     else
       other.__send__(Set.send(:enum_method, other)) { |item| into[item] = true }
     end
@@ -892,8 +883,7 @@ class Set
   def rebuild(fresh)
     Primitive.attr! :hidden
     check_frozen
-    walk { |item| fresh[item] = true }
-    Primitive.zr_state_set(self, :__table__, fresh)
+    Primitive.zr_state_set(self, :__table__, Primitive.zr_hash_merge_m(fresh, table))
     self
   end
 

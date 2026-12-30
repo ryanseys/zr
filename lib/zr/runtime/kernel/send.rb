@@ -253,13 +253,8 @@ module Zr::Kern
       return argc
     end
     count = argc - n
-    h = zr_hash_new()
-    i = 0
-    while i < n
-      zr_hash_store(h, zr_sym(Machine.load64(tab + 8 + (i * 8), 0)), Machine.value(Machine.load64(argv + ((count + i) * 8), 0)))
-      i += 1
-    end
-    Machine.store64(argv + (count * 8), 0, Machine.word(h))
+    values = argv + (count * 8)
+    Machine.store64(values, 0, Machine.word(zr_hash_of_keywords(tab, values)))
     count + 1
   end
 

@@ -376,6 +376,7 @@ module Zr::Kern
     all = zr_global(G_LITERALS)
     if zr_special_p(all)
       all = zr_ary_new(16)
+      RBasic[all].flags = RBasic[all].flags | FL_CONCEALED
       zr_set_global(G_LITERALS, all)
     end
     zr_ary_push(all, v)
@@ -893,37 +894,30 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_obj_hash(recv, argc, argv, cref, blk)
-    # A fixnum hashes by its value, with the code that rb_hash and the
-    # containers use for it, so `[1].hash` and an element whose hash is
-    # `1.hash` agree.
-    if zr_fixnum_p(recv)
-      return zr_fix(zr_value_hash(recv))
-    end
     if !zr_special_p(recv) && RBasic[recv].klass == zr_global(G_INTEGER)
       return zr_big_hash(recv)
     end
-    zr_fix(zr_obj_id_code(recv) & 4611686018427387903)
+    zr_hash_of_code(zr_obj_id_code(recv))
   end
 
-  # Returns the hash code of a heap object, from its object_id, as CRuby's
-  # objid_hash does. The first hash gives the object its id. An object's
-  # code and id do not change, and a hash counts as an issued id.
+  # The table's code of an object with Kernel#hash. That of a heap object is
+  # made from its object_id, as CRuby's objid_hash does. The first hash gives
+  # the object its id. An object's code and id do not change, and a hash
+  # counts as an issued id.
   #: (value) -> word
   def zr_obj_id_code(obj)
     if zr_special_p(obj)
-      return zr_hash_mix(Machine.word(obj) ^ zr_hash_seed_word())
+      return zr_word_code(obj)
     end
-    zr_hash_mix(zr_fix2long(zr_obj_object_id(obj, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))))
+    zr_hash_word_code(zr_fix2long(zr_obj_object_id(obj, 0, Machine.ptr(0), Machine.value(QNIL), Machine.value(QNIL))))
   end
 
-  # `String#hash`: FNV-1a over the bytes with the process's seed. When the
-  # bytes are not all ASCII, the encoding is also hashed, so two strings
-  # that are not comparable have different codes.
+  # `String#hash`: of the bytes, with the seed of the run. When they are not
+  # all ASCII the encoding counts too, so two Strings that are not comparable
+  # have different codes.
   #: (value, word, ptr, value, value) -> value
   def zr_str_hash(recv, argc, argv, cref, blk)
-    # The value the table hashes a String key by, so an object whose
-    # `hash` is a String's finds that String key.
-    zr_fix(zr_value_hash(recv))
+    zr_value_hash(recv)
   end
 
   # `Object#send`: calls the method that the first argument gives, with
@@ -2239,20 +2233,69 @@ module Zr::Kern
     zr_attr(recv, argc, argv, 1)
   end
 
-  # Continues `dig` into `v` with `rest`. CRuby's rb_obj_dig continues only
-  # into an Array, Hash, Struct or an object with a public `dig`.
+  # rb_obj_dig: goes into `v` by one key of `argv` after the other. A nil
+  # ends it. A Hash and an Array with ruby's own `dig` need no call for it.
+  #: (value, word, ptr) -> value
+  def zr_dig(v, argc, argv)
+    while argc > 0 && v != QNIL && v != QUNDEF
+      key = Machine.value(Machine.load64(argv, 0))
+      if zr_cell_p(v, T_HASH) && zr_basic_method_p(v, Machine.id(:dig))
+        v = zr_hash_get(v, key)
+      elsif zr_cell_p(v, T_ARRAY) && zr_basic_method_p(v, Machine.id(:dig))
+        v = zr_ary_dug(v, key)
+      else
+        return zr_dig_send(v, argc, argv)
+      end
+      argc -= 1
+      argv += 8
+    end
+    v
+  end
+
+  # The element of an Array that `dig` finds (rb_ary_at).
+  #: (value, value) -> value
+  def zr_ary_dug(a, index)
+    index = zr_index_operand_m(index)
+    return index if index == QUNDEF
+    zr_ary_aref1_m(a, index)
+  end
+
+  # rb_check_funcall of any other object's `dig`, also a private one.
+  #: (value, word, ptr) -> value
+  def zr_dig_send(v, argc, argv)
+    responds = zr_check_funcall(v, Machine.id(:dig))
+    return responds if responds == QUNDEF
+    if responds == QTRUE
+      return zr_send(v, Machine.id(:dig), argc, argv)
+    end
+    b = Machine.slot(Buf.size)
+    zr_buf_init(b)
+    zr_buf_class_of(b, v)
+    zr_buf_push(b, Machine.bytes(" does not have #dig method"), 26)
+    zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+  end
+
+  # Continues the `dig` of a Struct with the Array `rest`.
   #: (value, value) -> value
   def zr_dig_into(v, rest)
-    klass = zr_class_of(v)
-    e = zr_find_method(klass, Machine.id(:dig))
-    if e == 0 || MEntry[e].vis != VIS_PUBLIC
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_class_of(b, v)
-      zr_buf_push(b, Machine.bytes(" does not have #dig method"), 26)
-      return zr_raise_buf(zr_global(G_TYPE_ERROR), b)
+    zr_dig(v, RArray[rest].len, RArray[rest].ptr)
+  end
+
+  # Hash#dig and Array#dig.
+  #: (value, word, ptr, value, value) -> value
+  def zr_hash_dig(recv, argc, argv, cref, blk)
+    if argc == 0
+      return zr_wrong_arity_min(0, 1)
     end
-    zr_send(v, Machine.id(:dig), RArray[rest].len, RArray[rest].ptr)
+    zr_dig(zr_hash_get(recv, Machine.value(Machine.load64(argv, 0))), argc - 1, argv + 8)
+  end
+
+  #: (value, word, ptr, value, value) -> value
+  def zr_ary_dig(recv, argc, argv, cref, blk)
+    if argc == 0
+      return zr_wrong_arity_min(0, 1)
+    end
+    zr_dig(zr_ary_dug(recv, Machine.value(Machine.load64(argv, 0))), argc - 1, argv + 8)
   end
 
   # How the core library's own `a == b` answers where CRuby's C compares

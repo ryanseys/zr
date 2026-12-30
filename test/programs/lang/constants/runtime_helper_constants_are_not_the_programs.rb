@@ -35,15 +35,15 @@ p Fmt == Kernel::Fmt, Fmt.instance_methods(false)
 OPTIMIZED = :mine
 class Stack < Array
   def optimized = OPTIMIZED
-  def small = defined?(SMALL_ARRAY_LEN)
+  def small = defined?(PRODUCT_ASKED)
 end
 p Stack.new.optimized, Stack.new.small
 
 # A constant the program sets under that name is its own, and public.
 class Array
-  SMALL_ARRAY_LEN = 99
+  PRODUCT_ASKED = 99
 end
-p Array::SMALL_ARRAY_LEN, [3, 1, 2].sort
+p Array::PRODUCT_ASKED, [3, 1, 2].sort
 
 # A private constant that ruby has too stays private and visible inside.
 require "pathname"

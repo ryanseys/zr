@@ -416,7 +416,7 @@ module Zr::Kern
     if n < 0 || n > MReader[r].len
       return zr_mr_bail(r)
     end
-    h = zr_hash_new()
+    h = zr_hash_new_for(n)
     zr_ary_push(objects, h)
     i = 0
     while i < n

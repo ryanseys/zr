@@ -282,8 +282,8 @@ module Zr::Kern
     tab = zr_st_typed(zr_st_objtype(), RHash[hash].live)
     i = 0
     while i < RHash[hash].len
-      e = RHash[hash].entries + (i * HEntry.size)
-      if HEntry[e].live != 0
+      e = zr_hash_at(hash, i)
+      if zr_hash_live_p(e)
         zr_st_add(tab, Machine.word(HEntry[e].key), Machine.word(HEntry[e].value))
       end
       i += 1
@@ -298,7 +298,7 @@ module Zr::Kern
     zr_c_entered()
     hash = zr_st_viewed(tab)
     if hash != QNIL
-      return StTable.size + (RHash[hash].cap * HEntry.size) + (RHash[hash].nbins * 8)
+      return StTable.size + zr_hash_outside(hash)
     end
     StTable.size + (StTable[tab].room * StEntry.size) + (StTable[tab].nbins * 8)
   end

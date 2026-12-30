@@ -4,9 +4,8 @@
 # class. A dup keeps neither.
 
 module Zr::Kern
-  # Copies the ivar entries of one table into a new table. The object id,
-  # and the mark that a core class puts on a cell it built, stay with the
-  # original.
+  # Copies the ivar entries of one table into a new table, all but those
+  # that stay with the original (zr_ivar_stays_p).
   #: (ptr, ptr) -> void
   def zr_ivtab_copy(to, from)
     IvTab[to].len = 0
@@ -14,7 +13,7 @@ module Zr::Kern
     i = 0
     while i < IvTab[from].len
       e = IvTab[from].rows + (i * IvEntry.size)
-      if IvEntry[e].id != Machine.id(:__object_id__) && IvEntry[e].id != Machine.id(:__built__)
+      if !zr_ivar_stays_p(IvEntry[e].id)
         zr_ivtab_set(to, IvEntry[e].id, IvEntry[e].value)
       end
       i += 1
@@ -36,17 +35,7 @@ module Zr::Kern
     elsif t == T_ARRAY
       zr_ary_buf_new(copy, 0)
     elsif t == T_HASH
-      RHash[copy].entries = 0
-      RHash[copy].len = 0
-      RHash[copy].live = 0
-      RHash[copy].cap = 0
-      RHash[copy].default = Machine.value(QNIL)
-      RHash[copy].default_proc = Machine.value(QNIL)
-      RHash[copy].bins = 0
-      RHash[copy].nbins = 0
-      RHash[copy].iter = 0
-      RHash[copy].gen = 0
-      RHash[copy].first = 0
+      zr_hash_start(copy, zr_hash_room(copy))
     elsif t == T_EXCEPTION
       RException[copy].frames = RException[orig].frames
       zr_write_barrier(copy, RException[orig].frames)
@@ -101,8 +90,14 @@ module Zr::Kern
       zr_obj_ivars_copy(copy, orig)
       return copy
     end
-    bytes = zr_cell_bytes(orig)
     t = zr_type(orig)
+    # The copy of a Hash takes the cell that its pairs fit into.
+    if t == T_HASH
+      copy = zr_hash_new_for(RHash[orig].live > HASH_SMALL ? 0 : RHash[orig].live)
+      RBasic[copy].klass = zr_real_class(orig)
+      return zr_copy_payload(copy, orig)
+    end
+    bytes = zr_cell_bytes(orig)
     copy = zr_alloc(t, zr_real_class(orig), bytes)
     if ((OWNERS >> t) & 1) != 0
       zr_own(copy)
@@ -173,8 +168,8 @@ module Zr::Kern
   end
 
   # `Hash#initialize_copy`: copies the other Hash's pairs, default and
-  # compare_by_identity. It copies the tables as they are: a Hash is its
-  # entries and its bins, and their hash codes use the same identity rule.
+  # compare_by_identity. It copies the table as it is: a Hash is its entries
+  # and its index, and their hash codes use the same identity rule.
   # `replace` would store the pairs one at a time.
   #: (value, word, ptr, value, value) -> value
   def zr_hash_initialize_copy(recv, argc, argv, cref, blk)
@@ -185,45 +180,24 @@ module Zr::Kern
     zr_hash_copy_from(recv, other)
   end
 
-  # Puts the tables, default, default proc and compare_by_identity of
+  # Puts the table, default, default proc and compare_by_identity of
   # `other` in place of the receiver's, and calls no method on either.
   # This is what rb_hash_replace and hash_copy do after their checks.
   # It gives undef, and changes nothing, when memory has no room for the
-  # tables.
+  # table.
   #: (value, value) -> value
   def zr_hash_copy_from(recv, other)
-    if !zr_memory_made_p((RHash[other].cap * HEntry.size) + (RHash[other].nbins * 8))
+    if !zr_memory_made_p(zr_hash_outside(other))
       return zr_no_memory()
     end
     zr_hash_tables_copy(recv, other)
   end
 
+  # The same for a small `other`, such as the keywords of a call.
   #: (value, value) -> value
   def zr_hash_tables_copy(recv, other)
-    zr_sized_xfree(RHash[recv].entries, RHash[recv].cap * HEntry.size)
-    zr_sized_xfree(RHash[recv].bins, RHash[recv].nbins * 8)
-    RHash[recv].entries = 0
-    RHash[recv].bins = 0
-    if RHash[other].entries != 0
-      entries = zr_xmalloc(RHash[other].cap * HEntry.size)
-      zr_memcpy(entries, RHash[other].entries, RHash[other].cap * HEntry.size)
-      RHash[recv].entries = entries
-      zr_own(recv)
-      if RHash[other].nbins != 0
-        bins = zr_xmalloc(RHash[other].nbins * 8)
-        zr_memcpy(bins, RHash[other].bins, RHash[other].nbins * 8)
-        RHash[recv].bins = bins
-      end
-    end
-    RHash[recv].len = RHash[other].len
-    RHash[recv].first = 0
-    RHash[recv].live = RHash[other].live
-    RHash[recv].cap = RHash[other].cap
-    RHash[recv].nbins = RHash[other].nbins
-    RHash[recv].default = RHash[other].default
-    RHash[recv].default_proc = RHash[other].default_proc
-    RHash[recv].gen = RHash[recv].gen + 1
-    zr_write_barrier_all(recv)
+    zr_hash_copy_table(recv, other)
+    zr_hash_copy_ifnone(recv, other)
     if (RBasic[other].flags & FL_IDENTITY) != 0
       RBasic[recv].flags = RBasic[recv].flags | FL_IDENTITY
     else
@@ -427,6 +401,10 @@ module Zr::Kern
       return r if r == QUNDEF
       copy = zr_copy_cell(recv)
       return copy if copy == QUNDEF
+      if zr_type(copy) == T_HASH
+        # Only `dup` makes room for the pairs in CRuby.
+        zr_hash_set_ar_bound(copy, 0)
+      end
       zr_copy_finalizers(copy, recv)
       if zr_singleton_p(RBasic[recv].klass)
         zr_include_singleton(copy, RBasic[recv].klass)

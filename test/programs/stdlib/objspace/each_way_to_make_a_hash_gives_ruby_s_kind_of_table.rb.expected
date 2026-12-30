@@ -1,0 +1,151 @@
+literal: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+sent: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+keys: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+words: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+after: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+through: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Struct#to_h: a2 a2 a3 a4 a6 a6 a8 a8 st
+Struct#to_h with a block: a2 a2 a3 a4 a6 a6 a8 a8 st
+Data#to_h: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+capacity: a2 a2 a2 a3 a4 a6 a6 a8 a8 st st
+Array#to_h: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Array#to_h with a block: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Range#to_h with a block: a2 a2 a2 st st st st st st st
+Hash[pairs]: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Hash[*list]: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+group_by: a2 a2 a2 st st st st st st st
+tally: a2 a2 a2 st st st st st st st
+Marshal: a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+dup: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+dup: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+dup: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+clone: small a2 a2 a2 st st st st st st st
+clone: roomy a2 a2 a2 st st st st st st st
+clone: shrunk a2 a2 a2 st st st st st st st
+Hash[h]: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Hash[h]: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Hash[h]: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Hash.new.replace: small a2 a2 a2 st st st st st st st
+Hash.new.replace: roomy a2 a2 a2 st st st st st st st
+Hash.new.replace: shrunk a2 a2 a2 st st st st st st st
+replace a big one: small st st st st st st st st st st
+replace a big one: roomy st st st st st st st st st st
+replace a big one: shrunk st st st st st st st st st st
+merge: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge an empty one: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge an empty one: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge an empty one: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge the same: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge the same: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge the same: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge with a block: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge with a block: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+merge with a block: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+empty.merge: small a2 a2 a2 st st st st st st st
+empty.merge: roomy a2 a2 a2 st st st st st st st
+empty.merge: shrunk a2 a2 a2 st st st st st st st
+empty.update: small a2 a2 a2 st st st st st st st
+empty.update: roomy a2 a2 a2 st st st st st st st
+empty.update: shrunk a2 a2 a2 st st st st st st st
+to_h with a block: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+to_h with a block: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+to_h with a block: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+select: small a2 a2 a2 st st st st st st st
+select: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+select: shrunk st st st st st st st st st st
+select none: small a2 a2 a2 st st st st st st st
+select none: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+select none: shrunk st st st st st st st st st st
+reject: small a2 a2 a2 st st st st st st st
+reject: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+reject: shrunk st st st st st st st st st st
+filter_map: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+filter_map: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+filter_map: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+compact: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+compact: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+compact: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+invert: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+invert: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+invert: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_values: small a2 a2 a2 st st st st st st st
+transform_values: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_values: shrunk st st st st st st st st st st
+transform_keys: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_keys: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_keys: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_keys with a Hash: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_keys with a Hash: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_keys with a Hash: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_keys!: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_keys!: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+transform_keys!: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+slice all: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+slice all: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+slice all: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+slice one: small a2 a2 a2 a2 a2 a2 a2 a2 a2 a2
+slice one: roomy a2 a2 a2 a2 a2 a2 a2 a2 a2 a2
+slice one: shrunk a2 a2 a2 a2 a2 a2 a2 a2 a2 a2
+slice two and three more: small a2 a6 a6 a6 a6 a6 a6 a6 a6 a6
+slice two and three more: roomy a2 a6 a6 a6 a6 a6 a6 a6 a6 a6
+slice two and three more: shrunk a2 a6 a6 a6 a6 a6 a6 a6 a6 a6
+except: small a2 a2 a2 st st st st st st st
+except: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+except: shrunk st st st st st st st st st st
+except one: small a2 a2 a2 st st st st st st st
+except one: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+except one: shrunk st st st st st st st st st st
+rehash: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+rehash: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+rehash: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+rehash itself: small a2 a2 a2 st st st st st st st
+rehash itself: roomy a8 a8 a8 a8 a8 a8 a8 a8 a8 st
+rehash itself: shrunk st st st st st st st st st st
+clear: small a2 a2 a2 st st st st st st st
+clear: roomy a8 a8 a8 a8 a8 a8 a8 a8 a8 st
+clear: shrunk st st st st st st st st st st
+compare_by_identity: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+compare_by_identity: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+compare_by_identity: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+a splat: small a2 a2 a2 st st st st st st st
+a splat: roomy a2 a2 a2 st st st st st st st
+a splat: shrunk a2 a2 a2 st st st st st st st
+a splat before a pair: small a2 a2 st st st st st st st st
+a splat before a pair: roomy a2 a2 st st st st st st st st
+a splat before a pair: shrunk a2 a2 st st st st st st st st
+two splats: small a2 a2 a2 st st st st st st st
+two splats: roomy a2 a2 a2 st st st st st st st
+two splats: shrunk a2 a2 a2 st st st st st st st
+keywords: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+keywords: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+keywords: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+keywords through: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+keywords through: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+keywords through: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+sort_by: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+sort_by: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+sort_by: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+partition: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+partition: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+partition: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+each_with_object: small a2 a2 a2 st st st st st st st
+each_with_object: roomy a2 a2 a2 st st st st st st st
+each_with_object: shrunk a2 a2 a2 st st st st st st st
+Marshal: small a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Marshal: roomy a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+Marshal: shrunk a2 a2 a2 a3 a4 a6 a6 a8 a8 st
+delete all: small a2 a2 a2 st st st st st st st
+delete all: roomy a8 a8 a8 a8 a8 a8 a8 a8 a8 st
+delete all: shrunk st st st st st st st st st st
+delete_if: small a2 a2 a2 st st st st st st st
+delete_if: roomy a8 a8 a8 a8 a8 a8 a8 a8 a8 st
+delete_if: shrunk st st st st st st st st st st
+itself: small a2 a2 a2 st st st st st st st
+itself: roomy a8 a8 a8 a8 a8 a8 a8 a8 a8 st
+itself: shrunk st st st st st st st st st st
+named_captures: st
+deconstruct_keys: a6 a3
+Struct#deconstruct_keys: a6 a3
+Data#deconstruct_keys: a6 a3

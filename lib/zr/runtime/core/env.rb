@@ -138,7 +138,7 @@ class << ENV
       [external(entry[0, i]), external(entry[(i + 1)..] || +"")]
     end
     # rb_hash_to_h_block, in C.
-    block ? hash.send(:mapped_to_h, &block) : hash
+    block ? Primitive.zr_hash_mapped(hash, block) : hash
   end
   alias to_hash to_h
 

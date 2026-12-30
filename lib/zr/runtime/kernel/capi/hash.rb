@@ -9,12 +9,12 @@ module Zr::Kern
     zr_hash_new()
   end
 
-  # rb_hash_new_capa: the same; the table grows as it needs.
+  # rb_hash_new_capa: the same with room for `capa` pairs.
   #: (word) -> value
   def rb_hash_new_capa(capa)
     Machine.gates_enter
     zr_c_entered()
-    zr_hash_new()
+    zr_hash_new_for(capa < HASH_CAPACITY_MOST ? capa : HASH_CAPACITY_MOST)
   end
 
   # rb_hash_dup: a copy with the pairs, the default and the ivars, as
@@ -130,8 +130,8 @@ module Zr::Kern
     RHash[h].iter = RHash[h].iter + 1
     i = zr_hash_first(h)
     while i < RHash[h].len
-      e = RHash[h].entries + (i * HEntry.size)
-      if HEntry[e].live != 0
+      e = zr_hash_at(h, i)
+      if zr_hash_live_p(e)
         Machine.store64(argv, 0, Machine.word(HEntry[e].key))
         Machine.store64(argv, 8, Machine.word(HEntry[e].value))
         r = zr_call_c(fn, argv, 3)
@@ -144,25 +144,15 @@ module Zr::Kern
           break
         end
         if answer == ST_DELETE
-          zr_capi_hash_kill(h, RHash[h].entries + (i * HEntry.size))
+          e = zr_hash_at(h, i)
+          if i < RHash[h].len && zr_hash_live_p(e)
+            zr_hash_kill(h, e)
+          end
         end
       end
       i += 1
     end
     RHash[h].iter = RHash[h].iter - 1
-  end
-
-  # Removes entry `e` of `h`, as a delete during a walk does: the entry
-  # stays in its place, dead.
-  #: (value, ptr) -> void
-  def zr_capi_hash_kill(h, e)
-    if HEntry[e].live == 0
-      return
-    end
-    HEntry[e].live = 0
-    HEntry[e].key = Machine.value(QNIL)
-    HEntry[e].value = Machine.value(QNIL)
-    RHash[h].live = RHash[h].live - 1
   end
 
   # rb_hash_set_ifnone: the Hash's default value, which `[]` gives for a

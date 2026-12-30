@@ -74,6 +74,24 @@ class RArray < Layout
   attr_accessor :base #: ptr
 end
 
+class RHash < Layout
+  attr_reader :basic #: RBasic
+  attr_accessor :entries #: ptr
+  attr_accessor :ifnone #: value
+  attr_accessor :len #: u32
+  attr_accessor :live #: u32
+  attr_accessor :cap #: u32
+  attr_accessor :first #: u32
+  attr_accessor :iter #: u32
+  attr_accessor :gen #: u32
+end
+
+class HEntry < Layout
+  attr_accessor :key #: value
+  attr_accessor :value #: value
+  attr_accessor :hash #: word
+end
+
 class RObject < Layout
   attr_reader :basic #: RBasic
 end
@@ -127,8 +145,11 @@ end
   `i32` for each. A match that only `$~` has is written over by the next
   one of the same frame (`lib/zr/runtime/kernel/backref.rb`).
 - The values of a plain object's instance variables follow its header.
-- A Hash keeps its entries in insertion order, and adds an
-  open-addressed index when it has more than eight.
+- A Hash keeps its pairs in insertion order, in entries of 24 bytes. Up
+  to three pairs, or eight in a Hash that starts with so many, are in the
+  Hash's own cell. More of them are in one malloc block. From nine on, the
+  block ends with an open-addressed index of four-byte words, two for each
+  entry (`lib/zr/runtime/kernel/hash_table.rb`).
 
 ## Instance variables
 

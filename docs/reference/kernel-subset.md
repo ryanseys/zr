@@ -58,6 +58,7 @@ module, a file contains only:
 |---|---|---|
 | `word` | `i64` | a 64-bit integer |
 | `i32` | `i32` | a 32-bit integer |
+| `u32` | `i32` | a field's type only: a `word` from 0 to 2**32 - 1 that takes four bytes. A read gives a `word`, and a write takes one |
 | `i8` | `i8` | a byte |
 | `ptr` | `i64` | an address |
 | `value` | `i64` | a tagged Ruby value; see [Runtime layouts](runtime-layouts.md) |

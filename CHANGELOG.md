@@ -114,6 +114,19 @@ can change the command line or the environment variables.
   frozen String, is read from one word at its place in the program.
 - Small reads and writes of a file take less than half the time: what each
   of them needs is in the cell of the `File` object.
+- A Hash of up to eight pairs is one object with its pairs in it, and a
+  larger one has its pairs and a small index in one block of memory. A Hash
+  of one to three pairs takes a third of the memory that it took, and a
+  larger one two thirds.
+- A place in the program that names its key, such as `h[:name]` or
+  `h["name"]`, remembers where it found the key last.
+- `each`, `map`, `select`, `merge`, `dig`, `tally`, `transform_keys` and the
+  other walks of a Hash, and the operations of a Set, run in the runtime's
+  own loops, and a lookup or a store makes one search. Over 138 uses of a
+  Hash or a Set they take 0.42 of the time that they took.
+- `uniq`, `|`, `&`, `-`, `union`, `difference` and `intersect?` of an Array
+  compare the elements in the runtime's own loops too, and take from 0.15 to
+  0.65 of the time.
 
 ### Fixed
 
@@ -125,6 +138,16 @@ can change the command line or the environment variables.
   checked, what the call gave is bound, the defaults run, and a parameter
   such as `(a, b)` is taken apart at last. So a default or a `to_ary` cannot
   change what the call gave.
+- `delete` and `except` of an empty Hash, and each lookup in an empty Set,
+  ask the key for its `hash`. `merge` with a block, `transform_keys` with a
+  Hash and `<=` look each key up once, and the block of `merge` gets the key
+  that the receiver has. `assoc` of a Hash that ruby keeps in an st_table
+  looks the key up by its hash, and answers with the key that it was given.
+  ObjectSpace.dump tells the two kinds of table apart as ruby does.
+- A keyword rest that is a copy of a lone `**h` keeps the instance variables
+  of `h`.
+- The copy of a Set whose class has an `initialize_copy` that does not call
+  `super` is empty. It shared its members with the original.
 - `split` with a Regexp and `s[/re/] = v` set `$~`. The MatchData that a
   block of `scan` or `gsub` got stays as it is after the call.
 - `sub` and `gsub` with a String as the pattern give the block that String,

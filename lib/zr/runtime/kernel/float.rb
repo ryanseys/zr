@@ -566,8 +566,7 @@ module Zr::Kern
   # `hash`: the bits, with -0.0 as 0.0, so equal Floats have the same hash.
   #: (value, word, ptr, value, value) -> value
   def zr_flo_hash(recv, argc, argv, cref, blk)
-    # With -0.0 as 0.0 and the run's seed, as the table hashes it.
-    zr_fix(zr_value_hash(recv))
+    zr_value_hash(recv)
   end
 
   #: (value, word, ptr, value, value) -> value

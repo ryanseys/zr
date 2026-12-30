@@ -7,6 +7,10 @@ module Zr
       "Value" => "i64", "F64" => "f64", "Void" => nil
     }.freeze #: Hash[String, String?]
 
+    # The type of a field that is a Word from 0 to 2**32 - 1 in four bytes.
+    # Only a field has it: what reads and writes one has a Word.
+    HALF = "U32"
+
     # The names of the types in a def's `#:` comment, which is inline RBS:
     # `#: (i32, ptr) -> i32`. sig/zr/kern.rbs declares each name as a type
     # alias, so RBS reads the comment too.
@@ -16,6 +20,9 @@ module Zr
     }.freeze #: Hash[String, String]
 
     RBS_NAMES = RBS_TYPES.invert.freeze #: Hash[String, String]
+
+    # The names of the types in the `#:` comment of a layout's field.
+    FIELD_TYPES = { **RBS_TYPES, "u32" => HALF }.freeze #: Hash[String, String]
 
     DEF_TYPE = /\A#:\s*\((?<params>[^()]*)\)\s*->\s*(?<ret>\w+)\s*\z/
 

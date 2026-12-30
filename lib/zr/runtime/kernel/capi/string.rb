@@ -783,7 +783,7 @@ module Zr::Kern
   def rb_str_hash(str)
     Machine.gates_enter
     zr_c_entered()
-    zr_value_hash(str)
+    zr_fix2long(zr_value_hash(str))
   end
 
   # rb_memhash: the hash of the `len` bytes at `ptr`, as a String of
@@ -792,7 +792,7 @@ module Zr::Kern
   def rb_memhash(ptr, len)
     Machine.gates_enter
     zr_c_entered()
-    zr_bytes_hash(ptr, len)
+    zr_fix2long(zr_hash_of_code(zr_bytes_code(ptr, len)))
   end
 
   # rb_str_format: `format(fmt, *argv)` of the `argc` values at `argv`.

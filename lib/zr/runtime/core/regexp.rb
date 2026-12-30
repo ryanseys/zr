@@ -786,19 +786,20 @@ class MatchData
 
   alias deconstruct captures
 
-  def named_captures(symbolize_names: false) = captures_by_name(symbolize_names)
+  def named_captures(symbolize_names: false) = captures_by_name({}, symbolize_names)
 
   # Fewer names than keys return an empty Hash; a key with no group ends
   # the walk.
   def deconstruct_keys(keys)
-    return captures_by_name(true) if keys.nil?
-
     regexp = Primitive.zr_match_regexp_m(self)
     return {} unless regexp
-    raise TypeError, "wrong argument type #{conversion_name(keys)} (expected Array)" unless keys.is_a?(Array)
-    return {} if keys.size > regexp.send(:name_rows).size
 
-    out = {}
+    names = regexp.send(:name_rows).size
+    return captures_by_name(Primitive.zr_hash_new_for_m(Hash, names), true) if keys.nil?
+    raise TypeError, "wrong argument type #{conversion_name(keys)} (expected Array)" unless keys.is_a?(Array)
+    return {} if keys.size > names
+
+    out = Primitive.zr_hash_new_for_m(Hash, keys.size)
     keys.each do |key|
       raise TypeError, "wrong argument type #{conversion_name(key)} (expected Symbol)" unless key.is_a?(Symbol)
 
@@ -937,16 +938,21 @@ class MatchData
     names
   end
 
-  # The named groups as a Hash; of groups with the same name, the last one
-  # that took part. A String pattern has none.
-  def captures_by_name(symbolize)
+  # Puts the named groups in the Hash `out`; of groups with the same name,
+  # the last one that took part. A String pattern has none.
+  def captures_by_name(out, symbolize)
     Primitive.attr! :hidden
     regexp = Primitive.zr_match_regexp_m(self)
-    return {} unless regexp
+    return out unless regexp
 
-    regexp.send(:name_rows).to_h do |name, numbers|
-      [symbolize ? name.to_sym : name, Primitive.zr_match_taken_m(self, numbers)]
+    rows = regexp.send(:name_rows)
+    i = 0
+    while i < Primitive.zr_ary_len_m(rows)
+      name, numbers = Primitive.zr_ary_at_m(rows, i)
+      out[symbolize ? name.to_sym : name] = Primitive.zr_match_taken_m(self, numbers)
+      i += 1
     end
+    out
   end
 
   # `m[index, length]`: at most `length` groups.

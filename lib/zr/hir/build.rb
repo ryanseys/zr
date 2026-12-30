@@ -967,8 +967,11 @@ module Zr
         receiver = node.receiver && expr(node.receiver)
         in_definee(nil, !receiver.nil?) do
           was = @in_def
+          messages = @c_messages
           @in_def = true
           @in_method_body = true
+          # A method that CRuby writes in Ruby raises with a UTF-8 literal.
+          @c_messages = nil if marks.include?(:sends_all)
           begin
             in_scope do
               params = parameters(node.parameters)
@@ -982,6 +985,7 @@ module Zr
             end
           ensure
             @in_def = was
+            @c_messages = messages
           end
         end
       end
