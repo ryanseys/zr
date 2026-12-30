@@ -22,17 +22,9 @@ module Zr
           abort
           accept
           access
-          acos
-          acosh
           arc4random
-          asin
-          asinh
-          atan
-          atan2
-          atanh
           backtrace
           bind
-          cbrt
           chdir
           chmod
           chown
@@ -44,8 +36,6 @@ module Zr
           closelog
           confstr
           connect
-          cos
-          cosh
           crypt
           dladdr
           dlerror
@@ -55,17 +45,12 @@ module Zr
           dup2
           endgrent
           endpwent
-          erf
-          erfc
           execve
           exit
-          exp
-          expm1
           fchdir
           fchmod
           fdopendir
           flock
-          fma
           fmod
           fork
           fpathconf
@@ -111,7 +96,6 @@ module Zr
           getsockopt
           getuid
           grantpt
-          hypot
           if_indextoname
           if_nametoindex
           inet_pton
@@ -122,14 +106,9 @@ module Zr
           lchmod
           lchown
           ldexp
-          lgamma_r
           link
           listen
           localtime_r
-          log
-          log10
-          log1p
-          log2
           lseek
           lstat
           malloc
@@ -164,7 +143,6 @@ module Zr
           posix_spawnattr_setsigdefault
           posix_spawnattr_setsigmask
           posix_spawnp
-          pow
           pread
           pthread_cond_broadcast
           pthread_cond_destroy
@@ -227,8 +205,6 @@ module Zr
           sigaltstack
           signal
           sigprocmask
-          sin
-          sinh
           socket
           socketpair
           stat
@@ -239,12 +215,9 @@ module Zr
           sys_icache_invalidate
           sysconf
           syslog
-          tan
-          tanh
           tcflush
           tcgetattr
           tcsetattr
-          tgamma
           truncate
           ttyname
           tzset
