@@ -23,12 +23,22 @@ module Zr::Kern
     Machine.i32(Machine.word(here) < Machine.word(Task[zr_task()].stack_limit) + C_STACK_ROOM ? 1 : 0)
   end
 
-  # rb_exc_raise: raises the exception `exc`.
+  # rb_exc_raise: raises the exception `exc`, or a new one of a class. For
+  # nil it raises the one that rb_protect stopped, or a RuntimeError.
   #: (value) -> void
   def rb_exc_raise(exc)
     Machine.gates_enter
     zr_c_entered()
-    zr_c_result(zr_raise(exc))
+    zr_c_result(zr_raise(zr_capi_exception(exc)))
+  end
+
+  #: (value) -> value
+  def zr_capi_exception(exc)
+    if exc != QNIL
+      return zr_c_result(zr_exception_of(exc, 0, Machine.ptr(0)))
+    end
+    t = zr_task()
+    Task[t].parked == QNIL || Task[t].errinfo == QNIL ? zr_exc_blank() : Task[t].errinfo
   end
 
   # rb_exc_new_str: a new exception of `klass` with the message `message`,
@@ -70,6 +80,9 @@ module Zr::Kern
   def rb_set_errinfo(err)
     Machine.gates_enter
     zr_c_entered()
+    if err != QNIL && !zr_cell_p(err, T_EXCEPTION)
+      zr_c_raise(zr_global(G_TYPE_ERROR), Machine.bytes("assigning non-exception to $!"), 29)
+    end
     t = zr_task()
     Task[t].errinfo = err
     if err == QNIL

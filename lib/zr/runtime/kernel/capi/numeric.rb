@@ -54,7 +54,7 @@ module Zr::Kern
   def zr_capi_long_of(v, ll)
     while true
       if v == QNIL
-        zr_c_raise(zr_global(G_TYPE_ERROR), Machine.bytes("no implicit conversion of nil into Integer"), 42)
+        zr_c_result(zr_raise_no_conversion(v, Machine.bytes("Integer"), 7))
       end
       if zr_fixnum_p(v)
         return zr_fix2long(v)
@@ -212,7 +212,7 @@ module Zr::Kern
   def zr_capi_ulong_of(v, ll)
     while true
       if v == QNIL
-        zr_c_raise(zr_global(G_TYPE_ERROR), Machine.bytes("no implicit conversion of nil into Integer"), 42)
+        zr_c_result(zr_raise_no_conversion(v, Machine.bytes("Integer"), 7))
       end
       if zr_fixnum_p(v)
         return zr_fix2long(v)
@@ -306,12 +306,7 @@ module Zr::Kern
       return zr_float_value(v)
     end
     if (zr_special_p(v) && !zr_fixnum_p(v)) || (zr_cell_p(v, T_STRING))
-      b = Machine.slot(Buf.size)
-      zr_buf_init(b)
-      zr_buf_push(b, Machine.bytes("no implicit conversion of "), 26)
-      zr_buf_cname(b, v)
-      zr_buf_push(b, Machine.bytes(" into Float"), 11)
-      zr_c_result(zr_raise_new(zr_global(G_TYPE_ERROR), zr_buf_take_at(b, ENC_UTF8)))
+      zr_c_result(zr_raise_no_conversion(v, Machine.bytes("Float"), 5))
     end
     # big2dbl_without_to_f and rat2dbl_without_to_f: the core's own to_f.
     if zr_fixnum_p(v) || zr_type(v) == T_BIGNUM || zr_capi_ruby_type(v) == T_RATIONAL

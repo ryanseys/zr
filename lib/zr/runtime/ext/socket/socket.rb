@@ -203,7 +203,7 @@ class Socket < BasicSocket
     def listen_on(socket, backlog)
       Primitive.attr! :hidden
       backlog = Integer.send(:int_operand, backlog)
-      result = socket.__send__(:start_listening, backlog)
+      result = Primitive.zr_sock_listen(socket.__send__(:descriptor), backlog)
       Socket.syserr_fail(-result, "listen(2)") if result.negative?
 
       0

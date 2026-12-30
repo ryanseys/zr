@@ -692,10 +692,16 @@ module Zr::Kern
     g
   end
 
-  #: (ptr) -> void
+  # The pipe that ends the scheduler's wait (zr_gvl_wake). Whether a
+  # descriptor was free for it.
+  #: (ptr) -> bool
   def zr_gvl_pipe(g)
     fds = Machine.slot(8)
-    Libc.pipe(fds)
+    if Libc.pipe(fds) < Machine.i32(0)
+      Gvl[g].wake_r = -1
+      Gvl[g].wake_w = -1
+      return false
+    end
     read_end = zr_fix(Machine.u32(Machine.load32(fds, 0)))
     write_end = zr_fix(Machine.u32(Machine.load32(fds, 4)))
     zr_io_cloexec(read_end)
@@ -704,6 +710,7 @@ module Zr::Kern
     zr_io_set_nonblock(write_end, zr_fix(1))
     Gvl[g].wake_r = zr_fix2long(read_end)
     Gvl[g].wake_w = zr_fix2long(write_end)
+    true
   end
 
   # The state of the thread that runs a region on this OS thread, or 0:
@@ -762,9 +769,14 @@ module Zr::Kern
 
   # Where the GVL goes for a region (Thread.region_enter): 0 when this
   # thread keeps it, 1 when it goes free, else the state of the thread to
-  # hand it to.
+  # hand it to. A thread keeps it while the GVL has no pipe: no other could
+  # wake the scheduler as the region ends.
   #: () -> ptr
   def zr_region_plan
+    g = zr_gvl()
+    if Gvl[g].wake_r < 0 && !zr_gvl_pipe(g)
+      return Machine.ptr(0)
+    end
     to = zr_core_send(zr_core_class(Machine.id(:Thread)), Machine.id(:region_enter), 0, Machine.ptr(0))
     if to == QNIL || to == QUNDEF
       Task[zr_task()].pending = Machine.value(QNIL)
@@ -1006,11 +1018,11 @@ module Zr::Kern
     roots
   end
 
-  # The read end of the GVL's pipe, or nil before the first region.
+  # The read end of the GVL's pipe, or nil when it has none.
   #: () -> value
   def zr_gvl_wake_fd
     g = Machine.static(:gvl, Gvl.size)
-    Gvl[g].ready == 0 ? Machine.value(QNIL) : zr_fix(Gvl[g].wake_r)
+    Gvl[g].ready == 0 || Gvl[g].wake_r < 0 ? Machine.value(QNIL) : zr_fix(Gvl[g].wake_r)
   end
 
   # The scheduler has no thread to run and nothing to watch while threads

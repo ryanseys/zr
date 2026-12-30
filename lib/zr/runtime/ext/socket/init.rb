@@ -496,15 +496,6 @@ class BasicSocket < IO
     self
   end
 
-  # listen(2): 0, or the negated errno. No read or write waits for the
-  # socket from then on (IO#park_until).
-  def start_listening(backlog)
-    Primitive.attr! :hidden
-    result = Primitive.zr_sock_listen(descriptor, backlog)
-    @pipe = nil unless result.negative?
-    result
-  end
-
   # GetOpenFile: the open descriptor.
   def descriptor
     Primitive.attr! :hidden

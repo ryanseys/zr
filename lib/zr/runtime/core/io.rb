@@ -629,7 +629,7 @@ class IO
     deadline = if rows.any? { |_, stream, event| event == POLL_IN && stream.send(:buffered?) } then now
                elsif timeout then now + (timeout * 1e9).to_i
                end
-    ready = Thread.current.send(:wait_fds, rows.map { |_, stream, _| stream.fileno }, rows.map { |_, _, event| event }, deadline, gives_way: true)
+    ready = Thread.current.send(:wait_fds, rows.map(&:last), rows.map { |_, _, event| event }, deadline, gives_way: true)
     raise SystemCallError.new(nil, -ready, +"select") if ready.is_a?(Integer)
 
     chosen = rows.zip(ready).select { |(_, stream, event), got| got.positive? || (event == POLL_IN && stream.send(:buffered?)) }
@@ -638,8 +638,9 @@ class IO
     [POLL_IN, POLL_OUT, POLL_PRI].map { |event| chosen.filter_map { |(io, _, wanted), _| io if wanted == event } }
   end
 
-  # Adds a row for each stream of `list` to `rows`. Each list is an Array
-  # or nil, as select_internal's Check_Type wants: a bare IO is an error,
+  # Adds a row for each stream of `list` to `rows`, with the descriptor
+  # that the event is for. Each list is an Array or nil, as
+  # select_internal's Check_Type wants: a bare IO is an error,
   # not a list of its own lines. One list's entries are checked before
   # the next list, as there, and with no block, so that no frame of
   # Array's shows in the error.
@@ -650,8 +651,9 @@ class IO
 
     i = 0
     while i < list.size
-      io = list[i]
-      rows << [io, select_stream(io), event]
+      stream = select_stream(io = list[i])
+      fd = stream.fileno
+      rows << [io, stream, event, event == POLL_OUT ? stream.send(:write_descriptor) : fd]
       i += 1
     end
   end
@@ -1020,8 +1022,7 @@ class IO
     @nonblock = false
     # FMODE_TTY: a terminal writes at once, as a synchronous stream does.
     @tty = Primitive.zr_io_tty_p(fd)
-    # A pipe or a socket: a read can wait long for another process. It is
-    # nil for a socket that listens (BasicSocket#start_listening).
+    # A pipe or a socket: a read can wait long for another process.
     kind = stat[2] & 0o170000
     @pipe = kind == 0o010000 || kind == 0o140000
     @lineno = 0
@@ -2191,7 +2192,7 @@ class IO
     check_readable
     check_byte_readable
     set_nonblock(true) unless nonblock_flag?
-    if !buffered? && !len.zero? && would_block?(READABLE)
+    if !buffered? && !len.zero? && !answers?(READABLE, @fd)
       # A terminal whose read needs no byte never polls ready, and its
       # read(2) answers: nothing (the end) or EAGAIN.
       text = tty_read_deadline(READABLE, @fd) ? Primitive.zr_io_read(@fd, len) : -Errno::EAGAIN::Errno
@@ -2215,16 +2216,17 @@ class IO
     Primitive.attr! :ruby
     exception = exception_flag(exception)
     check_writable
-    set_nonblock(true) unless nonblock_flag?
+    fd = write_descriptor
+    set_nonblock(true, fd) unless nonblock_flag?(fd)
     text = Primitive.zr_obj_as_string(buf)
-    if would_block?(WRITABLE)
+    unless answers?(WRITABLE, fd)
       return :wait_writable unless exception
 
       raise EAGAINWaitWritable, +"write would block"
     end
     # What waits in the buffer goes first, so the bytes keep their order.
     write_pending
-    wrote = Primitive.zr_io_write_some(@twin || @fd, text, 0, text.bytesize)
+    wrote = Primitive.zr_io_write_some(fd, text, 0, text.bytesize)
     if wrote < 0 && -wrote == Errno::EAGAIN::Errno
       return :wait_writable unless exception
 
@@ -2654,24 +2656,29 @@ class IO
   # in the system call itself, or in poll(2) when the descriptor cannot
   # wait. It also polls before it reads a pipe or a socket, since a signal
   # that comes right before read(2) would not end that call
-  # (Thread#wait_fds). A listening socket is never ready: read(2) and
-  # write(2) fail at once, and Net::FTP reads its listener after it accepts.
+  # (Thread#wait_fds).
   def park_until(event, fd = @fd)
     Primitive.attr! :hidden
-    return if @pipe.nil? && @timeout.nil?
-
     # rb_io_wait: a non-blocking fiber hands a descriptor that is not
     # ready to its scheduler.
     if (scheduler = Fiber.current_scheduler)
-      return if Primitive.zr_io_wait(fd, event, 0) != 0
+      return if answers?(event, fd)
 
       return IO.send(:blocking_operation, self) { scheduler.io_wait(self, event, @timeout) }
     end
     return wait_timeout(event, fd) if @timeout
-    unless @nonblock || (Primitive.zr_threaded && !Thread.send(:alone?))
-      return if !@pipe || event != READABLE || Primitive.zr_io_wait(fd, event, 0) != 0
-    end
-    Thread.current.send(:wait_io, fd, event, tty_read_deadline(event, fd))
+    return unless @nonblock || (@pipe && event == READABLE) || (Primitive.zr_threaded && !Thread.send(:alone?))
+
+    Thread.current.send(:wait_io, fd, event, tty_read_deadline(event, fd)) unless answers?(event, fd)
+  end
+
+  # Whether a system call on the descriptor returns at once. Most often it
+  # is ready. A socket with no connection, such as one that listens, never
+  # is, and read(2) and write(2) fail: Net::FTP reads its listener after
+  # it accepts. A non-blocking call checks this first.
+  def answers?(event, fd)
+    Primitive.attr! :hidden
+    Primitive.zr_io_wait(fd, event, 0) != 0 || Primitive.zr_os_unconnected_p(fd)
   end
 
   # A terminal whose read needs no byte (VMIN 0) never polls ready: its
@@ -2688,21 +2695,12 @@ class IO
     Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) + tenths * 100_000_000
   end
 
-  # Whether a call on this descriptor would wait. A non-blocking call
-  # checks this first and then makes the ordinary call, which returns
-  # immediately on a ready descriptor.
-  def would_block?(event)
-    Primitive.attr! :hidden
-    ready = Primitive.zr_io_wait(@fd, event, 0)
-    ready <= 0 || (ready & event).zero?
-  end
-
   # O_NONBLOCK on the descriptor itself. Every call on it then waits in
   # select(2) before the call rather than inside it, which is what lets a
   # green sibling run while this task waits.
-  def set_nonblock(on)
+  def set_nonblock(on, fd = @fd)
     Primitive.attr! :hidden
-    answer = Primitive.zr_io_set_nonblock(@fd, on ? 1 : 0)
+    answer = Primitive.zr_io_set_nonblock(fd, on ? 1 : 0)
     raise SystemCallError.new(label, -answer, +"set_nonblock") unless answer.zero?
 
     @nonblock = on
@@ -2710,9 +2708,9 @@ class IO
 
   # The flag as the descriptor itself has it. Another process or an
   # accepted socket can have set it.
-  def nonblock_flag?
+  def nonblock_flag?(fd = @fd)
     Primitive.attr! :hidden
-    flags = Primitive.zr_io_flags(@fd)
+    flags = Primitive.zr_io_flags(fd)
     flags >= 0 && (flags & O_NONBLOCK) != 0
   end
 
@@ -4037,6 +4035,9 @@ class IO
 
   def wait_writable(timeout = nil)
     check_writable
+    # io_wait_writable asks the half of a duplex stream that reads.
+    raise IOError, +"not opened for writing" if @twin
+
     waited(WRITABLE, timeout, true)
   end
 

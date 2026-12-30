@@ -50,6 +50,19 @@ module Zr::Kern
     Machine.ptr(Machine.load64(node, 40))
   end
 
+  # Whether the descriptor is a socket that needs a connection and has
+  # none, such as one that listens. It is ready for no read and no write,
+  # and both fail at once. A look at the next byte fails in the same way.
+  # This platform has no query for a socket that listens.
+  MSG_PEEK_NOWAIT = 130
+  ENOTCONN = 57
+
+  #: (value) -> value
+  def zr_os_unconnected_p(fd)
+    n = Libc.recvfrom(zr_sock_fd(fd), Machine.slot(8), 1, Machine.i32(MSG_PEEK_NOWAIT), Machine.ptr(0), Machine.ptr(0))
+    zr_bool(n < 0 && zr_errno() == ENOTCONN)
+  end
+
   # The peer's effective user and group.
   #: (value) -> value
   def zr_os_peereid(fd)

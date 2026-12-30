@@ -158,6 +158,24 @@ class CExtBreadthTest < Minitest::Test
     static VALUE b_to_proc(VALUE self, VALUE v, VALUE check) {
       return RTEST(check) ? rb_check_convert_type(v, T_DATA, "Proc", "to_proc") : rb_convert_type(v, T_DATA, "Proc", "to_proc");
     }
+    static VALUE b_raise(VALUE self, VALUE exc) { rb_exc_raise(exc); return Qnil; }
+    static VALUE b_errinfo(VALUE self, VALUE exc) { rb_set_errinfo(exc); return Qnil; }
+    static VALUE b_double(VALUE self, VALUE v) { return DBL2NUM(NUM2DBL(v)); }
+    static VALUE b_ulong(VALUE self, VALUE v) { return ULONG2NUM(NUM2ULONG(v)); }
+    static VALUE b_kwargs(VALUE self, VALUE opts) {
+      ID names[] = { rb_intern("a"), rb_intern("b") };
+      VALUE values[2];
+      int n = rb_get_kwargs(opts, names, 1, 1, values);
+      return rb_ary_new_from_args(3, INT2FIX(n), values[0], values[1] == Qundef ? Qnil : values[1]);
+    }
+    static VALUE b_enc_raise(VALUE self, VALUE enc, VALUE v) {
+      rb_enc_raise(rb_to_encoding(enc), rb_eIndexError, "caf\xc3\xa9 %"PRIsVALUE, v);
+      return Qnil;
+    }
+    static VALUE b_enc_sprintf(VALUE self, VALUE enc, VALUE v, VALUE w) {
+      return rb_enc_sprintf(NIL_P(enc) ? NULL : rb_to_encoding(enc), "%"PRIsVALUE" %"PRIsVALUE, v, w);
+    }
+    static VALUE b_catf(VALUE self, VALUE str, VALUE v) { return rb_str_catf(str, "caf\xc3\xa9 %"PRIsVALUE, v); }
     static VALUE b_negative(VALUE self, VALUE which) {
       return FIX2INT(which) ? rb_utf8_str_new(NULL, -5) : rb_str_new("x", -1);
     }
@@ -206,6 +224,14 @@ class CExtBreadthTest < Minitest::Test
       rb_define_module_function(m, "utf8", b_utf8, 1);
       rb_define_module_function(m, "negative", b_negative, 1);
       rb_define_module_function(m, "to_proc", b_to_proc, 2);
+      rb_define_module_function(m, "raise", b_raise, 1);
+      rb_define_module_function(m, "errinfo", b_errinfo, 1);
+      rb_define_module_function(m, "double", b_double, 1);
+      rb_define_module_function(m, "ulong", b_ulong, 1);
+      rb_define_module_function(m, "kwargs", b_kwargs, 1);
+      rb_define_module_function(m, "enc_raise", b_enc_raise, 2);
+      rb_define_module_function(m, "enc_sprintf", b_enc_sprintf, 3);
+      rb_define_module_function(m, "catf", b_catf, 2);
     }
   C
 
@@ -251,7 +277,7 @@ class CExtBreadthTest < Minitest::Test
     show(:strict_dbl) { Breadth.strict_dbl("1.25") }
     show(:strict_dbl_bad) { Breadth.strict_dbl("1.25x") }
     show(:to_str_bad) { Breadth.to_str_bad(1) }
-    show(:asciicompat) { [Breadth.asciicompat("ok"), (Breadth.asciicompat("x".encode("UTF-16LE")) rescue $!.message)] }
+    show(:asciicompat) { ["ok", "x".encode("UTF-16LE"), :ok, /ok/, nil, 1, []].map { |v| Breadth.asciicompat(v) rescue [$!.class, $!.message] } }
     show(:numbers) { Breadth.numbers }
     show(:pack) do
       little = 0x02 | 0x20
@@ -324,6 +350,36 @@ class CExtBreadthTest < Minitest::Test
        Breadth.to_proc(1.method(:+), false).class, Breadth.to_proc(:itself, true).class, Breadth.to_proc(1, true)]
     end
     show(:to_proc_bad) { Breadth.to_proc(1, false) }
+
+    def error
+      yield
+    rescue StandardError => e
+      [e.class, e.message, e.message.encoding, e.cause]
+    end
+
+    # What is no exception is refused, and nil is a RuntimeError.
+    show(:raise) { [nil, KeyError, KeyError.new("k"), "text", 1, Object].map { |exc| error { Breadth.raise(exc) } } }
+    show(:raise_again) { error { [1].fetch(9) rescue Breadth.raise(nil) } }
+    show(:errinfo) { [error { Breadth.errinfo(1) }, error { Breadth.errinfo("text") }, Breadth.errinfo(nil)] }
+    show(:nil_number) { [error { Breadth.double(nil) }, error { Breadth.double("1") }, error { Breadth.ulong(nil) }, error { Breadth.short(nil) }] }
+    show(:kwargs) do
+      options = [{ a: 1 }.freeze, { b: 2, a: 1 }.freeze, { a: 1, c: 3 }.freeze, { b: 2 }.freeze]
+      options.map { |given| [error { Breadth.kwargs(given) }, given] }
+    end
+
+    euc = "\xA4\xA2".dup.force_encoding("EUC-JP")
+    show(:enc_raise) { [["UTF-8", "é"], ["BINARY", "é"], ["UTF-8", euc], ["UTF-16LE", "x"]].map { |enc, v| error { Breadth.enc_raise(enc, v) } } }
+    show(:enc_sprintf) do
+      [[nil, "é", "x"], ["US-ASCII", "x", :é], ["UTF-8", "x", euc], [nil, "é", euc], [nil, "\xE9".b, "é"], ["UTF-8", "a\0b", "x"],
+       ["UTF-16BE", "x", "x"]].map do |enc, v, w|
+        error { Breadth.enc_sprintf(enc, v, w).then { |s| [s, s.encoding] } }
+      end
+    end
+    show(:catf) do
+      ["ü", "u".encode("US-ASCII"), "\xFC".b, "u".encode("UTF-16LE"), "ü".freeze, 1].map do |str|
+        error { Breadth.catf(str.frozen? ? str : str.dup, "é").then { |s| [s, s.encoding] } }
+      end
+    end
   RUBY
 
   def setup

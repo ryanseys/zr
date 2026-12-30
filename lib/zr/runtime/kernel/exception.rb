@@ -938,7 +938,7 @@ end
       end
       e = Task[zr_task()].errinfo
       if e == QNIL
-        e = zr_exc_new(zr_global(G_RUNTIME_ERROR), zr_str_new(Machine.bytes(""), 0))
+        e = zr_exc_blank()
       end
     elsif zr_trace_program_frame_p(top)
       e = zr_make_exception(argc, argv)
@@ -957,6 +957,13 @@ end
     r = zr_trace_raise_jump(e)
     return r if r == QUNDEF
     zr_raise_caused(e, top, cause)
+  end
+
+  # What a raise of nothing raises when there is no `$!`: a RuntimeError
+  # with no text.
+  #: () -> value
+  def zr_exc_blank
+    zr_exc_new(zr_global(G_RUNTIME_ERROR), zr_str_new_at(Machine.bytes(""), 0, ENC_BINARY))
   end
 
   # rb_raise_jump: a `raise` that the program called leaves its own frame
@@ -1038,21 +1045,30 @@ end
         return zr_make_exception(1, out)
       end
     end
-    responds = zr_check_funcall(first, Machine.id(:exception))
-    return responds if responds == QUNDEF
-    if responds != QTRUE
-      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception class/object expected"), 31)
-    end
-    e = zr_send_for_caller(first, Machine.id(:exception), argc > 1 ? 1 : 0, argv + 8, Machine.value(QNIL))
+    e = zr_exception_of(first, argc > 1 ? 1 : 0, argv + 8)
     return e if e == QUNDEF
-    if !zr_cell_p(e, T_EXCEPTION)
-      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception object expected"), 25)
-    end
     # The third argument goes to a set_backtrace of the program's own, as
     # rb_make_exception calls it, else the core's.
     if argc == 3
       r = zr_exc_set_backtrace_own_p(e) ? zr_send(e, Machine.id(:set_backtrace), 1, argv + 16) : zr_core_send(e, Machine.id(:assign_backtrace), 1, argv + 16)
       return r if r == QUNDEF
+    end
+    e
+  end
+
+  # The exception that `v.exception` gives with the `argc` arguments at
+  # `argv`: a new one of a class, or `v` itself.
+  #: (value, word, ptr) -> value
+  def zr_exception_of(v, argc, argv)
+    responds = zr_check_funcall(v, Machine.id(:exception))
+    return responds if responds == QUNDEF
+    if responds != QTRUE
+      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception class/object expected"), 31)
+    end
+    e = zr_send_for_caller(v, Machine.id(:exception), argc, argv, Machine.value(QNIL))
+    return e if e == QUNDEF
+    if !zr_cell_p(e, T_EXCEPTION)
+      return zr_raise_msg(zr_global(G_TYPE_ERROR), Machine.bytes("exception object expected"), 25)
     end
     e
   end
@@ -1069,7 +1085,7 @@ end
       if given != QFALSE
         return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("only cause is given with no arguments"), 37)
       end
-      e = zr_exc_new(zr_global(G_RUNTIME_ERROR), zr_str_new(Machine.bytes(""), 0))
+      e = zr_exc_blank()
     else
       e = zr_make_exception(argc, RArray[args].ptr)
       return e if e == QUNDEF

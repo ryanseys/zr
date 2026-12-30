@@ -67,11 +67,11 @@ module Marshal
     Primitive.zr_hidden_set(Object.const_get(name), :__data_kind__, true) if !name.include?(".") && Object.const_defined?(name)
   end
 
-  # Whether CRuby keeps the objects of `klass` as T_DATA: one of the kinds
-  # above, or a class that a port marks (Ractor.data_class!).
-  def self.data_kind?(klass)
+  # Whether CRuby keeps `obj` as T_DATA: C made it, or its class is one of
+  # the kinds above or one that a port marks (Ractor.data_class!).
+  def self.data_kind?(obj)
     Primitive.attr! :hidden
-    klass.ancestors.any? do |kind|
+    Primitive.zr_data_p_m(obj) || Primitive.zr_real_class(obj).ancestors.any? do |kind|
       Primitive.zr_hidden_get(kind, :__data_kind__) || Primitive.zr_hidden_get(kind, :__unshareable_data__) ||
         Primitive.zr_table_member_p(DATA_KINDS, MODULE_NAME.bind_call(kind))
     end
@@ -216,7 +216,7 @@ module Marshal
     # IO and a MatchData have no form on the wire at all.
     def data?(obj)
       raise TypeError, "can't dump #{Primitive.zr_real_class(obj)}" if IO === obj || MatchData === obj
-      return false unless Marshal.send(:data_kind?, Primitive.zr_real_class(obj))
+      return false unless Marshal.send(:data_kind?, obj)
       return true if obj.respond_to?(:_dump_data, true)
 
       raise TypeError, "no _dump_data is defined for class #{Primitive.zr_real_class(obj)}"
@@ -1186,7 +1186,7 @@ module Marshal
       name = symbol_or_link
       klass = constant(name, Class)
       built = Primitive.zr_class_allocate(klass)
-      raise ArgumentError, +"dump format error" unless Marshal.send(:data_kind?, Primitive.zr_real_class(built))
+      raise ArgumentError, +"dump format error" unless Marshal.send(:data_kind?, built)
 
       keep(built)
       raise TypeError, "class #{name} needs to have instance method '_load_data'" unless built.respond_to?(:_load_data, true)

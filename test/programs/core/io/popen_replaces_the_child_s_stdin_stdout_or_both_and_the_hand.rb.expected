@@ -7,5 +7,9 @@ true
 ["one", "two"]
 0
 "round trip\n"
+true
+8
+"at once\n"
+"not opened for writing"
 seen
 true

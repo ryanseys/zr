@@ -100,7 +100,7 @@ module Zr::Kern
   def rb_exc_fatal(exc)
     Machine.gates_enter
     zr_c_entered()
-    zr_capi_fatal(exc)
+    zr_capi_fatal(zr_capi_exception(exc))
   end
 
   # The unwind of rb_fatal and rb_exc_fatal (TAG_FATAL). No rescue stops

@@ -66,9 +66,7 @@ module Zr::Kern
     Machine.gates_enter
     zr_c_entered()
     list = Machine.va_list(VA_LIST_KIND)
-    message = zr_c_result(zr_c_format(fmt, list))
-    zr_capi_associate(message, zr_capi_enc_index(enc))
-    zr_c_result(zr_raise(zr_c_result(zr_exc_new_str(klass, message))))
+    zr_c_result(zr_raise(zr_c_result(zr_exc_new_str(klass, zr_capi_format_in(enc, fmt, list)))))
   end
 
   # rb_bug: ruby's own bug, which ends the process.
@@ -210,10 +208,15 @@ module Zr::Kern
   def rb_enc_sprintf(enc, fmt)
     Machine.gates_enter
     zr_c_entered()
-    list = Machine.va_list(VA_LIST_KIND)
-    str = zr_c_result(zr_c_format(fmt, list))
-    zr_capi_associate(str, zr_capi_enc_index(enc))
-    str
+    zr_capi_format_in(enc, fmt, Machine.va_list(VA_LIST_KIND))
+  end
+
+  # rb_enc_vsprintf: the formatted text in the encoding `enc`.
+  #: (ptr, ptr, ptr) -> value
+  def zr_capi_format_in(enc, fmt, list)
+    empty = zr_str_new_at(fmt, 0, zr_capi_enc_index(enc))
+    zr_capi_ascii_text(empty)
+    zr_c_result(zr_c_format_after(empty, fmt, list))
   end
 
   # rb_str_catf and rb_str_vcatf: append the formatted text to `str`.
@@ -221,8 +224,7 @@ module Zr::Kern
   def rb_str_catf(str, fmt)
     Machine.gates_enter
     zr_c_entered()
-    list = Machine.va_list(VA_LIST_KIND)
-    zr_capi_call1(str, Machine.id(:<<), zr_c_result(zr_c_format(fmt, list)))
+    zr_capi_catf(str, fmt, Machine.va_list(VA_LIST_KIND))
   end
 
   #: (value, ptr, ptr) -> value
@@ -231,6 +233,19 @@ module Zr::Kern
     zr_c_entered()
     list = Machine.slot(VA_LIST_BYTES)
     zr_va_from_c(list, ap)
-    zr_capi_call1(str, Machine.id(:<<), zr_c_result(zr_c_format(fmt, list)))
+    zr_capi_catf(str, fmt, list)
+  end
+
+  # The bytes go in as they are, whatever the String holds.
+  #: (value, ptr, ptr) -> value
+  def zr_capi_catf(object, fmt, list)
+    str = zr_c_result(zr_str_operand(object))
+    zr_capi_ascii_text(str)
+    if zr_modify_frozen_p(str)
+      zr_c_result(zr_frozen_error(str))
+    end
+    text = zr_c_result(zr_c_format_after(str, fmt, list))
+    zr_capi_str_cat(str, RString[text].ptr, RString[text].len)
+    zr_str_set_index(str, zr_str_encoding_index(text))
   end
 end
