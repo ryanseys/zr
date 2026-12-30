@@ -562,11 +562,16 @@ module Zr
       end
 
       # The runtime symbols that `program` defines. The runtime's prelude
-      # leaves these symbols pending.
+      # leaves these symbols pending, and promises each data object a place
+      # (`Codegen#promise`): a word for each, then the one that is a table.
       #: (Program program) -> Backend::Wasm::Codegen::pending
       def pending_for(program)
         wants = program.runtime.wants
-        { functions: wants[:functions] & program.functions.map(&:name), data: wants[:data] & program.data.map(&:name) }
+        data = program.data.select { |d| wants[:data].include?(d.name) }.sort_by(&:name)
+        words, tables = data.partition { |d| d.size == 8 }
+        raise Backend::Refused, "a wasm prelude has a place for one table: #{tables.map(&:name).join(", ")}" if tables.size > 1
+
+        { functions: wants[:functions] & program.functions.map(&:name), data: (words + tables).map(&:name) }
       end
 
       # The runtime's wasm prelude, with eval support when `support` is

@@ -15,8 +15,8 @@ module Zr::Kern
   # Symbols. The tagged word contains the id, and a table contains the
   # name. The compiler puts each static name in `zr_symbol_names`, a table
   # of `zr_symbol_count` entries of (bytes, length). Names interned at run
-  # time go in a table of the same shape outside the arena. A second table,
-  # `zr_symbol_texts`, has a word for each name's String.
+  # time go in a table of the same shape outside the arena. A second table
+  # has a word for each name's String, and `zr_symbol_texts` its address.
   class Symtab < Layout
     attr_accessor :rows #: ptr
     attr_accessor :len #: word
@@ -62,7 +62,7 @@ module Zr::Kern
   def zr_symbol_text_cell(id)
     n = zr_static_symbol_count()
     if id < n
-      Machine.extern(:zr_symbol_texts) + (id * 8)
+      Machine.ptr(Machine.load64(Machine.extern(:zr_symbol_texts), 0)) + (id * 8)
     else
       t = zr_symtab()
       Symtab[t].rows + (Symtab[t].capa * 16) + ((id - n) * 8)

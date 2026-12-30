@@ -563,7 +563,8 @@ module Zr
         # When this emits a prelude, the pending functions get the indices
         # directly after this module's functions. The pending data gets the
         # addresses directly after this module's data, 8 bytes each, except
-        # the last, which can be any size.
+        # the last, which can be any size. Its size differs from program to
+        # program, and one prelude serves them all.
         #: () -> void
         def promise
           @promised = { functions: [], data: {} }

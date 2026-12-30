@@ -55,6 +55,12 @@ module Zr
     # into it (an addend). An object for each name made a program that
     # evals carry 18,000 more data items and symbols, which each link
     # read, laid out and wrote again.
+    #
+    # `zr_symbol_texts` is the address of a table with a word for each
+    # name, which holds the name as a String. It is no table itself: only
+    # one object that a wasm program defines for its prelude can be larger
+    # than a word (`Native::Build.pending_for`), and that is
+    # `zr_symbol_names`.
     #: (Machine::Symbols symbols) -> Array[Obj::Datum]
     def names_table(symbols)
       names = symbols.names
@@ -74,7 +80,9 @@ module Zr
       [Obj::Datum.new("zr_symname_bytes", :text_const, all.empty? ? "\0".b : all, align: 1),
        Obj::Datum.new("zr_symbol_names", :data_const, table, relocs: relocs, align: 8, linkage: :export),
        Obj::Datum.new("zr_symbol_count", :data_const, [names.size].pack("Q<"), align: 8, linkage: :export),
-       Obj::Datum.new("zr_symbol_texts", :bss, [names.size * 8, 8].max, align: 8, linkage: :export),
+       Obj::Datum.new("zr_symbol_text_words", :bss, [names.size * 8, 8].max, align: 8),
+       Obj::Datum.new("zr_symbol_texts", :data_const, "\0".b * 8, relocs: [Obj::Reloc.new(0, :abs64, "zr_symbol_text_words")], align: 8,
+                                                                  linkage: :export),
        Obj::Datum.new("zr_site_count", :data_const, [symbols.sites].pack("Q<"), align: 8, linkage: :export)]
     end
   end
