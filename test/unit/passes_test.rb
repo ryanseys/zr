@@ -82,6 +82,20 @@ class PassesTest < Minitest::Test
     assert_equal was, answer(f, [])
     assert_equal 4 + 32 + 9 + 0x0403_0201, was
   end
+  # `(x >> 3) | (x << 61)` is one rotation, in either order. Shifts that do
+  # not move 64 bits together stay.
+  def test_two_shifts_become_a_rotation
+    f = function("rotate", %w[i64], "i64") do |f, x|
+      right, left = [[:ushr, 3], [:ishl, 61]].map { |op, n| f.binop(op, x, f.iconst("i64", n)) }
+      f.ret(f.iadd(f.iadd(f.bor(right, left), f.bor(left, right)), f.bor(right, f.ishl(x, f.iconst("i64", 60)))))
+    end
+    was = answer(f, [0x1234_5678_9ABC_DEF5])
+    Zr::IR::Passes.prepare(f, strict: true)
+
+    assert_equal %i[bor ishl rotr ushr], ops(f).select { |op| Zr::IR::Inst::BINOPS.include?(op) && op != :iadd }.uniq.sort
+    assert_equal was, answer(f, [0x1234_5678_9ABC_DEF5])
+  end
+
   # Unsigned `x * 8`, `x / 8` and `x % 8` become a shift, a shift and a
   # mask. A signed division does not, and a multiply by 6 stays a multiply.
   def test_power_of_two_mul_div_rem_become_shift_or_mask

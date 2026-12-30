@@ -17,9 +17,11 @@ module Zr
       # refers to.
       #
       # A value is in the register that `Regalloc` gives it, or else in an
-      # 8-byte frame slot, as on aarch64 (`Native::Planner`). rax and rcx
-      # hold no value: an instruction computes in the register of its
-      # result, and in rax when the result has none. An operand is a
+      # 8-byte frame slot, as on aarch64 (`Native::Planner`). An f64 value
+      # is in an xmm register, or as bits in a general one when it lives
+      # across a call. rax and rcx, xmm0 and xmm1 hold no value: an
+      # instruction computes in the register of its result, and in rax or
+      # xmm0 when the result has none. An operand is a
       # register, an immediate or a word of memory: a frame slot, or a load
       # that this instruction alone reads (`plan_loads`). A symbol's address
       # needs no register, because each load, store and `lea` can start from
@@ -159,7 +161,7 @@ module Zr
           plan_addresses
           plan_fusion
           plan_loads
-          give_registers(POOLS, types) if @allocate
+          give_registers(POOLS, FLOATS, types) if @allocate
           assign_homes
           order = place_blocks(@asm)
           prologue
@@ -331,16 +333,26 @@ module Zr
             s = @symbol[v]
             return symbol_address(reg, s[0], s[1]) if s
 
-            return @asm.mov_imm(reg, @const[v] & WIDTH_MASK[type_of(v)])
+            return constant_in(reg, @const[v] & WIDTH_MASK[type_of(v)])
           end
 
-          at = memory(v, reg)
+          at = memory(v, reg.float? ? RAX : reg)
           case type_of(v)
           when "i64", "f64" then @asm.ld(reg, at)
           when "i32" then @asm.ld(reg.w, at)
           when "i8" then @asm.ld(reg.b, at)
           else raise Refused, "#{@f.name}: a #{type_of(v)} value"
           end
+        end
+
+        # `reg = k`. An xmm register gets its bits through rax.
+        #: (Registers::Register reg, Integer k) -> void
+        def constant_in(reg, k)
+          return @asm.mov_imm(reg, k) unless reg.float?
+          return @asm.xorps(reg, reg) if k.zero?
+
+          @asm.mov_imm(RAX, k)
+          @asm.movq(reg, RAX)
         end
 
         # The memory of a value with no register: its frame home, or the word
@@ -369,6 +381,24 @@ module Zr
 
           load_value(v, scratch)
           scratch
+        end
+
+        # The xmm register to read an f64 operand from: its own, or else
+        # `scratch` after a move or a load.
+        #: (String v, Registers::Register scratch) -> Registers::Register
+        def float_in(v, scratch)
+          home = @reg[v]
+          return home if home&.float?
+
+          load_value(v, scratch)
+          scratch
+        end
+
+        # The xmm register to make the f64 result `v` in.
+        #: (String v) -> Registers::Register
+        def float_out(v)
+          home = @reg[v]
+          home&.float? ? home : XMM0
         end
 
         # What an instruction can read `v` from: an immediate (an Integer),
@@ -455,10 +485,7 @@ module Zr
             @asm.ld(RAX, arrival(n))
             store_param(v, RAX)
           end
-          floats.each_with_index do |v, n|
-            @asm.movq(RAX, XMM[n])
-            store_param(v, RAX)
-          end
+          move_registers(floats.map { |v| [place(v), v] }, XMM.first(floats.size))
         end
 
         # Where the integer argument `n` past the sixth comes in: above the
@@ -490,10 +517,7 @@ module Zr
         # that is as short as a jump. Another one jumps to the first epilogue.
         #: (IR::Inst i) -> void
         def emit_return(i)
-          unless i.args.empty?
-            load_value(i.args[0], RAX)
-            @asm.movq(XMM0, RAX) if float?(i.args[0])
-          end
+          load_value(i.args[0], float?(i.args[0]) ? XMM0 : RAX) unless i.args.empty?
           if (shared = @epilogue)
             return @asm.jmp(shared) unless @common || @saved.size <= 2
           else
@@ -518,7 +542,7 @@ module Zr
             return if @remade.include?(i.results[0])
 
             d = result_in(i.results[0], RAX)
-            @asm.mov_imm(d, i.args[0])
+            constant_in(d, i.args[0])
             store_value(i.results[0], d)
           when :load then emit_load(i)
           when :store then emit_store(i)
@@ -556,7 +580,7 @@ module Zr
             @asm.set(cond, d)
             @asm.movzx8(d.w, d.b)
             store_value(i.results[0], d)
-          when :iadd, :isub, :imul, :band, :bor, :bxor, :ishl, :ushr, :sshr
+          when :iadd, :isub, :imul, :band, :bor, :bxor, :ishl, :ushr, :sshr, :rotr
             return if @silent.include?(i.results[0])
 
             if (at = @from_sp[i.results[0]])
@@ -581,22 +605,26 @@ module Zr
           when :sadd_overflow, :ssub_overflow, :smul_overflow then emit_overflow(i)
           when :umul_add then emit_umul_add(i)
           when :fadd, :fsub, :fmul, :fdiv
-            @asm.movq XMM0, value_in(i.args[0], RAX)
-            @asm.movq XMM1, value_in(i.args[1], RCX)
-            @asm.public_send(FBINOPS.fetch(i.op), XMM0, XMM1)
-            float_result(i.results[0])
+            emit_float(i)
           when :fneg, :fabs
-            d = result_in(i.results[0], RAX)
+            d = float_out(i.results[0])
             load_value(i.args[0], d)
-            i.op == :fneg ? @asm.btc(d, 63) : @asm.btr(d, 63)
+            @asm.sign_mask(XMM1, i.op == :fneg)
+            i.op == :fneg ? @asm.xorps(d, XMM1) : @asm.andps(d, XMM1)
             store_value(i.results[0], d)
           when :sqrt, :floor, :ceil, :trunc, :nearest
-            @asm.movq XMM0, value_in(i.args[0], RAX)
-            i.op == :sqrt ? @asm.sqrtsd(XMM0, XMM0) : @asm.roundsd(XMM0, XMM0, ROUNDS.fetch(i.op))
-            float_result(i.results[0])
+            # These and the conversion keep the high half of `d`, so they
+            # wait for what made it: the operand, or a zero.
+            d = float_out(i.results[0])
+            load_value(i.args[0], d)
+            i.op == :sqrt ? @asm.sqrtsd(d, d) : @asm.roundsd(d, d, ROUNDS.fetch(i.op))
+            store_value(i.results[0], d)
           when :fcvt_from_sint
-            @asm.cvtsi2sd XMM0, reg_for(i.args[0], value_in(i.args[0], RAX))
-            float_result(i.results[0])
+            x = reg_for(i.args[0], value_in(i.args[0], RAX))
+            d = float_out(i.results[0])
+            @asm.xorps d, d
+            @asm.cvtsi2sd d, x
+            store_value(i.results[0], d)
           when :fcvt_to_sint_sat then emit_to_sint(i)
           when :brif then emit_brif(i)
           when :switch then emit_switch(i)
@@ -606,11 +634,17 @@ module Zr
           end
         end
 
-        #: (String v) -> void
-        def float_result(v)
-          d = result_in(v, RAX)
-          @asm.movq d, XMM0
-          store_value(v, d)
+        # `d = a; d op= b`, where `d` is the result's register.
+        #: (IR::Inst i) -> void
+        def emit_float(i)
+          a, b = i.args
+          d = float_out(i.results[0])
+          a, b = b, a if @reg[b].equal?(d) && (i.op == :fadd || i.op == :fmul)
+          y = float_in(b, XMM1)
+          d = XMM0 if y.equal?(d) && !@reg[a].equal?(d)
+          load_value(a, d)
+          @asm.public_send(FBINOPS.fetch(i.op), d, y)
+          store_value(i.results[0], d)
         end
 
         # A branch to one of two blocks: on a bit test, on the flags of a
@@ -749,6 +783,8 @@ module Zr
         def emit_select(i)
           c, a, b = i.args
           cond = @fused[i] || truth(c)
+          return select_float(i, cond) if float?(a)
+
           d = result_in(i.results[0], RAX)
           if @reg[a].equal?(d) && !@reg[b].equal?(d)
             # The result is in place already: move the other arm over it.
@@ -763,6 +799,23 @@ module Zr
           d = RAX if reads?(x, d) && !@reg[b].equal?(d)
           load_value(b, d) unless @reg[b].equal?(d)
           @asm.cmov cond, reg_for(a, d), x
+          store_value(i.results[0], d)
+        end
+
+        # No `cmov` writes an xmm register, so a jump goes over a move.
+        # Nothing before the jump changes the flags.
+        #: (IR::Inst i, Symbol cond) -> void
+        def select_float(i, cond)
+          _, a, b = i.args
+          d = float_out(i.results[0])
+          a, b, cond = b, a, INVERSE.fetch(cond) if @reg[a].equal?(d)
+          x = float_in(a, XMM1)
+          d = XMM0 if x.equal?(d)
+          load_value(b, d)
+          done = @asm.make_label("done")
+          @asm.j INVERSE.fetch(cond), done
+          @asm.mov d, x
+          @asm.put_label(done)
           store_value(i.results[0], d)
         end
 
@@ -889,7 +942,7 @@ module Zr
         def load_args(args, ptr = nil)
           floats, ints = args.partition { |v| float?(v) }
           ints.drop(ARGS.size).each_with_index { |v, n| @asm.store(frame(8 * n), value_in(v, RAX)) }
-          floats.each_with_index { |v, n| @asm.movq XMM[n], value_in(v, RAX) }
+          move_registers(XMM.first(floats.size).map { |x| [x, nil] }, floats)
           held = ints.first(ARGS.size)
           to = ARGS.first(held.size).map { |r| [r, nil] } #: Array[[Registers::Register, String?]]
           if ptr
@@ -904,11 +957,9 @@ module Zr
         # comes back in xmm0.
         #: (String v, String? ret) -> void
         def store_result(v, ret)
-          if ret == "f64"
-            @asm.movq RAX, XMM0
-          elsif ret != "i64"
-            @asm.mov RAX.w, RAX.w
-          end
+          return store_value(v, XMM0) if ret == "f64"
+
+          @asm.mov RAX.w, RAX.w if ret != "i64"
           store_value(v, RAX)
         end
 
@@ -964,17 +1015,17 @@ module Zr
         # and tests it, so the reader takes `ne`.
         #: (IR::Inst i) -> Symbol
         def emit_fcompare(i)
-          @asm.movq XMM0, value_in(i.args[0], RAX)
-          @asm.movq XMM1, value_in(i.args[1], RCX)
+          x = float_in(i.args[0], XMM0)
+          y = float_in(i.args[1], XMM1)
           case i.cond
           when "gt", "ge"
-            @asm.ucomisd XMM0, XMM1
+            @asm.ucomisd x, y
             i.cond == "gt" ? :a : :ae
           when "lt", "le"
-            @asm.ucomisd XMM1, XMM0
+            @asm.ucomisd y, x
             i.cond == "lt" ? :a : :ae
           else
-            @asm.ucomisd XMM0, XMM1
+            @asm.ucomisd x, y
             if i.cond == "eq"
               @asm.set :e, RAX
               @asm.set :np, RCX
@@ -990,7 +1041,7 @@ module Zr
 
         COMMUTES = %i[iadd imul band bor bxor].freeze #: Array[IR::op]
         ALU = { iadd: :add, isub: :sub, band: :and, bor: :or, bxor: :xor }.freeze #: Hash[IR::op, Symbol]
-        SHIFTS = { ishl: :shl, ushr: :shr, sshr: :sar }.freeze #: Hash[IR::op, Symbol]
+        SHIFTS = { ishl: :shl, ushr: :shr, sshr: :sar, rotr: :ror }.freeze #: Hash[IR::op, Symbol]
 
         # `d = a; d op= b`, where `d` is the result's register, and `b` is a
         # register, an immediate or memory. A sum whose operands stay is one
@@ -1204,16 +1255,16 @@ module Zr
         # the range to the most positive number, as arm64's `fcvtzs` does.
         #: (IR::Inst i) -> void
         def emit_to_sint(i)
-          @asm.movq XMM0, value_in(i.args[0], RAX)
-          @asm.cvttsd2si RAX, XMM0
+          x = float_in(i.args[0], XMM0)
+          @asm.cvttsd2si RAX, x
           done = @asm.make_label("done")
           nan = @asm.make_label("nan")
           @asm.mov_imm RCX, 1 << 63
           @asm.cmp RAX, RCX
           @asm.j :ne, done
-          @asm.ucomisd XMM0, XMM0
+          @asm.ucomisd x, x
           @asm.j :p, nan
-          @asm.movq RCX, XMM0
+          @asm.movq RCX, x
           @asm.tst RCX, RCX
           @asm.j :s, done
           @asm.mov_imm RAX, (1 << 63) - 1

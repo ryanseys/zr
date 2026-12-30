@@ -121,12 +121,25 @@ module Zr
         end
 
         # The register of each value (`@reg`), and the values that a call on
-        # a slow path must save (`@saves`).
-        #: (Pools pools, Hash[String, String?] types) -> void
-        def give_registers(pools, types)
-          plan = Regalloc.of(@f, pools, @frequency, types: types, skip: @silent, via: @via, opened: @enters)
-          @reg = plan.registers
-          @saves = plan.saves
+        # a slow path must save (`@saves`). `floats` are the registers of the
+        # f64 values.
+        #: (Pools pools, Pools floats, Hash[String, String?] types) -> void
+        def give_registers(pools, floats, types)
+          @reg = {}
+          @saves = {}.compare_by_identity
+          skip = @silent
+          if types.value?("f64")
+            others = types.filter_map { |v, type| v if type != "f64" }
+            take(Regalloc.of(@f, floats, @frequency, types: types, skip: @silent | others, via: @via))
+            skip |= @reg.keys
+          end
+          take(Regalloc.of(@f, pools, @frequency, types: types, skip: skip, via: @via, opened: @enters))
+        end
+
+        #: (Regalloc::Plan plan) -> void
+        def take(plan)
+          @reg.update(plan.registers)
+          plan.saves.each { |i, values| (@saves[i] ||= []).concat(values) }
         end
 
         # A label for each block, and the blocks in the order of their code
@@ -364,7 +377,7 @@ module Zr
               when :store
                 @accesses[i.args[1]]&.push(i.offset, WIDTHS.fetch(type_of(i.args[0])))
               when :icmp, :fcmp then @clean << v
-              when :isub, :imul, :udiv, :sdiv, :urem, :srem, :ishl, :ushr, :sshr, :ctz, :clz, :popcnt, :bswap
+              when :isub, :imul, :udiv, :sdiv, :urem, :srem, :ishl, :ushr, :sshr, :rotr, :ctz, :clz, :popcnt, :bswap
                 @clean << v if type_of(v) == "i32"
               when :band, :bor, :bxor
                 type = type_of(v)

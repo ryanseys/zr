@@ -78,9 +78,6 @@ module Zr
         # @rbs @saves: Hash[IR::Inst, Array[String]]
         # @rbs @frequency: IR::Frequency
         # @rbs @frame: Integer
-        # @rbs @doubles: Hash[String, Registers::Register]
-        # @rbs @double_turn: Integer
-        # @rbs @pending_double: [String, Registers::Register]?
 
         include Registers
         include Native::Planner
@@ -123,13 +120,8 @@ module Zr
         # The mnemonics of the one-operand float instructions.
         FUNOPS = { fneg: :fneg, fabs: :fabs, sqrt: :fsqrt, floor: :frintm,
                    ceil: :frintp, trunc: :frintz, nearest: :frintn }.freeze #: Hash[IR::op, Symbol]
-        # The d registers that keep an f64 value from the instruction that
-        # makes or loads it to its reads in the same block. They are
-        # caller-saved, so a call clears them, and they are never saved.
-        DOUBLES = [D16, D17, D18, D19, D20, D21, D22, D23].freeze #: Array[Registers::Register]
-        # The register that `popcnt` counts in. It is not in `DOUBLES`, so
-        # it does not replace a value there.
-        COUNTER = D24
+        # The register that `popcnt` counts in: a scratch one.
+        COUNTER = D31
 
         class Refused < Backend::Refused; end
 
@@ -174,7 +166,7 @@ module Zr
           plan_addresses
           plan_fusion
           plan_pairs
-          give_registers(POOLS, types) if @allocate
+          give_registers(POOLS, FLOATS, types) if @allocate
           assign_homes
           order = place_blocks(@asm)
           prologue
@@ -182,8 +174,7 @@ module Zr
             @asm.put_label(@labels[b.name])
             @next = @labels[order[n + 1]&.name]
             @common = common?(b)
-            forget_doubles
-            b.insts.each { |i| emit(i) }
+            b.insts.each { |i| lower(i) }
           end
           Obj::Code.new(@f.name, @asm.to_binary, relocs: @relocs, linkage: :export)
         rescue Assembler::OutOfReach
@@ -254,8 +245,9 @@ module Zr
           @asm.add reg, reg, off & 0xFFF unless (off & 0xFFF).zero?
         end
 
-        # An f64 value is in its slot as bits and moves through the
-        # integer registers.
+        # An f64 value is in a d register, or as bits in a slot or, when it
+        # lives across a call, in a general register. Each move takes any of
+        # them.
         #: (String v, Registers::Register reg) -> void
         def load_value(v, reg)
           return @asm.mov(reg, GATES) if @pinned.include?(v)
@@ -267,7 +259,7 @@ module Zr
             s = @symbol[v]
             return symbol_address(reg, s[0], s[1]) if s
 
-            return materialize(reg, @const[v] & WIDTH_MASK[type_of(v)])
+            return constant_in(reg, @const[v] & WIDTH_MASK[type_of(v)])
           end
 
           off = @home.fetch(v)
@@ -277,6 +269,16 @@ module Zr
           when "i8" then @asm.ldrb w(reg), address(off, 1)
           else raise Refused, "#{@f.name}: a #{type_of(v)} value"
           end
+        end
+
+        # `reg = k`. A d register gets its bits through x9.
+        #: (Registers::Register reg, Integer k) -> void
+        def constant_in(reg, k)
+          return materialize(reg, k) unless reg.float?
+          return @asm.fmov(reg, XZR) if k.zero?
+
+          materialize(X9, k)
+          @asm.fmov reg, X9
         end
 
         # The register to read an operand from: its register home, or else
@@ -403,10 +405,7 @@ module Zr
           # move after them, because a float's home can also be an argument
           # register that an integer has not left yet.
           move_registers(ints.map { |v| [place(v), v] }, ints.each_index.map { |n| Registers.x(n) })
-          floats.each_with_index do |v, n|
-            @asm.fmov X9, Registers.d(n)
-            store_param(v, X9)
-          end
+          move_registers(floats.map { |v| [place(v), v] }, floats.each_index.map { |n| Registers.d(n) })
         end
 
         # Fills the C va_list of a variadic function (`IR::Function#va_list`)
@@ -475,15 +474,7 @@ module Zr
         # branches to the first epilogue.
         #: (IR::Inst i) -> void
         def emit_return(i)
-          unless i.args.empty?
-            if (d = @doubles[i.args[0]])
-              @asm.fmov D0, d
-            elsif float?(i.args[0])
-              @asm.fmov D0, value_in(i.args[0], X9)
-            else
-              load_value(i.args[0], X0)
-            end
-          end
+          load_value(i.args[0], float?(i.args[0]) ? D0 : X0) unless i.args.empty?
           if (shared = @epilogue)
             return @asm.b(shared) unless @common
           else
@@ -506,21 +497,6 @@ module Zr
 
         # --- instructions -------------------------------------------------
 
-        # A float instruction's result stays in its d register until the
-        # instruction is emitted. Then it is also stored to its home.
-        #: (IR::Inst i) -> void
-        def emit(i)
-          lower(i)
-          return unless @pending_double
-
-          v, d = @pending_double #: [String, Registers::Register]
-          @pending_double = nil
-          x = result_in(v, X11)
-          @asm.fmov x, d
-          store_value(v, x)
-          remember_double(v, d)
-        end
-
         #: (IR::Inst i) -> void
         def lower(i)
           case i.op
@@ -528,7 +504,7 @@ module Zr
             return if @remade.include?(i.results[0])
 
             d = result_in(i.results[0], X9)
-            materialize(d, i.args[0])
+            constant_in(d, i.args[0])
             store_value(i.results[0], d)
           when :load then emit_load(i)
           when :store
@@ -560,12 +536,8 @@ module Zr
           when :func_addr
             c = callee_of(i.args[0])
             emit_symbol(i.results[0], c.symbol, @defined.include?(c.symbol))
-          when :call
-            saving(i) { emit_call(i) }
-            forget_doubles
-          when :call_indirect
-            saving(i) { emit_call_indirect(i) }
-            forget_doubles
+          when :call then saving(i) { emit_call(i) }
+          when :call_indirect then saving(i) { emit_call_indirect(i) }
           when :icmp, :fcmp
             # The next branch or select reads the flags, so there is no
             # boolean. A bit test reads the word, so it emits nothing here.
@@ -579,7 +551,7 @@ module Zr
             d = result_in(i.results[0], X11)
             @asm.cset d, cond
             store_value(i.results[0], d)
-          when :iadd, :isub, :imul, :udiv, :sdiv, :band, :bor, :bxor, :ishl, :ushr, :sshr
+          when :iadd, :isub, :imul, :udiv, :sdiv, :band, :bor, :bxor, :ishl, :ushr, :sshr, :rotr
             return if @silent.include?(i.results[0])
 
             if (at = @from_sp[i.results[0]])
@@ -592,7 +564,7 @@ module Zr
           when :urem, :srem then emit_rem(i)
           when :ctz, :clz, :bswap then emit_bitop(i)
           when :popcnt then emit_popcnt(i)
-          when :ireduce, :uextend
+          when :ireduce, :uextend, :bitcast
             # A narrower value reads the low bits of its slot. A wider value
             # needs zeros in the high bits, which the narrow load gives.
             d = result_in(i.results[0], X9)
@@ -609,27 +581,23 @@ module Zr
           when :umul_add then emit_umul_add(i)
           # IR::Inst::FBINOPS, written out.
           when :fadd, :fsub, :fmul, :fdiv
-            a = double_in(i.args[0])
-            b = double_in(i.args[1], a)
-            @asm.public_send(i.op, double_out(i.results[0]), a, b)
+            d = double_out(i.results[0])
+            @asm.public_send(i.op, d, double_in(i.args[0], D30), double_in(i.args[1], D31))
+            store_value(i.results[0], d)
           # IR::Inst::FUNOPS, written out.
           when :fneg, :fabs, :sqrt, :floor, :ceil, :trunc, :nearest
-            a = double_in(i.args[0])
-            @asm.public_send(FUNOPS.fetch(i.op), double_out(i.results[0]), a)
+            d = double_out(i.results[0])
+            @asm.public_send(FUNOPS.fetch(i.op), d, double_in(i.args[0], D30))
+            store_value(i.results[0], d)
           when :fcvt_from_sint
             a = value_in(i.args[0], X9)
-            @asm.scvtf double_out(i.results[0]), wide?(i.args[0]) ? a : Registers.w(a.to_i)
+            d = double_out(i.results[0])
+            @asm.scvtf d, reg_for(i.args[0], a)
+            store_value(i.results[0], d)
           when :fcvt_to_sint_sat
             d = result_in(i.results[0], X11)
-            @asm.fcvtzs d, double_in(i.args[0])
+            @asm.fcvtzs d, double_in(i.args[0], D30)
             store_value(i.results[0], d)
-          when :bitcast
-            # The same bits as another type: the d register that contains
-            # them also contains the result.
-            d = result_in(i.results[0], X9)
-            load_value(i.args[0], d)
-            store_value(i.results[0], d)
-            remember_double(i.results[0], @doubles[i.args[0]]) if @doubles.key?(i.args[0])
           when :brif then emit_brif(i)
           when :switch then emit_switch(i)
           when :jump then emit_jump(i)
@@ -737,6 +705,11 @@ module Zr
             @asm.cmp reg_for(c, value_in(c, X9)), 0
             cond = :ne
           end
+          if float?(a)
+            d = double_out(i.results[0])
+            @asm.fcsel d, double_in(a, D30), double_in(b, D31), cond
+            return store_value(i.results[0], d)
+          end
           @asm.csel reg_for(a, d), value_or_zero(a, X10), value_or_zero(b, X11), cond
           store_value(i.results[0], d)
         end
@@ -798,7 +771,7 @@ module Zr
                  (constant(first.args[0], "i64") && constant(first.args[0], "i64") == constant(second.args[0], "i64"))
           b = same ? a : value_in(second.args[0], X12)
           base, off = through(first.args[1], X10, first.offset, 8)
-          if off <= PAIR_REACH
+          if off <= PAIR_REACH && a.float? == b.float?
             @asm.stp a, b, [base, off]
           else
             @asm.str a, [base, off]
@@ -890,26 +863,13 @@ module Zr
         end
 
         # Integer arguments go in x0.. and float arguments in d0.., each in
-        # its own order, as the ABI specifies. The floats go first, read from
-        # their current registers. The integers move as one parallel copy,
-        # because an argument can be in the register of another argument.
+        # its own order, as the ABI specifies. Each kind moves as one parallel
+        # copy, because an argument can be in the register of another one. The
+        # floats go first: one can be in a general register.
         #: (Array[String] args) -> void
         def load_args(args)
-          ints = [] #: Array[String]
-          floats = 0
-          args.each do |v|
-            if float?(v)
-              if (d = @doubles[v])
-                @asm.fmov Registers.d(floats), d
-              else
-                load_value(v, X9)
-                @asm.fmov Registers.d(floats), X9
-              end
-              floats += 1
-            else
-              ints << v
-            end
-          end
+          floats, ints = args.partition { |v| float?(v) }
+          move_registers(floats.each_index.map { |n| [Registers.d(n), nil] }, floats)
           move_registers(ints.each_index.map { |n| [Registers.x(n), nil] }, ints)
         end
 
@@ -917,11 +877,9 @@ module Zr
         # A float result comes back in d0.
         #: (String v, String? ret) -> void
         def store_result(v, ret)
-          if ret == "f64"
-            @asm.fmov X0, D0
-          elsif ret != "i64"
-            @asm.mov W0, W0
-          end
+          return store_value(v, D0) if ret == "f64"
+
+          @asm.mov W0, W0 if ret != "i64"
           store_value(v, X0)
         end
 
@@ -944,60 +902,28 @@ module Zr
         # `fcmp`, and the condition that reads its flags.
         #: (IR::Inst i) -> Symbol
         def emit_fcompare(i)
-          a = double_in(i.args[0])
-          b = double_in(i.args[1], a)
-          @asm.fcmp a, b
+          @asm.fcmp double_in(i.args[0], D30), double_in(i.args[1], D31)
           FCONDS.fetch(i.cond)
         end
 
         # --- doubles ------------------------------------------------------
 
-        # An f64 value is in its home as bits. A float instruction moves it
-        # into a d register, and it stays there for the rest of its block
-        # (`@doubles`), so the next float instruction that reads it moves
-        # nothing. The registers are used in rotation. When its register is
-        # used again, the next read loads the value from its home.
+        # The d register to read an f64 operand from: its own, or else
+        # `scratch` after a move or a load.
+        #: (String v, Registers::Register scratch) -> Registers::Register
+        def double_in(v, scratch)
+          home = @reg[v]
+          return home if home&.float?
 
-        # The d register that contains `v`. It loads `v` from its home when
-        # `v` is in no d register. `keep` is the register of an operand that
-        # the instruction reads too: the load must not write over it, even
-        # when the rotation comes back to it.
-        #: (String v, ?Registers::Register? keep) -> Registers::Register
-        def double_in(v, keep = nil)
-          @doubles[v] || begin
-            d = next_double
-            d = next_double if keep && d.equal?(keep)
-            @asm.fmov d, value_in(v, X9)
-            remember_double(v, d)
-          end
+          load_value(v, scratch)
+          scratch
         end
 
-        # The d register where a float instruction writes `v`. `emit` stores
-        # it to the home of `v` after the instruction.
+        # The d register to make the f64 result `v` in.
         #: (String v) -> Registers::Register
         def double_out(v)
-          d = next_double
-          @pending_double = [v, d]
-          d
-        end
-
-        #: () -> Registers::Register
-        def next_double
-          d = DOUBLES[@double_turn]
-          @double_turn = (@double_turn + 1) % DOUBLES.size
-          @doubles.delete_if { |_, held| held.equal?(d) }
-          d
-        end
-
-        #: (String v, Registers::Register d) -> Registers::Register
-        def remember_double(v, d)
-          @doubles[v] = d
-        end
-
-        #: () -> void
-        def forget_doubles
-          @doubles = {}
-          @double_turn = 0
+          home = @reg[v]
+          home&.float? ? home : D30
         end
 
         # `cmp`, and the arm64 condition that reads its flags. A 12-bit
@@ -1030,7 +956,7 @@ module Zr
         end
 
         COMMUTES = %i[iadd band bor bxor].freeze #: Array[IR::op]
-        SHIFTS = { ishl: :lsl, ushr: :lsr, sshr: :asr }.freeze #: Hash[IR::op, Symbol]
+        SHIFTS = { ishl: :lsl, ushr: :lsr, sshr: :asr, rotr: :ror }.freeze #: Hash[IR::op, Symbol]
         LOGICAL = { band: :and, bor: :orr, bxor: :eor }.freeze #: Hash[IR::op, Symbol]
 
         # A binary operation. A constant operand is an immediate when the
@@ -1055,6 +981,7 @@ module Zr
           when :ishl then @asm.lsl d, a, b
           when :ushr then @asm.lsr d, a, b
           when :sshr then @asm.asr d, a, b
+          when :rotr then @asm.ror d, a, b
           end
           store_value(i.results[0], dest)
         end
@@ -1115,7 +1042,7 @@ module Zr
               if k <= 4095 then [i.op == :iadd ? :add : :sub, k]
               elsif negated <= 4095 then [i.op == :iadd ? :sub : :add, negated]
               end
-            when :ishl, :ushr, :sshr then [SHIFTS.fetch(i.op), k] if k < bits
+            when :ishl, :ushr, :sshr, :rotr then [SHIFTS.fetch(i.op), k] if k < bits
             when :band, :bor, :bxor then [LOGICAL.fetch(i.op), k] if Assembler.bitmask(k, bits)
             end
           form && [*form, a] #: [Symbol, Integer, String]?

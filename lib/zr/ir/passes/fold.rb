@@ -26,6 +26,9 @@ module Zr
       # The pass also keeps the bits that it knows of a value: `x | 1` has
       # its lowest bit set, so the test for a small integer that follows a
       # tagging becomes a constant.
+      #
+      # `(x >> 3) | (x << 61)` becomes a rotation, which makes a Float of a
+      # double and a double of a Float.
       class Fold
         # The number in each constant, masked to its type, and the type.
         # @rbs @const: Hash[String, Integer]
@@ -171,7 +174,7 @@ module Zr
           when :iconst then constant_is(i.results[0], i.args[0], i.type)
           # IR::Inst::BINOPS, written out: a splat arm builds an Array for
           # each instruction (test/unit/case_lists_test.rb checks it).
-          when :iadd, :isub, :imul, :udiv, :sdiv, :urem, :srem, :band, :bor, :bxor, :ishl, :ushr, :sshr then fold_binop(i)
+          when :iadd, :isub, :imul, :udiv, :sdiv, :urem, :srem, :band, :bor, :bxor, :ishl, :ushr, :sshr, :rotr then fold_binop(i)
           # IR::Inst::BITOPS, written out.
           when :ctz, :clz, :popcnt, :bswap then fold_bitop(i)
           when :icmp then fold_compare(i)
@@ -227,11 +230,14 @@ module Zr
             i.args = [b, a]
             kb = ka
           end
-          return learn(i, a, b) unless kb
+          unless kb
+            rotate(i, a, b) if i.op == :bor
+            return learn(i, i.args[0], i.args[1])
+          end
 
           a, kb = joined(i, i.args[0], kb, type)
           case i.op
-          when :iadd, :isub, :bor, :bxor, :ishl, :ushr, :sshr then become(i, a) if kb.zero?
+          when :iadd, :isub, :bor, :bxor, :ishl, :ushr, :sshr, :rotr then become(i, a) if kb.zero?
           when :imul
             become(i, a) if kb == 1
             become_constant(i, 0, type) if kb.zero?
@@ -248,6 +254,18 @@ module Zr
           learn(i, i.args[0], i.args[1]) if type == "i64" && i.op != :iconst && !@rename.key?(i.results[0])
         end
 
+        # Makes `i`, a `bor` of two shifts of one i64 in opposite directions
+        # that move 64 bits together, a rotation.
+        #: (Inst i, String a, String b) -> void
+        def rotate(i, a, b)
+          (one, x, m), (two, y, n) = @parts[a], @parts[b]
+          return unless x && x == y && m.between?(1, 63) && m + n == 64
+          return unless (one == :ushr && two == :ishl) || (one == :ishl && two == :ushr)
+
+          i.op = :rotr
+          i.args = [x, constant_before(one == :ushr ? m : n, "i64")]
+        end
+
         # The operations where two in a row, each with a constant, are one
         # with a constant that comes from both.
         JOINED = { iadd: :iadd, isub: :iadd, band: :band, bor: :bor, bxor: :bxor }.freeze #: Hash[op, op]
@@ -257,6 +275,7 @@ module Zr
         # operand and the constant that `i` then has.
         #: (Inst i, String a, Integer k, String? type) -> [String, Integer]
         def joined(i, a, k, type)
+          @parts[i.results[0]] = [i.op, a, k] if type == "i64" && (i.op == :ishl || i.op == :ushr)
           op = JOINED[i.op] or return [a, k]
           bits = bits_of(type)
           own = i.op == :isub ? -k & ((1 << bits) - 1) : k
@@ -322,6 +341,11 @@ module Zr
             k %= 64
             set >>= k
             clear = (clear >> k) | (all & ~(all >> k))
+          when :rotr
+            return unless k
+
+            set = binop(:rotr, set, k, 64)
+            clear = binop(:rotr, clear, k, 64)
           when :iadd, :isub, :sadd_overflow, :ssub_overflow
             # The bits below the first one that is not known on both sides.
             low = (set | clear) & (other | blank)
@@ -371,6 +395,7 @@ module Zr
           when :ishl then a << (b % bits)
           when :ushr then a >> (b % bits)
           when :sshr then sa >> (b % bits)
+          when :rotr then (a >> (b % bits)) | (a << (-b % bits))
           end & mask
         end
 

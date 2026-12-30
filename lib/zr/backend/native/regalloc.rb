@@ -35,6 +35,10 @@ module Zr
       # each such call is on a slow path, a caller-saved register will do,
       # and the backend saves it around these calls (`Plan#saves`). So a slow
       # path costs the common path nothing.
+      #
+      # The f64 values take float registers first, in a run of their own
+      # (`Planner#give_registers`). The ones that get none, as those that
+      # live across a call, then ask for a general register with all others.
       class Regalloc
         # @rbs @f: IR::Function
         # @rbs @pools: Pools
@@ -60,7 +64,7 @@ module Zr
 
         # The instructions that write over their first operand on a machine
         # with two-address operations.
-        TWO_ADDRESS = (IR::Inst::BINOPS + IR::Inst::PAIRS - %i[udiv sdiv urem srem]).freeze #: Array[IR::op]
+        TWO_ADDRESS = (IR::Inst::BINOPS + IR::Inst::PAIRS + IR::Inst::FBINOPS + %i[fneg fabs] - %i[udiv sdiv urem srem]).freeze #: Array[IR::op]
 
         # `skip` and `via` are for `Ranges`. `types` is `{ value => type }`.
         # `opened` is true when the frame saves every callee-saved register
@@ -229,13 +233,13 @@ module Zr
           end
         end
 
-        # The integer arguments of a call, or the parameters of the function,
-        # are in the argument registers in order.
+        # The arguments of a call, or the parameters of the function, are in
+        # the argument registers in order: those of the kind of these pools.
         #: (Array[String] args, Float runs) -> void
         def pass(args, runs)
           n = 0
           args.each do |a|
-            next if @types[a] == "f64"
+            next if (@types[a] == "f64") != @pools.float?
 
             r = @fixed[@pools.args[n]]
             n += 1
@@ -247,7 +251,7 @@ module Zr
         # The result of a call, or of the function, is in one register.
         #: (String? value, Float runs) -> void
         def answer(value, runs)
-          return if value.nil? || @types[value] == "f64"
+          return if value.nil? || (@types[value] == "f64") != @pools.float?
 
           r = @fixed[@pools.result]
           v = @ranges.numbers.fetch(value, nil)

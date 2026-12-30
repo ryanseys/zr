@@ -425,7 +425,7 @@ module Zr
           bits = BITS.fetch(frame.types.of(i.args[0]))
           assign(frame, i.results[0], signed(read(frame, i.args[0]), bits == 8 ? 8 : 32))
         # Inst::BINOPS, written out.
-        when :iadd, :isub, :imul, :udiv, :sdiv, :urem, :srem, :band, :bor, :bxor, :ishl, :ushr, :sshr
+        when :iadd, :isub, :imul, :udiv, :sdiv, :urem, :srem, :band, :bor, :bxor, :ishl, :ushr, :sshr, :rotr
           assign(frame, i.results[0], binop(frame, i))
         # Inst::BITOPS, written out.
         when :ctz, :clz, :popcnt, :bswap then assign(frame, i.results[0], bitop(frame, i))
@@ -509,6 +509,7 @@ module Zr
         when :ishl then a << (b % bits)
         when :ushr then a >> (b % bits)
         when :sshr then sa >> (b % bits)
+        when :rotr then (a >> (b % bits)) | (a << (-b % bits))
         end & mask
       end
 

@@ -8,9 +8,11 @@ module Zr
       # saves; a value that crosses none gets one of `caller_saved` first. Each
       # pool lists its registers in the order that they go out. `args` are
       # the integer argument registers in order, where the entry block's
-      # parameters arrive.
+      # parameters arrive. An architecture has a second one for its float
+      # registers (`float?`), where the f64 values go.
       class Pools
         # @rbs @saved: Set[register]
+        # @rbs @float: bool
 
         attr_reader :callee #: Array[register]
         attr_reader :caller_saved #: Array[register]
@@ -36,8 +38,9 @@ module Zr
         # @rbs two_address: bool
         # @rbs pointer: register?
         # @rbs clobbers: Hash[IR::op, Array[register]]
+        # @rbs float: bool
         # @rbs return: void
-        def initialize(callee:, caller_saved:, args:, open_cost:, result: nil, two_address: false, pointer: nil, clobbers: {})
+        def initialize(callee:, caller_saved:, args:, open_cost:, result: nil, two_address: false, pointer: nil, clobbers: {}, float: false)
           @callee = callee.freeze
           @caller_saved = caller_saved.freeze
           @args = args.freeze
@@ -47,8 +50,13 @@ module Zr
           @pointer = pointer
           @clobbers = clobbers.freeze
           @saved = Set.new(callee).freeze
+          @float = float
           freeze
         end
+
+        # Whether these are the registers of f64 values.
+        #: () -> bool
+        def float? = @float
 
         # Whether the callee saves `reg`.
         #: (register reg) -> bool

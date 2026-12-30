@@ -237,6 +237,13 @@ module Zr
         def lsr(d, n, m) = m.is_a?(Integer) ? ubfm(d, n, shift(d, m), d.size - 1) : variable_shift(0b01, d, n, m)
         #: (Registers::Register d, Registers::Register n, operand m) -> self
         def asr(d, n, m) = m.is_a?(Integer) ? sbfm(d, n, shift(d, m), d.size - 1) : variable_shift(0b10, d, n, m)
+        # A rotation by a constant is `extr d, n, n, #m`.
+        #: (Registers::Register d, Registers::Register n, operand m) -> self
+        def ror(d, n, m)
+          return variable_shift(0b11, d, n, m) unless m.is_a?(Integer)
+
+          emit(0x1380_0000 | d.sf << 31 | d.sf << 22 | n.to_i << 16 | shift(d, m) << 10 | n.to_i << 5 | d.to_i)
+        end
 
         # `SXTB` and `SXTW` are `SBFM` over a fixed range of bits, and
         # `UXTB` is `UBFM` over the same range.
@@ -275,6 +282,8 @@ module Zr
         # uses sp is an add of zero.
         #: (Registers::Register d, Registers::Register m) -> self
         def mov(d, m)
+          return fmov(d, m) if d.float? || m.float?
+
           d.sp? || m.sp? ? addsub(0, 0, d, m, 0, 0) : logical(0b01, d, d.zr, m)
         end
 
@@ -291,6 +300,9 @@ module Zr
         def csel(d, n, m, cond)
           emit(0x1A80_0000 | d.sf << 31 | m.to_i << 16 | condition(cond) << 12 | n.to_i << 5 | d.to_i)
         end
+
+        #: (Registers::Register d, Registers::Register n, Registers::Register m, Symbol cond) -> self
+        def fcsel(d, n, m, cond) = emit(0x1E60_0C00 | m.to_i << 16 | condition(cond) << 12 | n.to_i << 5 | d.to_i)
 
         # `CSET d, cond` is `CSINC d, zr, zr` on the opposite condition.
         #: (Registers::Register d, Symbol cond) -> self

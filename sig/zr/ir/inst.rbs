@@ -3,7 +3,7 @@ module Zr
   module IR
     # Each opcode that zr emits (`Inst#op`).
     type op = :iadd | :isub | :imul | :udiv | :sdiv | :urem | :srem
-            | :band | :bor | :bxor | :ishl | :ushr | :sshr
+            | :band | :bor | :bxor | :ishl | :ushr | :sshr | :rotr
             | :ctz | :clz | :popcnt | :bswap
             | :fadd | :fsub | :fmul | :fdiv
             | :fneg | :fabs | :sqrt | :floor | :ceil | :trunc | :nearest

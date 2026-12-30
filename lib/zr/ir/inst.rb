@@ -52,9 +52,9 @@ module Zr
       # Opcodes with two results, of which the second one is a flag.
       PAIRS = %i[sadd_overflow ssub_overflow smul_overflow].freeze #: Array[op]
       # The two-operand integer opcodes with one result.
-      BINOPS = %i[iadd isub imul udiv sdiv urem srem band bor bxor ishl ushr sshr].freeze #: Array[op]
-      # The shifts. Their amount can be any integer width.
-      SHIFTS = %i[ishl ushr sshr].freeze #: Array[op]
+      BINOPS = %i[iadd isub imul udiv sdiv urem srem band bor bxor ishl ushr sshr rotr].freeze #: Array[op]
+      # The shifts, and the rotation to the right. Their amount can be any integer width.
+      SHIFTS = %i[ishl ushr sshr rotr].freeze #: Array[op]
       # The opcodes whose operands can change places.
       COMMUTATIVE = %i[iadd imul band bor bxor].freeze #: Array[op]
       # The one-operand integer opcodes: the bit operations.

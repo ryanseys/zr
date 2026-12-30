@@ -68,8 +68,7 @@ epilogue:
   stp x29, x30, [sp, #-16]!
   mov x29, sp
 block0:
-  ldr x8, [x0]
-  fmov d0, x8
+  ldr d0, [x0]
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -478,6 +477,24 @@ epilogue:
   ldp x29, x30, [sp], #16
   ret
 
+# rotr.i64
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+block0:
+  ror x0, x0, x1
+epilogue:
+  ldp x29, x30, [sp], #16
+  ret
+
+# rotr.i32
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+block0:
+  ror w0, w0, w1
+epilogue:
+  ldp x29, x30, [sp], #16
+  ret
+
 # ctz.i64
   stp x29, x30, [sp, #-16]!
   mov x29, sp
@@ -520,10 +537,10 @@ epilogue:
   stp x29, x30, [sp, #-16]!
   mov x29, sp
 block0:
-  fmov d24, x0
-  cnt d24, d24
-  addv d24, d24
-  fmov x0, d24
+  fmov d31, x0
+  cnt d31, d31
+  addv d31, d31
+  fmov x0, d31
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -532,10 +549,10 @@ epilogue:
   stp x29, x30, [sp, #-16]!
   mov x29, sp
 block0:
-  fmov d24, w0
-  cnt d24, d24
-  addv d24, d24
-  fmov x0, d24
+  fmov d31, w0
+  cnt d31, d31
+  addv d31, d31
+  fmov x0, d31
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -760,6 +777,15 @@ epilogue:
   ldp x29, x30, [sp], #16
   ret
 
+# imm.rotr
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+block0:
+  ror x0, x0, #3
+epilogue:
+  ldp x29, x30, [sp], #16
+  ret
+
 # imm.icmp
   stp x29, x30, [sp, #-16]!
   mov x29, sp
@@ -853,9 +879,8 @@ epilogue:
 # bitcast
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x0, x9
 block0:
+  mov x0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -945,16 +970,8 @@ epilogue:
 # fadd
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fadd d18, d16, d17
-  fmov x8, d18
-  fmov d0, d18
+  fadd d0, d0, d1
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -962,16 +979,8 @@ epilogue:
 # fsub
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fsub d18, d16, d17
-  fmov x8, d18
-  fmov d0, d18
+  fsub d0, d0, d1
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -979,16 +988,8 @@ epilogue:
 # fmul
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fmul d18, d16, d17
-  fmov x8, d18
-  fmov d0, d18
+  fmul d0, d0, d1
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -996,16 +997,8 @@ epilogue:
 # fdiv
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fdiv d18, d16, d17
-  fmov x8, d18
-  fmov d0, d18
+  fdiv d0, d0, d1
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1013,13 +1006,8 @@ epilogue:
 # fneg
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d16, x8
-  fneg d17, d16
-  fmov x8, d17
-  fmov d0, d17
+  fneg d0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1027,13 +1015,8 @@ epilogue:
 # fabs
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d16, x8
-  fabs d17, d16
-  fmov x8, d17
-  fmov d0, d17
+  fabs d0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1041,13 +1024,8 @@ epilogue:
 # sqrt
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d16, x8
-  fsqrt d17, d16
-  fmov x8, d17
-  fmov d0, d17
+  fsqrt d0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1055,13 +1033,8 @@ epilogue:
 # floor
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d16, x8
-  frintm d17, d16
-  fmov x8, d17
-  fmov d0, d17
+  frintm d0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1069,13 +1042,8 @@ epilogue:
 # ceil
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d16, x8
-  frintp d17, d16
-  fmov x8, d17
-  fmov d0, d17
+  frintp d0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1083,13 +1051,8 @@ epilogue:
 # trunc
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d16, x8
-  frintz d17, d16
-  fmov x8, d17
-  fmov d0, d17
+  frintz d0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1097,13 +1060,8 @@ epilogue:
 # nearest
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d16, x8
-  frintn d17, d16
-  fmov x8, d17
-  fmov d0, d17
+  frintn d0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1111,14 +1069,8 @@ epilogue:
 # fcmp.eq
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fcmp d16, d17
+  fcmp d0, d1
   cset x0, eq
 epilogue:
   ldp x29, x30, [sp], #16
@@ -1127,14 +1079,8 @@ epilogue:
 # fcmp.ne
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fcmp d16, d17
+  fcmp d0, d1
   cset x0, ne
 epilogue:
   ldp x29, x30, [sp], #16
@@ -1143,14 +1089,8 @@ epilogue:
 # fcmp.lt
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fcmp d16, d17
+  fcmp d0, d1
   cset x0, mi
 epilogue:
   ldp x29, x30, [sp], #16
@@ -1159,14 +1099,8 @@ epilogue:
 # fcmp.le
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fcmp d16, d17
+  fcmp d0, d1
   cset x0, ls
 epilogue:
   ldp x29, x30, [sp], #16
@@ -1175,14 +1109,8 @@ epilogue:
 # fcmp.gt
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fcmp d16, d17
+  fcmp d0, d1
   cset x0, gt
 epilogue:
   ldp x29, x30, [sp], #16
@@ -1191,14 +1119,8 @@ epilogue:
 # fcmp.ge
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fcmp d16, d17
+  fcmp d0, d1
   cset x0, ge
 epilogue:
   ldp x29, x30, [sp], #16
@@ -1208,9 +1130,7 @@ epilogue:
   stp x29, x30, [sp, #-16]!
   mov x29, sp
 block0:
-  scvtf d16, x0
-  fmov x8, d16
-  fmov d0, d16
+  scvtf d0, x0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1219,9 +1139,7 @@ epilogue:
   stp x29, x30, [sp, #-16]!
   mov x29, sp
 block0:
-  scvtf d16, w0
-  fmov x8, d16
-  fmov d0, d16
+  scvtf d0, w0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1229,20 +1147,10 @@ epilogue:
 # fbinop.chain
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
-  fmov x9, d1
-  mov x13, x9
 block0:
-  fmov d16, x8
-  fmov d17, x13
-  fadd d18, d16, d17
-  fmov x14, d18
-  fsub d19, d16, d17
-  fmov x8, d19
-  fmul d20, d18, d19
-  fmov x8, d20
-  fmov d0, d20
+  fadd d17, d0, d1
+  fsub d16, d0, d1
+  fmul d0, d17, d16
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1250,11 +1158,8 @@ epilogue:
 # fcvt_to_sint_sat
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d16, x8
-  fcvtzs x0, d16
+  fcvtzs x0, d0
 epilogue:
   ldp x29, x30, [sp], #16
   ret
@@ -1630,10 +1535,7 @@ epilogue:
 # return.f64
   stp x29, x30, [sp, #-16]!
   mov x29, sp
-  fmov x9, d0
-  mov x8, x9
 block0:
-  fmov d0, x8
 epilogue:
   ldp x29, x30, [sp], #16
   ret
