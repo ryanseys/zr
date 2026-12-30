@@ -7,15 +7,17 @@
 #
 # The types that Sorbet cannot read in lib/, those of sig/ and of
 # attributes, come to it as Ruby (Zr::Dev::Signatures), and tool/sorbet.rbi
-# has what it does not know of ruby itself.
+# has what it does not know of ruby itself. With files, it shows the errors
+# of those only.
 #
-# A file that does not pass yet has a `# typed: false` line below
-# `# frozen_string_literal`. `bin/sorbet lib/zr/x.rb` shows its errors. When it
-# has none, remove the line.
+# A line with `# steep:ignore`, or between `steep:ignore:start` and
+# `steep:ignore:end`, is not checked here either. `# sorbet:ignore` is for a
+# line that is right, and that Steep can check but Sorbet cannot.
 #
 #   bin/sorbet [FILE...]
 
 require "bundler/inline"
+require "fileutils"
 require "open3"
 require "tmpdir"
 
@@ -34,7 +36,6 @@ require_relative "../tool/lib/zr/dev/signatures"
 
 SORBET = File.join(Gem.loaded_specs.fetch("sorbet-static").full_gem_path, "libexec/sorbet")
 PRISM_TYPES = File.join(Gem.loaded_specs.fetch("prism").full_gem_path, "rbi")
-LATER = "# typed: false\n"
 
 # The runtime is zr's own core and kernel. Ruby loads these files of it too.
 RUNTIME = "lib/zr/runtime/"
@@ -67,7 +68,7 @@ QUIET = {
 }.freeze
 
 # The first line of an error: its file and line.
-ERROR = %r{\A(?<file>lib/[\w/]+\.rb):\d+: .* https://srb\.help/\d+$}
+ERROR = %r{\A(?<file>lib/[\w/]+\.rb):(?<line>\d+): .* https://srb\.help/\d+$}
 # Mistakes of Sorbet: an `&&` of an untyped value is a bool, and a lambda that
 # calls itself, or a block that calls a method named `sig`, has the variables
 # that its method has set.
@@ -77,25 +78,37 @@ files = Dir.glob("lib/**/*.rb", base: ROOT).reject { |file| file.start_with?(RUN
 named = ARGV.map { |path| File.expand_path(path).delete_prefix("#{ROOT}/") }
 unknown = named - files
 abort "sorbet: cannot check #{unknown.join(", ")}" if unknown.any?
-later = files.select { |file| File.foreach(File.join(ROOT, file)).first(5).include?(LATER) }
-checked = named.empty? ? files - later : named
+checked = named.empty? ? files : named
 
+# Sorbet reads a copy of lib/, with a block's `# @type self:` in its own words.
+sources = files.to_h { |file| [file, File.read(File.join(ROOT, file)).gsub("# @type self: ", "#: self as ")] }
 output, status = Dir.mktmpdir do |dir|
   signatures = (Dir.glob("sig/**/*.rbs", base: ROOT) + files).each_with_object(Zr::Dev::Signatures.new) { |file, all| all.add(File.join(ROOT, file)) }
-  File.write(types = File.join(dir, "zr.rbi"), signatures.to_s)
-  File.write(levels = File.join(dir, "typed.yaml"), ["true:\n", *files.map { |file| "  - ./#{file}\n" }].join)
+  sources.each do |file, source|
+    FileUtils.mkdir_p(File.join(dir, File.dirname(file)))
+    File.write(File.join(dir, file), source)
+  end
+  File.write(File.join(dir, "zr.rbi"), signatures.to_s + File.read(File.join(ROOT, "tool/sorbet.rbi")))
+  File.write(File.join(dir, "typed.yaml"), ["true:\n", *files.map { |file| "  - ./#{file}\n" }].join)
   Open3.capture2e(SORBET, "--parser=prism", "--enable-experimental-rbs-comments", "--enable-experimental-requires-ancestor",
-                  "--color=never", "--typed-override=#{levels}", *QUIET.keys.map { |code| "--suppress-error-code=#{code}" },
-                  *files, types, "tool/sorbet.rbi", PRISM_TYPES, chdir: ROOT)
+                  "--color=never", "--typed-override=typed.yaml", *QUIET.keys.map { |code| "--suppress-error-code=#{code}" },
+                  "lib", "zr.rbi", PRISM_TYPES, chdir: dir)
 end
 # 100 is Sorbet's status for errors in the code.
 abort "sorbet: stopped (#{status})\n#{output}" unless [0, 100].include?(status.exitstatus)
 
-errors = output.sub(/^Errors: \d+\s*\z/, "").strip.split("\n\n").reject { |error| error.match?(MISTAKEN) }
-               .group_by { |error| error[ERROR, :file] }
+ignored = sources.transform_values do |source|
+  inside = false
+  source.each_line.map do |line|
+    inside = $1 == "start" if line =~ /steep:ignore:(start|end)/
+    inside || line.match?(/# (?:steep|sorbet):ignore/)
+  end
+end
+errors = output.sub(/^Errors: \d+\s*\z/, "").strip.split("\n\n").grep(ERROR).reject do |error|
+  file, line = error.match(ERROR).values_at(:file, :line)
+  error.match?(MISTAKEN) || ignored.fetch(file)[line.to_i - 1]
+end.group_by { |error| error[ERROR, :file] }
 found = errors.values_at(*checked).compact.flatten
 puts found.map { |error| "#{error}\n\n" }
-passing = later - errors.keys
-puts "sorbet: these files pass now, so remove their `#{LATER.chomp}` line: #{passing.join(", ")}" if passing.any?
 puts "sorbet: #{checked.size} files, #{found.size} errors"
 exit found.empty?

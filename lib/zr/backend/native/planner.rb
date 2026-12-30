@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "placement"
 require_relative "regalloc"
@@ -292,7 +291,8 @@ module Zr
         # compare, though the `band` was its last read.
         #: (IR::Inst cmp, IR::Inst? prev) -> [String, Integer | String]?
         def mask_test(cmp, prev)
-          return unless (x, mask, k, band = banded(cmp))
+          x, mask, k, band = banded(cmp)
+          return unless x && k
           return [x, mask] if mask && logical_immediate?(mask, wide?(x) ? 64 : 32)
 
           [x, k] if prev.equal?(band) && type_of(k) == type_of(x)

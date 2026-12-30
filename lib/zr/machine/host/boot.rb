@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 verbose, $VERBOSE = $VERBOSE, nil
 require "continuation" # ruby warns that callcc is obsolete
@@ -63,7 +62,7 @@ module Zr
           def zr_cframe_call(record, fn, argv, argc) = self::BOOT.cframe_call(record, fn, argv, argc)
           #: (Integer record) -> bot
           def zr_cframe_leap(record) = throw(record)
-          #: (Integer fn, Integer data) -> Integer
+          #: (Integer fn, Integer a, Integer b) -> Integer
           def zr_gc_call(fn, a, b) = self::BOOT.gc_call(fn, a, b)
         end
 

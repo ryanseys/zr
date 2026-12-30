@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   class Lower
@@ -124,13 +123,13 @@ module Zr
         def scope_class(scope)
           case scope
           when nil then kernel("zr_cref_lexical_class", @cref)
-          when :top then global("G_OBJECT")
+          when Symbol then global("G_OBJECT")
           else expr(scope)
           end
         end
 
         #: (Hir::ConstRead node) -> String
-        def const_read(node) = const_value(node, report_hit: false)
+        def const_read(node) = const_value(node, report_hit: false).first
 
         # A constant read, and a word that is 1 if every read in its path
         # (`A::B` reads `A` too) came from the site's cell, else 0. A read
@@ -140,18 +139,22 @@ module Zr
         # only such reads (`Control#class_case`).
         #: (Hir::ConstRead node) -> [String, String]
         def const_hit_read(node)
-          return const_value(node, report_hit: true) unless node.scope.is_a?(Hir::ConstRead)
+          outer = node.scope
+          unless outer.is_a?(Hir::ConstRead)
+            read = const_value(node, report_hit: true) #: [String, String]
+            return read
+          end
 
-          scope, above = const_hit_read(node.scope)
-          value, hit = const_at(node, scope, report_hit: true)
+          scope, above = const_hit_read(outer)
+          value, hit = const_at(node, scope, report_hit: true) #: [String, String]
           [value, @f.band(above, hit)]
         end
 
-        #: (Hir::ConstRead node, report_hit: false) -> String
-        #: (Hir::ConstRead node, report_hit: true) -> [String, String]
+        # The value, and with `report_hit` that word, else nil.
+        #: (Hir::ConstRead node, report_hit: bool) -> [String, String?]
         def const_value(node, report_hit:)
           if node.scope.nil? && (slot = @l.boot_class_slot(node.name))
-            return report_hit ? [global(slot), imm(1)] : global(slot)
+            return [global(slot), (imm(1) if report_hit)]
           end
 
           # Read the scope first, so the line record refers to this read's
@@ -161,13 +164,11 @@ module Zr
 
         # Outside the main ractor, a program's read checks whether it can
         # share the value. The core's reads skip this check, as C's do.
-        #: (Hir::ConstRead node, String? scope, report_hit: false) -> String
-        #: (Hir::ConstRead node, String? scope, report_hit: true) -> [String, String]
-        #: (Hir::ConstRead node, String? scope, report_hit: bool) -> (String | [String, String])
+        #: (Hir::ConstRead node, String? scope, report_hit: bool) -> [String, String?]
         def const_at(node, scope, report_hit:)
           id = sym_word(node.name)
           at_node(node)
-          return nil_lexical_const(scope, id) if scope && node.nil_lexical && !report_hit
+          return [nil_lexical_const(scope, id), nil] if scope && node.nil_lexical && !report_hit
 
           # `scope` is nil exactly when the node has no scope.
           path = node.path unless @l.internal?
@@ -195,9 +196,9 @@ module Zr
           merge, (result,) = @f.block(["i64"]) #: [String, [String]]
           @f.brif(@f.icmp("eq", scope, @qnil), lexical, scoped)
           switch(lexical)
-          @f.jump(merge, [cached_const(@cref, core_constants? ? "zr_const_get_cached" : "zr_const_read_cached", id)])
+          @f.jump(merge, [cached_const(@cref, core_constants? ? "zr_const_get_cached" : "zr_const_read_cached", id).first])
           switch(scoped)
-          @f.jump(merge, [cached_const(scope, core_constants? ? "zr_const_get_at_cached" : "zr_const_read_at_cached", id)])
+          @f.jump(merge, [cached_const(scope, core_constants? ? "zr_const_get_at_cached" : "zr_const_read_at_cached", id).first])
           switch(merge)
           result
         end
@@ -207,19 +208,18 @@ module Zr
         # them one inline cache, else the site's own.
         # The cell keeps the kernel's value for `key` (the cref or the
         # scope) at a constant stamp. If both still match, read the value
-        # here. Else call the kernel's lookup, which fills the cell. With
-        # `report_hit`, also return 1 for a read from the cell, else 0.
-        #: (String key, String lookup, String id, ?path: Array[Symbol]?, ?report_hit: false) -> String
-        #: (String key, String lookup, String id, ?path: Array[Symbol]?, report_hit: true) -> [String, String]
-        #: (String key, String lookup, String id, ?path: Array[Symbol]?, report_hit: bool) -> (String | [String, String])
+        # here. Else call the kernel's lookup, which fills the cell. Returns
+        # the value, and with `report_hit` also 1 for a read from the cell,
+        # else 0.
+        #: (String key, String lookup, String id, ?path: Array[Symbol]?, ?report_hit: bool) -> [String, String?]
         def cached_const(key, lookup, id, path: nil, report_hit: false)
           cc = path ? path_cache(path) : cache("cc", "ConstCache")
-          return checked(kernel(lookup, cc, key, id)) if one_time? && !report_hit
+          return [checked(kernel(lookup, cc, key, id)), nil] if one_time? && !report_hit
 
           cell = @l.layout("ConstCache")
           fast = @f.label
           slow = @f.label
-          merge, (result, hit) = @f.block(report_hit ? %w[i64 i64] : ["i64"]) #: [String, [String, String]]
+          merge, (result, hit) = @f.block(report_hit ? %w[i64 i64] : ["i64"]) #: [String, Array[String]]
           same_key = @f.icmp("eq", @f.fetch("i64", cc, off(cell, "key")), key)
           same_stamp = @f.icmp("eq", @f.fetch("i64", cc, off(cell, "stamp")), @f.fetch("i64", static("const_stamp")))
           @f.brif(@f.band(same_key, same_stamp), fast, slow)
@@ -230,7 +230,7 @@ module Zr
           value = checked(kernel(lookup, cc, key, id))
           @f.jump(merge, report_hit ? [value, imm(0)] : [value])
           switch(merge)
-          report_hit ? [result, hit] : result
+          [result, hit] #: [String, String?]
         end
 
         # The cell of the constant `path` in the scope that runs here: this

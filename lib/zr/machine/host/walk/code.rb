@@ -68,7 +68,7 @@ module Zr
             when Hir::Break then do_break(node, s)
             when Hir::Next then do_next(node, s)
             when Hir::ArrayLit then array(node, s)
-            when Hir::HashLit then hash(node, s)
+            when Hir::HashLit then hash_literal(node, s)
             when Hir::RangeLit then range(node, s)
             when Hir::Interp then interp(node, s)
             when Hir::Embedded then embedded(node, s)
@@ -305,7 +305,7 @@ module Zr
           end
 
           #: (Hir::HashLit node, untyped s) -> ^(untyped) -> untyped
-          def hash(node, s)
+          def hash_literal(node, s)
             steps = node.pairs.each_slice(2).map do |key, value|
               if key.is_a?(Hir::HashSplat)
                 splat = code(key.value, s)

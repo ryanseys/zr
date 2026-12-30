@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "model"
 require_relative "../bytes"
@@ -125,9 +124,9 @@ module Zr
         at = [] #: Array[untyped]
         size = 0
         items.each do |item|
-          size = Bytes.align(size, [item.align, least].max)
+          size = Bytes.align(size, [item.align, least].max) # sorbet:ignore
           at << [item, size]
-          size += item.size
+          size += item.size # sorbet:ignore
         end
         { at: at, size: size }
       end

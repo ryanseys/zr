@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   module Machine
@@ -108,7 +107,7 @@ module Zr
             recv ||= receiver(node.recv, s)
             args, splat = arguments(node.args, s)
             op, between = fast_paths(node, s, splat)
-            kwargs = node.kwargs && hash(node.kwargs, s)
+            kwargs = hash_literal(node.kwargs, s) if node.kwargs
             block = block_arg(node.block, s, node)
             site = node.block.is_a?(Hir::Block) ? @sites[node.block] : nil
             dispatch = dispatcher(node, s, send_mode(node, s))
@@ -585,7 +584,7 @@ module Zr
 
           def yield_node(node, s)
             args, splat = arguments(node.args, s)
-            kwargs = node.kwargs && hash(node.kwargs, s)
+            kwargs = hash_literal(node.kwargs, s) if node.kwargs
             word = line_word(node, s)
             # The core yields through the kernel, which polls the scheduler;
             # a program calls the block's function (`Control#block_call`).
@@ -641,7 +640,7 @@ module Zr
             word = line_word(node, s)
             in_block = node.in_block
             args, splat = arguments(node.args, s)
-            kwargs = node.kwargs && hash(node.kwargs, s)
+            kwargs = hash_literal(node.kwargs, s) if node.kwargs
             block = node.block && block_arg(node.block, s)
             site = node.block.is_a?(Hir::Block) ? @sites[node.block] : nil
             at = cell(node, :sc, k::SuperCache.size)

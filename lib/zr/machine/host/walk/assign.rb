@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   module Machine
@@ -126,22 +125,22 @@ module Zr
 
           # The code that assigns a Value to the target `t`, with the staged
           # parts of its assignment (`stager`).
-          #: (untyped t, Scope s) -> ^(Frame, Integer, ?Hash[untyped, untyped]) -> untyped
+          #: (untyped t, Scope s) -> ^(Frame, Integer, Hash[untyped, untyped]) -> untyped
           def target_store(t, s)
             case t
             when Hir::Assign
               store = local_store(t.name, t.depth, s)
-              ->(f, v, _ = nil) { store.call(f, v) }
+              ->(f, v, _) { store.call(f, v) }
             when Hir::IvarWrite
               store = ivar_store(t, s)
-              ->(f, v, _ = nil) { store.call(f, v) }
+              ->(f, v, _) { store.call(f, v) }
             when Hir::GvarWrite
               store = gvar_store(t.name, s, t.shown)
-              ->(f, v, _ = nil) { store.call(f, v) }
+              ->(f, v, _) { store.call(f, v) }
             when Hir::CvarWrite
               name = id(t.name)
               warns = s.kind == :block
-              lambda do |f, v, _ = nil|
+              lambda do |f, v, _|
                 check(@kern.zr_refinement_self_warn) if warns
                 check(@kern.zr_cvar_set(f.cref, name, v))
               end
@@ -149,17 +148,17 @@ module Zr
               scope = scope_class(t.scope, s)
               name = id(t.name)
               warns = s.kind == :block
-              lambda do |f, v, prepared = UNSTAGED|
+              lambda do |f, v, prepared|
                 klass = prepared.fetch(t) { scope.call(f) }
                 check(@kern.zr_refinement_self_warn) if warns
                 check(@kern.zr_const_set(klass, name, v))
               end
             when Hir::MultiTarget
               spread = multi(t, s)
-              ->(f, v, prepared = UNSTAGED) { spread.call(f, v, prepared) }
+              ->(f, v, prepared) { spread.call(f, v, prepared) }
             when Hir::Splat then target_store(t.value, s)
             when Hir::Send then send_store(t, s)
-            else ->(_, _, _ = nil) { raise Unsupported, "an assignment to a #{t.class}" }
+            else ->(_, _, _) { raise Unsupported, "an assignment to a #{t.class}" }
             end
           end
 
@@ -178,7 +177,7 @@ module Zr
             entry, globals = Sends::OPT_ENTRIES[t.name] if t.opt && t.using != :owner && !s.unit.traced
             classes = globals&.map { |g| @kern.zr_global(@kern.const_get(g)) }
             safe = t.safe
-            lambda do |f, v, prepared = UNSTAGED|
+            lambda do |f, v, prepared|
               r, values = prepared.fetch(t) do
                 [recv.call(f), splat ? elements(splat.call(f)) : args.map { |a| a.call(f) }]
               end

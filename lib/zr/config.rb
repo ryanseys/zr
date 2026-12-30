@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require "rbconfig"
 require_relative "binary"
@@ -136,7 +135,7 @@ module Zr
       @env = env
       @linker = choice("ZR_LINKER", LINKERS, "auto")
       @jobs_given = !value("ZR_JOBS").empty?
-      @jobs = number("ZR_JOBS", nil, "4", min: 1) if @jobs_given
+      @jobs = number("ZR_JOBS", nil, "4", min: 1) if @jobs_given # sorbet:ignore
       # Not exposed as a plain reader: `eval` is a Kernel method, and
       # `eval_walk?` is the only thing anything reads this for.
       @eval_mode = text("ZR_EVAL")
@@ -148,7 +147,7 @@ module Zr
       @wasm_split = switch?("ZR_WASM_SPLIT")
       # `ZR_WASM_WIDTH`: the group size of a large wasm function's dispatch
       # (`Backend::Wasm::Codegen::Body::LADDER` explains the default).
-      @wasm_width = number("ZR_WASM_WIDTH", 256, "256", min: 1)
+      @wasm_width = number("ZR_WASM_WIDTH", 256, "256", min: 1) # sorbet:ignore
       @tune = switch?("ZR_TUNE", default: true)
       @cache = text("ZR_CACHE")
       # `ZR_CACHE_MAX_GB`: the most GB an installed zr keeps in its cache

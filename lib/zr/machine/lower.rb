@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../parse"
 require_relative "../ir"
@@ -30,15 +29,14 @@ module Zr
 
       # Minitest copies an exception that it cannot marshal with only its
       # message, so a message alone is also accepted.
-      #: (Prism::node? node, String message, ?String? file) -> void
-      #: (String message) -> void
+      #: (Prism::node? | String node, ?String? message, ?String? file) -> void
       def initialize(node, message = nil, file = nil)
         # @type var node: untyped
         if message
-          @line = node.location.start_line
+          @line = node.location.start_line # sorbet:ignore
           super("#{file ? "#{file}:" : "line "}#{@line}: #{message}")
         else
-          super(node)
+          super(node) # sorbet:ignore
         end
       end
     end

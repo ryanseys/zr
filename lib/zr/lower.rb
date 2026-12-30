@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require "digest/sha2"
 require_relative "hir"
@@ -458,7 +457,7 @@ module Zr
       words = values.map do |value| #$ Integer | Symbol
         next value unless value.is_a?(Array)
 
-        bytes, word = value
+        bytes, word = value #: [String, Integer]
         at = places[bytes] || text.bytesize
         text << bytes if places[bytes] != at
         places[bytes] = at

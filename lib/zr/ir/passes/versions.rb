@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../frequency"
 require_relative "versions/copies"
@@ -146,7 +145,7 @@ module Zr
         #: (String header, Facts facts) -> Facts
         def tested(header, facts)
           facts.settle
-          start = Facts.new(@terms, facts.values.dup)
+          start = Facts.new(@terms, facts.values.dup) # sorbet:ignore
           @guarded.fetch(header).facts.each { |t, fact| start.hold(t, fact) }
           start
         end
@@ -161,7 +160,7 @@ module Zr
           if @headers.key?(name)
             # The later iterations of a loop bring only what no code changes.
             start.settle
-            start = Facts.new(@terms, start.values)
+            start = Facts.new(@terms, start.values) # sorbet:ignore
           end
           single = {} #: Hash[String, bool]
           if blocks.size > 1

@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require_relative "../config"
 require_relative "../paths"
@@ -155,8 +154,9 @@ module Zr
       # returns its entry and the Marshal of each function's code.
       #: (Piece piece) -> [Hash[Symbol, untyped], Hash[String, String]]
       def made(piece)
-        functions = data = nil #: untyped
-        reads = reading { functions, data = piece.make.call }
+        lowered = nil #: untyped
+        reads = reading { lowered = piece.make.call }
+        functions, data = lowered
         own = (functions.map(&:name) + data.map(&:name)).to_set
         inliner = IR::Passes::Inline.new(functions, sources: @fixed.values)
         inliner.run

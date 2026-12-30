@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require "fiddle"
 # The frames of the running fiber, for the collector's roots
@@ -257,9 +256,9 @@ module Zr
       def view_base
         host = self #: Host
         base = Class.new(View) #: singleton(View)
-        base.define_singleton_method(:size) { host.layout_of(self).size }
-        base.define_singleton_method(:attr_accessor) { |*names| host.view_fields(self, names, writer: true) }
-        base.define_singleton_method(:attr_reader) { |*names| host.view_fields(self, names, writer: false) }
+        base.define_singleton_method(:size) { host.layout_of(self).size } # sorbet:ignore
+        base.define_singleton_method(:attr_accessor) { |*names| host.view_fields(self, names, writer: true) } # sorbet:ignore
+        base.define_singleton_method(:attr_reader) { |*names| host.view_fields(self, names, writer: false) } # sorbet:ignore
         base
       end
 
