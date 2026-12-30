@@ -1,5 +1,5 @@
 # frozen_string_literal: true
-# zr-test: runtime
+# zr-test: runtime once
 
 require "test_helper"
 require "tmpdir"

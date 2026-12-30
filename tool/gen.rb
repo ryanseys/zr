@@ -94,9 +94,20 @@ module Zr
             fail!("no generator #{unknown.join(", ")}") unless unknown.empty?
             here, elsewhere = (Gen.commands.keys - APART - @except).partition { |word| generator(word).runs_here? }
             elsewhere.each { |word| warn "zr-dev gen all: #{word} runs only on #{generator(word).host_os}; skipped" }
-            failed = here.reject { |word| generator(word).new("gen #{word}").start(@check ? ["--check"] : []).zero? }
+            failed = @check ? stale(here) : here.reject { |word| generator(word).new("gen #{word}").start([]).zero? }
             failed.each { |word| warn "zr-dev gen all: #{word} failed" }
             failed.empty?
+          end
+
+          # The generators of `words` whose file is out of date. A check
+          # writes nothing, so all of them run at once, each in its own
+          # process; a generator that writes can feed the next one.
+          def stale(words)
+            answers = Dev.parallel_map(words, jobs: Etc.nprocessors) do |word|
+              Open3.capture2e(RbConfig.ruby, File.join(ROOT, "tool/zr-dev.rb"), "gen", word, "--check")
+            end
+            answers.each { |out, _| $stdout.print(out) }
+            words.zip(answers).reject { |_, (_, status)| status.success? }.map(&:first)
           end
 
           def generator(word) = Gen.commands.fetch(word).last.call

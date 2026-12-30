@@ -201,7 +201,9 @@ generator in order (`rake gen` runs it too), but `openssl_constants`
 (`test/unit/openssl_constants_test.rb` checks its rows), `gem-compat`
 and `startup_order`. It skips, with a warning, a generator that reads another
 OS's system library (`libsystem` runs only on macOS). `--except
-NAME,...` leaves out more. CI runs `gen all --check`.
+NAME,...` leaves out more. `gen all --check` runs them side by side. CI
+runs it on Linux, and on macOS the two whose answers are the OS's
+(`encodings` and `libsystem`).
 
 The generators read the CRuby source from the checkout that `RUBY_SRC`
 names (default `tmp/ruby`), at `Zr::RUBY_REVISION` (`lib/zr/ruby_version.rb`). They read

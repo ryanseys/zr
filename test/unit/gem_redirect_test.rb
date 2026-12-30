@@ -1,5 +1,5 @@
 # frozen_string_literal: true
-# zr-test: eval
+# zr-test: eval once
 
 require "test_helper"
 require "fileutils"
