@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # The inverse hyperbolic functions, rounded right: each is the logarithm of
 # a pair. Ported from CORE-MATH's asinh.c, acosh.c and atanh.c (Alexei
 # Sibidanov, MIT). See math_pairs.rb and math_log.rb.

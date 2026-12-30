@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # Numbers of 128 bits with an exponent, for the slow paths of math_log.rb,
 # math_pow.rb and math_circle.rb. Ported from CORE-MATH's dint.h (Tom Hubrecht
 # and Paul Zimmermann, MIT), which has the proofs. See math_pairs.rb.

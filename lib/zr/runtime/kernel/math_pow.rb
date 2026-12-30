@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # x**y, rounded right. The first step follows CORE-MATH's pow.c (Tom Hubrecht,
 # Claude-Pierre Jeannerod and Paul Zimmermann, MIT) with the tables of
 # math_log.rb and math_exp.rb. See math_pairs.rb.

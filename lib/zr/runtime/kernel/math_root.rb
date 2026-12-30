@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # The cube root and the hypotenuse, rounded right. Ported from CORE-MATH's
 # cbrt.c and hypot.c (Alexei Sibidanov and Paul Zimmermann, MIT). See
 # math_pairs.rb.

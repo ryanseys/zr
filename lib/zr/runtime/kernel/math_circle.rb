@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # The sine, the cosine and the tangent, rounded right. Ported from
 # CORE-MATH's sin.c, cos.c and tan.c (Paul Zimmermann and Tom Hubrecht,
 # MIT). See math_pairs.rb.

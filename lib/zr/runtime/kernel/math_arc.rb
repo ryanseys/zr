@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # The inverse trigonometric functions, rounded right. Ported from
 # CORE-MATH's asin.c, acos.c, atan.c and atan2.c (Alexei Sibidanov and Paul
 # Zimmermann, MIT). See math_pairs.rb.

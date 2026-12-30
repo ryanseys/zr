@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # The logarithms, rounded right. Ported from CORE-MATH's log.c, log10.c,
 # log2.c and log1p.c (Alexei Sibidanov, Tom Hubrecht and Paul Zimmermann,
 # MIT). See math_pairs.rb.

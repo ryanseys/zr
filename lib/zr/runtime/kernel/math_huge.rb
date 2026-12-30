@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # Numbers of 256 bits with an exponent, for the last resort of math_arc.rb
 # and math_pow.rb: about one call in 2**40 needs them. See math_wide.rb.
 

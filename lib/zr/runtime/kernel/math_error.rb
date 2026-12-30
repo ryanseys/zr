@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # The error function and its complement, rounded right. Ported from
 # CORE-MATH's erf.c and erfc.c (Paul Zimmermann, MIT). See math_pairs.rb.
 

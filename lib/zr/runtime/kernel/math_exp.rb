@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # The exponential function and the hyperbolic functions made of it, rounded
 # right. Ported from CORE-MATH's exp.c, expm1.c, sinh.c, cosh.c and tanh.c
 # (Alexei Sibidanov, MIT). See math_pairs.rb.

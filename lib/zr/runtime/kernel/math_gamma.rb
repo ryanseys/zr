@@ -1,3 +1,5 @@
+# Derived from CORE-MATH 1.4.0 (MIT); see THIRD_PARTY_NOTICES.md.
+#
 # The gamma function and its logarithm, rounded right. Ported from
 # CORE-MATH's tgamma.c and lgamma.c (Alexei Sibidanov, MIT). See
 # math_pairs.rb.
