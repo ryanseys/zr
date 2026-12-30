@@ -57,6 +57,7 @@ module Zr
         when AST::Declarations::Class
           open("class #{member.name}#{" < #{member.super_class.name}" if member.super_class}", member.name) { body(member) }
         when AST::Declarations::Module then open("module #{member.name}", member.name) { body(member) }
+        when AST::Declarations::Interface then open("module #{ruby_name(member.name)}", member.name) { body(member) }
         when AST::Declarations::Constant then @out << "#{member.name} = T.unsafe(nil) #: #{type(member.type)}\n"
         # Sorbet wants a method, not a second alias, right after it: hence the empty line.
         when AST::Declarations::TypeAlias then @out << "#: type #{member.name} = #{type(member.type)}\n\n"
@@ -75,7 +76,7 @@ module Zr
         when AST::Ruby::Declarations::ClassDecl
           open("class #{member.class_name}", member.class_name) { member.members.each { |inner| declare_inline(inner) } }
         when AST::Ruby::Declarations::ModuleDecl
-          owner = @lines[[member.node.location.start_line - 2, 0].max, 6].join[OWNER, 1]
+          owner = @lines[[member.node.location.start_line - 2, 0].max, 6].join[OWNER, 1]&.then { |name| ruby_name(name) }
           @out << "# @requires_ancestor: #{owner}\n" if owner
           open("module #{member.module_name}", member.module_name) do
             # Every object that a module goes into has the methods of Kernel.
@@ -85,6 +86,10 @@ module Zr
         when AST::Ruby::Members::AttributeMember then attribute(member, member.names) if member.type
         end
       end
+
+      # A module cannot have the name of an interface: `_Moving` is
+      # `Interface_Moving`. A module that needs it as its owner has its methods.
+      def ruby_name(name) = name.to_s.sub(/(?<=\A|::)_/, "Interface_")
 
       def open(line, name)
         @out << line << "\n"
@@ -162,8 +167,6 @@ module Zr
         when Types::Interface then UNTYPED
         # In a class method Sorbet knows `instance`, and elsewhere it does not.
         when Types::Bases::Instance then @singleton ? type : instance(@scope.last)
-        # An alias has no path in Sorbet, only a name in its scope.
-        when Types::Alias then type.name.namespace.empty? ? type : UNTYPED
         when Types::Union
           types = type.types.map { |part| plain(part) }.uniq
           types.one? ? types.first : Types::Union.new(types:, location: nil)

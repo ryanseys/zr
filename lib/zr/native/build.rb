@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 require "digest/sha2"
 require "json"
@@ -131,8 +130,9 @@ module Zr
       #: (Program program, String out, work: String, ?jobs: Integer, ?link: Array[String]) -> String?
       def program(program, out, work:, jobs: Build.jobs, link: [])
         objects = [runtime_object(program.runtime, jobs: jobs)]
-        objects << eval_support_object(program.evals, jobs: jobs) if program.evals
-        root(program.runtime, objects, program.evals)
+        evals = program.evals
+        objects << eval_support_object(evals, jobs: jobs) if evals
+        root(program.runtime, objects, evals)
         functions, assembled = program.functions.partition { |f| f.is_a?(IR::Function) } #: [Array[IR::Function], Array[Obj::Code]]
         Timing.phase("writing and linking the program object", "program object written and linked") do
           # Once the C API has all that the C extensions import: zr's

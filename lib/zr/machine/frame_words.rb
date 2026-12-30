@@ -1,5 +1,4 @@
 # frozen_string_literal: true
-# typed: false
 
 module Zr
   module Machine
@@ -47,7 +46,8 @@ module Zr
         yield "arity", arity
         yield "env", env ? 1 : 0
         yield "ruby", ruby ? 1 : 0
-        yield "cover", cover ? cover + 1 : 0
+        covered = cover
+        yield "cover", covered ? covered + 1 : 0
         yield "owns_backref", owns_backref ? 1 : 0
         yield "reads_backref", reads_backref ? 1 : 0
         # A Lower::Function#frameless_word, or a bool.
@@ -58,12 +58,13 @@ module Zr
                end
         yield "frameless", word
         yield "blocks", blocks
-        yield "using", using ? using + 1 : 0
-        return unless span
+        active = using
+        yield "using", active ? active + 1 : 0
+        place = span or return
 
-        yield "span_line", span[0]
-        yield "column", span[1]
-        yield "end_column", span[3]
+        yield "span_line", place[0]
+        yield "column", place[1]
+        yield "end_column", place[3]
       end
     end
   end
