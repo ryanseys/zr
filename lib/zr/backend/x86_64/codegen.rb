@@ -1123,6 +1123,9 @@ module Zr
         def emit_divide(i)
           a, b = i.args
           wide = wide?(a)
+          c = divisor(i)
+          return emit_divide_by(i, c) if c
+
           ax = reg_for(a, RAX)
           cx = reg_for(a, RCX)
           load_value(a, RAX)
@@ -1155,6 +1158,69 @@ module Zr
           end
           @asm.put_label(done)
           store_value(i.results[0], RAX)
+        end
+
+        # A division or remainder by the constant `c`, by multiplication
+        # (`Native::Division`). The quotient comes to rax.
+        #: (IR::Inst i, Integer c) -> void
+        def emit_divide_by(i, c)
+          x = value_in(i.args[0], RCX)
+          if x.equal?(RDX)
+            @asm.mov RCX, RDX
+            x = RCX
+          end
+          i.op == :udiv || i.op == :urem ? unsigned_quotient(x, c) : signed_quotient(x, c)
+          if i.op == :urem || i.op == :srem
+            if c < 1 << 31
+              @asm.imul RAX, RAX, c
+            else
+              @asm.mov_imm RDX, c
+              @asm.imul RAX, RDX
+            end
+            @asm.neg RAX
+            @asm.add RAX, x
+          end
+          store_value(i.results[0], RAX)
+        end
+
+        #: (Registers::Register x, Integer c) -> void
+        def unsigned_quotient(x, c)
+          by = Native::Division.unsigned(c)
+          @asm.mov RAX, x
+          @asm.shr RAX, by.pre if by.pre.positive?
+          @asm.mov_imm RDX, by.magic
+          @asm.mul RDX
+          if by.add
+            @asm.mov RAX, x
+            @asm.sub RAX, RDX
+            @asm.shr RAX, 1
+            @asm.add RAX, RDX
+          else
+            @asm.mov RAX, RDX
+          end
+          @asm.shr RAX, by.post if by.post.positive?
+        end
+
+        # A power of two rounds a negative number up with an addition first.
+        #: (Registers::Register x, Integer c) -> void
+        def signed_quotient(x, c)
+          if (c & (c - 1)).zero?
+            bits = c.bit_length - 1
+            @asm.mov RAX, x
+            @asm.sar RAX, 63
+            @asm.shr RAX, 64 - bits
+            @asm.add RAX, x
+            @asm.sar RAX, bits
+            return
+          end
+          by = Native::Division.signed(c)
+          @asm.mov_imm RAX, by.magic
+          @asm.imul_wide x
+          @asm.add RDX, x if by.magic >= 1 << 63
+          @asm.sar RDX, by.post if by.post.positive?
+          @asm.mov RAX, x
+          @asm.shr RAX, 63
+          @asm.add RAX, RDX
         end
 
         # `ctz` and `clz` of zero give the width: `bsf` and `bsr` set ZF

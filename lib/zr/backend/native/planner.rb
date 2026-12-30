@@ -120,6 +120,22 @@ module Zr
           IR::Verify.check(@f, strict: true) if Config.current.verify?
         end
 
+        # The constant that `i` divides a 64-bit word by, when `Division` has a
+        # form for it, or nil. An unsigned division by a power of two is a shift
+        # since the passes.
+        #: (IR::Inst i) -> Integer?
+        def divisor(i)
+          case i.op
+          when :sdiv, :srem then signed = true
+          when :udiv, :urem then signed = false
+          else return
+          end
+          c = constant(i.args[1], "i64")
+          return unless c && c > 1 && type_of(i.args[0]) == "i64"
+
+          c if signed ? c < 1 << 63 : (c & (c - 1)).positive?
+        end
+
         # The register of each value (`@reg`), and the values that a call on
         # a slow path must save (`@saves`). `floats` are the registers of the
         # f64 values.

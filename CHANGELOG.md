@@ -154,6 +154,11 @@ can change the command line or the environment variables.
   They were in integer registers and moved over for each one. A processor's
   rotate instruction makes a Float's word from a double and reads it. The
   numeric benchmarks that run longest take 12% to 28% less time on x86_64.
+- `Float#to_s` takes a third of the time, and `round`, `floor` and `ceil` to
+  15 to 18 places a twentieth or less. `to_f` and `Float()` read a number of
+  20 to 60 digits without C's `strtod`, in a fifth of the time.
+- A division or a remainder by a constant is a multiplication in the machine
+  code.
 
 ### Fixed
 

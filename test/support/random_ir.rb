@@ -25,7 +25,7 @@ module Zr
       GATE_WORD = 0b1010_0110
       I64_OPS = %i[iadd isub imul band bor bxor ishl ushr sshr rotr udiv sdiv urem srem].freeze
       BYTE_OPS = %i[band bor bxor].freeze
-      CONSTANTS = [0, 1, 2, 3, 4, 5, 7, 8, 16, 36, 63, 64, 127, 128, 255, 256, 4095, 4096, 0x7FFF_FFFF, 0x8000_0000,
+      CONSTANTS = [0, 1, 2, 3, 4, 5, 7, 8, 10, 16, 36, 63, 64, 127, 128, 255, 256, 4095, 4096, 0x7FFF_FFFF, 0x8000_0000,
                    0xFFFF_FFFF, 1 << 32, 0x1234_5678_9ABC, (1 << 63) - 1, 1 << 63, (1 << 64) - 1, (1 << 64) - 2,
                    (1 << 64) - 128, (1 << 64) - 4096].freeze
       FLOATS = [0.0, -0.0, 1.0, -1.5, 0.1, 1e300, -1e-300, 3.0, Float::INFINITY].freeze
