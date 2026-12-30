@@ -88,18 +88,7 @@ module FFI
     # NUM2DBL.
     def dbl_value(value)
       Primitive.attr! :hidden
-      case value
-      when Float then value
-      when Integer, Rational then value.to_f
-      when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(value, "Float")
-      else
-        raise TypeError, cant_convert(value, "Float") unless value.respond_to?(:to_f, true)
-
-        float = value.__send__(:to_f)
-        raise TypeError, cant_convert_gives(value, "Float", :to_f, float) unless float.is_a?(Float)
-
-        float
-      end
+      implicit_float(value)
     end
 
     # rbffi_longdouble_new: a long double, as its bytes, in the 36 digits
@@ -255,7 +244,7 @@ module FFI
       value = case significand
               when :inf then Float::INFINITY
               when :nan then Float::NAN
-              else Math.ldexp(significand.to_f, exponent)
+              else Math.ldexp(Primitive.zr_int_float(significand), exponent)
               end
       negative ? -value : value
     end

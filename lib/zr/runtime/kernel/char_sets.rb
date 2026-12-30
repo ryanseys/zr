@@ -314,7 +314,7 @@ module Zr::Kern
     w = 0x0706_0504_0302_0100
     while i < 128
       Machine.store64(map + i, 0, w)
-      w += 0x0808_0808_0808_0808
+      w = Machine.add_wrap(w, 0x0808_0808_0808_0808)
       i += 8
     end
     from = Machine.slot(SetWalk.size)

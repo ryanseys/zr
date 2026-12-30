@@ -2,3 +2,5 @@ call: break from proc-closure
 method: break from proc-closure
 yield: break from proc-closure
 exec: break from proc-closure
+lambda: break from proc-closure
+defined: break from proc-closure

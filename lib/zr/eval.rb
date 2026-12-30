@@ -45,7 +45,9 @@ module Zr
     def self.current
       return OnMain.new unless Ractor.main?
 
-      @current || LOADING.synchronize { @current ||= plainly { (@backend || raise(NotImplementedError, "no back end of eval")).start } }
+      @current || Runtime.backstage do
+        LOADING.synchronize { @current ||= (@backend || raise(NotImplementedError, "no back end of eval")).start }
+      end
     end
 
     # Each call of the back end from a Ractor other than main runs on the
@@ -64,27 +66,6 @@ module Zr
     # The back end's instance (`current`).
     #: () -> Eval
     def self.start = new
-
-    # The front end runs with the plain collector. A collection at every
-    # allocation (ZR_GC_STRESS) is for the program's own code. The
-    # compiler leaves about 90,000 live objects, and an eval makes about
-    # 30,000 allocations. Under stress, each allocation marks all of them
-    # again, so one eval would take minutes.
-    #
-    # The program's separators ($, $; $/ $\) are set aside too: the
-    # front end joins, splits and reads lines with ruby's defaults.
-    #: [T] () { () -> T } -> T
-    def self.plainly(&)
-      # `GC.stress=` has one overload for an Integer and one for a bool,
-      # and Steep cannot give it the union that `GC.stress` returns.
-      stress = GC.stress #: untyped
-      begin
-        GC.stress = false
-        Runtime.plain_separators(&)
-      ensure
-        GC.stress = stress
-      end
-    end
 
     # Converts the argument to a String as ruby does: a String, or an
     # object that responds to `to_str`. The result is a plain copy, so no
@@ -113,12 +94,12 @@ module Zr
     # runs again reuses those of its first run. Another Ractor cannot
     # reach a module's Hash, so it keeps none: its walks make their own.
     #: () -> Hash[Array[untyped], Integer?]
-    def self.walk_metas = Ractor.main? ? (@walk_metas ||= {}) : {}
+    def self.walk_metas = Ractor.main? ? (@walk_metas ||= Runtime.backstage { {} }) : {}
 
     # The tables of the names of those scopes, by the names
     # (World.env_table). They are kept as the metas are.
     #: () -> Hash[Array[Symbol], untyped]
-    def self.walk_tables = Ractor.main? ? (@walk_tables ||= {}) : {}
+    def self.walk_tables = Ractor.main? ? (@walk_tables ||= Runtime.backstage { {} }) : {}
 
     # The trees that the eval walker built, by string and scope shape
     # (Interpreter.built), on the main Ractor.
@@ -182,7 +163,10 @@ module Zr
     def highlight_spots(path)
       return nil unless @file_spots.key?(path)
 
-      @highlights[path] ||= Eval.plainly { Hir::Spots.of(Prism.parse(File.read(path), filepath: path).value) }
+      @highlights[path] ||= begin
+        source = File.read(path)
+        Runtime.backstage { Hir::Spots.of(Prism.parse(source, filepath: path).value) }
+      end
     end
 
     # The spots (Hir::Spots) of the eval that `kept_script` numbered.

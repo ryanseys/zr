@@ -98,6 +98,13 @@ module Zr::Kern
     a
   end
 
+  # An Array of the runtime's own, which no program sees
+  # (rb_ary_hidden_new).
+  #: (word) -> value
+  def zr_ary_hidden_new(capa)
+    zr_conceal(zr_ary_new(capa))
+  end
+
   # zr_ary_new for as many elements as the program has: undef when memory
   # has no room for them.
   #: (word) -> value
@@ -513,16 +520,13 @@ module Zr::Kern
     t = zr_task()
     list = Task[t].spread
     if list == QNIL
-      list = zr_ary_new(4)
-      RBasic[list].flags = RBasic[list].flags | FL_CONCEALED
+      list = zr_ary_hidden_new(4)
       Task[t].spread = list
     end
     i = Task[t].spread_top
     a = zr_ary_at(list, i)
     if a == QNIL
-      a = zr_ary_new(8)
-      # The program does not see it: a call reads its arguments there.
-      RBasic[a].flags = RBasic[a].flags | FL_CONCEALED
+      a = zr_ary_hidden_new(8)
       zr_ary_store(list, i, a)
     end
     RArray[a].len = 0

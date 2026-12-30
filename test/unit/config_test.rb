@@ -48,6 +48,11 @@ class ConfigTest < Minitest::Test
     Zr::Config.with(ZR_LINK_ARGS: nil) { |config| assert_empty config.link }
   end
 
+  # A path is bytes, in any encoding.
+  def test_a_value_that_is_not_utf_8_is_read_as_bytes
+    Zr::Config.with(ZR_LINK_ARGS: "a\xff.o b.o") { |config| assert_equal ["a\xff.o".b, "b.o"], config.link }
+  end
+
   # Each word is a bundle's path, then the objects that hold its code;
   # both become absolute.
   def test_ext_objects_map_each_bundle_to_its_objects

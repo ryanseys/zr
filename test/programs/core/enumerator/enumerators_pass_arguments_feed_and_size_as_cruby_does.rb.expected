@@ -21,3 +21,13 @@ rewind
 20: 200
 21: 4
 22: 9
+Enumerator::Chain: ArgumentError: uninitialized chain
+Enumerator::Chain: ArgumentError: uninitialized chain
+Enumerator::Product: ArgumentError: uninitialized product
+Enumerator::Product: ArgumentError: uninitialized product
+Enumerator::Generator: ArgumentError: uninitialized generator
+Enumerator::Generator: ArgumentError: uninitialized generator
+23: ArgumentError: uninitialized chain
+24: ArgumentError: uninitialized chain
+25: ArgumentError: uninitialized product
+26: ArgumentError: uninitialized product

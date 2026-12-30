@@ -6,11 +6,11 @@ require_relative "../../lib/zr/eval/interpreter/evaluate"
 
 module Zr
   class Eval
-    # The runtime's part of the front end's setup (runtime/lib/zr/eval/
-    # runtime.rb). On CRuby the walk and the front end share ruby's own
-    # separators, so there is nothing to set aside.
+    # The runtime's part of the front end (runtime/lib/zr/eval/runtime.rb).
+    # On CRuby the walk and the front end share ruby's own separators, and
+    # the tests have no signals and no threads that could come in the middle.
     class Runtime
-      def self.plain_separators = yield
+      def self.backstage = yield
 
       def self.parse_warning(text)
         verbose = text.start_with?(Hir::Build::Loader::VERBOSE_WARNING)

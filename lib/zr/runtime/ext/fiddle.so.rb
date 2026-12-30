@@ -240,7 +240,7 @@ module Fiddle
       when -5 then num2ulong(value)
       when 6 then num2ll(value)
       when -6 then num2ull(value)
-      when 7, 8 then num2dbl(value)
+      when 7, 8 then implicit_float(value)
       when 10
         return FFI::Pointer::NULL if value.nil?
 
@@ -429,22 +429,6 @@ module Fiddle
           float_out_of_range(value, "unsigned long long")
         else value = to_int(value)
         end
-      end
-    end
-
-    # NUM2DBL
-    def num2dbl(value)
-      case value
-      when Float then value
-      when Integer, Rational then value.to_f
-      when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(value, "Float")
-      else
-        raise TypeError, cant_convert(value, "Float") unless value.respond_to?(:to_f, true)
-
-        result = value.__send__(:to_f)
-        return result if result.is_a?(Float)
-
-        raise TypeError, cant_convert_gives(value, "Float", :to_f, result)
       end
     end
 
@@ -997,7 +981,7 @@ module Fiddle
         when 6 then Native.num2ll(value)
         when -6 then Native.num2ull(value)
         when 1 then FFI::Pointer.new(Native.num2ulong(value))
-        when 7, 8 then Native.num2dbl(value)
+        when 7, 8 then implicit_float(value)
         when 10
           # C returns the String's own bytes, which the callback must keep
           # alive. The closure keeps the copy that it returns until its next call.

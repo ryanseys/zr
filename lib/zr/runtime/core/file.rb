@@ -900,12 +900,12 @@ class File < IO
     result = Primitive.zr_realpath_m(given)
     return in_encoding_of(result, given, wanted) if result.is_a?(String)
     return result unless result.is_a?(Integer)
-    # A file compiled into the program, with no file on disk, is its own
-    # real path: no link leads to it. Under WASI (ENOSYS) the walk below
-    # would stat each name of a path that only the program holds, such
-    # as eval support's /zr/... files.
-    missing = -result == Errno::ENOENT::Errno || -result == Errno::ENOSYS::Errno
-    return File.expand_path(path) if missing && compiled_in?(File.expand_path(path))
+    # A file compiled into the program that the disk does not have, or
+    # does not show to this user, is its own real path: no link leads to
+    # it. Under WASI (ENOSYS) the walk below would stat each name of a path
+    # that only the program holds, such as eval support's /zr/... files.
+    return File.expand_path(path) if compiled_in?(File.expand_path(path))
+
     # ENOSYS: the system has no realpath (WASI), so the path is walked. A
     # path that is not there fails first as realpath(3) fails, which
     # rb_check_realpath_internal names, not as the walk (realpath_rec).

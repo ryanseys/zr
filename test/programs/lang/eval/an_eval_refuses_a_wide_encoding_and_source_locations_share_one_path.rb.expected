@@ -8,3 +8,5 @@ true
 true
 true
 false
+"a\xFF.rb"
+"a\xFF.rb:7:in '<main>'"

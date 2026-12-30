@@ -815,7 +815,7 @@ class Thread
         at = row.index(":in '")
         head = row[0, at]
         # A frame at line 0 shows no line, as location_format writes it.
-        shown = head[/:(-?\d+)\z/, 1] unless line == 0 || line == false
+        shown = head.b[/:(-?\d+)\z/, 1] unless line == 0 || line == false
         @path = if line == false then nil
                 elsif shown then head.byteslice(0, head.bytesize - shown.bytesize - 1)
                 else head

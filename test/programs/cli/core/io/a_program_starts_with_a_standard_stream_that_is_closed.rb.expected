@@ -1,0 +1,7 @@
+{}: read "", write 1 and 1, open true, child 3
+{in: :close}: read "", write 1 and 1, open true, child 3
+{out: :close}: read "", write Errno::EPIPE and 1, open true, child Errno::EPIPE
+{err: :close}: read "", write 1 and Errno::EPIPE, open true, child 3
+{in: :close, out: :close, err: :close}: read "", write Errno::EPIPE and Errno::EPIPE, open true, child Errno::EPIPE
+{in: ["/dev/null", "w"]}: read Errno::EBADF, write 1 and 1, open true, child 3
+{out: ["/dev/null", "r"], err: ["/dev/null", "r"]}: read "", write Errno::EBADF and Errno::EBADF, open true, child Errno::EBADF

@@ -405,7 +405,7 @@ module Zr::Kern
       file = zr_os_fdopen(fd, zr_capi_stdio_mode(fmode))
       if file == 0
         errno = zr_os_errno()
-        zr_c_result(zr_raise(zr_capi_syserr(errno, zr_capi_cstr_or_nil(Machine.bytes("fdopen")))))
+        zr_c_result(zr_raise(zr_capi_syserr(errno, zr_str_new(Machine.bytes("fdopen"), 6))))
       end
       Machine.store64(fptr, RB_IO_STDIO, Machine.word(file))
     end
@@ -413,17 +413,17 @@ module Zr::Kern
   end
 
   # The fopen mode of a stream's FMODE_* bits, as rb_io_oflags_modestr
-  # gives it.
+  # gives it: a C string.
   #: (word) -> ptr
   def zr_capi_stdio_mode(fmode)
     readable = (fmode & FMODE_READABLE) != 0
     if (fmode & FMODE_APPEND) != 0
-      return readable ? Machine.bytes("a+") : Machine.bytes("a")
+      return readable ? Machine.bytes("a+\0") : Machine.bytes("a\0")
     end
     if (fmode & FMODE_WRITABLE) == 0
-      return Machine.bytes("r")
+      return Machine.bytes("r\0")
     end
-    readable ? Machine.bytes("r+") : Machine.bytes("w")
+    readable ? Machine.bytes("r+\0") : Machine.bytes("w\0")
   end
 
   # rb_io_open_descriptor: an IO of `klass` on the descriptor `fd`, with

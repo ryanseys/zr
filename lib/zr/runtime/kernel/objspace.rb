@@ -621,21 +621,14 @@ module Zr::Kern
     RClass[owner].name
   end
 
-  # Keeps a helper class of the core library out of ObjectSpace and out of
+  # Keeps the helper class or module `mod` of the core library, and each
+  # class and module under it at any depth, out of ObjectSpace and out of
   # Class#subclasses, as a class that the eval support makes is kept: ruby
-  # writes these helpers in C.
-  #: (value) -> value
-  def zr_class_conceal_m(klass)
-    RBasic[klass].flags = RBasic[klass].flags | FL_CONCEALED
-    klass
-  end
-
-  # The same for `mod` and each class and module under it, at any depth.
-  # A constant can also name a class from elsewhere, whose path does not
-  # start with `mod`'s.
+  # writes these helpers in C. A constant can also name a class from
+  # elsewhere, whose path does not start with `mod`'s.
   #: (value) -> value
   def zr_class_conceal_tree_m(mod)
-    zr_class_conceal_m(mod)
+    zr_conceal(mod)
     ext = RClass[mod].ext
     i = 0
     while i < ClassExt[ext].clen

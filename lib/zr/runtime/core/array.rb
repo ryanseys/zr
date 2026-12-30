@@ -286,7 +286,8 @@ class Array
       if float_init && !x.is_a?(Float)
         acc = init + acc
       elsif float_init || x.is_a?(Float)
-        start = float_init ? acc.to_f + init : acc.to_f
+        start = implicit_float(acc)
+        start += init if float_init
         return float_sum(start, x, i + 1) { |j| block_given? ? yield(Primitive.zr_ary_aref1_m(self, j)) : Primitive.zr_ary_aref1_m(self, j) }
       end
       acc = acc.send(:+, x)
@@ -1427,7 +1428,7 @@ class Array
     i = from - 1
     while true
       if x.is_a?(Float) || x.is_a?(Integer) || x.is_a?(Rational)
-        v = x.to_f
+        v = x.is_a?(Float) ? x : implicit_float(x)
         if v.nan? || v.infinite? || f.nan? || f.infinite?
           f += v
         else

@@ -41,7 +41,7 @@ module Zr
       # directory by the real path (`Loader#real_root`).
       def root_of(path) # steep:ignore UndeclaredMethodDefinition
         roots.each do |root|
-          real = File.directory?(root) ? File.realpath(root) : root
+          real = File.directory?(root) ? File.realpath(root).force_encoding(root.encoding) : root
           [root, real].each { |dir| return dir if path.start_with?("#{dir}/") }
         end
         nil
@@ -191,10 +191,11 @@ module Zr
     # requirements ([] for none): `gem "json", "2.19.1"` is
     # {"json" => ["2.19.1"]}. A call with an interpolated argument (such
     # as a line of a heredoc that writes a Gemfile) names no version that
-    # a build can know, so it asks for none.
+    # a build can know, so it asks for none. The text of a program that is
+    # not in UTF-8 is broken here, and `scan` refuses broken text.
     #: (String source) -> Hash[String, Array[String]]
     def self.requests(source)
-      calls = source.scan(REQUEST) #: Array[[String, String, String, String?]]
+      calls = source.scrub.scan(REQUEST) #: Array[[String, String, String, String?]]
       calls.filter_map do |_, name, rest|
         next if rest.include?('#{')
 
@@ -254,7 +255,7 @@ module Zr
       path = if env["GEM_PATH"].to_s.empty?
                home.empty? ? [default] : [File.join(home, ".gem", "ruby", config["ruby_version"]), default]
              else
-               env["GEM_PATH"].to_s.split(File::PATH_SEPARATOR)
+               Config.readable(env["GEM_PATH"].to_s).split(File::PATH_SEPARATOR)
              end
       [*path, env["GEM_HOME"].to_s.empty? ? default : env["GEM_HOME"].to_s].uniq
     end
@@ -262,7 +263,7 @@ module Zr
     # The lock of `gemfile`, as bundler names it: `gems.locked` for
     # `gems.rb`, else `<gemfile>.lock`.
     #: (String gemfile) -> String
-    def self.lockfile(gemfile) = gemfile.end_with?("gems.rb") ? gemfile.sub(/gems\.rb\z/, "gems.locked") : "#{gemfile}.lock"
+    def self.lockfile(gemfile) = gemfile.end_with?("gems.rb") ? "#{gemfile.delete_suffix("rb")}locked" : "#{gemfile}.lock"
 
     #: (String path) -> String
     def self.read(path) = File.file?(path) ? File.binread(path) : ""
@@ -285,28 +286,27 @@ module Zr
 
     #: (String? gemfile, RBS::Unnamed::ENVClass env, Hash[String, Array[String]] requests) -> GemSet
     def self.child(gemfile, env, requests)
-      require "json"
       require_relative "library/roots"
-      request = JSON.generate(gemfile: gemfile, requests: requests, ports: Library::Ports::ALL.transform_values(&:compat))
+      request = { "gemfile" => gemfile, "requests" => requests, "ports" => Library::Ports::ALL.transform_values(&:compat) }
       # The host's gems, without a bundle that this process runs in.
       child_env = ChildRuby::UNBUNDLED.merge("BUNDLE_GEMFILE" => gemfile) #: Hash[String, String?]
       READS.each { |name| child_env[name] = env[name] }
       # The child's warnings go to this stderr, where the user sees them.
       command = [ruby, "--disable-gems", "-I", Library::Roots.pure, RESOLVE]
-      out = IO.popen(child_env, command, "r+", chdir: gemfile ? File.dirname(gemfile) : Dir.pwd) do |io|
-        io.write(request)
+      out = IO.popen(child_env, command, "r+b", chdir: gemfile ? File.dirname(gemfile) : Dir.pwd) do |io|
+        Marshal.dump(request, io)
         io.close_write
         io.read
       end
       answer = begin
-        JSON.parse(out)
-      rescue JSON::ParserError
+        Marshal.load(out)
+      rescue ArgumentError, TypeError
         # `IO.popen` with a block waits for the child, so `$?` is set.
         status = $? #: Process::Status
         raise Unresolved, "the gem resolver (#{ruby} #{RESOLVE}) failed with status #{status.exitstatus}"
       end #: Hash[String, untyped]
       raise Unresolved, answer["error"] if answer["error"]
-      if answer["rubygems"] != Library::Roots.pure
+      if answer["rubygems"].b != Library::Roots.pure.b
         raise Unresolved, "the gem resolver loaded rubygems from #{answer["rubygems"]}, not from zr's own #{Library::Roots.pure}"
       end
 

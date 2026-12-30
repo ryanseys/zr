@@ -296,7 +296,7 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     end
 
     file = File.realpath(file) if File.exist?(file)
-    path = File.expand_path(File.path(name), File.dirname(file))
+    path = File.absolute_path(File.path(name), File.dirname(file))
     Kernel.load_file(Kernel.feature_path(path), path, 1)
   end
 
@@ -1118,14 +1118,18 @@ def <=>(other) = equal?(other) || self == other ? 0 : nil
     raise TypeError, cant_convert_gives(value, "Integer", :to_int, converted)
   end
 
-  # rb_num2dbl: a number as a Float, or what `to_f` makes one. A String,
-  # or a special constant that is no number, does not convert.
+  # rb_num2dbl: a number as a Float, or what `to_f` makes one. ruby's C
+  # sends no `to_f` to an Integer or a Rational. A String, or a special
+  # constant that is no number, does not convert.
   def implicit_float(value)
     Primitive.attr! :hidden
-    return value.to_f if value.is_a?(Integer) || value.is_a?(Rational)
-    raise TypeError, no_implicit_conversion(value, "Float") if value.nil? || value.is_a?(String) || value.is_a?(Symbol) || true.equal?(value) || false.equal?(value)
-
-    Primitive.zr_convert_type(value, Float, :to_f)
+    case value
+    when Float then value
+    when Integer then Primitive.zr_int_float(value)
+    when Rational then value.numerator.fdiv(value.denominator)
+    when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(value, "Float")
+    else Primitive.zr_convert_type(value, Float, :to_f)
+    end
   end
 
   # rb_to_int: an Integer, or what `to_int` makes one, where nil is a

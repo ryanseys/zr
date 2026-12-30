@@ -3,6 +3,7 @@
 [ArgumentError, "array size too big"]
 [NoMemoryError, "failed to allocate memory"]
 [NoMemoryError, "failed to allocate memory"]
+[NoMemoryError, "failed to allocate memory"]
 other methods
 [NoMemoryError, "failed to allocate memory"]
 [NoMemoryError, "failed to allocate memory"]

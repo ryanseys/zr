@@ -5,7 +5,7 @@
 module Zr
   module Hir
     # Every name `require` answers in ruby itself.
-    FEATURES = [
+    FEATURES = Set.new([
       "English", "bundled_gems", "bundler", "bundler/build_metadata",
       "bundler/capistrano", "bundler/checksum", "bundler/ci_detector", "bundler/cli",
       "bundler/cli/add", "bundler/cli/binstubs", "bundler/cli/cache", "bundler/cli/check",
@@ -197,6 +197,6 @@ module Zr
       "uri/mailto", "uri/rfc2396_parser", "uri/rfc3986_parser", "uri/version",
       "uri/ws", "uri/wss", "weakref", "yaml",
       "yaml/dbm", "yaml/store", "zlib",
-    ].to_set.freeze
+    ]).freeze
   end
 end

@@ -186,8 +186,11 @@ module Signal
       Primitive.attr! :hidden
       return nil if Primitive.zr_hidden_get(self, :__delivering__) || Thread.send(:busy?)
       # The commands run in the main thread, as rb_signal_exec runs them:
-      # another thread that reaches a safe point wakes it.
-      return Thread.main.send(:signalled) unless Thread.current.equal?(Thread.main)
+      # another thread that reaches a safe point wakes it and ends its own turn.
+      unless Thread.current.equal?(Thread.main)
+        Thread.current.send(:end_turn)
+        return Thread.main.send(:signalled)
+      end
 
       Primitive.zr_hidden_set(self, :__delivering__, true)
       begin

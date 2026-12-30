@@ -592,7 +592,7 @@ module JSON
         return text.to_i if integer
         return @fields.decimal_class.public_send(@fields.decimal_method, text) if @fields.decimal_class
 
-        text.to_f
+        Primitive.zr_str_to_f(text)
       end
 
       def digits_run

@@ -42,6 +42,8 @@ module Zr
 
       [:async, :atomic, "a signal handler counts each signal and asks the next safe point; the preemption count is the wasm clock",
        %w[signal_counts signal_pending preempt_count]],
+      [:async, :atomic, "the timer and a thread back from a region end the turn of the running thread",
+       %w[turn_tick]],
       [:async, :atomic, "SIGCHLD's handler counts children and writes to the waiters' pipe, which the GVL holder makes once",
        %w[chld_count chld_pipe]],
       [:async, :atomic, "the fatal-signal handler's state, which any thread that faults reads and writes",
@@ -164,6 +166,8 @@ module Zr
           G_DEBUG_STRINGS G_CORE_CONSTS G_USING_TOPLEVEL G_META_OWNERS]],
       [:gvl, :vm_lock, "ARGV and the at_exit list, which the program changes",
        %w[G_ARGV G_AT_EXIT]],
+      [:gvl, :per_thread, "the program's separators while a thread compiles an eval",
+       %w[G_SEPARATORS]],
       [:gvl, :per_thread, "the callables that C's callbacks run",
        %w[G_FFI_CALLBACK G_C_CALLBACK]]
     ].freeze #: Array[[Symbol, Symbol, String, Array[String]]]

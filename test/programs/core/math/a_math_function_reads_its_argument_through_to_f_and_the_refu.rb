@@ -14,4 +14,16 @@ p Math.exp(0), Math.cbrt(27), Math.sin(2**62).finite?, Math.sqrt(Rational(1, 4))
 sum = 0.0
 1.upto(200_000) { |i| sum += Math.sin(i) * Math.cos(i) + 1.0 / Math.sqrt(i) }
 p sum.round(6)
+# Each function refuses a to_f that gives no Float.
+class Lost < Numeric
+  def to_f = nil
+  def to_int = 1
+end
+
+refused = Math.methods(false).map do |name|
+  Math.public_send(name, *([Lost.new] * Math.method(name).arity.abs))
+rescue TypeError => e
+  e.message
+end
+p refused.uniq, (1.fdiv(Lost.new) rescue $!.message), (1.0.step(2, Lost.new).to_a rescue $!.message)
 

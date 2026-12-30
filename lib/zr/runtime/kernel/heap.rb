@@ -102,6 +102,7 @@ module Zr::Kern
     attr_accessor :arenas #: word
     attr_accessor :reserve #: ptr
     attr_accessor :allocated #: word
+    attr_accessor :edge #: ptr
   end
 
   # Heap state: the collection count, the stress flag, the arena count,
@@ -150,6 +151,8 @@ module Zr::Kern
     # it since the last safe point.
     attr_accessor :kept #: ptr
     attr_accessor :short #: word
+    # The number of tasks that are backstage (zr_backstage).
+    attr_accessor :backstage #: word
   end
 
   # The bits of Heap#last_info, which GC.latest_gc_info reads: GC.start
@@ -1149,10 +1152,12 @@ module Zr::Kern
     first = zr_arena_first(a)
     shift = ArenaHead[a].shift
     cell = first + (i << shift)
+    edge = first + (n << shift)
     SizeClass[sc].arena = a
     SizeClass[sc].start = cell
     SizeClass[sc].next = cell
-    SizeClass[sc].stop = first + (n << shift)
+    SizeClass[sc].edge = edge
+    SizeClass[sc].stop = Heap[zr_heap()].backstage == 0 ? edge : Machine.ptr(0)
     true
   end
 
@@ -1193,6 +1198,7 @@ module Zr::Kern
     SizeClass[sc].arena = 0
     SizeClass[sc].start = 0
     SizeClass[sc].next = 0
+    SizeClass[sc].edge = 0
     SizeClass[sc].stop = 0
   end
 
@@ -1498,6 +1504,9 @@ module Zr::Kern
     # The objects whose texts zr_error_name makes now, the innermost first:
     # records on the stack of (outer record, object), or 0.
     attr_accessor :naming #: ptr
+    # Whether the task is backstage (zr_backstage): 0, BACKSTAGE or
+    # BACKSTAGE_CALLED.
+    attr_accessor :backstage #: word
   end
 
   # The runtime's own roots: the core classes and the main object.
@@ -1514,7 +1523,7 @@ module Zr::Kern
   G_FALSE = 10
   G_MAIN = 11
   G_NUMERIC = 13
-  G_COUNT = 79
+  G_COUNT = 80
 
   #: () -> ptr
   def zr_globals
@@ -2061,8 +2070,8 @@ module Zr::Kern
     zr_gvar_defined(zr_sym2id(name))
   end
 
-  # `$name` and `$name = v` with no check, for eval support, which puts a
-  # program's separators back after it compiles.
+  # `$name` and `$name = v` with no check, for eval support and for ruby's
+  # -s.
   #: (value) -> value
   def zr_gvar_get_m(name)
     zr_gvar_get(zr_sym2id(name))
@@ -3280,14 +3289,25 @@ module Zr::Kern
   end
 
   # An allocation at the end of the run of its size class: it goes on in
-  # the next run, and collects if there is none.
+  # the next run, and collects if there is none. While a task is backstage,
+  # each run has its end (`stop`) at 0, so that every allocation comes here,
+  # and its real one in `edge`.
   #: (word, value, word) -> value
   def zr_alloc_slow(flags, klass, c)
     h = zr_heap()
+    if Heap[h].backstage != 0
+      flags = zr_backstage_flags(flags)
+    end
     if Heap[h].slow != 0
       return zr_alloc_watched(flags, klass, c)
     end
     sc = zr_size_class(c)
+    if SizeClass[sc].next < SizeClass[sc].edge
+      if Heap[h].backstage == 0
+        SizeClass[sc].stop = SizeClass[sc].edge
+      end
+      return zr_cell_take(sc, flags, klass, c)
+    end
     # A run in a reserved arena comes before a collection: the reserve is
     # room that the last collection already paid for.
     room = zr_run_next(sc)
@@ -3317,10 +3337,10 @@ module Zr::Kern
       zr_bug(Machine.bytes("[BUG] object allocation during garbage collection phase\n"), 56)
     end
     sc = zr_size_class(c)
-    # A stress collection runs at each allocation, whatever the room, so
-    # it asks only for the normal growth. More room only makes the next
-    # sweep longer.
-    if Heap[h].stress != 0 && Heap[h].disabled == 0
+    # A stress collection runs at each allocation of the program, whatever
+    # the room, so it asks only for the normal growth. More room only makes
+    # the next sweep longer.
+    if Heap[h].stress != 0 && Heap[h].disabled == 0 && Task[zr_task()].backstage == 0
       zr_collect(SIZE_CLASSES)
     end
     room = zr_run_next(sc)

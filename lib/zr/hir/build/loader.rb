@@ -242,7 +242,7 @@ module Zr
         DEBUGGER = %r{/gems/debug-[^/]+/lib/debug/session\.rb\z}
 
         #: (String file) -> bool
-        def debugger?(file) = DEBUGGER.match?(file)
+        def debugger?(file) = DEBUGGER.match?(file.b)
 
         #: (Prism::node tree) -> bool
         def names_tracing?(tree) = names_of?(tree, TRACE_CONSTANTS, TRACE_CALLS)
@@ -617,8 +617,8 @@ module Zr
         # The same names as one set, and the calls that name another
         # method (`send(:pp)`, `method(:irb)`): `normalizes!` reads them for
         # each call of the program.
-        NORMALIZES_OR_ENCODES = (NORMALIZES + ENCODES).to_set.freeze #: Set[Symbol]
-        NAMES_A_METHOD = (SENDS + FETCHES).to_set.freeze #: Set[Symbol]
+        NORMALIZES_OR_ENCODES = Set.new(NORMALIZES + ENCODES).freeze #: Set[Symbol]
+        NAMES_A_METHOD = Set.new(SENDS + FETCHES).freeze #: Set[Symbol]
 
         #: () -> bool
         def normalizes? = @normalizes
@@ -951,7 +951,7 @@ module Zr
         #: (String file) -> bool
         def searches_load_path?(file)
           known = @searches ||= {} #: Hash[String, bool]
-          known.fetch(file) { known[file] = File.read(file).match?(SEARCHES_LOAD_PATH) }
+          known.fetch(file) { known[file] = File.binread(file).match?(SEARCHES_LOAD_PATH) }
         end
 
         # The files that a C extension's C may require as it runs
@@ -1029,9 +1029,10 @@ module Zr
         # A file's real path, as ruby's rb_current_realfilepath, or the path
         # as given when no file is there. A require_relative starts from it,
         # so a file loaded through a symlink requires relative to the file
-        # that the link names.
+        # that the link names. It keeps the encoding of `path`, where
+        # File.realpath gives a name with a broken character as BINARY.
         #: (String path) -> String
-        def self.real_path(path) = !path.include?("\0") && File.exist?(path) ? File.realpath(path) : path
+        def self.real_path(path) = !path.include?("\0") && File.exist?(path) ? File.realpath(path).force_encoding(path.encoding) : path
 
         # Whether `path` is a file of ruby's library whose C this build
         # links (`--native-ext`, or a port that puts its gem's C first):
@@ -1051,11 +1052,12 @@ module Zr
         #: (Symbol kind, String feature, String from) -> String?
         def resolve(kind, feature, from)
           if kind == :require_relative
-            candidate(File.expand_path(feature, File.dirname(Loader.real_path(from))))
+            candidate(File.absolute_path(feature, File.dirname(Loader.real_path(from))))
           elsif feature.start_with?("/", "./", "../", "~")
             # A path relative to the working directory, as ruby reads it:
             # never relative to the requiring file.
-            candidate(File.expand_path(feature))
+            path = expanded(feature)
+            path && candidate(path)
           elsif feature == "zr_description" && @description
             # The kernel's description, which the runtime gives
             # (`Runtime#carried_text`); no root holds it.
@@ -1103,6 +1105,16 @@ module Zr
           end
         end
 
+        # The path that `feature` names from the working directory. nil for
+        # `~name/file` when no user has that name: the require raises
+        # ruby's error when it runs.
+        #: (String feature) -> String?
+        def expanded(feature)
+          File.expand_path(feature)
+        rescue ArgumentError
+          nil
+        end
+
         # Whether the gem `entry` holds the Ruby of the library that
         # `feature` belongs to: the file or directory of its first part.
         #: (untyped entry, String feature) -> bool
@@ -1115,7 +1127,7 @@ module Zr
         #: (String root) -> String
         def real_root(root)
           roots = @real_roots ||= {} #: Hash[String, String]
-          roots[root] ||= File.directory?(root) ? File.realpath(root) : root
+          roots[root] ||= Loader.real_path(root)
         end
 
         # A native extension's name: `strscan.so`, `date.bundle`.

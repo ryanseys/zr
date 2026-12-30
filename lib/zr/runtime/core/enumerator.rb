@@ -62,14 +62,16 @@ class Enumerator
     # generator_each: the arguments a caller adds go to the block after
     # the yielder.
     def each(*args, &block)
-      Primitive.zr_hidden_get(self, :__block__).call(Yielder.new(&block), *args)
+      body = Primitive.zr_hidden_get(self, :__block__) or raise ArgumentError, +"uninitialized generator"
+      body.call(Yielder.new(&block), *args)
     end
 
     private
 
     def initialize_copy(other)
       super
-      Primitive.zr_hidden_set(self, :__block__, Primitive.zr_hidden_get(other, :__block__))
+      body = Primitive.zr_hidden_get(other, :__block__) or raise ArgumentError, +"uninitialized generator"
+      Primitive.zr_hidden_set(self, :__block__, body)
       self
     end
   end
@@ -644,21 +646,14 @@ class Enumerator::ArithmeticSequence < Enumerator
     q.is_a?(Integer) ? q : q.floor
   end
 
-  # NUM2DBL: a number's Float. nil, true, false, a Symbol and a String
-  # are no number, so a beginless sequence of Floats has no first value.
-  def num2dbl(x)
-    Primitive.attr! :hidden
-    Float.send(:num2dbl, x)
-  end
-
   # ruby_float_step_size: the count allows for rounding in the last
   # value. NaN and infinity travel through, so the walk reads them as
   # nothing to do and forever, and `size` reports them as ruby does.
   def float_count
     Primitive.attr! :hidden
-    first = num2dbl(@begin)
-    unit = num2dbl(@step)
-    last = @end.nil? ? (unit < 0 ? -Float::INFINITY : Float::INFINITY) : num2dbl(@end)
+    first = implicit_float(@begin)
+    unit = implicit_float(@step)
+    last = @end.nil? ? (unit < 0 ? -Float::INFINITY : Float::INFINITY) : implicit_float(@end)
     return Float::INFINITY if unit == 0
     return (unit > 0 ? first <= last : first >= last) ? 1.0 : 0.0 if unit.infinite?
 
@@ -680,28 +675,28 @@ class Enumerator::ArithmeticSequence < Enumerator
       d = (n + 1) * unit + first
       n += 1 if first < last ? d <= last : (first > last && d >= last)
     end
-    (n + 1).to_f
+    n + 1.0
   end
 
   # ruby_float_step: `count` values, each `begin + i * step`, limited to
   # the end.
   def float_walk(count)
     Primitive.attr! :hidden
-    first = num2dbl(@begin)
-    unit = num2dbl(@step)
-    last = @end.nil? ? (unit < 0 ? -Float::INFINITY : Float::INFINITY) : num2dbl(@end)
+    first = implicit_float(@begin)
+    unit = implicit_float(@step)
+    last = @end.nil? ? (unit < 0 ? -Float::INFINITY : Float::INFINITY) : implicit_float(@end)
     if unit.infinite?
       yield first if count.positive?
     elsif unit == 0
       yield first while true
     else
-      i = 0
+      i = 0.0
       while i < count
         # `i * unit + beg`, which clang fuses on arm64.
-        d = Primitive.zr_math_fma(i.to_f, unit, first)
+        d = Primitive.zr_math_fma(i, unit, first)
         d = last if unit >= 0 ? last < d : d < last
         yield d
-        i += 1
+        i += 1.0
       end
     end
     self
@@ -1210,11 +1205,12 @@ class Enumerator::Chain < Enumerator
     Primitive.attr! :sends_each
     return to_enum(:each, *args).to_enum(:each) unless block
 
+    parts = enums
     i = 0
-    while i < Primitive.zr_ary_len_m(@enums)
+    while i < Primitive.zr_ary_len_m(parts)
       # enum_chain's pos: how far an iteration got, which rewind reads.
       @pos = i
-      Primitive.zr_ary_at_m(@enums, i).each(*args, &block)
+      Primitive.zr_ary_at_m(parts, i).each(*args, &block)
       i += 1
     end
     self
@@ -1223,7 +1219,7 @@ class Enumerator::Chain < Enumerator
   # The sizes added; nil when one is unknown, Infinity when one is.
   def size
     total = 0
-    @enums.each do |e|
+    enums.each do |e|
       n = Primitive.zr_check_call(e, :size)
       return nil if n.nil?
       return n if n.is_a?(Float) && n.infinite?
@@ -1235,9 +1231,10 @@ class Enumerator::Chain < Enumerator
 
   # enum_chain_rewind: the enumerables an iteration reached, last first.
   def rewind
+    parts = enums
     i = @pos || -1
     while i >= 0
-      e = @enums[i]
+      e = parts[i]
       e.__send__(:rewind) if e.respond_to?(:rewind, true)
       i -= 1
     end
@@ -1253,10 +1250,16 @@ class Enumerator::Chain < Enumerator
 
   private def initialize_copy(other)
     Kernel.instance_method(:initialize_copy).bind_call(self, other)
-    @enums = Primitive.zr_hidden_get(other, :enums).dup
+    parts = Primitive.zr_hidden_get(other, :enums) or raise ArgumentError, +"uninitialized chain"
+    @enums = parts.dup
     self
   end
 
+  # enum_chain_ptr: the enumerables, which `initialize` sets.
+  private def enums
+    Primitive.attr! :hidden
+    @enums or raise ArgumentError, +"uninitialized chain"
+  end
 
   undef_method :feed, :next, :next_values, :peek, :peek_values
 
@@ -1286,7 +1289,7 @@ class Enumerator::Product < Enumerator
   def each(&block)
     return to_enum(:each) { size } unless block
 
-    walk(0, [], &block)
+    walk(enums, 0, [], &block)
     self
   end
 
@@ -1295,7 +1298,7 @@ class Enumerator::Product < Enumerator
   # enum_product_total_size: an empty enumerable makes the product
   # empty, before any size that is unknown or endless counts.
   def size
-    sizes = @enums.map { |e| Primitive.zr_check_call(e, :size) }
+    sizes = enums.map { |e| Primitive.zr_check_call(e, :size) }
     return 0 if sizes.any? { |n| n.is_a?(Integer) && n.zero? }
 
     sizes.reduce(1) do |total, n|
@@ -1308,7 +1311,7 @@ class Enumerator::Product < Enumerator
 
   # enum_product_rewind: each enumerable, in order.
   def rewind
-    @enums.each { |e| e.__send__(:rewind) if e.respond_to?(:rewind, true) }
+    enums.each { |e| e.__send__(:rewind) if e.respond_to?(:rewind, true) }
     self
   end
 
@@ -1326,24 +1329,27 @@ class Enumerator::Product < Enumerator
   private def initialize_copy(other)
     return self if equal?(other)
 
-    enums = Primitive.zr_hidden_get(other, :enums)
-    raise ArgumentError, +"uninitialized product" if enums.nil?
-
+    enums = Primitive.zr_hidden_get(other, :enums) or raise ArgumentError, +"uninitialized product"
     Kernel.instance_method(:initialize_copy).bind_call(self, other)
     @enums = enums.dup
     self
   end
 
-
   private
 
-  def walk(depth, picked, &block)
+  # enum_product_ptr: the enumerables, which `initialize` sets.
+  def enums
     Primitive.attr! :hidden
-    return yield(picked.dup) if depth == @enums.size
+    @enums or raise ArgumentError, +"uninitialized product"
+  end
 
-    @enums[depth].send(:each_entry) do |x|
+  def walk(enums, depth, picked, &block)
+    Primitive.attr! :hidden
+    return yield(picked.dup) if depth == enums.size
+
+    enums[depth].send(:each_entry) do |x|
       picked << x
-      walk(depth + 1, picked, &block)
+      walk(enums, depth + 1, picked, &block)
       picked.pop
     end
   end

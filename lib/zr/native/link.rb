@@ -15,7 +15,7 @@ module Zr
       #: (Array[String] objects, String out, ?flags: Array[String], ?target: Target) -> String?
       def run(objects, out, flags: [], target: Target.default)
         log, ok = Toolchain.run([Toolchain.command(target, "cc"), "-o", out, *objects, *flags])
-        ok ? nil : log.strip
+        ok ? nil : log.scrub.strip
       end
     end
   end

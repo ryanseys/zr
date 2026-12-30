@@ -424,7 +424,7 @@ module Zr::Kern
     while i < 2
       digit = i == 0 ? low >> 32 : low & 0xFFFF_FFFF
       t = high / dh
-      left = high - (t * dh)
+      left = Machine.usub_wrap(high, t * dh)
       while left <= 0xFFFF_FFFF && (t > 0xFFFF_FFFF || t * dl > ((left << 32) | digit))
         t -= 1
         left += dh

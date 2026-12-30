@@ -20,7 +20,7 @@ module Kernel
     Primitive.attr! :hidden
     categories = {}
     deprecated = nil
-    words = text.split
+    words = text.b.split
     until words.empty?
       word = words.shift
       word = "-#{word}" unless word.start_with?("-")

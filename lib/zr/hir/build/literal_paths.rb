@@ -16,7 +16,9 @@ module Zr
         # The absolute path of a literal: a String (frozen or not), `File.expand_path(str,
         # __dir__)`, `File.expand_path(str, __FILE__)` or `File.join(__dir__,
         # str...)`, where `File.dirname(__FILE__)` can stand for `__dir__`.
-        # nil for all others.
+        # nil for all others, and for a name that no file can have (with a
+        # NUL, or below the home of a user who is not here): its call raises
+        # when it runs.
         #: (Prism::node node, String file) -> String?
         def literal_path(node, file)
           dir = File.dirname(file)
@@ -44,6 +46,8 @@ module Zr
               File.join(dir, *args[1..].map(&:unescaped))
             end
           end
+        rescue ArgumentError
+          nil
         end
 
         # `__dir__`, or `File.dirname(__FILE__)`: the directory of the file.

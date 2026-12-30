@@ -85,7 +85,7 @@ module Zr
     # reads the same flags.
     #: (Array[String] argv) -> Array[String]
     def settings!(argv)
-      given, rest = Config.flags(argv)
+      given, rest = Config.flags(argv.map { |word| Config.readable(word) })
       verb = rest.first
       if verb && (COMMANDS.key?(verb) || ALIASES.key?(verb))
         more, words = Config.flags(rest.drop(1))

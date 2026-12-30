@@ -12,8 +12,10 @@ def later(how)
   when :method then call_it(b)
   when :yield then yielding(&b)
   when :exec then Object.new.instance_exec(&b)
+  when :lambda then ->(&c) { c.call }.call(&b)
+  when :defined then Class.new { define_method(:go) { |&c| c.call } }.new.go(&b)
   end
 rescue LocalJumpError => e
   "#{how}: #{e.message}"
 end
-%i[call method yield exec].each { |how| puts later(how) }
+%i[call method yield exec lambda defined].each { |how| puts later(how) }

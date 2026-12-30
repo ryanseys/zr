@@ -27,7 +27,7 @@ module OpenSSL
 
     def random_add(str, entropy)
       str = Ossl.string_value(str)
-      Lib.RAND_add(str, Ossl.int(str.bytesize), Ossl.double(entropy))
+      Lib.RAND_add(str, Ossl.int(str.bytesize), implicit_float(entropy))
       self
     end
 

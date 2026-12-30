@@ -19,3 +19,6 @@ true
 3.0
 Math::DomainError
 892.933959
+["can't convert Lost into Float (Lost#to_f gives nil)"]
+"can't convert Lost into Float (Lost#to_f gives nil)"
+"can't convert Lost into Float (Lost#to_f gives nil)"

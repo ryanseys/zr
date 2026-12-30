@@ -1394,7 +1394,7 @@ module Zr
         feature = literal_feature(node)
         return send unless feature
 
-        send.args = [Literal.new(File.expand_path(feature, File.dirname(Loader.real_path(@file))), send.line)]
+        send.args = [Literal.new(File.absolute_path(feature, File.dirname(Loader.real_path(@file))), send.line)]
         send
       end
 
@@ -2051,10 +2051,10 @@ module Zr
     # ruby: prism's port, which changes the prism gem's nodes after they
     # are built, and openssl's port (its C creates each visible instance
     # variable by name and keeps the rest in hidden slots).
-    VISIBLE_IVARS = [
-      *%w[mutation ast].map { |name| File.join(Library::Layout::EXT, "prism/ruby/#{name}.rb") },
-      File.join(Library::Layout::EXT, "openssl.so.rb"), *Dir[File.join(Library::Layout::EXT, "openssl/ossl/*.rb")].sort
-    ].freeze
+    VISIBLE_IVARS = %w[prism/ruby/mutation.rb prism/ruby/ast.rb openssl.so.rb openssl/ossl/].map { |name| File.join(Library::Layout::EXT, name) }.freeze
+
+    #: (String file) -> bool
+    def self.visible_ivars?(file) = file.start_with?(*VISIBLE_IVARS)
   end
 end
 

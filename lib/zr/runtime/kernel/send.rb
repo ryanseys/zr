@@ -492,7 +492,7 @@ module Zr::Kern
     if r == QNIL
       return 0
     end
-    list = zr_ary_new(1)
+    list = zr_ary_hidden_new(1)
     zr_ary_push(list, r)
     Task[t].refine = list
     e = zr_refined_search(zr_box_view(zr_class_of(recv)), mid)
@@ -1628,6 +1628,28 @@ module Zr::Kern
     Machine.value(QNIL)
   end
 
+  # The timer's tick, or a thread back from C without the GVL: the running
+  # thread's turn may end at the next safe point. At a safe point for a
+  # signal or a finalizer alone, the thread keeps its turn. If it did not, a
+  # thread that sends signals faster than their commands run would leave the
+  # main thread no time.
+  #: () -> void
+  def zr_turn_tick
+    Machine.store64(Machine.static(:turn_tick, 8), 0, 1)
+    zr_poll_set()
+  end
+
+  # Whether such a tick came since the last call.
+  #: () -> value
+  def zr_turn_ticked
+    tick = Machine.static(:turn_tick, 8)
+    if Machine.load64(tick, 0) != 0
+      Machine.store64(tick, 0, 0)
+      return Machine.value(QTRUE)
+    end
+    zr_bool(zr_gvl_stressed())
+  end
+
   # Whether a second thread started. Until then, each task is alone, and
   # IO does not need to call the scheduler before a system call.
   #: () -> value
@@ -1647,18 +1669,26 @@ module Zr::Kern
   end
 
   # Runs a requested safe point. It resets the poll word and the count,
-  # raises NoMemoryError when memory is short (zr_memory_due), and runs
-  # the handlers of POSIX signals that arrived and the postponed
-  # jobs that C triggered (postponed_jobs.rb). Then, if a
-  # second thread set up preemption, it yields to the scheduler, which
-  # runs the finalizers that a collection queued where a thread may
-  # switch: a finalizer can wait for another thread. Else it runs them
-  # here.
+  # and raises NoMemoryError when memory is short (zr_memory_due). For a
+  # task that is backstage the rest waits until it is back (backstage.rb).
+  # Any other task runs the handlers of POSIX signals that arrived and the
+  # postponed jobs that C triggered (postponed_jobs.rb). Then, if a second
+  # thread set up preemption, it yields to the scheduler, which runs the
+  # finalizers that a collection queued where a thread may switch: a
+  # finalizer can wait for another thread. Else it runs them here.
   #: () -> value
   def zr_preempt_expired
     Machine.store64(zr_poll_slot(), 0, zr_gvl_stressed() ? 1 : 0)
     Machine.store64(Machine.static(:preempt_count, 8), 0, PREEMPT_TICKS)
-    if zr_memory_due() == QUNDEF || zr_trap_check() == QUNDEF || zr_postponed_run() == QUNDEF
+    if zr_memory_due() == QUNDEF
+      return Machine.value(QUNDEF)
+    end
+    t = zr_task()
+    if Task[t].backstage != 0
+      Task[t].backstage = BACKSTAGE_CALLED
+      return Machine.value(QNIL)
+    end
+    if zr_trap_check() == QUNDEF || zr_postponed_run() == QUNDEF
       return Machine.value(QUNDEF)
     end
     mid = Machine.load64(Machine.static(:preempt_mid, 8), 0)

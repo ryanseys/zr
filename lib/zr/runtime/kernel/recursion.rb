@@ -26,10 +26,8 @@ module Zr::Kern
     t = zr_task()
     list = Task[t].guards
     if list == QNIL
-      list = zr_ary_new(GUARD_ROW * 4)
-      # Its rows hold undef for a guard with no pair, which no program can
-      # read, so ObjectSpace does not give it out (a hidden object).
-      RBasic[list].flags = RBasic[list].flags | FL_CONCEALED
+      # Its rows hold undef for a guard with no pair.
+      list = zr_ary_hidden_new(GUARD_ROW * 4)
       Task[t].guards = list
     end
     name = zr_sym(mid)
@@ -66,8 +64,8 @@ module Zr::Kern
     if list == QNIL || RArray[list].len < GUARDS_COUNTED
       return Machine.value(QNIL)
     end
-    counts = zr_hash_new()
-    RBasic[counts].flags = RBasic[counts].flags | FL_IDENTITY | FL_CONCEALED
+    counts = zr_conceal(zr_hash_new())
+    RBasic[counts].flags = RBasic[counts].flags | FL_IDENTITY
     i = 0
     while i < RArray[list].len
       zr_guard_count(counts, zr_ary_at(list, i), 1)

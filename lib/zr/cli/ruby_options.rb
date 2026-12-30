@@ -235,7 +235,8 @@ module Zr
           lines << "Object.send(:remove_const, :#{name})" if @features["gems"] != false && @features[feature] == false
         end
         lines << "$\\ = #{@output_separator.inspect}" if @line
-        lines << "$; = Regexp.new(#{@field_separator.inspect})" if @field_separator
+        # rb_reg_new: the separator is bytes, in no encoding.
+        lines << "$; = Regexp.new(#{@field_separator.inspect}.b)" if @field_separator
         lines << "$-i = ARGF.inplace_mode = #{@inplace.inspect}" if @inplace
         lines << "$-p = true" if @print
         # ruby.c defines chomp, chop, sub and gsub on $_ for -n and -p.
@@ -267,9 +268,9 @@ module Zr
           ARGV.shift
           break if word == "--"
 
-          name, value = word[1..].split("=", 2)
+          name, value = word.b[1..].split("=", 2)
           if name.match?(/[^A-Za-z0-9_-]/)
-            $stderr.write("zr: invalid name for global variable - #{word.split("=", 2).first} (NameError)\n")
+            $stderr.write("zr: invalid name for global variable - -", name, " (NameError)\n")
             exit 1
           end
           Primitive.zr_gvar_set_m(:"$#{name.tr("-", "_")}", value.nil? ? true : value) unless name.empty?
@@ -373,7 +374,8 @@ module Zr
           when "e"
             raise Invalid, "no code specified for -e" if s.empty? && argv.empty?
 
-            @inline << (s.empty? ? argv.shift.to_s : s)
+            # The code is text, also where its bytes are none (`Config.readable`).
+            @inline << (s.empty? ? argv.shift.to_s : s).dup.force_encoding(::Encoding.default_external)
             return
           when "r" then return value(s, argv) { |feature| @requires << feature }
           # ruby_incpush_expand: one -I takes a list, split at the path

@@ -429,16 +429,6 @@ module OpenSSL
       end
       alias ulong uint64
 
-      # NUM2DBL.
-      def double(value)
-        case value
-        when Float then value
-        when Integer, Rational then value.to_f
-        when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(value, "Float")
-        else Float(value)
-        end
-      end
-
       # rb_to_int: an Integer through to_int, or a TypeError.
       def integer(value)
         raise TypeError, no_implicit_conversion(value, "Integer") unless value.respond_to?(:to_int, true) && !(value == true || value == false)

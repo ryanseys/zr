@@ -75,13 +75,11 @@ module Zr::Kern
   # The program's own symbol table. musl's dlsym finds nothing in a static
   # binary, and glibc's finds only the names that the binary exports. But
   # the binary keeps its ELF .symtab (the linker links all of a program
-  # that evals), and a non-PIE link puts each symbol at its own
-  # value. Thus zr maps /proc/self/exe one time and finds the table from
-  # its section headers. The slot contains the first symbol entry, the
-  # entry count, the string table, and an index: an open-addressed table
-  # of the defined global and weak names (an entry number plus 1 in each
-  # bin, 0 for an empty bin), with its bin count less 1. The count is -1
-  # if zr cannot read the binary.
+  # that evals), and a non-PIE link puts each symbol at its own value.
+  # The slot contains the first symbol entry, the entry count, the string
+  # table, and an index: an open-addressed table of the defined global and
+  # weak names (an entry number plus 1 in each bin, 0 for an empty bin),
+  # with its bin count less 1. The count is 0 if zr cannot read the table.
   ELF_SHOFF = 40
   ELF_SHENTSIZE = 58
   ELF_SHNUM = 60
@@ -94,19 +92,30 @@ module Zr::Kern
   #: () -> ptr
   def zr_linux_symtab
     cell = Machine.static(:linux_symtab, 40)
-    if Machine.load64(cell, 8) != 0
-      return cell
+    if Machine.load64(cell, 8) == 0
+      zr_linux_symtab_open(cell)
     end
-    Machine.store64(cell, 8, 0 - 1)
+    if Machine.load64(cell, 8) != 0 && Machine.load64(cell, 24) == 0
+      zr_linux_symtab_index(cell)
+    end
+    cell
+  end
+
+  # Maps the program's file, /proc/self/exe, and finds the table from its
+  # section headers. A program with eval opens it as it starts
+  # (zr_os_main): later it may have no free descriptor, a root directory
+  # with no /proc, or a user who cannot read the file.
+  #: (ptr) -> void
+  def zr_linux_symtab_open(cell)
     fd = zr_os_open(Machine.bytes("/proc/self/exe\0"), Machine.i32(O_CLOEXEC), Machine.i32(0))
     if fd < Machine.i32(0)
-      return cell
+      return
     end
     size = Libc.lseek(fd, 0, Machine.i32(SEEK_END))
     image = Libc.mmap(0, size, Machine.i32(PROT_READ), Machine.i32(MAP_PRIVATE), fd, 0)
     Libc.close(fd)
     if Machine.word(image) == 0 - 1
-      return cell
+      return
     end
     headers = image + Machine.load64(image, ELF_SHOFF)
     width = Machine.u32(Machine.load32(image, ELF_SHENTSIZE)) & 65535
@@ -122,10 +131,9 @@ module Zr::Kern
       end
       i += 1
     end
-    if Machine.load64(cell, 8) != 0 - 1
-      zr_linux_symtab_index(cell)
+    if Machine.load64(cell, 8) == 0
+      Libc.munmap(image, size)
     end
-    cell
   end
 
   # Fills the slot's index. A binary that evals has about 330,000
@@ -200,9 +208,8 @@ module Zr::Kern
   #: (value) -> value
   def zr_os_symbol(name)
     cell = zr_linux_symtab()
-    rows = Machine.load64(cell, 8)
-    if rows == 0 - 1
-      return zr_notimplement(Machine.bytes("dlsym"), 5)
+    if Machine.load64(cell, 8) == 0
+      return zr_os_symbol_loaded(name)
     end
     table = Machine.ptr(Machine.load64(cell, 0))
     strings = Machine.ptr(Machine.load64(cell, 16))

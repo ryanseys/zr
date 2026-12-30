@@ -196,6 +196,8 @@ class Thread
     # call (:on_blocking) arrives.
     def blocking_point
       Primitive.attr! :hidden
+      return if Primitive.zr_backstage_p
+
       Primitive.zr_trap_check
       thread = current
       thread.send(:at_blocking) if thread.pending_interrupt?
@@ -207,7 +209,7 @@ class Thread
     # interrupt that waits for a blocking call arrives.
     def nogvl_point
       Primitive.attr! :hidden
-      return unless Primitive.zr_threaded
+      return if !Primitive.zr_threaded || Primitive.zr_backstage_p
 
       current.send(:give_way, [], [])
     end
@@ -238,7 +240,7 @@ class Thread
     # wait converts it before it parks.
     def interval(timeout)
       Primitive.attr! :hidden
-      IO.send(:time_interval, timeout).to_f
+      implicit_float(IO.send(:time_interval, timeout))
     end
 
     # A limit in seconds, as `rb_to_float` takes one: a wait that
@@ -538,7 +540,7 @@ class Thread
     # keeps it: it is the only one, or the scheduler is busy.
     def region_enter
       Primitive.attr! :hidden
-      return nil if @threads.size == 1 || @switching || @atomic
+      return nil if @threads.size == 1 || busy?
 
       from = @current
       to = @queue.shift
@@ -673,11 +675,11 @@ class Thread
     # are compiled Ruby, and a preemption in the middle of one would let
     # another thread change the same list.
     # Whether the scheduler chooses a thread or changes one of its lists
-    # now: Ruby that a safe point would run in the middle, a signal's
-    # command, must wait.
+    # now, or the running fiber is backstage (kernel/backstage.rb): Ruby that
+    # a safe point would run in the middle, a signal's command, must wait.
     def busy?
       Primitive.attr! :hidden
-      @switching || @atomic
+      @switching || @atomic || Primitive.zr_backstage_p
     end
 
     def atomically
@@ -1124,11 +1126,17 @@ class Thread
   # A tick is the shortest turn, so a negative priority runs as 0.
   def priority = @priority || 0
 
-  # A timer tick of this thread's turn: whether its quantum is spent.
+  # A safe point of this thread's turn: whether its quantum is spent.
   def quantum_spent?
     Primitive.attr! :hidden
-    @ticks = (@ticks || 0) + 1
+    @ticks += 1 if Primitive.zr_turn_ticked
     @ticks >= 1 << priority.clamp(0, 3)
+  end
+
+  # The turn ends at the next safe point, as if all its ticks had come.
+  def end_turn
+    Primitive.attr! :hidden
+    @ticks = 1 << 3
   end
 
   # rb_thread_priority_set: NUM2INT, clamped to -3..3.
@@ -1259,6 +1267,7 @@ class Thread
     @status = :run
     @root = @fiber = Fiber.current
     @armed = true
+    @ticks = 0
   end
 
   def start
@@ -1413,13 +1422,14 @@ class Thread
     @status = :run
     @interrupted_asleep = false
     @ticks = 0
+    Primitive.zr_turn_ticked # one from before is not of this turn
   end
 
   # Back from a switch: a kill or an exception another thread sent
   # takes effect now.
   def interrupted
     Primitive.attr! :hidden
-    return unless @armed && !@relocking
+    return if !@armed || @relocking || Primitive.zr_backstage_p
 
     if raise_due?
       e = @pending
@@ -1460,6 +1470,16 @@ class Thread
   # Sleeps until woken or the deadline; returns false on the deadline.
   def wait(deadline, deadly, resume: false)
     Primitive.attr! :hidden
+    # Code backstage waits only for another thread's load of a library
+    # that it needs. That thread runs meanwhile as at any other time.
+    if Primitive.zr_backstage_p
+      Primitive.zr_backstage(false)
+      begin
+        return wait(deadline, deadly, resume: resume)
+      ensure
+        Primitive.zr_backstage(true)
+      end
+    end
     @status = :sleep
     @forever = deadly && deadline.nil?
     @timed_out = false
@@ -1567,7 +1587,7 @@ class Thread
   # turn: its fibers move by transfer, which a switch here would cut into.
   def give_way(fds, events)
     Primitive.attr! :hidden
-    return at_blocking unless Thread.send(:others_ready?) && @scheduler.nil?
+    return at_blocking if !@scheduler.nil? || Primitive.zr_backstage_p || !Thread.send(:others_ready?)
 
     Thread.send(:enqueue, self)
     watching(fds, events) { wait(nil, false) }
@@ -1817,7 +1837,7 @@ class Fiber
     def scheduler = Thread.current.send(:scheduler)
 
     # The scheduler, while the current fiber does not block.
-    def current_scheduler = current.blocking? ? nil : scheduler
+    def current_scheduler = current.blocking? || Primitive.zr_backstage_p ? nil : scheduler
 
     # rb_fiber_scheduler_set: the hooks every scheduler needs, checked
     # (fiber_interrupt too since ruby 4.1); the previous scheduler closed,

@@ -91,12 +91,11 @@ module Zr
         # matches nothing.
         names = World.binding_scopes(scope) #: Array[Array[Symbol]]
         params = World.binding_parameters(scope)
-        return kept_tree(source, file, line, names, params, loaded: loaded, debug_frozen: debug_frozen) if Ractor.main?
-
+        tree = -> { Runtime.backstage { kept_tree(source, file, line, names, params, loaded: loaded, debug_frozen: debug_frozen) } }
         # The parse reads the main Ractor's tables (RbConfig, prism's), so
         # another Ractor's tree is built there, as the compiler compiles
         # there (Eval::OnMain).
-        Ractor.__send__(:on_main) { kept_tree(source, file, line, names, params, loaded: loaded, debug_frozen: debug_frozen) }
+        Ractor.main? ? tree.call : Ractor.__send__(:on_main, &tree)
       end
 
       # The tree of `source`, the one built before for the same string and
@@ -154,20 +153,15 @@ module Zr
       #       loaded: bool, ?asked: Hash[Symbol, Symbol?], ?debug_frozen: bool, ?traced: bool) -> Hir::Program
       def self.built_new(source, file, line, names, params, coverage:, loaded:, asked: {}, debug_frozen: false, traced: false)
         own = [] #: Array[Symbol]
-        # The front end joins, splits and reads lines with ruby's defaults,
-        # as the eval compiler's does (`Eval.plainly`); the walk itself runs
-        # with the program's separators.
         measured = loaded ? !coverage.nil? : coverage&.send(:measures_evals?) || false
         # The tree has its trace events where Coverage measures it, and
         # where a TracePoint can hear them (World.tracing?), as the eval
         # compiler builds with the events (Runtime#tracing?).
         options = BuildOptions.new(trace: measured || traced, switches: Hir::Switches.new(debug_frozen_string_literal: debug_frozen))
-        hir = Runtime.plain_separators do
-          Hir.build(source, file, options, program: false, line: line, scopes: [*names.reverse, own], method: params,
-                                                                  def_base: (coverage.send(:next_def_site) if measured),
-                                                                  branch_base: (coverage.send(:next_branch_id) if measured),
-                                                                  aliases: ->(old) { asked[old] = World.alias_of(old) })
-        end
+        hir = Hir.build(source, file, options, program: false, line: line, scopes: [*names.reverse, own], method: params,
+                                               def_base: (coverage.send(:next_def_site) if measured),
+                                               branch_base: (coverage.send(:next_branch_id) if measured),
+                                               aliases: ->(old) { asked[old] = World.alias_of(old) })
         if loaded
           coverage&.send(:compiled_lines!, hir.coverable, hir.defs, false, hir.branches)
         elsif coverage
@@ -181,7 +175,7 @@ module Zr
       # `warn_now` gives the parser's warnings now.
       #: (String source, String file, Integer line, bool warn_now) -> void
       def self.check(source, file, line, warn_now)
-        hir = Runtime.plain_separators do
+        hir = Runtime.backstage do
           Hir.build(source, file, BuildOptions.new, program: false, line: line, scopes: [[]], aliases: ->(old) { World.alias_of(old) })
         end
         hir.warnings.each { |text| Runtime.parse_warning(text) } if warn_now

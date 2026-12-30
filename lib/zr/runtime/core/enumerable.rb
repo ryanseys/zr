@@ -944,7 +944,7 @@ module Enumerable
         next
       end
       if mode == :exact && v.is_a?(Float) && (acc.is_a?(Integer) || acc.is_a?(Rational))
-        acc = acc.to_f
+        acc = implicit_float(acc)
         mode = :float
       end
       if mode != :float
@@ -953,7 +953,7 @@ module Enumerable
         exact = (acc.is_a?(Integer) || acc.is_a?(Rational)) && (v.is_a?(Integer) || v.is_a?(Rational))
         acc = exact ? acc + v : acc.send(:+, v)
       elsif v.is_a?(Float) || v.is_a?(Integer) || v.is_a?(Rational)
-        d = v.to_f
+        d = v.is_a?(Float) ? v : implicit_float(v)
         if d.nan? || d.infinite? || acc.nan? || acc.infinite?
           acc += d
         else
@@ -1120,7 +1120,7 @@ module Enumerable
   # without touching `$~`; anything else does not match.
   def grep_quiet_match?(pattern, x)
     Primitive.attr! :hidden
-    text = Symbol === x ? x.to_s : String.try_convert(x)
+    text = Symbol === x ? x.name : String.try_convert(x)
     !text.nil? && pattern.match?(text)
   end
   private :grep_quiet_match?
@@ -1258,6 +1258,6 @@ module Enumerable
 
   # Ruby 4.1 takes no class argument.
   def to_set(&block)
-    Set.new(self, &block)
+    Set.send(:new, self, &block)
   end
 end

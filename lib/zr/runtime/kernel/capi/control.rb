@@ -241,7 +241,7 @@ module Zr::Kern
   def zr_capi_park
     t = zr_task()
     kind = Task[t].pending_kind
-    left = zr_ary_new(6)
+    left = zr_ary_hidden_new(6)
     zr_ary_push(left, Task[t].pending)
     zr_ary_push(left, Task[t].throw_tag)
     zr_ary_push(left, zr_fix(kind))

@@ -45,6 +45,7 @@ t("allocated") { [fresh.inspect, fresh.fixed_anchor?, fresh.dup.inspect] }
 %i[string pos matched eos? rest getch].each { |name| t("allocated #{name}") { fresh.public_send(name) } }
 t("allocated scan") { fresh.scan(/a/) }
 t("allocated string=") { [fresh.string = "xyz", fresh.scan(/x/)] }
+t("what a setter gives") { [fresh.send(:string=, "ab"), StringScanner.allocate.send(:string=, "c"), fresh.send(:initialize, "de").equal?(fresh)] }
 
 s = StringScanner.new("ab\ncd")
 t("inspect") { [s.inspect, s.scan(/ab/), s.inspect, s.scan(/\n/) && s.bol?] }

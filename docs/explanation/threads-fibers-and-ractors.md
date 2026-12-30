@@ -35,7 +35,9 @@ that must wait.
 A thread that never blocks is preempted. When a program starts its
 second thread, the runtime starts a timer thread that sets the *poll
 word* every 100 ms, which is also CRuby's quantum. Compiled code reads
-the word at safe points and yields to the scheduler.
+the word at safe points and yields to the scheduler. A signal and a
+finalizer set the word too, but they do not end the thread's turn
+(`zr_turn_tick`, `lib/zr/runtime/kernel/send.rb`).
 
 C that runs without the GVL (`rb_thread_call_without_gvl`, an FFI
 function with `blocking: true`, a Fiddle call) runs on its thread's

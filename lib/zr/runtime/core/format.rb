@@ -540,13 +540,13 @@ module Kernel
       return [lead, digits.ljust(precision, "0"), power] if precision >= digits.size
 
       rest = digits[precision..]
-      n = (Primitive.zr_int_text_m(lead, 16) + digits[0, precision]).to_i(16)
-      up = rest[0].to_i(16)
+      n = (Primitive.zr_int_text_m(lead, 16) + digits[0, precision]).hex
+      up = rest[0].hex
       n += 1 if up > 8 || (up == 8 && (rest[1..].delete("0") != +"" || n.odd?))
       text = Primitive.zr_int_text_m(n, 16).rjust(precision + 1, "0")
       return [1, "0" * precision, power + 1] if text[0] == +"2"
 
-      [text[0].to_i(16), text[1..], power]
+      [text[0].hex, text[1..], power]
     end
 
     # The powers of ten that dtoa keeps as doubles (tens and bigtens).
@@ -646,10 +646,10 @@ module Kernel
         # A subnormal: its top 32 bits make the estimate.
         i = bbits + be + 1074
         top = i > 32 ? ((high << (64 - i)) | (low >> (i - 32))) : low << (32 - i)
-        d2 = (top & 0xffff_ffff).to_f / 2_147_483_648.0
+        d2 = (top & 0xffff_ffff) / 2_147_483_648.0
         i -= 1075
       else
-        d2 = (fraction | (1 << 52)).to_f / PRECISION
+        d2 = (fraction | (1 << 52)) / PRECISION
         i = biased - 1023
       end
       # k = floor(log10(x)), estimated from above or exact.

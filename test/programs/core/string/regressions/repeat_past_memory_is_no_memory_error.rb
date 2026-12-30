@@ -17,6 +17,7 @@ t { "x".ljust(1 << 60) }
 t { Array.new(1 << 60) }
 t { String.new(capacity: 1 << 60) }
 t { "ab" * (1 << 59) }
+t { "\0" * ((1 << 63) - 1) }
 
 # So does any other method that makes a buffer of the size it is given.
 puts "other methods"

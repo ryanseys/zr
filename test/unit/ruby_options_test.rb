@@ -192,6 +192,13 @@ class RubyOptionsTest < Minitest::Test
     assert_includes prelude, '"/a".freeze, "\xFF".freeze, "/b".freeze'
   end
 
+  # The program that raises the main file's SyntaxError reads no lines.
+  def test_a_program_in_place_of_the_main_file_runs_outside_the_loop
+    switches = Zr::Hir::Switches.new(prelude: "$-w = true", command_line: "n", source_encoding: "EUC-JP").once
+
+    assert_equal ["$-w = true", "", nil], [switches.prelude, switches.command_line, switches.source_encoding]
+  end
+
   def test_rubyopt_sets_only_what_the_command_line_did_not
     options = parse("-Eutf-8", "-KU", "x.rb", env: { "RUBYOPT" => "-Eus-ascii -KN" })
 

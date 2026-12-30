@@ -350,7 +350,7 @@ class Rational < Numeric
     case other
     when Integer then made(numerator + other * denominator, denominator)
     when Rational then made(numerator * other.denominator + other.numerator * denominator, denominator * other.denominator)
-    when Float then to_f + other
+    when Float then implicit_float(self) + other
     else coerced(other, :+)
     end
   end
@@ -359,7 +359,7 @@ class Rational < Numeric
     case other
     when Integer then made(numerator - other * denominator, denominator)
     when Rational then made(numerator * other.denominator - other.numerator * denominator, denominator * other.denominator)
-    when Float then to_f - other
+    when Float then implicit_float(self) - other
     else coerced(other, :-)
     end
   end
@@ -368,7 +368,7 @@ class Rational < Numeric
     case other
     when Integer then made(numerator * other, denominator)
     when Rational then made(numerator * other.numerator, denominator * other.denominator)
-    when Float then to_f * other
+    when Float then implicit_float(self) * other
     else coerced(other, :*)
     end
   end
@@ -383,7 +383,7 @@ class Rational < Numeric
       raise ZeroDivisionError, +"divided by 0" if other.numerator == 0
 
       made(numerator * other.denominator, denominator * other.numerator)
-    when Float then to_f / other
+    when Float then implicit_float(self) / other
     else coerced(other, :/)
     end
   end
@@ -394,10 +394,9 @@ class Rational < Numeric
   # operand fails to coerce into Rational.
   def fdiv(other)
     return self / 0.0 if other == 0
-    return to_f if other.equal?(1)
 
-    div = self / other
-    div.is_a?(Float) ? div : div.to_f
+    div = other.equal?(1) ? self : self / other
+    div.is_a?(Rational) ? implicit_float(div) : div.to_f
   end
 
   def **(other)
@@ -427,7 +426,7 @@ class Rational < Numeric
 
         made(denominator**-other, numerator**-other)
       end
-    when Float, Rational then to_f**other
+    when Float, Rational then implicit_float(self)**other
     else coerced(other, :**)
     end
   end
@@ -436,7 +435,7 @@ class Rational < Numeric
     case other
     when Integer then numerator <=> other * denominator
     when Rational then numerator * other.denominator <=> other.numerator * denominator
-    when Float then to_f <=> other
+    when Float then implicit_float(self) <=> other
     else Primitive.zr_num_coerce_m(self, other, :<=>, 2)
     end
   end
@@ -445,7 +444,7 @@ class Rational < Numeric
     case other
     when Integer then denominator == 1 && numerator == other
     when Rational then numerator == other.numerator && denominator == other.denominator
-    when Float then to_f == other
+    when Float then implicit_float(self) == other
     else other == self
     end
   end
@@ -453,7 +452,7 @@ class Rational < Numeric
   def coerce(other)
     case other
     when Integer then [Rational.send(:build, other, 1), self]
-    when Float then [other, to_f]
+    when Float then [other, implicit_float(self)]
     when Rational then [other, self]
     when Complex then other.imaginary == 0 ? [Rational.send(:converted, other.real, [], true), self] : [other, Complex(self)]
     else raise TypeError, "#{other.class} can't be coerced into Rational"

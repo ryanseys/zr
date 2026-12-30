@@ -45,6 +45,8 @@ class CExtMoreCApiTest < Minitest::Test
     }
     static VALUE freeze(VALUE self, VALUE s) { return rb_str_freeze(s); }
     static VALUE append(VALUE self, VALUE a, VALUE b) { rb_str_append(a, b); return rb_str_buf_append(a, b); }
+    static VALUE append_own(VALUE self, VALUE s, VALUE n) { return rb_str_cat(s, RSTRING_PTR(s) + 1, NUM2LONG(n)); }
+    static VALUE resize(VALUE self, VALUE s, VALUE n) { return rb_str_resize(s, NUM2LONG(n)); }
     static VALUE plus(VALUE self, VALUE a, VALUE b) { return rb_str_plus(a, b); }
     static VALUE cmp(VALUE self, VALUE a, VALUE b) { return INT2FIX(rb_str_cmp(a, b)); }
     static VALUE export_to(VALUE self, VALUE s, VALUE name) { return rb_str_export_to_enc(s, rb_enc_find(StringValueCStr(name))); }
@@ -143,6 +145,8 @@ class CExtMoreCApiTest < Minitest::Test
       rb_define_module_function(m, "new_frozen", new_frozen, 1);
       rb_define_module_function(m, "freeze", freeze, 1);
       rb_define_module_function(m, "append", append, 2);
+      rb_define_module_function(m, "append_own", append_own, 2);
+      rb_define_module_function(m, "resize", resize, 2);
       rb_define_module_function(m, "plus", plus, 2);
       rb_define_module_function(m, "cmp", cmp, 2);
       rb_define_module_function(m, "export_to", export_to, 2);
@@ -217,6 +221,10 @@ class CExtMoreCApiTest < Minitest::Test
     show(:freeze) { More.freeze(+"x").frozen? }
     show(:append) { More.append(+"ab", "cd") }
     show(:append_enc) { More.append("é".b, "é") }
+    show(:append_own) { ["abc", "abc" * 1000].map { |s| More.append_own(s.dup, s.size - 1) == s + s[1..] } }
+    show(:append_negative) { More.append_own(+"abc", -1) }
+    show(:resize) { [More.resize(+"abc", 2), More.resize("abc" * 1000, 4)] }
+    show(:resize_negative) { More.resize(+"abc", -1) }
     show(:plus) { More.plus("ab", "cd") }
     show(:cmp) { [More.cmp("a", "b"), More.cmp("b", "b"), More.cmp("c", "b"), More.cmp("ab", "a")] }
     show(:export) { r = More.export_to("café", "ISO-8859-1"); [r.encoding, r.bytes] }

@@ -46,7 +46,7 @@ module Zr
           @two_address = two_address
           @pointer = pointer
           @clobbers = clobbers.freeze
-          @saved = callee.to_set.freeze
+          @saved = Set.new(callee).freeze
           freeze
         end
 

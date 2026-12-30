@@ -49,7 +49,7 @@ module Zr::Kern
   # is set, the table compares keys by identity, else by `eql?`.
   #: (word, bool) -> value
   def zr_weak_table_new(kind, identity)
-    h = zr_hash_new()
+    h = zr_conceal(zr_hash_new())
     flags = RBasic[h].flags | (kind == WEAK_BOTH ? FL_WEAK : FL_WEAKKEY)
     if identity
       flags = flags | FL_IDENTITY
@@ -145,7 +145,7 @@ module Zr::Kern
     end
     row = HEntry[e].value
     n = RArray[row].len
-    fresh = zr_ary_new(n)
+    fresh = zr_ary_hidden_new(n)
     zr_ary_push(fresh, zr_obj_object_id(copy, 0, 0, Machine.value(QNIL), Machine.value(QNIL)))
     i = 1
     while i < n

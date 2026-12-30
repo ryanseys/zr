@@ -16,3 +16,11 @@ p a.equal?(b), a.frozen?
 def m1; end
 def m2; end
 p method(:m1).source_location[0].equal?(method(:m2).source_location[0]), proc {}.source_location[0].frozen?, binding.source_location[0].frozen?, __FILE__.frozen?
+
+# A file name may have bytes that are no characters.
+p eval("__FILE__", binding, "a\xff.rb").b
+begin
+  eval("raise", binding, "a\xff.rb", 7)
+rescue => e
+  p e.backtrace[0].b
+end

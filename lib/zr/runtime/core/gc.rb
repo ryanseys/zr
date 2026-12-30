@@ -558,9 +558,9 @@ module Process
   def self.in_unit(ns, unit)
     Primitive.attr! :hidden
     case unit
-    when nil, :float_second then ns.to_f / 1e9
-    when :float_millisecond then ns.to_f / 1e6
-    when :float_microsecond then ns.to_f / 1e3
+    when nil, :float_second then ns / 1e9
+    when :float_millisecond then ns / 1e6
+    when :float_microsecond then ns / 1e3
     when :second then ns / 1_000_000_000
     when :millisecond then ns / 1_000_000
     when :microsecond then ns / 1000

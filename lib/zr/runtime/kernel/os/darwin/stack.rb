@@ -7,6 +7,7 @@ module Zr::Kern
   # binary, so Process.setrlimit(:STACK) works as in ruby.
   #: (i32, ptr) -> i32
   def zr_os_main(argc, argv)
+    zr_os_fill_standard_fds()
     zr_main_on_own_stack(argc, argv)
   end
 

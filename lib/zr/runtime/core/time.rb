@@ -1237,7 +1237,7 @@ class Time
   # divides it: a whole count by the Float scale, a fraction exactly.
   def float_seconds(count)
     Primitive.attr! :hidden
-    count.is_a?(Rational) ? (count / NS).to_f : count / 1e9
+    count.is_a?(Rational) ? implicit_float(count / NS) : count / 1e9
   end
 
   # The ISO 8601 week-numbering year and week.

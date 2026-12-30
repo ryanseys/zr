@@ -111,6 +111,7 @@ show("slice free") { B.new(4).slice(0, 2).free }
 show("slice transfer") { B.new(4).slice(0, 2).transfer }
 show("transfer") { b = B.new(4); t = b.transfer; [t.class, t.size, b.null?, b.internal?, b.to_s.sub(/0x\h+/, "ADDR")] }
 show("free flags") { b = B.new(4, B::READONLY); b.free; [b.readonly?, b.internal?, b.size] }
+show("freed") { b = B.new(4).free; [b.clear.size, b.clear(1, 0, 0).null?, b.set_string(""), b.get_string] }
 show("locked nested") { b = B.new(4); b.locked { b.locked { [b.locked?, b.to_s.include?("LOCKED")] } } }
 show("locked slice") { b = B.new(4); s = b.slice(0, 2); s.locked { [b.locked?, s.locked?, (b.free rescue $!.message)] } }
 show("locked after") { b = B.new(4); b.locked { b.locked { } }; [b.locked?, b.free.null?] }

@@ -242,15 +242,26 @@ module Zr::Kern
   # walk the ancestor list.
   FL_RANKED = 1 << 34
   FL_RANKED_CLEAR = 0 - FL_RANKED - 1
-  # A class or module that eval support made while the program ran. ruby's
-  # compiler is C and makes none, so ObjectSpace and `subclasses` show
-  # neither it nor its instances.
+  # An object that is the runtime's own (zr_conceal), or a class or module
+  # that eval support made while the program ran. ruby's compiler is C and
+  # makes none, so ObjectSpace and `subclasses` show neither it nor its
+  # instances.
   FL_CONCEALED = 1 << 36
 
   class RBasic < Layout
     attr_accessor :flags #: word
     attr_accessor :klass #: value
   end
+
+  # Keeps `v` out of ObjectSpace, as rb_obj_hide does: the kernel reads an
+  # Array or a Hash of its own without a check, so no program may change it.
+  #: (value) -> value
+  def zr_conceal(v)
+    RBasic[v].flags = RBasic[v].flags | FL_CONCEALED
+    v
+  end
+
+  inline :zr_conceal
 
   #: (value) -> bool
   def zr_fixnum_p(v)

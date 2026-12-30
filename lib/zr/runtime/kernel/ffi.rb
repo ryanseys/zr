@@ -372,7 +372,7 @@ module Zr::Kern
   #: () -> void
   def zr_ffi_park
     t = zr_task()
-    left = zr_ary_new(5)
+    left = zr_ary_hidden_new(5)
     zr_ary_push(left, Task[t].pending)
     zr_ary_push(left, Task[t].throw_tag)
     zr_ary_push(left, zr_fix(Task[t].pending_kind))

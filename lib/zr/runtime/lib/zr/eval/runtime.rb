@@ -59,21 +59,26 @@ module Zr
         Primitive.zr_parse_warning_m("#{verbose ? text[1..] : text}\n", verbose)
       end
 
-      # The separators that the core library reads from globals, which a
-      # program can set: while the compiler runs they are ruby's defaults,
-      # and the program's come back after, with no hook and no warning.
-      SEPARATORS = %i[$, $; $/ $\\].freeze
-
+      # Runs the block as ruby runs its parser and its compiler, which are C:
+      # no signal's command, no finalizer, no interrupt and no other thread
+      # comes in the middle, ObjectSpace does not show the objects that the
+      # block makes, and the program's `$;`, `$,` and `$/` do not count
+      # there (kernel/backstage.rb). So the block runs no code of the
+      # program.
       #: [T] () { () -> T } -> T
-      def self.plain_separators
-        kept = SEPARATORS.map { |name| Primitive.zr_gvar_get_m(name) }
+      def self.backstage
+        was = Primitive.zr_backstage(true)
         begin
-          SEPARATORS.each { |name| Primitive.zr_gvar_set_m(name, name == :$/ ? String.send(:default_rs) : nil) }
           yield
         ensure
-          SEPARATORS.zip(kept) { |name, value| Primitive.zr_gvar_set_m(name, value) }
+          Primitive.zr_backstage(was)
         end
       end
+
+      # A pause between two parts of a long `backstage` block, where what
+      # waits for its end gets its turn.
+      #: () -> void
+      def self.pause = Primitive.zr_backstage_pause
     end
   end
 end

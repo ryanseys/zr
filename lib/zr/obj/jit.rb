@@ -85,7 +85,9 @@ module Zr
 
         code[:at].each { |f, off| @symbols[f.name] = code_base + off }
         data[:at].each { |d, off| @symbols[d.name] = data_base + off }
-        addresses = imports.to_h { |name| [name, @syscalls.symbol(name) || raise("this process has no symbol #{name}")] }
+        addresses = imports.to_h do |name|
+          [name, @syscalls.symbol(name) || raise("no symbol #{name} in this process: an eval needs the program's symbol table, which strip removes")]
+        end
         stubs.each { |name, off| @symbols[name] = code_base + off }
 
         text = +"".b

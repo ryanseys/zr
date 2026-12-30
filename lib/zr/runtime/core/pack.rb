@@ -530,11 +530,9 @@ module Packing
 
   # rb_to_float: a Numeric as a Float, and nothing else.
   def self.float_item(item)
-    return item if item.is_a?(Float)
-    # A Numeric that has no to_f of its own falls to the TypeError.
-    return item.to_f if item.is_a?(Numeric) && item.respond_to?(:to_f)
+    raise TypeError, cant_convert(item, "Float") unless item.is_a?(Numeric)
 
-    raise TypeError, cant_convert(item, "Float")
+    implicit_float(item)
   end
 
   # The bytes of a `w`: seven bits in each, and a high bit on all but the last.

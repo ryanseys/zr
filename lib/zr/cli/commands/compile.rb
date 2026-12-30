@@ -148,15 +148,15 @@ module Zr
         # nil, as dln_find_1 builds each path: a directory "~" or "~/..."
         # starts at HOME, an empty one is the current directory, and a path
         # that does not fit the buffer is skipped, with ruby's warning under
-        # -w that shows what fit.
+        # -w that shows what fit. A path is bytes, in any encoding.
         #: (String name, String list, bool verbose) -> String?
         def found_in(name, list, verbose)
           if name.bytesize >= SEARCH_BUFFER
             warn "zr: warning: openpath: pathname too long (ignored)\n\tFile #{clip(name)}\n\n" if verbose
             return nil
           end
-          list.split(File::PATH_SEPARATOR, -1).each do |dir|
-            path = +""
+          list.b.split(File::PATH_SEPARATOR, -1).each do |dir|
+            path = "".b
             fits = lambda do |part|
               next true if path.bytesize + part.bytesize <= SEARCH_BUFFER - 2
 
@@ -168,7 +168,7 @@ module Zr
                 home = ENV.fetch("HOME", nil)
                 next if home && !fits.call(home)
 
-                path << home.to_s
+                path << home.to_s.b
                 dir = dir[1..].to_s
               end
               next unless fits.call(dir)
@@ -178,7 +178,7 @@ module Zr
             end
             next unless fits.call(name)
 
-            candidate = path + name
+            candidate = (path << name.b).force_encoding(name.encoding)
             return candidate if File.file?(candidate)
           end
           nil
@@ -380,7 +380,7 @@ module Zr
           raise InvalidProgram.new(e.message, file: e.file, line: e.line) if invalid == :raise
 
           warn "zr: warning: #{input} does not compile in ruby. The output prints ruby's SyntaxError and exits with status 1" if name == "build"
-          built(text, input, options.with(gate: false, trace: false), source: source, assemble: assemble)
+          built(text, input, options.with(gate: false, trace: false, switches: options.switches.once), source: source, assemble: assemble)
         rescue Backend::Refused => e
           # A backend refuses code that the front end let through: a limit or
           # a defect in zr, not a form of Ruby that the program must avoid.
@@ -396,8 +396,8 @@ module Zr
 
           warn "zr: warning: #{input} does not parse. The output prints ruby's syntax error and exits with status 1" if name == "build"
           # The -r requires still run before it, and their exit handlers after.
-          built(Refusals.syntax_error_program(input, e, warned), input, options.with(gate: false, trace: false), source: source,
-                                                                                                    assemble: assemble)
+          built(Refusals.syntax_error_program(input, e, warned), input,
+                options.with(gate: false, trace: false, switches: options.switches.once), source: source, assemble: assemble)
         end
 
         # The program of `text` for the script `input`, whose own text is

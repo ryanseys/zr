@@ -85,8 +85,7 @@ module Zr::Kern
     s = zr_alloc(T_STRING, zr_global(G_STRING), zr_str_cell_bytes(n))
     zr_str_buf_new(s, n)
     RString[s].len = 0
-    RBasic[s].flags = RBasic[s].flags | FL_CONCEALED
-    zr_ary_push(roots, s)
+    zr_ary_push(roots, zr_conceal(s))
     RString[s].ptr
   end
 
@@ -97,9 +96,7 @@ module Zr::Kern
     if list == QNIL
       return list
     end
-    copy = zr_ary_of(RArray[list].len, RArray[list].ptr)
-    RBasic[copy].flags = RBasic[copy].flags | FL_CONCEALED
-    copy
+    zr_conceal(zr_ary_of(RArray[list].len, RArray[list].ptr))
   end
 
   # The Arrays of the spread stack that calls hold now, in rows of four:
@@ -111,8 +108,7 @@ module Zr::Kern
   def zr_cont_spread_save
     t = zr_task()
     n = Task[t].spread_top
-    rows = zr_ary_new(n * 4)
-    RBasic[rows].flags = RBasic[rows].flags | FL_CONCEALED
+    rows = zr_ary_hidden_new(n * 4)
     i = 0
     while i < n
       a = zr_ary_at(Task[t].spread, i)
@@ -132,8 +128,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_cont_spread_put(rows)
     n = RArray[rows].len / 4
-    list = zr_ary_new(n + 4)
-    RBasic[list].flags = RBasic[list].flags | FL_CONCEALED
+    list = zr_ary_hidden_new(n + 4)
     i = 0
     while i < n
       a = zr_ary_at(rows, i * 4)
@@ -347,8 +342,7 @@ module Zr::Kern
       zr_arch_context_start(zr_cont_side_ctx(), Machine.addr(:zr_cont_side), Machine.word(stack) + CONT_SIDE_BYTES)
       Machine.store64(side, 0, 1)
     end
-    roots = zr_ary_new(64)
-    RBasic[roots].flags = RBasic[roots].flags | FL_CONCEALED
+    roots = zr_ary_hidden_new(64)
     zr_hidden_set(cont, zr_sym(Machine.id(:__roots__)), roots)
     zr_hidden_set(cont, zr_sym(Machine.id(:__fiber__)), zr_fiber_current())
     zr_cont_roots(roots)
@@ -398,7 +392,9 @@ module Zr::Kern
     t = zr_task()
     recursive = Task[t].recursive
     zr_grown_bufs_drop(Machine.word(Task[t].stack_low) - STACK_MARGIN, ContState[s].high)
+    zr_backstage(Machine.value(QFALSE))
     zr_memcpy(t, ContState[s].task, Task.size)
+    Task[t].backstage = 0
     Task[t].guards = guards
     Task[t].guard_counts = counts
     Task[t].catches = catches

@@ -724,8 +724,8 @@ class Range
   # the doubles left, not the span. An open end is an infinity.
   def float_bsearch
     Primitive.attr! :hidden
-    first = @begin.nil? ? -Float::INFINITY : @begin.to_f
-    last = @end.nil? ? Float::INFINITY : @end.to_f
+    first = @begin.nil? ? -Float::INFINITY : implicit_float(@begin)
+    last = @end.nil? ? Float::INFINITY : implicit_float(@end)
     return nil if first > last || (@excl && first == last)
 
     low = float_order(first)

@@ -325,7 +325,7 @@ class Regexp
   # read one character at a time in its own encoding and written back in
   # it. Text of plain ASCII is returned in US-ASCII.
   def self.escape(text)
-    text = text.is_a?(Symbol) ? text.to_s : Primitive.zr_str_operand(text)
+    text = text.is_a?(Symbol) ? text.name : Primitive.zr_str_operand(text)
     enc = text.encoding
     compat = enc.ascii_compatible?
     ascii_only = compat && Primitive.zr_str_ascii_only_m(text)
@@ -554,7 +554,7 @@ class Regexp
     Primitive.attr! :hidden
     return text if text.is_a?(String)
 
-    text.is_a?(Symbol) ? text.to_s : Primitive.zr_str_operand(text)
+    text.is_a?(Symbol) ? text.name : Primitive.zr_str_operand(text)
   end
   private :subject
 
@@ -599,7 +599,7 @@ class Regexp
     found = Primitive.zr_regexp_eqq_m(self, text)
     return found unless found.nil?
 
-    text = text.is_a?(Symbol) ? text.to_s : String.try_convert(text)
+    text = text.is_a?(Symbol) ? text.name : String.try_convert(text)
     unless text
       Primitive.zr_backref_set(nil)
       return false
@@ -696,7 +696,7 @@ class Regexp
     Primitive.attr! :hidden
     return 0 if seconds.nil?
 
-    given = Float.send(:num2dbl, seconds)
+    given = implicit_float(seconds)
     raise ArgumentError, "invalid timeout: #{seconds}" unless given.positive?
 
     # double2hrtime saturates; Infinity has no Integer.

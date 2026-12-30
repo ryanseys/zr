@@ -1128,10 +1128,16 @@ module Zr::Kern
   # eval walker's).
   #: (ptr, value, word, ptr, value, word) -> value
   def zr_new_cached(cc, recv, argc, argv, blk, mode)
+    core = (mode & SEND_CORE) != 0
     e = cc == 0 ? Machine.ptr(0) : zr_call_cache_hit(cc, recv, Machine.id(:new), mode)
     if e == 0
       klass = zr_box_view(zr_class_of(recv))
       e = zr_find_method(klass, Machine.id(:new))
+      # C makes an object with no send, so what the program did to `new` of
+      # a core class, as Class, has no part in it.
+      if core && (e == 0 || (MEntry[e].core == 0 && zr_core_class_p(Task[zr_task()].found)))
+        e = zr_find_core_method(klass, Machine.id(:new))
+      end
       if e != 0 && cc != 0
         zr_call_cache_fill(cc, klass, e, Machine.id(:new), mode, 0 - 2)
       end
@@ -1144,7 +1150,6 @@ module Zr::Kern
     # applies only without a block. A `new` from the core library is like
     # C's rb_ary_new or rb_class_new_instance, with no frame, so it always
     # takes the fast path below.
-    core = (mode & SEND_CORE) != 0
     # A refinement of Class#new, in use or not, makes the program's `new`
     # a send, as in CRuby (zr_class_new_refined_p).
     plain = e != 0 && (blk == QNIL || core) &&

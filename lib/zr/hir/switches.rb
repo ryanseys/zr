@@ -64,6 +64,14 @@ module Zr
 
       NONE = new
 
+      # The same switches for a program of zr's own in place of the main
+      # file: it runs once, not in the loop of -n and -p, and is UTF-8.
+      #: () -> Switches
+      def once
+        Switches.new(prelude: prelude, frozen_string_literal: frozen_string_literal, gems: gems, inline: inline, verbose: verbose,
+                     debug_frozen_string_literal: debug_frozen_string_literal, keep_script_lines: keep_script_lines)
+      end
+
       # The options of `Prism.parse` for a file: `main` is the program's
       # main file.
       #: (bool main) -> Hash[Symbol, untyped]

@@ -219,7 +219,7 @@ module Zr::Kern
     end
     t = zr_task()
     if Task[t].flip_flops == QNIL
-      Task[t].flip_flops = zr_ary_new(i + 1)
+      Task[t].flip_flops = zr_ary_hidden_new(i + 1)
     end
     zr_ary_store(Task[t].flip_flops, i, v)
   end
@@ -574,7 +574,7 @@ module Zr::Kern
     if meta == 0 || FrameMeta[meta].kind != KIND_BLOCK || FrameMeta[meta].file_len == 0
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("can't apply refinements to a Proc without a Ruby block"), 54)
     end
-    list = zr_ary_new(4)
+    list = zr_ary_hidden_new(4)
     refined = RProc[p].fn == Machine.addr(:zr_refined_block)
     if refined
       zr_ary_splat(list, RProc[p].refined)
@@ -674,11 +674,7 @@ module Zr::Kern
   # A table that the collector roots keeps these Procs.
   #: (value, value, value) -> value
   def zr_kept_sym_proc(key, sym, cref)
-    table = zr_global(G_SYM_PROCS)
-    if zr_special_p(table)
-      table = zr_hash_new()
-      zr_set_global(G_SYM_PROCS, table)
-    end
+    table = zr_global_hash(G_SYM_PROCS)
     found = zr_hash_lookup(table, key)
     if found != QUNDEF
       return found
@@ -847,7 +843,7 @@ module Zr::Kern
   # already finds both.
   #: (value, value, value) -> value
   def zr_enum_collect(recv, args, blk)
-    kept = zr_ary_new(2)
+    kept = zr_ary_hidden_new(2)
     zr_ary_push(kept, zr_ary_new(4))
     zr_ary_push(kept, blk)
     p = zr_native_proc(Machine.addr(:zr_enum_collect_block), kept)
@@ -954,7 +950,7 @@ module Zr::Kern
   # block of the lazy's own `each`.
   #: (value, word, value, value, value) -> value
   def zr_lazy_stage(recv, kind, blk, out, packing)
-    kept = zr_ary_new(4)
+    kept = zr_ary_hidden_new(4)
     zr_ary_push(kept, zr_fix(kind))
     zr_ary_push(kept, blk)
     zr_ary_push(kept, out)
@@ -1409,34 +1405,32 @@ module Zr::Kern
   # and called later.
   #
   # The call that the frame `home` runs now is the frame whose `prev` is
-  # `home`, because a frame makes one call at a time. That call got the
-  # block when its block is this block: this Proc, or one made from the
-  # same literal in the same run of `home`, as `instance_exec` makes to run
-  # the block under a different self.
+  # `home`, because a frame makes one call at a time. When that frame is a
+  # block's (a lambda's, a `define_method` method's), it keeps the block of
+  # its call in `defined`: its `blk` is the one of the method around it.
   #: (value) -> bool
   def zr_block_call_live(p)
     home = RProc[p].home
     rec = Task[zr_task()].top
     while rec != 0 && rec != home
       if Frame[rec].prev == home
-        # A `define_method` method gets its block from the call, not from where
-        # its body was written. Its frame keeps that block in `defined`.
-        if zr_bmethod_entry(rec) != 0 && zr_same_block(Frame[rec].defined, p)
-          return true
-        end
-        # The call at the literal's site got the literal's descriptor. A call
-        # that got a Proc in its own cell got it with `&`, after the call at
-        # the site returned (`capture { break }` then `yielding(&b)`), and
-        # ruby raises there as for any orphan break.
-        given = Frame[rec].blk
-        if zr_cell_p(given, T_PROC) && (RBasic[given].flags & FL_STACK) == 0
-          return false
-        end
-        return zr_same_block(given, p)
+        return zr_call_got_block_p(Frame[rec].defined, p) || zr_call_got_block_p(Frame[rec].blk, p)
       end
       rec = Frame[rec].prev
     end
     false
+  end
+
+  # Whether a call got the block `p` at the site of its literal, `given`
+  # being the block of the call: this Proc, or one made from the same
+  # literal in the same run of `home`, as `instance_exec` makes to run the
+  # block under a different self. A call that got a Proc in its own cell
+  # got it with `&`, after the call at the site returned (`capture { break }`
+  # then `yielding(&b)`), and ruby raises there as for any orphan break.
+  #: (value, value) -> bool
+  def zr_call_got_block_p(given, p)
+    return false if zr_cell_p(given, T_PROC) && (RBasic[given].flags & FL_STACK) == 0
+    zr_same_block(given, p)
   end
 
   # The each adapters of the kernel (zr_enum_each, zr_enum_collect) are in
@@ -1750,21 +1744,17 @@ module Zr::Kern
     if counted && zr_fixnum_p(recv)
       n = zr_fix2long(recv)
       last = zr_int_walk_last(stop, dir)
+      return recv if dir > 0 ? last < n : last > n
       beyond = last > 4611686018427387903 || last < 0 - 4611686018427387904
-      if beyond
-        last -= dir
-      end
-      left = dir > 0 ? last - n : n - last
+      last -= dir if beyond
+      left = (last - n) * dir
       while left >= 0
         r = zr_yield1(blk, zr_fix(n))
         return r if r == QUNDEF
         n += dir
         left -= 1
       end
-      # A stop that the count did not reach is past the fixnums, or behind.
-      if !beyond || zr_fixnum_p(zr_int_from_word(n))
-        return recv
-      end
+      return recv unless beyond
       i = zr_int_from_word(n)
     end
     r = zr_int_walk_sent(i, stop, blk, dir)

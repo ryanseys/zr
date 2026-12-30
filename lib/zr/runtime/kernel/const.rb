@@ -1844,7 +1844,7 @@ module Zr::Kern
   def zr_autoload_table(mod)
     rows = ClassExt[RClass[mod].ext].autoloads
     if zr_special_p(rows)
-      rows = zr_ary_new(AUTOLOAD_ROW)
+      rows = zr_ary_hidden_new(AUTOLOAD_ROW)
       ClassExt[RClass[mod].ext].autoloads = rows
       zr_write_barrier(mod, rows)
     end

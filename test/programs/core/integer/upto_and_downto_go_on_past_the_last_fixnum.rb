@@ -22,6 +22,7 @@ end
 end
 p few(LAST.upto(LAST + 1)), few((LAST + 1).upto(LAST + 3)), few((-LAST - 2).downto(-LAST - 4))
 p 1.upto(-1e30).to_a, 1.downto(1e30).to_a, 1.upto(-(2**70)).to_a, 1.downto(2**70).to_a
+p LAST.upto(-(2**70)) { raise }, (-LAST - 1).downto(2**70) { raise }
 
 [4.5, 0.5, 5.0, -1.0, 1e18, 1e19, 1e300, 2**70, -(2**70), -Float::INFINITY].each { |stop| p 1.upto(stop).size, 1.downto(-stop).size }
 p 3.upto(2.9999999999999996).size, 3.upto(2.9999999999999996).to_a, 5.downto(1.5).to_a, 1.upto(3.7).to_a

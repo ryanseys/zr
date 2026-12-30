@@ -52,6 +52,7 @@ slice free: NoMethodError: undefined method 'free' for an instance of IO::Buffer
 slice transfer: NoMethodError: undefined method 'transfer' for an instance of IO::Buffer::Slice
 transfer: [IO::Buffer::Storage, 4, true, false, "#<IO::Buffer::Storage ADDR+0 NULL>"]
 free flags: [false, false, 0]
+freed: [0, true, 0, ""]
 locked nested: [true, true]
 locked slice: [true, true, "Buffer is locked!"]
 locked after: [false, true]

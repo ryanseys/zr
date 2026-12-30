@@ -33,8 +33,7 @@ class Struct
       operator = members.find { |m| Primitive.zr_table_member_p(OPERATORS, m) }
       raise NameError.new("cannot make operator ID #{operator.inspect} attrset", operator) if operator
 
-      klass.define_singleton_method(:new, Class.instance_method(:new))
-      klass.define_singleton_method(:[], Class.instance_method(:new))
+      Primitive.zr_struct_constructors(klass)
       klass.define_singleton_method(:members) { Primitive.zr_struct_members(self).dup }
       klass.define_singleton_method(:keyword_init?) { Primitive.zr_struct_keyword_init(self) }
       klass.define_singleton_method(:inspect) { keyword_init? ? "#{self}(keyword_init: true)" : to_s }

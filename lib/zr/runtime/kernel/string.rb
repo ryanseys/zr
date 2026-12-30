@@ -552,7 +552,7 @@ module Zr::Kern
   # CRuby's debug_created_info keeps it, a file and a line.
   #: (value, ptr, word, word) -> value
   def zr_str_created(s, file, len, line)
-    info = zr_ary_new(2)
+    info = zr_ary_hidden_new(2)
     zr_ary_push(info, zr_str_fstring(file, len, ENC_UTF8))
     zr_ary_push(info, zr_fix(line))
     zr_state_set(s, zr_sym(Machine.id(:__created__)), info)
@@ -1198,7 +1198,7 @@ module Zr::Kern
       return zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("argument too big"), 16)
     end
     total = n * RString[recv].len
-    if !zr_memory_made_p(total + 1)
+    if !zr_memory_made_p(total)
       return zr_no_memory()
     end
     b = Machine.slot(Buf.size)
@@ -2890,6 +2890,11 @@ module Zr::Kern
     index = zr_str_join_index(s, other)
     at = zr_fix2long(from)
     cut = zr_fix2long(len)
+    # The warning for a change of a literal is code of the program, which can
+    # make the text shorter.
+    if at + cut > RString[s].len
+      return zr_text_changed()
+    end
     m = RString[other].len
     # What goes into ASCII text tells what the whole is. ruby forgets that
     # when it takes bytes off the front.

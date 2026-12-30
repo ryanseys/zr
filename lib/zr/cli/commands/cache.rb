@@ -9,11 +9,6 @@ module Zr
       #
       # In `Commands`, `Cache` names this class: zr's cache is `Zr::Cache`.
       class Cache < Command
-        # wasmtime's cache of compiled modules. `zr run` of a WebAssembly
-        # module fills it. zr does not clean it, but `zr cache size`
-        # reports it, because it can become large (67 GB on one machine).
-        WASMTIME = File.expand_path("~/Library/Caches/BytecodeAlliance.wasmtime") #: String
-
         #: (Array[String] argv) -> void
         def run(argv)
           require_relative "../../cache/janitor"
@@ -68,14 +63,17 @@ module Zr
           wasmtime
         end
 
-        # The size of wasmtime's own cache, when there is one.
+        # The size of wasmtime's own cache of compiled modules, when there
+        # is one. `zr run` of a WebAssembly module fills it. zr does not
+        # clean it, but it can become large (67 GB on one machine).
         #: () -> void
         def wasmtime
-          return unless File.directory?(WASMTIME)
+          dir = File.join(ENV["HOME"].to_s, "Library/Caches/BytecodeAlliance.wasmtime")
+          return unless File.directory?(dir)
 
-          held = Dir[File.join(WASMTIME, "**/*")].select { |path| File.file?(path) }
+          held = Dir[File.join(dir, "**/*")].select { |path| File.file?(path) }
           puts format("%6d MB  %5d  wasmtime's own cache, in %s; zr does not clean it",
-                      Zr::Cache::Janitor.megabytes(held), held.size, WASMTIME)
+                      Zr::Cache::Janitor.megabytes(held), held.size, dir)
         end
 
         # Deletes the files that this zr does not use and that were not

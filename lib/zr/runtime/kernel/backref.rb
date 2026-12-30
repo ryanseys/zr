@@ -249,7 +249,7 @@ module Zr::Kern
   # A pair with the `$~` `m` and a `$_` of nil.
   #: (value) -> value
   def zr_svars_new(m)
-    pair = zr_ary_new(2)
+    pair = zr_ary_hidden_new(2)
     zr_ary_push(pair, m)
     zr_ary_push(pair, Machine.value(QNIL))
     pair

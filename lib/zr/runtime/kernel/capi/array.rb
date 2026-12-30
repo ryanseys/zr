@@ -297,9 +297,7 @@ module Zr::Kern
   #: (word) -> value
   def zr_capi_ary_hidden(capa)
     zr_capi_ary_check_capa(capa)
-    ary = zr_ary_new(capa)
-    RBasic[ary].flags = RBasic[ary].flags | FL_CONCEALED
-    ary
+    zr_ary_hidden_new(capa)
   end
 
   # rb_mem_clear: `n` nils at `mem`.
