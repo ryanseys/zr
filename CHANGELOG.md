@@ -313,6 +313,8 @@ can change the command line or the environment variables.
   TypeError.
 - `ruby2_keywords` works in the code that zr's interpreter runs (`eval` in a
   WebAssembly program, and `--eval-mode walk`). It did nothing there.
+- `refine` takes a class with a `hash` or `eql?` of its own that raises, and
+  gives no class an object id.
 - Where the locale is not UTF-8 (`LC_ALL=C`, or no `LANG` at all),
   `inspect` escapes each character that is not ASCII. It did so only after
   the program set an encoding.

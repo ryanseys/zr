@@ -458,16 +458,16 @@ module Prism
       end
 
       UNWRITABLE_ERRORS = {
-        SourceEncodingNode => :expression_not_writable_encoding, FalseNode => :expression_not_writable_false,
-        SourceFileNode => :expression_not_writable_file, SourceLineNode => :expression_not_writable_line,
-        NilNode => :expression_not_writable_nil, SelfNode => :expression_not_writable_self,
-        TrueNode => :expression_not_writable_true
+        source_encoding_node: :expression_not_writable_encoding, false_node: :expression_not_writable_false,
+        source_file_node: :expression_not_writable_file, source_line_node: :expression_not_writable_line,
+        nil_node: :expression_not_writable_nil, self_node: :expression_not_writable_self,
+        true_node: :expression_not_writable_true
       }
 
       # parse_unwriteable_target: `nil`, `self` and the like become local
       # targets, with an error naming them.
       def parse_unwriteable_target(target)
-        id = UNWRITABLE_ERRORS[target.class]
+        id = UNWRITABLE_ERRORS[target.type]
         err_node(target, id) if id
 
         name = constant_symbol(constant_id_location(target.start_offset, target.end_offset))
@@ -663,7 +663,7 @@ module Prism
       # parse_unwriteable_write: `nil = 1` and the like become local writes,
       # with an error at the `=`.
       def parse_unwriteable_write(target, equals, value)
-        id = UNWRITABLE_ERRORS[target.class]
+        id = UNWRITABLE_ERRORS[target.type]
         err_token(equals, id) if id
 
         constant_id = constant_id_location(target.start_offset, target.end_offset)

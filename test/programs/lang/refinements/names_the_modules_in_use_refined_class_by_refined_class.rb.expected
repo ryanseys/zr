@@ -7,3 +7,6 @@
 "#<refinement:String@Twice>"
 [Twice, Shout, Plain]
 "HIHI"
+8
+[:odd, :odd, :odd, :odd]
+1

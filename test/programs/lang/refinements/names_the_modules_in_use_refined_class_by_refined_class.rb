@@ -46,3 +46,21 @@ def asks = Module.used_modules
 p asks
 
 p "hi".loud
+
+# The table's key is the class itself: `refine` sends it no `hash` or
+# `eql?`, and gives it no object id.
+class Odd
+  def self.hash = raise("hash")
+  def self.eql?(other) = raise("eql?")
+  def loud = [:odd]
+end
+
+id = Object.new.object_id
+module Louder
+  refine(Odd) { def loud = super * 2 }
+  refine(Odd) { def louder = loud * 2 }
+end
+p Object.new.object_id - id
+
+using Louder
+p Odd.new.louder, Louder.refinements.size

@@ -261,7 +261,7 @@ class Module
     raise ArgumentError, +"can't pass a Proc as a block to Module#refine" if Primitive.zr_proc_passed_p_m(block)
     raise TypeError, "wrong argument type #{conversion_name(target)} (expected Class or Module)" unless target.is_a?(Module)
 
-    table = (@__refinements__ ||= {})
+    table = (@__refinements__ ||= {}.compare_by_identity)
     holder = table[target]
     unless holder
       holder = Primitive.zr_refinement_new(target, @__activated__ ||= [])
