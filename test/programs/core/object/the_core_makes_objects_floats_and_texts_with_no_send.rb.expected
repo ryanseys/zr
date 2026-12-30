@@ -1,0 +1,28 @@
+42
+#<struct Pair a=1, b=2>
+#<struct Pair a=3, b=nil>
+#<struct c=5>
+#<data d=6>
+#<Method: Pair.[](*)>
+[2, 3]
+[1, 2]
+[1, 4, 7, 10]
+Set[1]
+1970-01-01 00:00:00 UTC
+["a", "b"]
+0.3333333333333333
+3.935305402391371e+20
+0.25
+[1.0, 1.5, 2.0]
+[1.0, 1.5, 2.0]
+1.5
+[2, 1.0]
+"a\\.b"
+false
+true
+true
+1
+[:a, :b]
+[2, 3]
+[#<struct Pair a=1, b=nil>, 1.5, :s]
+#<ArgumentError: x>

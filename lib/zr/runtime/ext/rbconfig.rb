@@ -385,8 +385,9 @@ module RbConfig
 
     name = CONFIG["ruby_install_name"] + CONFIG["EXEEXT"]
     unless ENV["ZR_BINDIR"] || ENV["ZR_PREFIX"]
-      found = ENV["PATH"].to_s.split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }
-                         .find { |path| File.file?(path) && File.executable?(path) }
+      dirs = ENV["PATH"].to_s
+      found = dirs.b.split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name).force_encoding(dirs.encoding) }
+                    .find { |path| File.file?(path) && File.executable?(path) }
       return found if found
     end
     File.join(CONFIG["bindir"], name)

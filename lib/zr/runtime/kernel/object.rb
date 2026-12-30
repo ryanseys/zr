@@ -403,12 +403,7 @@ module Zr::Kern
 
   #: (word, word, value) -> void
   def zr_site_literal_set(g, index, v)
-    table = zr_global(g)
-    if zr_special_p(table)
-      table = zr_hash_new()
-      zr_set_global(g, table)
-    end
-    zr_hash_store(table, zr_fix(index), v)
+    zr_hash_store(zr_global_hash(g), zr_fix(index), v)
   end
 
   # A range literal whose ends are Integer or nil literals. The site has the
@@ -2112,11 +2107,7 @@ module Zr::Kern
     Machine.store64(key, 16, zr_frame_node_id(rec))
     Machine.store64(key, 24, mid)
     k = zr_str_new(key, 32)
-    table = zr_global(G_SITE_METAS)
-    if zr_special_p(table)
-      table = zr_hash_new()
-      zr_set_global(G_SITE_METAS, table)
-    end
+    table = zr_global_hash(G_SITE_METAS)
     home = zr_origin(owner)
     found = zr_hash_lookup(table, k)
     if found != QUNDEF
@@ -2128,7 +2119,7 @@ module Zr::Kern
     else
       meta = zr_meta_at(rec)
     end
-    pair = zr_ary_new(2)
+    pair = zr_ary_hidden_new(2)
     zr_ary_push(pair, zr_fix(Machine.word(meta)))
     zr_ary_push(pair, home)
     zr_hash_store(table, k, pair)

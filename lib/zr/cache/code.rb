@@ -106,8 +106,9 @@ module Zr
         # in another's, and eval support's indexes alone take a second.
         Dir[File.join(@dir, "#{kind}-*.index")].sort.each do |index|
           pack = index.sub(/\.index\z/, ".pack")
-          next unless File.file?(pack)
-
+          # Open from now on: another build can remove the pack (`trim`)
+          # before this one reads its first code, and `has?` said yes.
+          handle(pack)
           Marshal.load(File.binread(index)).each { |key, (at, size)| @index[key] = [pack, at, size] }
         rescue SystemCallError, TypeError, ArgumentError
           next
@@ -187,7 +188,7 @@ module Zr
       def trim
         packs = Dir[File.join(@dir, "#{@kind}-*.pack")].sort_by { |pack| File.mtime(pack) }
         packs.first([packs.size - KEPT, 0].max).each do |pack|
-          [pack, pack.sub(/\.pack\z/, ".index")].each { |path| File.delete(path) if File.exist?(path) }
+          [pack, "#{pack.delete_suffix(".pack")}.index"].each { |path| File.delete(path) if File.exist?(path) }
         end
       end
     end

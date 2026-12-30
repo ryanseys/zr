@@ -8,9 +8,7 @@ module Zr::Kern
     t = zr_task()
     list = Task[t].catches
     if list == QNIL
-      list = zr_ary_new(8)
-      # The runtime's own list, which ObjectSpace does not give out.
-      RBasic[list].flags = RBasic[list].flags | FL_CONCEALED
+      list = zr_ary_hidden_new(8)
       Task[t].catches = list
     end
     list

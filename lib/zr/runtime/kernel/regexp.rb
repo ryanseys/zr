@@ -448,7 +448,7 @@ module Zr::Kern
       return r if r == QUNDEF
     end
     top = Task[zr_task()].top
-    claim = zr_ary_new(3)
+    claim = zr_ary_hidden_new(3)
     zr_ary_push(claim, zr_fiber_current())
     zr_ary_push(claim, zr_fix(Machine.word(top)))
     zr_ary_push(claim, zr_fix(zr_frame_serial(top)))

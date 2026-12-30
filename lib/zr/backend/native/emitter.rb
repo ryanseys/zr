@@ -24,7 +24,7 @@ module Zr
         # @rbs return: Obj::Unit
         def unit(functions, data, raw: [], export: false, allocate: true)
           out = Obj::Unit.new
-          defined = (functions.map(&:name) + data.map(&:name) + raw.map(&:name)).to_set
+          defined = Set.new(functions.map(&:name) + data.map(&:name) + raw.map(&:name))
           out.functions.concat(block_given? ? yield(functions, defined) : functions.map { |f| assemble(f, defined, allocate: allocate) })
           raw.each { |r| out.functions << r }
           data.each { |d| out.data << (export ? exported(d) : d) }

@@ -69,8 +69,8 @@ module Zr
         "current_task" => :task, "current_fiber" => :task, "kroots" => :task,
         "preempt_count" => :volatile, "signal_pending" => :volatile, "signal_counts" => :volatile,
         "signal_taken" => :volatile, "preempt_to" => :volatile, "preempt_busy" => :volatile,
-        "preempt_mid" => :volatile, "cont_side_ready" => :volatile, "cont_side_ctx" => :volatile,
-        "chld_count" => :volatile, "chld_pipe" => :volatile
+        "preempt_mid" => :volatile, "turn_tick" => :volatile, "cont_side_ready" => :volatile,
+        "cont_side_ctx" => :volatile, "chld_count" => :volatile, "chld_pipe" => :volatile
       }.freeze #: Hash[String, region]
       PREFIX = "zr_static_"
       # The imports that can run zr code before they return.

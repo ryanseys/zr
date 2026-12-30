@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../config"
 require_relative "../session"
 
 module Zr
@@ -41,7 +42,7 @@ module Zr
       #: () -> Array[String]
       def elf_linker_flags
         Session.current.memo(:elf_linker_flags) do
-          dirs = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+          dirs = Config.readable(ENV.fetch("PATH", "")).split(File::PATH_SEPARATOR)
           name, = FAST_LINKERS.find { |_, tool| dirs.any? { |dir| File.executable?(File.join(dir, tool)) } }
           name ? ["-fuse-ld=#{name}"] : []
         end

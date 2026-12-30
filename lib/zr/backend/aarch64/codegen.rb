@@ -118,9 +118,9 @@ module Zr
         # stay valid across them until the branch or select that reads the
         # flags. A compare, a select with its own `cmp`, an overflow check and
         # a call all write the flags. A terminator ends the block.
-        FLAG_NEUTRAL = (%i[iconst load store stack_addr symbol_value func_addr ireduce uextend sextend bitcast
-                           fcvt_from_sint fcvt_to_sint_sat gates] +
-                        IR::Inst::BINOPS + IR::Inst::BITOPS + IR::Inst::FBINOPS + IR::Inst::FUNOPS).to_set.freeze #: Set[IR::op]
+        FLAG_NEUTRAL = Set.new(%i[iconst load store stack_addr symbol_value func_addr ireduce uextend sextend bitcast
+                                  fcvt_from_sint fcvt_to_sint_sat gates] +
+                               IR::Inst::BINOPS + IR::Inst::BITOPS + IR::Inst::FBINOPS + IR::Inst::FUNOPS).freeze #: Set[IR::op]
 
         # The mnemonics of the one-operand float instructions.
         FUNOPS = { fneg: :fneg, fabs: :fabs, sqrt: :fsqrt, floor: :frintm,

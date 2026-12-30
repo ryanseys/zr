@@ -581,7 +581,14 @@ module Zr::Kern
 
   #: (value, word, ptr, value, value) -> value
   def zr_int_to_f(recv, argc, argv, cref, blk)
-    zr_float_new(zr_int_double(recv))
+    zr_int_float(recv)
+  end
+
+  # The Float of an Integer as ruby's C makes it, with no send of `to_f`,
+  # which a program can define again (fix2dbl_without_to_f).
+  #: (value) -> value
+  def zr_int_float(v)
+    zr_float_new(zr_int_double(v))
   end
 
   #: (word) -> value

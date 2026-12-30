@@ -173,10 +173,10 @@ module Zr
     # ruby's library (json's common.rb), which a program can require.
     #: () -> bool
     def compiler?
-      support? && file.match?(COMPILER_FILES) ? true : false
+      support? && file.b.match?(COMPILER_FILES) ? true : false
     end
 
-    COMPILER_FILES = %r{\A#{Regexp.escape(Paths::ROOT)}/(?:lib/zr/|vendor/ruby/lib/ruby/gems/[^/]+/gems/prism-)}
+    COMPILER_FILES = %r{\A#{Regexp.escape(Paths::ROOT.b)}/(?:lib/zr/|vendor/ruby/lib/ruby/gems/[^/]+/gems/prism-)}
     private_constant :COMPILER_FILES
 
     # The builtin classes that the kernel sets at boot, each with its

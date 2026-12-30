@@ -196,7 +196,7 @@ module Zr::Kern
   def zr_box_snapshot
     Machine.store64(Machine.static(:master_consts, 8), 0, ClassExt[RClass[zr_global(G_OBJECT)].ext].clen)
     Machine.store64(Machine.static(:master_serial, 8), 0, Machine.load64(Machine.static(:class_serial, 8), 0))
-    h = zr_hash_new()
+    h = zr_global_hash(G_MASTER_GVARS)
     t = zr_gvars()
     n = IvTab[t].len
     i = 0
@@ -205,7 +205,6 @@ module Zr::Kern
       zr_hash_store(h, zr_fix(IvEntry[e].id), IvEntry[e].value)
       i += 1
     end
-    zr_set_global(G_MASTER_GVARS, h)
     Machine.value(QNIL)
   end
 

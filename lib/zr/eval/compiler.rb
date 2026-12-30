@@ -24,7 +24,7 @@ module Zr
       # @rbs @syscalls: Obj::JIT::_Syscalls
       # @rbs @aliases: ^(Symbol) -> Symbol?
       # @rbs @count: Integer
-      # @rbs @compiled: Hash[Array[untyped], [Integer, Integer, Integer, Integer, Array[Integer], Integer?] | Exception]
+      # @rbs @compiled: Hash[Array[untyped], [code, Array[String]] | Exception]
       # @rbs @files: Hash[[String, String], [Integer, String?]]
       # @rbs @fixed: Hash[String?, Integer]?
       # @rbs @loaded: Cache::Loaded?
@@ -79,7 +79,8 @@ module Zr
       # stays in the eval's own Env. `method` is the parameters of the
       # enclosing method, or nil outside a method. `debug_frozen` is
       # RubyVM::InstructionSequence.compile's debug_frozen_string_literal:
-      # each String literal keeps where it was made.
+      # each String literal keeps where it was made. With `warn_now` the
+      # parser's warnings come now, as it reads, and not when the code runs.
       #
       # @rbs source: untyped
       # @rbs file: untyped
@@ -89,18 +90,24 @@ module Zr
       # @rbs using: Integer?
       # @rbs warn_now: bool
       # @rbs debug_frozen: bool
-      # @rbs return: [Integer, Integer, Integer, Integer, Array[Integer], Integer?]
+      # @rbs return: code
       def compile(source, file, line = 1, scopes = [], method = nil, using: nil, warn_now: false, debug_frozen: false)
-        Eval.plainly { compiled(source, file, line, scopes, method, using: using, warn_now: warn_now, debug_frozen: debug_frozen) }
+        code, warnings = Runtime.backstage do
+          compiled(source, file, line, scopes, method, using: using, warn_now: warn_now, debug_frozen: debug_frozen)
+        end
+        warnings.each { |text| Runtime.parse_warning(text) }
+        code
       rescue Hir::Invalid => e
         # Ruby reads a regexp literal when it compiles the string around it,
         # so an invalid pattern is a syntax error, not a run-time error. A
         # build exits with status 3 and gives the line. Here the program is
         # running, so it gets an error that it can rescue.
+        warned(e)
         syntax = SyntaxError.new(e.message)
         syntax.set_backtrace(caller_locations(0))
         raise syntax
       rescue SyntaxError => e
+        warned(e)
         # The backtrace starts at the eval call, unless the error refers
         # only to the string (for example, a stray `yield`).
         e.set_backtrace(caller_locations(0)) unless e.backtrace == [e.path]
@@ -124,10 +131,11 @@ module Zr
       # events, the code differs, so each load compiles.
       #: (String path) -> Integer
       def compile_file(path)
-        Eval.plainly do
-          # Source bytes, as the parser reads a file: never transcoded to
-          # the default internal encoding.
-          source = File.binread(path).force_encoding(Encoding::UTF_8)
+        # Source bytes, as the parser reads a file: never transcoded to
+        # the default internal encoding. The read can wait for the writer of
+        # a pipe, so it comes first.
+        source = File.binread(path).force_encoding(Encoding::UTF_8)
+        Runtime.backstage do
           coverage = Eval.covering
           reuse = coverage.nil? && !@runtime.traced_for_now?
           key = [-path, -source] #: [String, String]
@@ -250,7 +258,7 @@ module Zr
       # @rbs using: Integer?
       # @rbs warn_now: bool
       # @rbs debug_frozen: bool
-      # @rbs return: [Integer, Integer, Integer, Integer, Array[Integer], Integer?]
+      # @rbs return: [code, Array[String]]
       def compiled(source, file, line, scopes, method, using:, warn_now:, debug_frozen: false)
         source = Eval.string(source)
         file = Eval.string(file)
@@ -269,7 +277,7 @@ module Zr
         key = [-source, source.encoding, -file, line.to_int, scopes, method, using, warn_now, debug_frozen, plain_new, keep]
         reuse = coverage.nil? && !@runtime.traced_for_now?
         if reuse && (kept = @compiled[key])
-          raise warned(kept.dup) if kept.is_a?(Exception)
+          raise kept.dup if kept.is_a?(Exception)
 
           return kept
         end
@@ -283,7 +291,7 @@ module Zr
                           @runtime.tracing?)
         if cache && disk && !cache.verify? && (entry = cache.take(disk, @aliases))
           locals, used = entry.shape || raise("zr: an eval's cache entry has no shape")
-          return @compiled[key] = placed_eval(entry.unit, entry.top, locals, used)
+          return @compiled[key] = [placed_eval(entry.unit, entry.top, locals, used), []]
         end
 
         @count += 1
@@ -305,36 +313,30 @@ module Zr
                           aliases: ->(old) { asked[old] = @aliases.call(old) })
         rescue Hir::Invalid, SyntaxError => e
           @compiled[key] = e.dup if reuse
-          raise warned(e)
+          raise
         end
         @runtime.take_activations(hir.activations)
-        # RubyVM::InstructionSequence.compile: the parser warns as it reads,
-        # not when the code runs. A kept copy would not warn.
-        warned_now = warn_now && hir.warnings.any?
-        if warn_now
-          hir.warnings.each { |text| Runtime.parse_warning(text) }
-          hir.warnings.clear
-        end
+        warnings = warn_now ? hir.warnings.slice!(0..) : [] #: Array[String]
         Eval.cover_eval(coverage, hir, source, line.to_int) if coverage
         script = keep ? kept_script((hir.spots || {}).fetch(file, ""), source, line.to_int) : 0
         read = read_files(hir, file)
         functions, data = Zr::Lower.new(hir, @description, @symbols, entry: name, kind: :eval, outer: outer(scopes), plain_new: plain_new,
                                                                      script: script, fixed: @fixed).run
         compiled = unit(functions, data)
-        if cache && disk && hir.activations == taken && !warned_now
+        if cache && disk && hir.activations == taken && warnings.empty?
           entry = Cache::Loaded::Entry.new(compiled, name, "", read, asked, [hir.locals.size, hir.using])
           check_kept(cache, disk, entry) if cache.verify?
           cache.keep(disk, entry)
         end
-        code = placed_eval(compiled, name, hir.locals.size, hir.using)
-        @compiled[key] = code if reuse && hir.activations == taken
-        code
+        made = [placed_eval(compiled, name, hir.locals.size, hir.using), warnings] #: [code, Array[String]]
+        @compiled[key] = made if reuse && hir.activations == taken
+        made
       end
 
       # An eval's code, placed: its toplevel's address, its FrameMeta, its
       # Env's slot count and names, the metas of its scopes, and its `using`
       # entry (`compile`).
-      #: (Obj::Unit compiled, String name, Integer locals, Integer? used) -> [Integer, Integer, Integer, Integer, Array[Integer], Integer?]
+      #: (Obj::Unit compiled, String name, Integer locals, Integer? used) -> code
       def placed_eval(compiled, name, locals, used)
         symbols = place(compiled)
         metas = symbols.select { |symbol, _| symbol.start_with?("zr_meta_") }.values
@@ -360,13 +362,12 @@ module Zr
       # An error of an eval's code that does not parse: the parser's
       # warnings print first, as ruby's parser prints them while it reads.
       # A kept copy has them too, so each eval of the code prints them.
-      #: (Exception error) -> Exception
+      #: (Exception error) -> void
       def warned(error)
-        return error unless error.instance_variable_defined?(:@zr_warnings)
+        return unless error.instance_variable_defined?(:@zr_warnings)
 
         warnings = error.remove_instance_variable(:@zr_warnings) #: Array[String]
         warnings.each { |text| Runtime.parse_warning(text) }
-        error
       end
 
       # The Outer chain for `scopes`, innermost first, in lowering order:
@@ -380,12 +381,20 @@ module Zr
 
       # Runs the same passes and checks as a build, so eval'd code matches
       # the code of the program around it. `Zr::Lower#run` without a block
-      # gives only IR functions.
+      # gives only IR functions. This is nearly all of the time of a compile,
+      # some seconds for a file of a few thousand lines, so there is a pause
+      # after each function.
       #: (Array[IR::Function | Obj::Code] lowered, Array[Obj::Datum] data) -> Obj::Unit
       def unit(lowered, data)
         functions = lowered #: Array[IR::Function]
-        functions.each { |f| IR::Passes.prepare(f) }
-        (ARCH == :x86_64 ? Backend::X86_64 : Backend::Aarch64).unit(functions, data)
+        functions.each do |f|
+          IR::Passes.prepare(f)
+          Runtime.pause
+        end
+        backend = ARCH == :x86_64 ? Backend::X86_64 : Backend::Aarch64
+        backend.unit(functions, data) do |all, defined|
+          all.map { |f| backend.assemble(f, defined).tap { Runtime.pause } }
+        end
       end
     end
   end

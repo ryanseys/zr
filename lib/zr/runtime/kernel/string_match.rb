@@ -538,6 +538,9 @@ module Zr::Kern
     if m == QNIL
       return ONIG_MISMATCH
     end
+    # A warning is code of the program, too, and can change the text.
+    Finder[f].bytes = RString[text].ptr
+    Finder[f].len = RString[text].len
     # Code that runs in the walk can make the Regexp another one, with more
     # groups (initialize_copy).
     n = zr_match_count(m)
@@ -1295,35 +1298,39 @@ module Zr::Kern
   def zr_gsub_loud(g, home, s, pattern, with, blk, dest, bang)
     offset = Gsub[g].offset
     last = Gsub[g].last
-    enc = zr_enc_descriptor(zr_str_encoding_index(s))
-    while offset <= RString[s].len
-      m = zr_pattern_search(home, pattern, s, offset, TEXT_KEPT)
+    # The code that runs between two matches must not change the text, which
+    # zr_gsub_loud_value checks. A signal or another thread can do that when
+    # `with` is a String, so its text is one that nothing can change.
+    text = zr_cell_p(with, T_STRING) ? zr_str_frozen_copy(s) : s
+    enc = zr_enc_descriptor(zr_str_encoding_index(text))
+    while offset <= RString[text].len
+      m = zr_pattern_search(home, pattern, text, offset, TEXT_KEPT)
       return m if m == QUNDEF
       break if m == QNIL
       if dest == QNIL
         if bang == QTRUE && zr_str_sealed_p(s)
           return zr_frozen_error(s)
         end
-        dest = zr_gsub_dest(s)
+        dest = zr_gsub_dest(text)
         return dest if dest == QUNDEF
       end
       from = zr_match_begin(m, 0)
       to = zr_match_end(m, 0)
-      val = zr_gsub_loud_value(s, pattern, with, blk, m)
+      val = zr_gsub_loud_value(text, pattern, with, blk, m)
       return val if val == QUNDEF
       if Machine.word(val) == Machine.word(dest)
         return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("block should not cheat"), 22)
       end
-      r = zr_str_cat_part(dest, s, offset, from - offset)
+      r = zr_str_cat_part(dest, text, offset, from - offset)
       return r if r == QUNDEF
       r = zr_str_append(dest, val)
       return r if r == QUNDEF
       last = offset
       offset = to
       if from == to
-        break if RString[s].len <= to
-        n = zr_onig_mbclen(enc, RString[s].ptr + to, RString[s].ptr + RString[s].len)
-        r = zr_str_cat_part(dest, s, to, n)
+        break if RString[text].len <= to
+        n = zr_onig_mbclen(enc, RString[text].ptr + to, RString[text].ptr + RString[text].len)
+        r = zr_str_cat_part(dest, text, to, n)
         return r if r == QUNDEF
         offset = to + n
       end
@@ -1331,9 +1338,9 @@ module Zr::Kern
     if dest == QNIL
       return dest
     end
-    r = zr_str_cat_part(dest, s, offset, RString[s].len - offset)
+    r = zr_str_cat_part(dest, text, offset, RString[text].len - offset)
     return r if r == QUNDEF
-    r = zr_pattern_search(home, pattern, s, last, TEXT_KEPT)
+    r = zr_pattern_search(home, pattern, text, last, TEXT_KEPT)
     return r if r == QUNDEF
     bang == QTRUE ? zr_str_take(s, dest) : dest
   end
@@ -1392,7 +1399,6 @@ module Zr::Kern
         r = item == QUNDEF ? item : zr_yield1(blk, item)
         return r if r == QUNDEF
         return zr_text_changed() if zr_text_changed_p(text, Finder[f].bytes, Finder[f].len)
-        Finder[f].bytes = RString[text].ptr
       else
         if item == QUNDEF || zr_ary_pushed(out, item) == QUNDEF
           zr_finder_close(f)

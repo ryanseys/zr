@@ -1022,7 +1022,9 @@ class IO
     # A duplex popen writes to a second descriptor, the twin of this
     # one: the child's standard input, where this one is its output.
     @twin = options[:twin]
-    check_access
+    # A standard stream, which has a name, takes any descriptor, as in
+    # prep_stdio: a read or a write that it does not allow fails.
+    check_access unless options[:name]
     @external = external
     @internal = internal
     @binmode = binary
@@ -1393,15 +1395,13 @@ class IO
     nil
   end
 
-  # CRuby flushes the two standard streams before it starts a child, so
-  # that the parent's buffered bytes cannot arrive after the child's output.
+  # prefork: CRuby flushes the two standard streams before it starts a
+  # child, so that the parent's buffered bytes cannot arrive after the
+  # child's output. If one cannot take them, no child starts.
   def self.flush_std
     Primitive.attr! :hidden
-    [$stdout, $stderr].each do |io|
-      io.flush if io.is_a?(IO) && !io.closed?
-    rescue SystemCallError, IOError
-      nil
-    end
+    $stdout.flush
+    $stderr.flush
     nil
   end
 
@@ -3180,9 +3180,6 @@ class IO
     end
   end
 
-  # An empty read buffer in the stream's encoding: binary in binary mode.
-  # The access that a mode needs must be one that the descriptor has, as
-  # rb_io_initialize checks it with fcntl.
   # Bytes that a read took from the descriptor and did not give out.
   # A stream that contains them is ready to read, whatever the
   # descriptor itself says.
@@ -3191,6 +3188,8 @@ class IO
     !@buffer.empty?
   end
 
+  # The access that a mode needs must be one that the descriptor has, as
+  # rb_io_initialize checks it with fcntl.
   def check_access
     Primitive.attr! :hidden
     # A duplex handle writes to its twin, so this descriptor only has
@@ -3252,6 +3251,7 @@ class IO
     (@universal || @internal) ? @char_front : 0
   end
 
+  # An empty read buffer in the stream's encoding: binary in binary mode.
   def clear_buffer
     Primitive.attr! :hidden
     @buffer = fresh_buffer

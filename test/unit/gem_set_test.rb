@@ -82,11 +82,14 @@ class GemSetTest < Minitest::Test
     assert_equal "3.1.1", resolve.gems.find { |gem| gem.name == "rainbow" }.version
     asked = resolve(requests: { "rainbow" => ["~> 2.0"] }).gems.find { |gem| gem.name == "rainbow" }
     assert_equal ["2.0.0", true], [asked.version, asked.requested]
+    # A text that is no requirement asks for none: `gem` raises when it runs.
+    assert_equal "3.1.1", resolve(requests: { "rainbow" => ["/"] }).gems.find { |gem| gem.name == "rainbow" }.version
   end
 
   def test_the_program_s_gem_calls_are_its_requests
     assert_equal({ "json" => ["2.19.1"], "rake" => [">= 1", "< 99"], "csv" => [] },
                  Zr::GemSet.requests(%(gem "json", "2.19.1"\n  gem("rake", ">= 1", "< 99")\ngem 'csv'\nx.gem "no"\n# gem "no"\n)))
+    assert_equal({ "csv" => [] }, Zr::GemSet.requests(%(# encoding: euc-jp\nputs "\xA4\xA2"\ngem "csv"\n)))
   end
 
   # A heredoc that writes a Gemfile holds lines that look like calls.

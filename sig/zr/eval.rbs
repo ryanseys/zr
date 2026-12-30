@@ -7,6 +7,9 @@ module Zr
     self.@walk_metas: Hash[Array[untyped], Integer?]?
     self.@walk_tables: Hash[Array[Symbol], untyped]?
     self.@walk_trees: Hash[Array[untyped], Hir::Program]?
+
+    # What Compiler#compile gives (Compiler#placed_eval).
+    type code = [Integer, Integer, Integer, Integer, Array[Integer], Integer?]
   end
 
   module Machine

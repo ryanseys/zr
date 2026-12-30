@@ -260,7 +260,7 @@ class Complex < Numeric
     def real_part(digits)
       Primitive.attr! :hidden
       return Rational.send(:parse, digits, true) if digits.include?("/")
-      return digits.delete("_").to_f if digits.include?(".") || digits =~ /[eE]/
+      return Primitive.zr_str_to_f(digits.delete("_")) if digits.include?(".") || digits =~ /[eE]/
 
       digits.delete("_").to_i
     end

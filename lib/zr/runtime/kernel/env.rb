@@ -103,12 +103,7 @@ module Zr::Kern
   #: (value) -> value
   def zr_at_exit_add(blk)
     blk = zr_block_proc(blk)
-    hooks = zr_global(G_AT_EXIT)
-    if zr_special_p(hooks)
-      hooks = zr_ary_new(4)
-      zr_set_global(G_AT_EXIT, hooks)
-    end
-    zr_ary_push(hooks, blk)
+    zr_ary_push(zr_global_list(G_AT_EXIT), blk)
     blk
   end
 
@@ -664,15 +659,27 @@ module Zr::Kern
     zr_ary_push(rows, path)
   end
 
-  # Returns the Array in the global `g`. The first read makes it.
+  # Returns the kernel's own Array in the global `g`. The first read makes
+  # it.
   #: (word) -> value
   def zr_global_list(g)
     list = zr_global(g)
     if zr_special_p(list)
-      list = zr_ary_new(64)
+      list = zr_ary_hidden_new(64)
       zr_set_global(g, list)
     end
     list
+  end
+
+  # The same for a Hash.
+  #: (word) -> value
+  def zr_global_hash(g)
+    table = zr_global(g)
+    if zr_special_p(table)
+      table = zr_conceal(zr_hash_new())
+      zr_set_global(g, table)
+    end
+    table
   end
 
   # The file that is loading now, or 0: the innermost require or load in
@@ -833,8 +840,7 @@ module Zr::Kern
     while from != to
       if steps == ASKING_STEPS
         if Task[t].askers == QNIL
-          Task[t].askers = zr_hash_new()
-          RBasic[Task[t].askers].flags = RBasic[Task[t].askers].flags | FL_CONCEALED
+          Task[t].askers = zr_conceal(zr_hash_new())
         end
         zr_hash_store(Task[t].askers, zr_fix(zr_frame_serial(from)), found)
         steps = 0
@@ -918,7 +924,7 @@ module Zr::Kern
     rows = zr_hidden_features()
     ids = zr_ary_at(rows, i + 2)
     if ids == QNIL
-      ids = zr_ary_new(4)
+      ids = zr_ary_hidden_new(4)
       zr_ary_store(rows, i + 2, ids)
     end
     zr_ary_push(ids, zr_fix(id))
@@ -940,10 +946,10 @@ module Zr::Kern
     rows = zr_hidden_features()
     defined = zr_ary_at(rows, i + 2)
     if defined == QNIL
-      defined = zr_ary_new(4)
+      defined = zr_ary_hidden_new(4)
       zr_ary_store(rows, i + 2, defined)
     end
-    pair = zr_ary_new(2)
+    pair = zr_ary_hidden_new(2)
     zr_ary_push(pair, klass)
     zr_ary_push(pair, zr_fix(mid))
     zr_ary_push(defined, pair)
@@ -966,10 +972,10 @@ module Zr::Kern
     rows = zr_hidden_features()
     defined = zr_ary_at(rows, i + 2)
     if defined == QNIL
-      defined = zr_ary_new(4)
+      defined = zr_ary_hidden_new(4)
       zr_ary_store(rows, i + 2, defined)
     end
-    entry = zr_ary_new(3)
+    entry = zr_ary_hidden_new(3)
     zr_ary_push(entry, klass)
     zr_ary_push(entry, zr_fix(id))
     zr_ary_push(entry, Machine.value(QNIL))

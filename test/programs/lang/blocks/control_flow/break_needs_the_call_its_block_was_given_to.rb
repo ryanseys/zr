@@ -25,6 +25,12 @@ p nested
 p send(:yielder) { break 11 }
 p 1.then { break 12 }
 
+# A lambda and a proc get a block of their own with `call`.
+calling = ->(&b) { b.call }
+p calling.call { break 13 }, calling.() { break 14 }
+p proc { |&b| [1].each(&b) }.call { break 15 }, (calling >> :itself.to_proc).call { break 16 }
+p yielder { calling.call { break 17 }; break 18 }
+
 pr = proc { break 8 }
 begin
   pr.call

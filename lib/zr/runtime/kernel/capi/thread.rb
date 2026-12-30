@@ -18,8 +18,9 @@ module Zr::Kern
     attr_accessor :cond #: ptr
     attr_accessor :head #: ptr
     attr_accessor :tail #: ptr
-    attr_accessor :workers #: word
+    # The workers that wait for a job, and the jobs that no worker has yet.
     attr_accessor :idle #: word
+    attr_accessor :queued #: word
     # The thread-local key of a worker's job (pthread_key_t).
     attr_accessor :key #: word
     # The process that made the pool: a fork's child has no workers, and
@@ -47,8 +48,6 @@ module Zr::Kern
   JOB_RUNNING = 1
   JOB_DONE = 2
   JOB_CALLING = 3
-  # The most workers; more jobs wait in the queue.
-  OFFLOAD_WORKERS = 16
   # pthread_mutex_t and pthread_cond_t fit in this many bytes on each OS.
   PTHREAD_OBJECT_BYTES = 128
   # RUBY_UBF_IO and RUBY_UBF_PROCESS: no function that unblocks the C.
@@ -307,8 +306,9 @@ module Zr::Kern
     pool
   end
 
-  # Queues a job for `fn(data)`, with its pipe, and starts a worker when
-  # none is idle.
+  # Queues a job for `fn(data)`, with its pipe, and starts a worker for it
+  # unless an idle one is left: the C calls of the threads can wait for each
+  # other, so no job may wait for the end of another.
   #: (ptr, ptr, ptr, ptr, ptr) -> ptr
   def zr_offload_submit(pool, fn, data, ubf, ubf_data)
     fds = Machine.slot(8)
@@ -334,10 +334,8 @@ module Zr::Kern
       OffloadJob[OffloadPool[pool].tail].next = job
     end
     OffloadPool[pool].tail = job
-    spawn = OffloadPool[pool].idle == 0 && OffloadPool[pool].workers < OFFLOAD_WORKERS
-    if spawn
-      OffloadPool[pool].workers = OffloadPool[pool].workers + 1
-    end
+    OffloadPool[pool].queued = OffloadPool[pool].queued + 1
+    spawn = OffloadPool[pool].queued > OffloadPool[pool].idle
     Libc.pthread_cond_broadcast(OffloadPool[pool].cond)
     Libc.pthread_mutex_unlock(OffloadPool[pool].mutex)
     if spawn
@@ -360,6 +358,7 @@ module Zr::Kern
         Libc.pthread_cond_wait(OffloadPool[pool].cond, OffloadPool[pool].mutex)
       end
       OffloadPool[pool].idle = OffloadPool[pool].idle - 1
+      OffloadPool[pool].queued = OffloadPool[pool].queued - 1
       job = OffloadPool[pool].head
       OffloadPool[pool].head = OffloadJob[job].next
       if OffloadPool[pool].head == 0

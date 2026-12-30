@@ -117,6 +117,69 @@ can change the command line or the environment variables.
 
 ### Fixed
 
+- A signal's command, a finalizer, `Thread#raise`, `Timeout` and the other
+  threads wait while zr compiles an `eval`; the compile of a long file has
+  a pause for them after each function. In the middle of a compile, a
+  command with an `eval` of its own could raise ThreadError, and `split`,
+  `join` and `gets` of another thread did not use the program's `$;`, `$,`
+  and `$/`.
+- `ObjectSpace.each_object` shows no object that zr's eval compiler makes,
+  and none of the runtime's own tables of finalizers, weak maps, globals
+  and refinements. A program that changed all Arrays or Hashes that it
+  found there could crash.
+- A signal's command and a finalizer do not end the turn of the thread
+  that runs them. A thread that sent signals faster than their command ran
+  got the next turn after each command, so the main thread had almost no
+  time for its own work, and the program did not go on.
+- With `ZR_THREADS=green`, C calls of several threads that wait for each
+  other end. They could hang, because a call waited for the end of another.
+- A program that starts with stdin, stdout or stderr closed, or open the
+  wrong way (such as a stdout that only reads), runs as in ruby. It ended
+  with an ArgumentError or a NameError before its first line.
+- On Linux, the first `eval` of a program works when no file descriptor is
+  free, after `Dir.chroot` and after the program gave up root. It raised
+  NotImplementedError or an Errno error, and so did each `eval` after it.
+  In a binary that lost its symbol table to `strip`, `eval` raises a
+  RuntimeError that says so.
+- When `$stdout` or `$stderr` cannot take the bytes that wait in it,
+  `spawn`, `system`, backticks and `IO.popen` raise its error and start no
+  child, as `fork` does and as in ruby.
+- A String operation reads no freed memory when code of the program runs
+  in the middle of it and changes the text: `gsub` with a String as the
+  replacement while another thread or a signal's command runs, and a search
+  or `s[/re/] = x` that calls the program's `Warning.warn`.
+- `"a" * (2**63 - 1)` raises NoMemoryError. It ended the program.
+- `rb_str_cat` can append a part of the String that it changes. A negative
+  length raises ArgumentError there and in `rb_str_resize`, as in ruby.
+- `rb_io_stdio_file` gives `fdopen` a mode text that ends. It read the bytes
+  behind the text too.
+- `Math`'s functions, float steps and `fdiv` raise TypeError when a
+  number's `to_f` gives no Float. `Math.asinh` and some others crashed.
+- The core's methods work as before when a program replaces `Class#new`,
+  `Integer#to_f` or `Symbol#to_s`: ruby's C makes an object, a Float and a
+  text with no send. Some crashed, and `Struct.new` and `eval` failed.
+- A kept block that breaks in a `define_method` method raises
+  LocalJumpError. It ended the program. A `break` works in a block that
+  a lambda or a Proc gets with `call`: `->(&b) { b.call }.call { break 1 }`
+  is 1, and it raised LocalJumpError.
+- `Integer#upto` and `downto` take no step when a stop past the fixnums is
+  behind the start, such as in `(2**62 - 1).upto(-2**70) { }`. It did not end.
+- `Enumerator::Chain.allocate.each { }` raises ArgumentError, and `clear`
+  and `not!` of a freed `IO::Buffer` do nothing. They crashed, as did any
+  use of what `scanner.send(:string=, text)` gave.
+- `zr build` no longer ends with "TypeError: instance of IO needed" when
+  another build removes an old pack of the code cache at the same time.
+- zr no longer ends with an internal error for a program that is not in
+  UTF-8, such as one with `# encoding: euc-jp`, for a file, an option or an
+  entry of PATH with a name that is not, for an empty HOME, and for a program
+  with `autoload :A, "a\0b"`, `require "~nobody/a"` or `gem "a", "/"`. These
+  three calls raise ruby's error when they run.
+- `eval`, `load` and `require` take a file name that is not UTF-8. They raised
+  ArgumentError.
+- `zr -ne` prints the SyntaxError of its code when there is no line to read.
+  It printed nothing, with exit status 0.
+- `require_relative "~/a"` reads a file of the directory `~` beside the
+  program, as in ruby, and not of the user's home.
 - `MatchData#string` of a MatchData that `allocate` made crashed. It raises
   TypeError, as in ruby.
 - A keyword's default value that called its own method again, with other

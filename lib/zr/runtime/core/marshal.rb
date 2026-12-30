@@ -1364,7 +1364,7 @@ module Marshal
       when "inf" then Float::INFINITY
       when "-inf" then -Float::INFINITY
       when "nan" then Float::NAN
-      else name.split("\0").first.to_f
+      else Primitive.zr_str_to_f(name.split("\0").first)
       end
     end
   end

@@ -814,6 +814,9 @@ class IO
     # a shared file mapping then writes back to its file.
     def store(target, offset, bytes)
       Primitive.attr! :hidden
+      # A buffer without memory has no byte to put in.
+      return if bytes.empty?
+
       memory, start, holder = target
       at = start + offset
       if memory.is_a?(RawMemory)

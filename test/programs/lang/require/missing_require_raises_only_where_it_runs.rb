@@ -14,6 +14,19 @@ rescue LoadError => e
   p [e.class, e.message, e.path]
 end
 
+# So does a name that no file can have. A `~` is a home only for require.
+def refusal
+  yield
+rescue ArgumentError, LoadError => e
+  p e.class
+end
+
+refusal { require "zz\0a" }
+refusal { require "zz\xffa" }
+refusal { require "~xyz_no_such_user/a" }
+refusal { require_relative "~/zz_a" }
+refusal { autoload :Zz, "zz\0a" }
+
 puts "reached"
 require_relative "zz_missing_relative_file"
 puts "not reached"

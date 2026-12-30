@@ -183,7 +183,7 @@ module Zr
 
     # The value of `name`: its flag's, else its variable's, else "".
     #: (String name) -> String
-    def value(name) = @given.fetch(name) { @env[name].to_s }
+    def value(name) = @given.fetch(name) { Config.readable(@env[name].to_s) }
     private :value
 
     # What a message calls `name`: its flag when the flag gave the value.
@@ -380,6 +380,12 @@ module Zr
     # The row of the variable `name`.
     #: (String name) -> Setting
     def self.setting(name) = SETTINGS.find { |setting| setting.env == name } || raise(KeyError, name)
+
+    # `text` from the command line or the environment, or its bytes when it
+    # is no text in the locale's encoding, such as a file's Latin-1 name:
+    # `split`, `scan` and a Regexp refuse broken text.
+    #: (String text) -> String
+    def self.readable(text) = text.valid_encoding? ? text : text.b
 
     # Takes the flags of settings off the front of `words`, and returns
     # them by variable name, with the words after them. `--` and the

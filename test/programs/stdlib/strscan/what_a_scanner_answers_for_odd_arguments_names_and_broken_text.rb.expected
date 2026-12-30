@@ -17,6 +17,7 @@ allocated rest: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT
 allocated getch: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
 allocated scan: !ArgumentError: "uninitialized StringScanner object" (ASCII-8BIT)
 allocated string=: ["xyz", "x"]
+what a setter gives: ["ab", "c", true]
 inspect: ["#<StringScanner 0/5 @ \"ab\\ncd\">" (ASCII-8BIT), "ab", "#<StringScanner 2/5 \"ab\" @ \"\\ncd\">" (ASCII-8BIT), true]
 shrunk: [5, false, "a", nil, "", 5, 1, "", nil, nil, nil, true, "#<StringScanner fin>" (ASCII-8BIT)]
 pos = 2.7: [2.7, 2, "st string"]

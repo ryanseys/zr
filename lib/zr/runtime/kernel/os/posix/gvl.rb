@@ -560,7 +560,7 @@ module Zr::Kern
     while true
       Libc.nanosleep(ts, 0)
       zr_trap_remind()
-      zr_poll_set()
+      zr_turn_tick()
       zr_gvl_tick()
     end
     arg
@@ -903,7 +903,7 @@ module Zr::Kern
     Gvl[g].back = me
     Libc.pthread_mutex_unlock(Gvl[g].mutex)
     zr_signals_mask(true)
-    zr_poll_set()
+    zr_turn_tick()
     zr_gvl_wake()
     zr_gvl_wait(me)
     granted = ThreadState[me].granted != 0

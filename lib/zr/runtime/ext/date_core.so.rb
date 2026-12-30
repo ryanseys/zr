@@ -306,25 +306,14 @@ class Date
   # A day outside the years of the reform is ignored for ITALY.
   def self.valid_start(start)
     Primitive.attr! :hidden
-    sg = float_operand(start)
+    sg = implicit_float(start)
     return sg if sg.infinite? || !sg.nan? && sg.between?(REFORM_BEGIN_JD, REFORM_END_JD)
 
     warn("invalid start is ignored", uplevel: 1) if $VERBOSE
-    ITALY.to_f
+    Primitive.zr_int_float(ITALY)
   end
 
-  # NUM2DBL.
-  def self.float_operand(value)
-    Primitive.attr! :hidden
-    case value
-    when Float then value
-    when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(value, "Float")
-    when Numeric then value.to_f
-    else raise TypeError, cant_convert(value, "Float")
-    end
-  end
-
-  private_class_method :numeric, :integer, :valid_start, :float_operand
+  private_class_method :numeric, :integer, :valid_start
 
   # date_core.c keeps a date in a C struct, so a program sees no
   # instance variable on one. Here its parts live in a hidden slot: the
@@ -342,7 +331,7 @@ class Date
   # d_lite_s_alloc_simple and d_lite_s_alloc_complex leave one.
   def parts
     Primitive.attr! :hidden
-    Primitive.zr_hidden_get(self, :__parts__) || [0, 0, 0, 0, ITALY.to_f, !is_a?(DateTime)].freeze
+    Primitive.zr_hidden_get(self, :__parts__) || [0, 0, 0, 0, Primitive.zr_int_float(ITALY), !is_a?(DateTime)].freeze
   end
   private :parts
 
@@ -391,7 +380,7 @@ class Date
     Rational((df * NANOSECOND) + parts[2], DAY * NANOSECOND)
   end
 
-  def start = reform.to_f
+  def start = implicit_float(reform)
 
   def julian? = jd < reform
 
@@ -549,7 +538,7 @@ class Date
     size = days.abs
     whole = (size / PERIOD).floor
     fraction, = split_float(size)
-    jd = whole.zero? ? size.to_i : (split_float(size.floor.to_f / PERIOD)[0] * PERIOD).to_i
+    jd = whole.zero? ? size.to_i : (split_float(Primitive.zr_int_float(size.floor) / PERIOD)[0] * PERIOD).to_i
     fraction, df = split_float(fraction * DAY)
     rest = (((jd * DAY) + df) * NANOSECOND) + (fraction * NANOSECOND).round
     (whole * PERIOD * DAY * NANOSECOND) + (days.positive? ? rest : -rest)
@@ -745,7 +734,7 @@ end
   # and nanosecond, the offset and the reform day as a Float.
   def marshal_dump
     jd, df, sf, of, sg = parts
-    [*jd.divmod(PERIOD), df, sf, of, sg.to_f]
+    [*jd.divmod(PERIOD), df, sf, of, implicit_float(sg)]
   end
 
   # d_lite_marshal_load: this form, or the older one of an astronomical
@@ -780,7 +769,7 @@ end
     whole = seconds.round
     warn("fraction of offset is ignored", uplevel: 1) if $VERBOSE && whole != seconds
     whole = Integer.send(:int_operand, whole)
-    start = float_operand(start)
+    start = implicit_float(start)
     unless whole.between?(-DAY, DAY)
       whole = 0
       warn("invalid offset is ignored", uplevel: 1) if $VERBOSE
@@ -794,7 +783,7 @@ end
     jd = Integer.send(:int_operand, jd)
     df = Integer.send(:int_operand, df)
     of = Integer.send(:int_operand, of)
-    sg = float_operand(sg)
+    sg = implicit_float(sg)
     raise TypeError, "invalid nth (expected an Integer)" unless nth.is_a?(Integer)
     raise Error, "invalid jd" unless jd.between?(-1, PERIOD + 38)
     raise Error, "invalid day fraction" unless df.between?(0, DAY - 1)

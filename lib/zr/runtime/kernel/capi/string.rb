@@ -8,10 +8,7 @@ module Zr::Kern
   # (strscan's peek(-1) asks for one).
   #: (ptr, word, word) -> value
   def zr_capi_str(bytes, len, index)
-    if len < 0
-      zr_c_result(zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative string size (or size too big)"), 38))
-    end
-    zr_capi_memory(len)
+    zr_capi_str_size(len)
     s = Machine.value(QNIL)
     if bytes == 0
       s = zr_str_new(Machine.bytes(""), 0)
@@ -22,6 +19,15 @@ module Zr::Kern
       s = zr_str_new(bytes, len)
     end
     zr_str_set_index(s, index)
+  end
+
+  # Raises ruby's errors for a length that no String can have.
+  #: (word) -> void
+  def zr_capi_str_size(len)
+    if len < 0
+      zr_c_result(zr_raise_msg(zr_global(G_ARGUMENT_ERROR), Machine.bytes("negative string size (or size too big)"), 38))
+    end
+    zr_capi_memory(len)
   end
 
   # rb_str_new: a binary String (ASCII-8BIT) of `len` bytes.
@@ -118,11 +124,20 @@ module Zr::Kern
     zr_capi_str_cat(str, text, zr_cstr_len(text))
   end
 
+  # The bytes can be some of `str`, whose buffer can move here.
   #: (value, ptr, word) -> value
   def zr_capi_str_cat(str, bytes, len)
+    zr_capi_str_size(len)
+    from = -1
+    if bytes >= RString[str].ptr && bytes <= RString[str].ptr + RString[str].len
+      from = Machine.word(bytes - RString[str].ptr)
+    end
     zr_capi_str_modify(str)
     n = RString[str].len + len
     zr_capi_str_room(str, n)
+    if from >= 0
+      bytes = RString[str].ptr + from
+    end
     zr_memcpy(RString[str].ptr + RString[str].len, bytes, len)
     RString[str].len = n
     Machine.store8(RString[str].ptr + n, 0, Machine.i8(0))
@@ -161,6 +176,7 @@ module Zr::Kern
   def rb_str_resize(str, len)
     Machine.gates_enter
     zr_c_entered()
+    zr_capi_str_size(len)
     zr_capi_str_modify(str)
     if len > RString[str].len
       zr_capi_str_room(str, len)

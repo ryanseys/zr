@@ -707,8 +707,7 @@ module Process
   def self._fork
     raise Ractor::IsolationError, +"can not fork from non-main Ractors" if Primitive.zr_ractor_task_p_m
 
-    $stdout.flush
-    $stderr.flush
+    IO.send(:flush_std)
     pid = checked(Primitive.zr_proc_fork)
     after_fork if pid.zero?
     pid
@@ -978,13 +977,13 @@ module Process
 
   # The file that a command word runs: the word itself when it is a
   # path, else the first executable file of that name on PATH, as
-  # execvp searches.
+  # execvp searches. PATH is bytes, in any encoding.
   def self.executable(word, search = nil)
     Primitive.attr! :hidden
     return word if word.include?("/")
 
-    (search || ENV.fetch("PATH", "/usr/bin:/bin")).split(":", -1).each do |dir|
-      path = File.join(dir.empty? ? "." : dir, word)
+    (search || ENV.fetch("PATH", "/usr/bin:/bin")).b.split(":", -1).each do |dir|
+      path = File.join(dir.empty? ? "." : dir, word.b)
       return path if Primitive.zr_path_kind(path) == 2 && Primitive.zr_path_access(path, 1)
     end
     nil

@@ -245,7 +245,7 @@ module Zr::Kern
       zr_class_rank(c)
     end
     if zr_program_started_p() && zr_hidden_now()
-      RBasic[c].flags = RBasic[c].flags | FL_CONCEALED
+      zr_conceal(c)
     end
     c
   end
@@ -1825,11 +1825,7 @@ module Zr::Kern
   # passed one, one from a builtin) and not for each call.
   #: (ptr, word) -> bool
   def zr_unused_block_site_new(meta, kind)
-    sites = zr_global(G_UNUSED_BLOCK_SITES)
-    if zr_special_p(sites)
-      sites = zr_hash_new()
-      zr_set_global(G_UNUSED_BLOCK_SITES, sites)
-    end
+    sites = zr_global_hash(G_UNUSED_BLOCK_SITES)
     key = zr_fix(zr_hash_mix(zr_hash_mix(Machine.word(meta)) ^ kind) & 4611686018427387903)
     if zr_hash_lookup(sites, key) != QUNDEF
       return false
@@ -1845,12 +1841,7 @@ module Zr::Kern
 
   #: (word) -> void
   def zr_block_name_used(mid)
-    names = zr_global(G_BLOCK_NAMES)
-    if zr_special_p(names)
-      names = zr_hash_new()
-      zr_set_global(G_BLOCK_NAMES, names)
-    end
-    zr_hash_store(names, zr_sym(mid), Machine.value(QTRUE))
+    zr_hash_store(zr_global_hash(G_BLOCK_NAMES), zr_sym(mid), Machine.value(QTRUE))
   end
 
   # The pairs of a method that does not use its block and a kind of call
@@ -4134,12 +4125,7 @@ end
     if scope == 0 || (FrameMeta[scope].kind != KIND_MAIN && FrameMeta[scope].kind != KIND_TOP)
       return Machine.value(QNIL)
     end
-    table = zr_global(G_USING_TOPLEVEL)
-    if zr_special_p(table)
-      table = zr_hash_new()
-      zr_set_global(G_USING_TOPLEVEL, table)
-    end
-    zr_hash_store(table, zr_fix(scope), id)
+    zr_hash_store(zr_global_hash(G_USING_TOPLEVEL), zr_fix(scope), id)
     zr_methods_changed()
     Machine.value(QNIL)
   end
@@ -4280,12 +4266,7 @@ end
         return
       end
     end
-    owners = zr_global(G_META_OWNERS)
-    if zr_special_p(owners)
-      owners = zr_ary_new(16)
-      zr_set_global(G_META_OWNERS, owners)
-    end
-    zr_ary_push(owners, klass)
+    zr_ary_push(zr_global_list(G_META_OWNERS), klass)
   end
 
   # The activation entry that holds the refinements `list`: one that has
@@ -4379,7 +4360,7 @@ end
     list = ClassExt[RClass[holder].ext].active
     outer = zr_ivar_get(holder, Machine.id(:__outer__))
     if list != QNIL && zr_cell_p(outer, T_ARRAY)
-      both = zr_ary_new(RArray[outer].len + RArray[list].len)
+      both = zr_ary_hidden_new(RArray[outer].len + RArray[list].len)
       zr_ary_splat(both, outer)
       zr_ary_splat(both, list)
       list = both
@@ -4432,11 +4413,7 @@ end
   # The table of activation entries, long enough to contain entry `id`.
   #: (word) -> value
   def zr_activation_rows(id)
-    rows = zr_global(G_ACTIVATIONS)
-    if zr_special_p(rows)
-      rows = zr_ary_new(8)
-      zr_set_global(G_ACTIVATIONS, rows)
-    end
+    rows = zr_global_list(G_ACTIVATIONS)
     while RArray[rows].len <= id
       zr_ary_push(rows, Machine.value(QNIL))
     end
@@ -4492,7 +4469,7 @@ end
       return zr_raise_msg(zr_global(G_RUNTIME_ERROR), Machine.bytes("Module#using is not permitted in a proc with refinements"), 56)
     end
     rows = zr_activation_rows(id)
-    list = zr_ary_new(4)
+    list = zr_ary_hidden_new(4)
     prior = zr_activation_row(rows, from)
     if prior != QNIL
       zr_ary_splat(list, prior)

@@ -199,8 +199,7 @@ module Zr::Kern
     if zr_live_cell_p(data)
       held = Machine.value(data)
     end
-    kept = zr_ary_new(3)
-    RBasic[kept].flags = RBasic[kept].flags | FL_CONCEALED
+    kept = zr_ary_hidden_new(3)
     zr_ary_push(kept, zr_int_from_word(Machine.word(fn)))
     zr_ary_push(kept, zr_c_result(zr_int_from_word(data)))
     zr_ary_push(kept, held)

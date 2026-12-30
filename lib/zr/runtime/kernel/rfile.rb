@@ -34,9 +34,8 @@ module Zr::Kern
     Machine.store32(fptr, RB_IO_FD, Machine.i32(0 - 1))
     Machine.store64(fptr, RB_IO_PATHV, QNIL)
     f = zr_alloc_owner(T_FILE, zr_class_of(io), RFile.size)
-    RBasic[f].flags = RBasic[f].flags | FL_CONCEALED
     RFile[f].fptr = fptr
-    f
+    zr_conceal(f)
   end
 
   # The struct's Values: the IO, and the path that C may have stored.

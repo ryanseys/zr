@@ -28,7 +28,7 @@ module Zr
     # an install: bundler puts it in `.../bundler/gems/zr-<revision>`.
     #: (?String root) -> bool
     def self.checkout?(root = ROOT)
-      File.exist?(File.join(root, ".git")) && File.dirname(root).split(File::SEPARATOR).last(2) != %w[bundler gems]
+      File.exist?(File.join(root, ".git")) && !File.dirname(root).end_with?("/bundler/gems")
     end
 
     # The root for the paths that a build writes (`zr build --path-root

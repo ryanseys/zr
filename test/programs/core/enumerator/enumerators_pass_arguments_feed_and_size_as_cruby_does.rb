@@ -43,4 +43,13 @@ show(21) { 1.step(10, 3).size }
 # next runs the program's own each, as next_i sends it by name.
 own = Class.new(Enumerator) { def each(&) = [9].each(&) }
 show(22) { own.new { |y| y << 1 }.next }
+# What allocate made has nothing to go through yet.
+[Enumerator::Chain, Enumerator::Product, Enumerator::Generator].each do |k|
+  show(k) { k.allocate.each { } }
+  show(k) { k.allocate.dup }
+end
+show(23) { Enumerator::Chain.allocate.size }
+show(24) { Enumerator::Chain.allocate.rewind }
+show(25) { Enumerator::Product.allocate.size }
+show(26) { Enumerator::Product.allocate.rewind }
 # zr-test: needs fibers

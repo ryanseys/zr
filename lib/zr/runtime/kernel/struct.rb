@@ -579,6 +579,15 @@ module Zr::Kern
     zr_fix(h)
   end
 
+  # Defines the two constructors on the singleton class of `klass`. Each is
+  # `Class#new` as the core has it, whatever a program did to that name.
+  #: (value) -> value
+  def zr_struct_constructors(klass)
+    zr_builtin(zr_singleton_class(klass), Machine.id(:new), Machine.addr(:zr_class_new_instance), 0 - 1)
+    zr_builtin(zr_singleton_class(klass), Machine.id(:[]), Machine.addr(:zr_class_new_instance), 0 - 1)
+    klass
+  end
+
   # Defines the kernel's entries of Struct on `klass`, which is Struct.
   #: (value) -> value
   def zr_struct_builtins(klass)

@@ -6,11 +6,12 @@
 # the pinned ruby's), as JRuby and TruffleRuby run their own: never the
 # host's, which `gem update --system` can change, and never a bundle that
 # zr runs under. zr itself never loads them, so a zr that zr compiled
-# (`zr-dev stage`) needs neither. The request comes as JSON on stdin:
+# (`zr-dev stage`) needs neither. The request comes on stdin, as Marshal
+# writes it, since a path need not be UTF-8:
 #
-#   { "gemfile": "/app/Gemfile" or null,
-#     "requests": { "json": ["2.19.1"], ... },
-#     "ports": { "json": "~> 3.0.2", ... } }
+#   { "gemfile" => "/app/Gemfile" or nil,
+#     "requests" => { "json" => ["2.19.1"], ... },
+#     "ports" => { "json" => "~> 3.0.2", ... } }
 #
 # With a Gemfile, the gems are its lock's, as `bundle exec ruby` has them.
 # Without one, they are the gems installed on rubygems' path (GEM_HOME,
@@ -18,8 +19,8 @@
 # them: the newest version of each, or the newest that meets the program's
 # literal `gem "name", "requirement"` (`requests`).
 #
-# The answer is JSON on stdout: { "gems": [gem, ...] } in search order, or
-# { "error": "..." }. Each gem is
+# The answer goes to stdout, too: { "gems" => [gem, ...] } in search order,
+# or { "error" => "..." }. Each gem is
 #
 #   { "name", "version", "source", "roots", "refusal", "native", "requested" }
 #
@@ -40,7 +41,6 @@ unless defined?(Monitor)
   end
 end
 require "rubygems"
-require "json"
 
 module ZrGemSet
   class Error < StandardError; end
@@ -113,13 +113,22 @@ module ZrGemSet
       next if name == "bundler"
 
       asked = requests[name]
-      wanted = asked ? Gem::Requirement.new(*asked) : Gem::Requirement.default
+      wanted = requirement(asked)
       spec = stubs.select { |stub| wanted.satisfied_by?(stub.version) }.max_by(&:version)&.to_spec or next
       paths = roots(spec)
       next if paths.empty?
 
       gem(name, spec.version.to_s, INSTALLED, paths, !spec.extensions.empty?, ports).merge("requested" => !asked.nil?)
     end.sort_by { |gem| gem["name"] }
+  end
+
+  # The versions that `asked` permits, any when it is nil. So does a text
+  # that is no requirement: `gem "a", "/"` raises when it runs.
+  #: (Array[String]? asked) -> Gem::Requirement
+  def requirement(asked)
+    asked ? Gem::Requirement.new(*asked) : Gem::Requirement.default
+  rescue Gem::Requirement::BadRequirementError
+    Gem::Requirement.default
   end
 
   # The gem's own require paths, without the directory that rubygems
@@ -139,7 +148,6 @@ module ZrGemSet
   #: () -> String
   def rubygems = File.dirname($LOADED_FEATURES.find { |path| path.end_with?("/rubygems.rb") }.to_s)
 
-  # `request` is the parsed JSON of the request.
   #: (Hash[String, untyped] request) -> Hash[String, untyped]
   def answer(request)
     ports = request.fetch("ports")
@@ -152,5 +160,5 @@ module ZrGemSet
 end
 
 if $PROGRAM_NAME == __FILE__
-  $stdout.write(JSON.generate(ZrGemSet.answer(JSON.parse($stdin.read))))
+  Marshal.dump(ZrGemSet.answer(Marshal.load($stdin.binmode.read)), $stdout.binmode)
 end

@@ -587,7 +587,7 @@ module Zr
           # the file or the method shows them.
           def ivar(name, s)
             return name unless s.internal?
-            return name if Hir::VISIBLE_IVARS.include?(s.unit.file)
+            return name if Hir.visible_ivars?(s.unit.file)
             return name if s.def_node && attributes(s.def_node).include?(:ivars)
 
             name.to_s.delete_prefix("@").to_sym

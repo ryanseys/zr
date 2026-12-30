@@ -404,7 +404,7 @@ class Set
   def to_set(&block)
     return self if instance_of?(Set) && block.nil?
 
-    Set.new(self, &block)
+    Set.send(:new, self, &block)
   end
 
   # ruby keeps this subclass, which takes no compatibility layer.

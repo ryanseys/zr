@@ -93,6 +93,21 @@ class CodeCacheTest < Minitest::Test
     end
   end
 
+  # Another build keeps its own packs and removes the oldest ones.
+  def test_a_pack_that_another_build_removes_can_still_be_read
+    Dir.mktmpdir("zr-code-cache-") do |dir|
+      Zr::Session.current.set(:cache, dir)
+      Code.new("test", :aarch64).keep([%w[key blob]])
+      reader = Code.new("test", :aarch64)
+      Dir[File.join(Code.dir(:aarch64), "test-*")].each { |file| File.delete(file) }
+
+      assert_equal "blob", reader.blob("key")
+      refute Code.new("test", :aarch64).has?("key")
+    ensure
+      Zr::Session.current.forget(:cache)
+    end
+  end
+
   # Part of the kernel, so that the test takes seconds: the object of its
   # first 600 functions, with its data. The kernel comes from its cache;
   # the whole runtime lowered the core too (60-79 s on a runner).

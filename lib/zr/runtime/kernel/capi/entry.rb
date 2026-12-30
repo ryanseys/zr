@@ -299,15 +299,10 @@ module Zr::Kern
   def rb_set_end_proc(fn, data)
     Machine.gates_enter
     zr_c_entered()
-    pair = zr_ary_new(2)
+    pair = zr_ary_hidden_new(2)
     zr_ary_push(pair, zr_fix(Machine.word(fn)))
     zr_ary_push(pair, data)
-    hooks = zr_global(G_AT_EXIT)
-    if zr_special_p(hooks)
-      hooks = zr_ary_new(4)
-      zr_set_global(G_AT_EXIT, hooks)
-    end
-    zr_ary_push(hooks, pair)
+    zr_ary_push(zr_global_list(G_AT_EXIT), pair)
   end
 
   # ruby_vm_at_exit: `fn(vm)` runs once the program has ended, after the

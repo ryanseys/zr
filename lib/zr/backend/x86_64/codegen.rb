@@ -113,8 +113,8 @@ module Zr
         # The opcodes whose lowering here does not change the flags: moves,
         # loads, stores, address forms and conversions. Every ALU operation
         # writes them, and a constant is made with `mov`, never `xor`.
-        FLAG_NEUTRAL = %i[iconst load store stack_addr symbol_value func_addr ireduce uextend sextend bitcast
-                          gates gates_set gates_enter fcvt_from_sint].to_set.freeze #: Set[IR::op]
+        FLAG_NEUTRAL = Set.new(%i[iconst load store stack_addr symbol_value func_addr ireduce uextend sextend bitcast
+                                  gates gates_set gates_enter fcvt_from_sint]).freeze #: Set[IR::op]
         # The instructions that take a load as an operand (`plan_loads`), with
         # the places of their operands in the order to try.
         LOADS_AT = { icmp: [1, 0], iadd: [1, 0], imul: [1, 0], band: [1, 0], bor: [1, 0], bxor: [1, 0], isub: [1],

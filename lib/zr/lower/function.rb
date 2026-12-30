@@ -449,22 +449,22 @@ module Zr
         file = @l.file
         ext = "#{Library::Layout::EXT}/"
         own = file.start_with?("#{Paths::ROOT}/lib/zr/") && (!file.start_with?(ext) || file.start_with?("#{ext}prism/"))
-        own && !file.match?(EVAL_FORMS)
+        own && !file.end_with?(*EVAL_FORMS)
       end
 
       # The files of the eval forms (runtime/lib/zr/eval).
-      EVAL_FORMS = %r{/zr/eval/(?:interpreter_)?forms\.rb\z}
+      EVAL_FORMS = %w[/zr/eval/forms.rb /zr/eval/interpreter_forms.rb].freeze #: Array[String]
 
       # The eval walker's World (runtime/lib/zr/eval/world.rb) does for
       # walked code what compiled code does inline, so its frames read the
       # box of the walk (kernel/box.rb, FRAMELESS_WORLD).
-      WORLD = %r{/zr/eval/world\.rb\z}
+      WORLD = "/zr/eval/world.rb"
 
       # The FrameMeta `frameless` word: 2 for a World function, 1 for a
       # frame that shows in no backtrace, else 0.
       #: () -> Integer
       def frameless_word
-        return 2 if @l.file.match?(WORLD)
+        return 2 if @l.file.end_with?(WORLD)
 
         attributes.include?(:frameless) || walker_frame? ? 1 : 0
       end
@@ -506,11 +506,11 @@ module Zr
       # names have no `@`, as for CRuby's C fields, so a program cannot
       # see them. A def marked `:ivars` keeps visible names for the ivars
       # that CRuby writes in Ruby. Prism's and openssl's ports do the same
-      # (VISIBLE_IVARS).
+      # (`Hir.visible_ivars?`).
       #: (Symbol name) -> Symbol
       def ivar_name(name)
         return name unless @l.internal?
-        return name if Hir::VISIBLE_IVARS.include?(@l.file)
+        return name if Hir.visible_ivars?(@l.file)
 
         # A block's outer scope is a Function: only an eval's is an Outer.
         fn = self #: Function

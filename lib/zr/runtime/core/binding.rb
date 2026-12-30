@@ -35,7 +35,7 @@ class Binding
     name = local_name(name)
     at = place(name)
     unless at
-      Primitive.zr_binding_add(self, name.to_s)
+      Primitive.zr_binding_add(self, name.name)
       at = place(name)
     end
     Primitive.zr_binding_set(self, at[0], at[1], value)
@@ -161,7 +161,7 @@ class Binding
   # do not have it.
   def local_name?(name)
     Primitive.attr! :hidden
-    /\A[a-z_\u0080-\u{10ffff}][\w\u0080-\u{10ffff}]*\z/.match?(name.to_s)
+    /\A[a-z_\u0080-\u{10ffff}][\w\u0080-\u{10ffff}]*\z/.match?(name)
   end
 
   def named?(name)

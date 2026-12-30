@@ -76,7 +76,7 @@ class Integer
         return other < 0 ? Float::INFINITY : 0.0 if self == 0
         return 1.0 if self == 1
       end
-      return to_f**other
+      return Primitive.zr_int_float(self)**other
     end
     # fix_pow coerces a Rational, so the result stays a Rational.
     return Rational(self, 1)**other if other.is_a?(Rational)
@@ -252,7 +252,7 @@ class Integer
   # Float divisor as a Float, so its error comes from Float#divmod.
   def divmod(other)
     raise ZeroDivisionError, +"divided by 0" if zero_divisor?(other)
-    return to_f.divmod(other) if other.is_a?(Float)
+    return Primitive.zr_int_float(self).divmod(other) if other.is_a?(Float)
 
     return Primitive.zr_int_divmod(self, other) if other.is_a?(Integer)
 
@@ -275,7 +275,7 @@ class Integer
     if other.is_a?(Float)
       raise ZeroDivisionError, +"divided by 0" if other == 0.0
 
-      q = to_f / other
+      q = Primitive.zr_int_float(self) / other
       return between?(-4_611_686_018_427_387_904, 4_611_686_018_427_387_903) ? q.floor : q.truncate
     end
     if other.is_a?(Integer)
@@ -291,7 +291,7 @@ class Integer
   def modulo(other)
     raise ZeroDivisionError, +"divided by 0" if zero_divisor?(other)
     # big_modulo: a Bignum takes a Float divisor to Float#%.
-    return to_f.__send__(:%, other) if other.is_a?(Float) && !Primitive.zr_fixnum_p_m(self)
+    return Primitive.zr_int_float(self).__send__(:%, other) if other.is_a?(Float) && !Primitive.zr_fixnum_p_m(self)
 
     self % other
   end
@@ -303,7 +303,7 @@ class Integer
   # then its 53-bit mantissa divides, as big_fdiv_float does.
   def fdiv(other)
     if other.is_a?(Float)
-      dx = to_f
+      dx = Primitive.zr_int_float(self)
       return dx / other if dx.finite? || other.nan? || other.zero?
       return (negative? ? -1.0 : 1.0) / other if other.infinite?
 
@@ -316,17 +316,16 @@ class Integer
       first, second = other.coerce(self)
       return first.fdiv(second)
     end
-    return to_f / other.to_f if other.is_a?(Integer) && other.zero?
-    return to_f / other unless other.is_a?(Integer)
+    return Primitive.zr_int_float(self) / other unless other.is_a?(Integer) && !other.zero?
 
     g = gcd(other)
     x = self / g
     y = other / g
     if Primitive.zr_fixnum_p_m(x)
-      return x.to_f / y.to_f if Primitive.zr_fixnum_p_m(y) && y.abs < 2**53
+      return Primitive.zr_int_float(x) / y if Primitive.zr_fixnum_p_m(y) && y.abs < 2**53
     elsif Primitive.zr_fixnum_p_m(y)
-      dx = x.to_f
-      return dx / y.to_f unless dx.infinite?
+      dx = Primitive.zr_int_float(x)
+      return dx / y unless dx.infinite?
     end
     Integer.send(:big_fdiv, x, y)
   end
@@ -349,7 +348,7 @@ class Integer
     x >>= ex
     q = x.abs / y.abs
     q = -q if x.negative? != y.negative?
-    Primitive.zr_math_call(23, q.to_f, ex - ey)
+    Primitive.zr_math_call(23, Primitive.zr_int_float(q), ex - ey)
   end
   private_class_method :big_fdiv
 
@@ -697,10 +696,9 @@ class Integer
   def size = Primitive.zr_fixnum_p_m(self) ? 8 : (abs.bit_length + 7) / 8
 
   def coerce(other)
-    return [other, to_f] if other.is_a?(Float)
     return [other, self] if other.is_a?(Integer)
 
-    [Float(other), to_f]
+    [Float(other), Primitive.zr_int_float(self)]
   end
 
   private
@@ -874,18 +872,15 @@ class Numeric
 
   def divmod(other) = [div(other), modulo(other)]
 
-  # num_quo: a Float divides as a Float; otherwise to_r must give a Rational.
+  # rb_numeric_quo: a Float divides by name; otherwise to_r must give a
+  # Rational.
   def quo(other)
-    return to_f / other if other.is_a?(Float)
-    raise TypeError, "can't convert #{conversion_name(self)} into Rational" unless respond_to?(:to_r, true)
+    return send(:fdiv, other) if other.is_a?(Float)
 
-    r = to_r
-    raise TypeError, cant_convert_gives(self, "Rational", :to_r, r) unless r.is_a?(Rational)
-
-    r / other
+    Primitive.zr_convert_type(self, Rational, :to_r) / other
   end
 
-  def fdiv(other) = to_f / other
+  def fdiv(other) = Float(self).send(:/, other)
 
   def to_int = self.to_i
 
@@ -893,13 +888,13 @@ class Numeric
 
   def denominator = to_r.denominator
 
-  def floor(digits = 0) = to_f.floor(digits)
+  def floor(digits = 0) = Float(self).floor(digits)
 
-  def ceil(digits = 0) = to_f.ceil(digits)
+  def ceil(digits = 0) = Float(self).ceil(digits)
 
-  def round(digits = 0, half: nil) = to_f.round(digits, half: half)
+  def round(digits = 0, half: nil) = Float(self).round(digits, half: half)
 
-  def truncate(digits = 0) = to_f.truncate(digits)
+  def truncate(digits = 0) = Float(self).truncate(digits)
 
   def coerce(other)
     return [other, self] if other.instance_of?(self.class)

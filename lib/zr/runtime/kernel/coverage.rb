@@ -423,12 +423,7 @@ module Zr::Kern
 
   #: () -> value
   def zr_coverage_method_rows
-    rows = zr_global(G_COVERAGE_METHODS)
-    if !zr_cell_p(rows, T_ARRAY)
-      rows = zr_ary_new(64)
-      zr_set_global(G_COVERAGE_METHODS, rows)
-    end
-    rows
+    zr_global_list(G_COVERAGE_METHODS)
   end
 
   # Records a definition of `mid` on `klass` from the scope `meta`. The

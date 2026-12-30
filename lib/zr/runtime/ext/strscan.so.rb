@@ -33,6 +33,7 @@ class StringScanner
       raise ArgumentError, "unknown keyword#{'s' if unknown.size > 1}: #{unknown.map(&:inspect).join(', ')}".b unless unknown.empty?
     end
     @scan = Primitive.zr_scan_new_m(Primitive.zr_str_operand(string), fixed ? true : false)
+    self
   end
 
   def self.must_C_version = self
@@ -46,6 +47,7 @@ class StringScanner
     else
       Primitive.zr_scan_read_m(@scan, text)
     end
+    text
   end
 
   def reset

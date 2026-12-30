@@ -246,8 +246,8 @@ module Zr
     def self.which(name)
       return (name if File.file?(name) && File.executable?(name)) if name.include?("/")
 
-      ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }
-         .find { |path| File.file?(path) && File.executable?(path) }
+      Config.readable(ENV.fetch("PATH", "")).split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }
+            .find { |path| File.file?(path) && File.executable?(path) }
     end
 
     # How to get a C compiler on this host for a target with `libc`.

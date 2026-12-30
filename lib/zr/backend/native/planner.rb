@@ -107,7 +107,7 @@ module Zr
         # The instructions whose second result is a flag that they also set
         # in the flags: the overflow checks. Their branch reads the overflow
         # flag directly when nothing is between them.
-        FLAG_SETTERS = %i[sadd_overflow ssub_overflow smul_overflow].to_set.freeze #: Set[IR::op]
+        FLAG_SETTERS = Set.new(%i[sadd_overflow ssub_overflow smul_overflow]).freeze #: Set[IR::op]
 
         private
 

@@ -86,7 +86,7 @@ module Ruby
         return super if box.nil? || Primitive.zr_hidden_get(box, :kind) == :main
 
         here = File.dirname(caller_locations(1, 1).first.path)
-        box.send(:load_feature, File.expand_path(File.path(feature), here), true)
+        box.send(:load_feature, File.absolute_path(File.path(feature), here), true)
       end
 
       def load(...) = super
@@ -171,7 +171,7 @@ module Ruby
 
     def require_relative(feature)
       here = File.dirname(caller_locations(1, 1).first.path)
-      load_feature(File.expand_path(feature.to_s, here), true)
+      load_feature(File.absolute_path(feature.to_s, here), true)
     end
 
     def load(feature) = load_feature(feature.to_s, false)

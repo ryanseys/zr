@@ -7,6 +7,10 @@ module Zr::Kern
   # The program runs on its own stack (zr_main_on_own_stack).
   #: (i32, ptr) -> i32
   def zr_os_main(argc, argv)
+    zr_os_fill_standard_fds()
+    if LoadTable[zr_load_table()].sources_len > 0
+      zr_linux_symtab_open(Machine.static(:linux_symtab, 40))
+    end
     zr_main_on_own_stack(argc, argv)
   end
 

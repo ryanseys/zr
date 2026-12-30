@@ -182,7 +182,7 @@ class RubyVM
 
         frozen = option[:frozen_string_literal]
         # The option as a magic comment, on a line before the source's first.
-        magic = "# frozen_string_literal: #{frozen ? true : false}\n" unless frozen.nil? || source.match?(/^#.*frozen[-_]string[-_]literal:/i)
+        magic = "# frozen_string_literal: #{frozen ? true : false}\n" unless frozen.nil? || source.b.match?(/^#.*frozen[-_]string[-_]literal:/i)
         code = ::Zr::Eval.current.compile("#{magic}#{source}", file, magic ? line - 1 : line, [], warn_now: true,
                                                                                          debug_frozen: option[:debug_frozen_string_literal])
         code.is_a?(Array) ? Primitive.zr_box_compiled(code[1]) : code.compiled!

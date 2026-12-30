@@ -15,17 +15,22 @@ module Zr
       # autoload_relative takes the path from the directory of the file.
       AUTOLOADS = %i[autoload autoload_relative].freeze
 
-      # A require's name at compile time: a String literal, or a path built
-      # from `__dir__` with a literal. A name with a byte that is no
-      # character stays for the run time, which searches for it as ruby
-      # does.
+      # A require's name at compile time.
       #: (untyped node) -> String?
       def literal_feature(node)
         args = node.arguments&.arguments
-        return nil unless args&.size == 1
+        feature_name(args[0]) if args&.size == 1
+      end
 
-        feature = args[0].is_a?(Prism::StringNode) ? args[0].unescaped : @loader.literal_path(args[0], @file)
-        feature if feature.nil? || feature.valid_encoding?
+      # The name that `node`, the argument of a require or an autoload,
+      # gives at compile time: a String literal, or a path built from
+      # `__dir__` with a literal. A name with a NUL or with a byte that is
+      # no character stays for the run time, which refuses it or searches
+      # for it as ruby does.
+      #: (untyped node) -> String?
+      def feature_name(node)
+        name = node.is_a?(Prism::StringNode) ? node.unescaped : @loader.literal_path(node, @file)
+        name if name&.valid_encoding? && !name.include?("\0")
       end
 
       # The features that ruby loads before a program starts, so a require
@@ -250,8 +255,7 @@ module Zr
         return false if node.name == :autoload_relative && @loader&.eval?
 
         args = node.arguments&.arguments
-        args&.size == 2 && args[0].is_a?(Prism::SymbolNode) && args[0].unescaped.match?(/\A[\p{Lu}\p{Lt}]\p{Word}*\z/) &&
-          (args[1].is_a?(Prism::StringNode) || @loader.literal_path(args[1], @file))
+        args&.size == 2 && args[0].is_a?(Prism::SymbolNode) && args[0].unescaped.match?(/\A[\p{Lu}\p{Lt}]\p{Word}*\z/) && feature_name(args[1])
       end
 
       # `autoload :Name, "feature"` resolves the feature as a require
@@ -261,10 +265,10 @@ module Zr
         line = node.location.start_line
         name_node, path_node = node.arguments.arguments
         # `literal_autoload?` makes sure that the feature is known.
-        feature = path_node.is_a?(Prism::StringNode) ? path_node.unescaped : @loader.literal_path(path_node, @file) #: String
+        feature = feature_name(path_node) #: String
         # rb_mod_autoload_relative: the absolute path from the directory of
         # the file, which autoload? then gives.
-        feature = File.absolute_path(feature, File.dirname(File.exist?(@file) ? File.realpath(@file) : @file)) if node.name == :autoload_relative
+        feature = File.absolute_path(feature, File.dirname(Loader.real_path(@file))) if node.name == :autoload_relative
         # A feature that is already loaded gets no autoload entry, as in
         # ruby: `require` would return false and read no file, so
         # `Object.autoload?(:Set)` is nil after `autoload :Set, "set"`. The

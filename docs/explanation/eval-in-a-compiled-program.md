@@ -92,7 +92,10 @@ name. zr's linker sorts the symbol table of the image by name
 (`Obj::MachO::Executable`), so the kernel finds each name with a
 binary search (`zr_os_symbol`, `lib/zr/runtime/kernel/os/darwin/jit.rb`). It
 calls `dlsym` only for a libSystem name, or for all names in an image
-that `ld` linked, whose table is not sorted.
+that `ld` linked, whose table is not sorted. On Linux the table is not in
+memory, so a program with eval maps its own file as it starts
+(`zr_linux_symtab_open`, `lib/zr/runtime/kernel/os/linux/jit.rb`). `strip`
+removes the table, and then each eval raises an error.
 
 The evaluated code must agree with the code around it about the
 kernel's functions, layouts and symbol IDs. For this, the program
@@ -107,9 +110,15 @@ see its objects. zr's eval compiler is Ruby that runs in the program's
 own process, so zr keeps the program's state and the compiler's state
 apart:
 
-- **Globals.** Before a compile, `Zr::Eval.plainly` resets the
-  separator globals (`$,`, `$;`, `$/`, `$\`) and `GC.stress`, and it
-  puts them back after the compile.
+- **Time.** A compile is one step for the program: no signal's command,
+  no finalizer, no `Thread#raise` and no other thread comes in the middle
+  (`Zr::Eval::Runtime.backstage`, `lib/zr/runtime/kernel/backstage.rb`).
+  The compile of a long file can take seconds where ruby takes
+  milliseconds, so it has a pause after each function
+  (`Runtime.pause`), where all that waits gets its turn.
+- **Globals.** During a compile, the separator globals (`$,`, `$;`,
+  `$/`, `$\`) have ruby's defaults, and `GC.stress` asks for no
+  collection.
 - **Redefinitions.** The compiler's units compile like the core
   library: a send of a name that is not a protocol name (SEND_CORE)
   finds the core's own method, and an operator on two immediates
@@ -120,14 +129,14 @@ apart:
 - **Tracing.** A TracePoint of the program sees no event from a frame
   of the compiler, and the program's own hooks (`method_added`,
   `inherited` and the others) do not run for the compiler's classes.
-- **Reflection.** A class that the compiler makes is concealed:
-  `ObjectSpace` and `Class#subclasses` do not show it. A file that the
-  compiler requires is not in `$LOADED_FEATURES`. A constant that it
-  defines on Object and a method that it adds to a class of the program
-  (for example, digest's `Object#Digest`) stay hidden. When the program
-  requires the same file itself, the file's constants and methods
-  become visible, and the file goes into `$LOADED_FEATURES`, as ruby
-  would load it then.
+- **Reflection.** A class that the compiler makes is concealed, and so
+  is each object that it makes: `ObjectSpace` and `Class#subclasses` do
+  not show them. A file that the compiler requires is not in
+  `$LOADED_FEATURES`. A constant that it defines on Object and a method
+  that it adds to a class of the program (for example, digest's
+  `Object#Digest`) stay hidden. When the program requires the same file
+  itself, the file's constants and methods become visible, and the file
+  goes into `$LOADED_FEATURES`, as ruby would load it then.
 
 One case is not isolated: the compiler sends the protocol names
 (`to_s`, `==`, `hash`, `respond_to?` and a few more) as ruby's C does, so

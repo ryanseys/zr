@@ -55,6 +55,19 @@ class CExtThreadTest < Minitest::Test
     static VALUE is_waiting(VALUE self) { return waiting ? Qtrue : Qfalse; }
     static VALUE set_flag(VALUE self) { flag = 1; return Qnil; }
 
+    /* Calls that wait for each other: each returns once `n` of them run, or
+       after 10 s. */
+    static int met;
+    static void *meet(void *n) {
+      __sync_fetch_and_add(&met, 1);
+      int i = 0;
+      while (__sync_fetch_and_add(&met, 0) < (intptr_t)n && i++ < 10000) usleep(1000);
+      return (void *)(intptr_t)(i < 10000);
+    }
+    static VALUE meet_others(VALUE self, VALUE n) {
+      return rb_thread_call_without_gvl(meet, (void *)(intptr_t)NUM2INT(n), RUBY_UBF_IO, NULL) ? Qtrue : Qfalse;
+    }
+
     static void *in_gvl(void *blk) { return (void *)rb_funcall((VALUE)blk, rb_intern("call"), 0); }
     static void *reenter(void *blk) { usleep(20000); return rb_thread_call_with_gvl(in_gvl, blk); }
     static VALUE call_back(VALUE self, VALUE blk) {
@@ -132,6 +145,7 @@ class CExtThreadTest < Minitest::Test
       rb_define_module_function(m, "wait_for_flag", wait_for_flag, 0);
       rb_define_module_function(m, "waiting?", is_waiting, 0);
       rb_define_module_function(m, "set_flag", set_flag, 0);
+      rb_define_module_function(m, "meet", meet_others, 1);
       rb_define_module_function(m, "call_back", call_back, 1);
       rb_define_module_function(m, "call_back_locked", call_back_locked, 1);
       rb_define_module_function(m, "wait_for_locked_unblock", wait_for_locked_unblock, 0);
@@ -169,6 +183,7 @@ class CExtThreadTest < Minitest::Test
       p Nap.wait_for_flag
       t.join
       p 3.times.map { Thread.new { Nap.sleep(50) } }.map(&:value)
+      p 20.times.map { Thread.new { Nap.meet(20) } }.all?(&:value)
     RUBY
   end
 

@@ -221,9 +221,13 @@ module Zr
           @loaded = loaded
           @internal = loaded && Library::Roots.internal_library?(file)
           @box = box
-          @sites = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
-          @jumps = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
-          @layouts = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
+          # Tables of the walk, with addresses of the kernel's in them: the
+          # program does not find them in ObjectSpace.
+          Runtime.backstage do
+            @sites = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
+            @jumps = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
+            @layouts = {}.compare_by_identity # steep:ignore UnannotatedEmptyCollection
+          end
         end
 
         # The FrameMeta of the scope `node` of the walked code, as
@@ -349,7 +353,7 @@ module Zr
         # and the slot of each. It reads the node the first time.
         #: (untyped node) -> [untyped, Hash[Symbol, Integer]]
         def layout(node)
-          @layouts[node] ||= [World.env_table(node.locals), Scope.slots(node.locals)]
+          @layouts[node] ||= Runtime.backstage { [World.env_table(node.locals), Scope.slots(node.locals)] }
         end
 
         # Runs the block, the code of `place`, and returns its value, or that

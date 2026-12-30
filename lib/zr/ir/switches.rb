@@ -62,7 +62,7 @@ module Zr
         # A node of one tree is not the root of another: each tree is found
         # before any table changes a block.
         trees = @f.blocks.filter_map { |b| (test = test_of(b, nil)) && [b, test, collect(b, test[0], {})] } #: Array[untyped]
-        inner = trees.flat_map { |b, _, nodes| nodes.keys - [b.name] }.to_set
+        inner = Set.new(trees.flat_map { |b, _, nodes| nodes.keys - [b.name] })
         trees.each do |b, test, nodes|
           changed = true if !inner.include?(b.name) && tabled?(b, test, nodes)
         end

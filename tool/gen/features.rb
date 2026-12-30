@@ -51,11 +51,11 @@ module Zr
               module Zr
                 module Hir
                   # Every name `require` answers in ruby itself.
-                  FEATURES = [
+                  FEATURES = Set.new([
             HEAD
             names.each_slice(4) { |row| io.puts "      #{row.map(&:inspect).join(", ")}," }
             io.puts <<~TAIL
-                  ].to_set.freeze
+                  ]).freeze
                 end
               end
             TAIL

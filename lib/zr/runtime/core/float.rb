@@ -10,26 +10,6 @@ class Float
   end
   private :index_range_error
 
-  # rb_num2dbl (NUM2DBL): a Float as it is, an Integer or a Rational as
-  # its Float; nil, true, false, a Symbol and a String have no implicit
-  # conversion; any other object converts with to_f, which must give a
-  # Float.
-  def self.num2dbl(x)
-    Primitive.attr! :hidden
-    case x
-    when Float then x
-    when Integer, Rational then x.to_f
-    when nil, true, false, Symbol, String then raise TypeError, no_implicit_conversion(x, "Float")
-    else
-      converted = Primitive.zr_check_call(x, :to_f)
-      raise TypeError, cant_convert(x, "Float") if converted.nil?
-      raise TypeError, cant_convert_gives(x, "Float", :to_f, converted) unless converted.is_a?(Float)
-
-      converted
-    end
-  end
-  private_class_method :num2dbl
-
   INFINITY = 1.0 / 0.0
   NAN = 0.0 / 0.0
   EPSILON = 2.220446049250313e-16
@@ -90,7 +70,7 @@ class Float
   # The quotient and the modulo, as CRuby's flodivmod pairs them. An
   # unknown operand coerces, as flo_divmod passes it on.
   def divmod(other)
-    other = other.to_f if other.is_a?(Integer)
+    other = Primitive.zr_int_float(other) if other.is_a?(Integer)
     return Primitive.zr_num_coerce_m(self, other, :divmod, 0) unless other.is_a?(Float)
     raise ZeroDivisionError, +"divided by 0" if other == 0.0
 
@@ -102,9 +82,6 @@ class Float
   # `Float(other)` beside self, so a String parses and anything with
   # no to_f is refused as Float() refuses it.
   def coerce(other)
-    return [other, self] if other.is_a?(Float)
-    return [other.to_f, self] if other.is_a?(Integer) || other.is_a?(Rational)
-
     [Float(other), self]
   end
 end
@@ -118,7 +95,8 @@ module Kernel
     value = arg
     case value
     when Float then value
-    when Integer then value.to_f
+    when Integer then Primitive.zr_int_float(value)
+    when Rational then implicit_float(value)
     when String
       # rb_str_to_dbl: ASCII text with no NUL in it.
       encoding = Encoding.at(Primitive.zr_str_encoding_index_m(value))
@@ -172,11 +150,6 @@ module Math
   PI = 3.141592653589793
   E = 2.718281828459045
 
-  # The doublings that a wide Bignum's logarithm counts convert as C
-  # doubles do, never through a program's Integer#to_f.
-  INT_TO_F = Integer.instance_method(:to_f)
-  private_constant :INT_TO_F
-
   # Each function is a private method too, for `include Math`.
   module_function
 
@@ -225,7 +198,7 @@ module Math
     if plain
       return -Float::INFINITY if x == 0.0
 
-      return Primitive.zr_math_fma(INT_TO_F.bind_call(bits), 0.6931471805599453, Primitive.zr_math_call(12, x, 0.0))
+      return Primitive.zr_math_fma(Primitive.zr_int_float(bits), 0.6931471805599453, Primitive.zr_math_call(12, x, 0.0))
     end
 
     base, base_bits = split(base)
@@ -234,7 +207,7 @@ module Math
     return base == 0.0 ? Float::NAN : -Float::INFINITY if x == 0.0
     return -0.0 if base == 0.0
 
-    (Primitive.zr_math_call(13, x, 0.0) + INT_TO_F.bind_call(bits)) / (Primitive.zr_math_call(13, base, 0.0) + INT_TO_F.bind_call(base_bits))
+    (Primitive.zr_math_call(13, x, 0.0) + Primitive.zr_int_float(bits)) / (Primitive.zr_math_call(13, base, 0.0) + Primitive.zr_int_float(base_bits))
   end
 
   def log2(x)
@@ -331,15 +304,16 @@ module Math
     Primitive.zr_math_call(23, fraction, exponent)
   end
 
-  # rb_to_float: a Float as it is, any other Numeric through to_f, and
-  # nothing else, even if it responds to to_f.
+  # rb_num_to_dbl: a Float as it is, an Integer with no send unless the
+  # program has its own Integer#to_f, any other Numeric through to_f, which
+  # must give a Float, and nothing else, even if it responds to to_f.
   def check(x)
     Primitive.attr! :hidden
     return x if Primitive.zr_float_p_m(x)
-    return x.to_f if Primitive.zr_integer_p_m(x)
+    return Primitive.zr_int_float(x) if Primitive.zr_integer_p_m(x) && Primitive.zr_basic_method_m(x, :to_f)
     raise TypeError, cant_convert(x, "Float") unless x.is_a?(Numeric)
 
-    x.to_f
+    Primitive.zr_convert_type(x, Float, :to_f)
   end
 
   # A bignum too wide for a double logs through its top bits: the
@@ -405,7 +379,7 @@ class Float
   # a zero keeps the sign of `x`, which the Integer `n` has lost.
   def c_whole(n, x)
     Primitive.attr! :hidden
-    return n.to_f unless n == 0 && (x < 0 || (x == 0 && 1.0 / x < 0))
+    return Primitive.zr_int_float(n) unless n == 0 && (x < 0 || (x == 0 && 1.0 / x < 0))
 
     -0.0
   end
@@ -449,6 +423,6 @@ class Float
   def exactly(digits, verb, **options)
     Primitive.attr! :hidden
     scale = Rational(10)**digits
-    ((to_r * scale).public_send(verb, **options) / scale).to_f
+    implicit_float((to_r * scale).public_send(verb, **options) / scale)
   end
 end

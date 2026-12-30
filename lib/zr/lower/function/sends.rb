@@ -108,7 +108,7 @@ module Zr
         # core library goes to the core library's own method where the object
         # has one, as a C call goes to a C function
         # (lib/zr/runtime/kernel/send.rb, SEND_CORE).
-        PROTOCOL = %i[
+        PROTOCOL = Set.new(%i[
           initialize initialize_copy initialize_dup initialize_clone
           to_s inspect to_str to_proc to_ary to_a to_hash to_h to_int to_i to_f to_r to_c to_path to_io to_regexp
           == != eql? hash <=> === =~ ! coerce
@@ -118,7 +118,7 @@ module Zr
           singleton_method_undefined inherited included extended prepended const_added const_missing
           marshal_dump marshal_load _dump _load pp
           exception message backtrace full_message detailed_message
-        ].to_set.freeze #: Set[Symbol]
+        ]).freeze #: Set[Symbol]
         # The flag bit of a send in the core library (SEND_CORE).
         SEND_CORE = 8
         # The flag bit of a send under `using` (SEND_USING). Its cells
@@ -140,14 +140,14 @@ module Zr
         # The names that numeric code sends to a Float. Their sites find a
         # flonum's class inline. All other sites let the kernel read a
         # flonum's class, to keep the code small.
-        FLONUM_NAMES = (OPS.keys + %i[
+        FLONUM_NAMES = Set.new(OPS.keys + %i[
           ** -@ +@ <=> to_i to_f to_s to_r round floor ceil truncate abs divmod fdiv quo
           nan? finite? infinite? zero? positive? negative? coerce
-        ]).to_set.freeze #: Set[Symbol]
+        ]).freeze #: Set[Symbol]
         # The public methods of an Integer. The site of any other name tests
         # first for a cell, and lets the kernel read a small Integer's class,
         # as it does for nil.
-        INTEGER_NAMES = (OPS.keys + ARGUED.keys + %i[
+        INTEGER_NAMES = Set.new(OPS.keys + ARGUED.keys + %i[
           ! !~ ** +@ -@ << <=> [] ~ __id__ __send__ abs abs2 allbits? angle anybits? arg between? bit_count bit_length ceil ceildiv chr clamp
           class clone coerce conj conjugate define_singleton_method denominator digits display div divmod downto dup enum_for eql? even? extend
           fdiv finite? floor freeze frozen? gcd gcdlcm hash i imag imaginary infinite? inspect instance_eval instance_exec instance_variable_defined?
@@ -156,7 +156,7 @@ module Zr
           public_methods public_send quo rationalize real real? rect rectangular remainder remove_instance_variable respond_to? round send
           singleton_class singleton_method singleton_method_added singleton_methods size step succ tap then times to_c to_enum to_f to_i to_int to_r
           to_s truncate upto yield_self zero?
-        ]).to_set.freeze #: Set[Symbol]
+        ]).freeze #: Set[Symbol]
 
         private
 
