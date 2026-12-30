@@ -50,6 +50,11 @@ module Lanes
   #   three made macOS's units 1.4 times as fast as two. On x86_64, four gained
   #   little and slowed a musl shard down. wasm32-wasi was slower with
   #   three than with two.
+  # - big_workers: the test workers of the first shard, which has the big
+  #   programs, `workers` without it. A cold build of one that loads
+  #   bundler or rdoc holds about 3 GB. With three workers, darwin's 7 GB
+  #   were not enough: the other builds pushed it out of memory, and it did
+  #   not end in 15 minutes.
   # - shards: the number of nightly program shards, for about 45 minutes
   #   each.
   # - at_once: the shards that run at one time, all of them without it.
@@ -84,7 +89,7 @@ module Lanes
   RUNNERS = {
     "aarch64-apple-darwin" => { os: "macos-26", verify: "0", timeout: 150, build_timeout: 45, jobs: "3", slice: "core/string", shards: 4, at_once: 3,
                                 verified: "compiler/cache,compiler/fusion,lang/methods,lang/singleton,lang/refinements",
-                                stage1: true, tier: 1, workers: "3" },
+                                stage1: true, tier: 1, workers: "3", big_workers: "2" },
     "aarch64-linux-gnu" => { os: "ubuntu-24.04-arm", shards: 4, seconds: "180" },
     "aarch64-linux-musl" => { os: "ubuntu-24.04-arm", container: true, vendor: true, shards: 4, seconds: "180" },
     "x86_64-linux-gnu" => { os: "ubuntu-24.04", shards: 4, seconds: "180", tier: 1, workers: "3" },
@@ -130,7 +135,7 @@ module Lanes
         timeout: runner.fetch(:timeout, 90), build_timeout: runner.fetch(:build_timeout, 60), builds: [target.triple, *runner[:host]],
         programs: "cli,#{runner[:slice] || (target.object_format == :wasm ? WASM_SLICE : SLICE)}",
         verified: (pull_request && runner[:verified] ? VERIFIED_BEFORE_MERGE : runner.fetch(:verified, "")), shards: (1..shards).to_a, of: shards,
-        at_once: runner.fetch(:at_once, shards),
+        at_once: runner.fetch(:at_once, shards), big_workers: runner.fetch(:big_workers) { runner.fetch(:workers, "4") },
         test_seconds: runner.fetch(:seconds, "60"), test_timeout: runner.fetch(:test_timeout, "900"),
         vendor: runner.fetch(:vendor, false), stage1: runner.fetch(:stage1, false),
         glibc: target.libc == :glibc, tier: tier, gem_platform: target.gem_platform }

@@ -81,11 +81,13 @@ workers = 4.times.map do |i|
 end
 workers.each(&:join)
 p counter
-locker = Thread.new { m.synchronize { Thread.pass; :inside } }
-Thread.pass
-p m.locked?, (m.try_lock), locker.value, m.locked?
+# A new thread can take a while to start, so the main thread waits until it
+# sleeps.
+locker = Thread.new { m.synchronize { Thread.stop; :inside } }
+Thread.pass until locker.stop?
+p m.locked?, (m.try_lock), locker.wakeup.value, m.locked?
 other = Thread.new { m.lock; Thread.stop; m.unlock; :released }
-Thread.pass
+Thread.pass until other.stop?
 p m.locked?, other.status, other.stop?
 begin
   m.unlock
@@ -101,7 +103,7 @@ Thread.pass
 m.synchronize { ready = true; cv.signal }
 p waiter.value
 ws = 3.times.map { Thread.new { m.synchronize { cv.wait(m); :w } } }
-Thread.pass
+Thread.pass until ws.all?(&:stop?)
 m.synchronize { cv.broadcast }
 p ws.map(&:value)
 bad = Thread.new { raise ArgumentError, "inside" }
@@ -122,7 +124,7 @@ quiet = Thread.new { raise "quiet" }
 p((quiet.join rescue $!.message))
 Thread.report_on_exception = true
 k = Thread.new { Thread.stop; :never }
-Thread.pass
+Thread.pass until k.stop?
 p k.status, k.kill.equal?(k), k.join.equal?(k), k.value, k.status, k.alive?
 cleaned = []
 k2 = Thread.new do
@@ -133,7 +135,7 @@ k2 = Thread.new do
   end
   cleaned << :after
 end
-Thread.pass
+Thread.pass until k2.stop?
 k2.kill
 k2.join
 p cleaned
@@ -155,16 +157,17 @@ rescue ThreadError => e
 end
 p Thread.new { (Thread.main.join rescue $!.message) }.value
 p Thread.list.size, Thread.list.include?(Thread.current)
-sleeper = Thread.new { sleep 0.01; :slept }
-p sleeper.join(0.001), sleeper.status, sleeper.join(5).equal?(sleeper), sleeper.value
+sleeper = Thread.new { sleep; :slept }
+Thread.pass until sleeper.stop?
+p sleeper.join(0.001), sleeper.status, sleeper.wakeup.join(5).equal?(sleeper), sleeper.value
 # sleep answers whole seconds of the wall clock, so a short one that
 # crosses a second answers 1: only its class is the same each run.
-p sleep(0.001).class, sleep(0), Thread.new { sleep }.tap { |z| Thread.pass; p z.status; z.wakeup }.join.status
+p sleep(0.001).class, sleep(0), Thread.new { sleep }.tap { |z| Thread.pass until z.stop?; p z.status; z.wakeup }.join.status
 start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 sleep 0.02
 p Process.clock_gettime(Process::CLOCK_MONOTONIC) - start >= 0.02, Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond).class, Process::CLOCK_REALTIME.class
 stopped = Thread.new { Thread.stop; :resumed }
-Thread.pass
+Thread.pass until stopped.stop?
 p stopped.status, stopped.run.equal?(stopped), stopped.value
 gen = Thread.new do
   fib = Fiber.new { Fiber.yield 1; 2 }

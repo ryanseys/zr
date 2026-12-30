@@ -296,7 +296,7 @@ jobs:
       ZR_TEST_SHARD: ${{ matrix.shard }}/${{ fromJSON(inputs.lane).of }}
       ZR_VERIFY: "1"
       ZR_TEST_BINARIES: "0"
-      MT_CPU: ${{ fromJSON(inputs.lane).workers }}
+      MT_CPU: ${{ matrix.shard == 1 && fromJSON(inputs.lane).big_workers || fromJSON(inputs.lane).workers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
