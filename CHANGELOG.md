@@ -150,6 +150,10 @@ can change the command line or the environment variables.
 - `Integer.sqrt`, `Integer#round` with digits, `Float#step`, and the sums and
   the products of Rational and Complex numbers are faster. The root of a
   6,000-bit Integer takes a sixth of the time.
+- Doubles stay in float registers between operations, on x86_64 and arm64.
+  They were in integer registers and moved over for each one. A processor's
+  rotate instruction makes a Float's word from a double and reads it. The
+  numeric benchmarks that run longest take 12% to 28% less time on x86_64.
 
 ### Fixed
 

@@ -118,6 +118,7 @@ module Zr
         ops["imm.ushr"] = build("imm_ushr", %w[i64], "i64") { |f, a| f.ushr(a, f.iconst("i64", 3)) }
         ops["imm.ishl.i32"] = build("imm_ishl_i32", %w[i32], "i32") { |f, a| f.ishl(a, f.iconst("i32", 8)) }
         ops["imm.sshr"] = build("imm_sshr", %w[i64], "i64") { |f, a| f.sshr(a, f.iconst("i64", 63)) }
+        ops["imm.rotr"] = build("imm_rotr", %w[i64], "i64") { |f, a| f.binop(:rotr, a, f.iconst("i64", 3)) }
         ops["imm.icmp"] = build("imm_icmp", %w[i64], "i8") { |f, a| f.icmp("eq", a, f.iconst("i64", 52)) }
         # A constant on the left turns the condition round.
         ops["imm.icmp_left"] = build("imm_icmp_left", %w[i64], "i8") { |f, a| f.icmp("slt", f.iconst("i64", 10), a) }

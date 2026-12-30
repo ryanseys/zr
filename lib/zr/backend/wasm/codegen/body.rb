@@ -195,7 +195,7 @@ module Zr
           # float comparison, float binary and float unary opcode.
           DIVIDE_OPS = { udiv: :div_u, sdiv: :div_s, urem: :rem_u, srem: :rem_s }.freeze #: Hash[IR::op, Symbol]
           BINOP_KEYS = { iadd: :add, isub: :sub, imul: :mul, band: :and, bor: :or, bxor: :xor,
-                         ishl: :shl, ushr: :shr_u, sshr: :shr_s }.freeze #: Hash[IR::op, Symbol]
+                         ishl: :shl, ushr: :shr_u, sshr: :shr_s, rotr: :rotr }.freeze #: Hash[IR::op, Symbol]
           FCMP_OPCODES = { "eq" => 0x61, "ne" => 0x62, "lt" => 0x63, "gt" => 0x64, "le" => 0x65, "ge" => 0x66 }.freeze #: Hash[String, Integer]
           FBINOP_OPCODES = { fadd: 0xA0, fsub: 0xA1, fmul: 0xA2, fdiv: 0xA3 }.freeze #: Hash[IR::op, Integer]
           FUNOP_OPCODES = { fabs: 0x99, fneg: 0x9A, ceil: 0x9B, floor: 0x9C, trunc: 0x9D, nearest: 0x9E, sqrt: 0x9F }.freeze #: Hash[IR::op, Integer]
@@ -707,7 +707,7 @@ module Zr
               set(i.results[0])
             when :udiv, :sdiv, :urem, :srem
               divide(i)
-            when :iadd, :isub, :imul, :band, :bor, :bxor, :ishl, :ushr, :sshr then emit_binop(i)
+            when :iadd, :isub, :imul, :band, :bor, :bxor, :ishl, :ushr, :sshr, :rotr then emit_binop(i)
             when :select then emit_select(i)
             when :ireduce
               get(i.args[0])

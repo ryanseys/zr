@@ -75,6 +75,10 @@ module Zr
         POOLS = Native::Pools.new(callee: [RBX, RBP, R12, R13, R14, R15], caller_saved: [R9, R8, R10, R11, RDX, RSI, RDI],
                                   args: ARGS, pointer: R11, open_cost: 2.0, two_address: true,
                                   clobbers: { udiv: [RDX], sdiv: [RDX], urem: [RDX], srem: [RDX], umul_add: [RDX] }) #: Native::Pools
+        # The float registers that it gives out: a call keeps none of them,
+        # and the codegen keeps xmm0 and xmm1 for itself.
+        FLOATS = Native::Pools.new(callee: [], caller_saved: XMM.drop(8) + XMM[2..7].reverse, args: XMM.first(8), open_cost: 0.0,
+                                   two_address: true, float: true) #: Native::Pools
       end
     end
   end

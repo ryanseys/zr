@@ -152,7 +152,7 @@ module Zr
         def operands(i, b)
           case i.op
           # Inst::BINOPS and Inst::PAIRS, written out.
-          when :iadd, :isub, :imul, :udiv, :sdiv, :urem, :srem, :band, :bor, :bxor, :ishl, :ushr, :sshr,
+          when :iadd, :isub, :imul, :udiv, :sdiv, :urem, :srem, :band, :bor, :bxor, :ishl, :ushr, :sshr, :rotr,
                :sadd_overflow, :ssub_overflow, :smul_overflow
             want = @typer.of(i.results[0])
             typed(i, b, i.args[0], want)

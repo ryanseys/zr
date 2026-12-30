@@ -80,6 +80,10 @@ module Zr
                                   caller_saved: [X8, X13, X14, X15, X7, X6, X5, X4, X3, X2, X1, X0],
                                   args: [X0, X1, X2, X3, X4, X5, X6, X7],
                                   open_cost: 1.5, result: X0) #: Native::Pools
+        # The float registers that it gives out: the ones that no call keeps.
+        # The codegen keeps `d30` and `d31` for itself.
+        FLOATS = Native::Pools.new(callee: [], caller_saved: (16..29).map { |n| d(n) } + (0..7).map { |n| d(7 - n) },
+                                   args: (0..7).map { |n| d(n) }, open_cost: 0.0, result: D0, float: true) #: Native::Pools
         # The program's gate word: a `gates` value reads it and gets no
         # register.
         GATES = X28 #: Register

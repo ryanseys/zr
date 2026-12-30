@@ -98,13 +98,14 @@ module Zr
 
         # --- moves --------------------------------------------------------
 
-        # `mov d, s` between registers of one width, or from an xmm
-        # register to a general one and back (`movq`).
+        # `mov d, s` between registers of one width, two xmm registers
+        # (`movaps`), or an xmm register and a general one (`movq`).
         #: (Registers::Register d, Registers::Register s) -> self
         def mov(d, s)
-          return movq(d, s) if d.float? || s.float?
           # Between the low halves of one register, it clears the high half.
           return self if d.equal?(s) && d.size != 32
+          return rr([0x0F, 0x28], d, s, w: false) if d.float? && s.float?
+          return movq(d, s) if d.float? || s.float?
 
           rr(d.byte? ? [0x88] : [0x89], s, d, w: d.wide?, byte: d.byte?)
         end
@@ -258,7 +259,7 @@ module Zr
           trail == 1 ? byte(k) : imm32(k)
         end
 
-        SHIFTS = { shl: 4, shr: 5, sar: 7 }.freeze #: Hash[Symbol, Integer]
+        SHIFTS = { ror: 1, shl: 4, shr: 5, sar: 7 }.freeze #: Hash[Symbol, Integer]
 
         SHIFTS.each do |op, digit|
           # A shift by an immediate, or by `cl` with `:cl`.
@@ -404,6 +405,21 @@ module Zr
             #: self as Assembler
             rr([0x0F, opcode], d, s, w: false, prefix: 0xF2)
           end
+        end
+
+        # `xorps d, s`, and `xorps d, d` for zero.
+        #: (Registers::Register d, Registers::Register s) -> self
+        def xorps(d, s) = rr([0x0F, 0x57], d, s, w: false)
+        #: (Registers::Register d, Registers::Register s) -> self
+        def andps(d, s) = rr([0x0F, 0x54], d, s, w: false)
+
+        # `d` = a double's sign bit alone (`psllq`), or every other bit
+        # (`psrlq`), from all ones.
+        #: (Registers::Register d, bool sign) -> self
+        def sign_mask(d, sign)
+          rr([0x0F, 0x76], d, d, w: false, prefix: 0x66)
+          rr([0x0F, 0x73], sign ? 6 : 2, d, w: false, prefix: 0x66)
+          byte(sign ? 63 : 1)
         end
 
         #: (Registers::Register a, Registers::Register b) -> self
