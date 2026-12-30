@@ -7,6 +7,8 @@ require_relative "../child_ruby"
 require_relative "makefile"
 require_relative "source"
 require_relative "../refused"
+require_relative "../config"
+require_relative "../session"
 require_relative "../cache/store"
 require_relative "../target"
 require_relative "../library/layout"
@@ -49,6 +51,30 @@ module Zr
       # extconf that builds a library there (nokogiri's libgumbo.a) names
       # it in LIBS by that first path.
       BUILT_IN = "zr-built-in"
+
+      # Guards the making of `slots`.
+      SLOTS = Thread::Mutex.new #: Thread::Mutex
+
+      # The block's value for each of `items`, each in a thread of its own.
+      # When some refuse, the first refusal is raised after all have ended,
+      # so no command still writes in a directory that the store removes.
+      #: [Item, T] (Array[Item] items) { (Item) -> T } -> Array[T]
+      def self.at_once(items, &)
+        threads = items.map { |item| Thread.new(item, &).tap { |thread| thread.report_on_exception = false } }
+        threads.each do |thread|
+          thread.join
+        rescue Refused, SystemCallError
+          next # `value` raises it
+        end
+        threads.map(&:value)
+      end
+
+      # The queue that holds one entry for each command that runs now.
+      #: () -> Thread::SizedQueue[bool]
+      def self.slots
+        jobs = Config.current.jobs
+        SLOTS.synchronize { Session.current.memo([:ext_slots, jobs]) { Thread::SizedQueue.new(jobs) } }
+      end
 
       # `extconf` is the extension's extconf.rb, and `args` the words it
       # takes (`--use-system-libraries`). `ruby` runs it: zr's host ruby,
@@ -94,7 +120,7 @@ module Zr
             File.write(File.join(dir, BUILT_IN), dir)
             run(dir, @ruby, @extconf, *cross_args, *@args, env: env)
             makefile = Makefile.read(File.join(dir, "Makefile"))
-            makefile.standard? && makefile.sources.all? { |c, _| File.file?(c) } ? compile(dir, makefile) : run(dir, "make", env: env)
+            makefile.standard? && makefile.sources.all? { |c, _| File.file?(c) } ? compile(dir, makefile) : make(dir)
           end
         end
       end
@@ -171,7 +197,7 @@ module Zr
       # `-I.` and `-I$(srcdir)` point.
       #: (String dir, Makefile makefile) -> void
       def compile(dir, makefile)
-        makefile.sources.each do |source, object|
+        Builder.at_once(makefile.sources) do |source, object|
           cxx = !source.end_with?(".c", ".m")
           compiler = makefile.words(cxx ? "CXX" : "CC")
           flags = makefile.words("INCFLAGS") + makefile.words("CPPFLAGS") + makefile.words(cxx ? "CXXFLAGS" : "CFLAGS")
@@ -179,11 +205,22 @@ module Zr
         end
       end
 
+      # Runs make as `gem install` does, which gives it a job for each
+      # processor too.
+      #: (String dir) -> void
+      def make(dir) = run(dir, "make", "-j#{Config.current.jobs}", env: env)
+
       # Runs `command` in `dir` under `env`, or refuses the build with its
-      # output.
+      # output. It waits while as many commands run as the build has jobs.
       #: (String dir, *String command, env: Hash[String, String?]) -> void
       def run(dir, *command, env:)
-        log, status = Open3.capture2e(env, *command, chdir: dir)
+        slots = Builder.slots
+        slots << true
+        log, status = begin
+          Open3.capture2e(env, *command, chdir: dir)
+        ensure
+          slots.pop
+        end
         return if status.success?
 
         raise Refused, "#{File.basename(File.dirname(@extconf))}: `#{command.first(2).map { |word| File.basename(word) }.join(" ")}` " \

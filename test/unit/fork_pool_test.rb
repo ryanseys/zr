@@ -27,26 +27,16 @@ class ForkPoolTest < Minitest::Test
     end
   RUBY
 
+  # The other examples still run. Before the deadline, a line names the
+  # example that still runs, so a log shows a hang as it starts.
   def test_an_example_past_the_deadline_fails_by_name
-    out, status = suite("3")
+    out, status = Dir.mktmpdir("zr-pool-") { |work| child(SUITE, work, "ZR_TEST_TIMEOUT" => "3", "ZR_TEST_HEARTBEAT" => "1") }
 
     assert_includes out, "Bounded#test_one_that_never_returns"
     assert_includes out, "the worker ran past 3s on this example"
     assert_includes out, "ZR_TEST_TIMEOUT changes the bound"
     refute_predicate status, :success?
-  end
-
-  def test_other_examples_still_run
-    out, = suite("3")
-
     assert_match(/3 runs, 2 assertions, 1 failures, 1 errors/, out)
-  end
-
-  # Before the deadline, a line names the example that still runs, so a
-  # log shows a hang as it starts.
-  def test_an_example_that_still_runs_is_named_before_the_deadline
-    out, = suite("3", "ZR_TEST_HEARTBEAT" => "1")
-
     assert_match(/still running Bounded#test_one_that_never_returns after [12]s of 3s, holding \d+ MB/, out)
     refute_match(/still running Bounded#test_a_quick_one/, out)
   end
@@ -73,13 +63,24 @@ class ForkPoolTest < Minitest::Test
   # worker started. A zr build forks six processes. An orphan of a killed
   # worker kept its pipe open, and 100 MB, for eight minutes after the
   # example failed.
-  SPAWNER = <<~'RUBY'
+  #
+  # `Harness::Child` starts each child in its own process group, so a kill
+  # of the worker's group does not reach it. The worker kills those
+  # groups when the pool stops it. A wasm build that ran past the
+  # deadline continued for fifteen minutes after its example failed.
+  PARENTS = <<~'RUBY'
     require "test_helper"
 
-    class Spawner < Minitest::Test
+    class Parents < Minitest::Test
       def test_one_that_leaves_a_child
         File.write(ENV.fetch("ZR_POOL_PID"), spawn("sleep 300").to_s)
         sleep(300)
+      end
+
+      def test_one_that_leaves_a_grouped_child
+        kept = "#{ENV.fetch("ZR_POOL_PID")}.grouped"
+        Zr::Harness::Child.run(["sh", "-c", "echo $$ > #{kept}; exec sleep 300"],
+                               cwd: Dir.pwd, seconds: 300, megabytes: nil)
       end
     end
   RUBY
@@ -87,36 +88,10 @@ class ForkPoolTest < Minitest::Test
   def test_a_worker_past_the_deadline_takes_its_children_with_it
     Dir.mktmpdir("zr-pool-") do |work|
       kept = File.join(work, "pid")
-      child(SPAWNER, work, "ZR_TEST_TIMEOUT" => "3", "ZR_POOL_PID" => kept)
-      pid = Integer(File.read(kept))
+      child(PARENTS, work, "ZR_TEST_TIMEOUT" => "3", "MT_CPU" => "2", "ZR_POOL_PID" => kept)
 
-      assert gone?(pid), "the worker's child outlived it"
-    end
-  end
-
-  # `Harness::Child` starts each child in its own process group, so a kill
-  # of the worker's group does not reach it. The worker kills those
-  # groups when the pool stops it. A wasm build that ran past the
-  # deadline continued for fifteen minutes after its example failed.
-  GROUPER = <<~'RUBY'
-    require "test_helper"
-
-    class Grouper < Minitest::Test
-      def test_one_that_leaves_a_grouped_child
-        kept = ENV.fetch("ZR_POOL_PID")
-        Zr::Harness::Child.run(["sh", "-c", "echo $$ > #{kept}; exec sleep 300"],
-                               cwd: Dir.pwd, seconds: 300, megabytes: nil)
-      end
-    end
-  RUBY
-
-  def test_a_worker_past_the_deadline_stops_its_grouped_children
-    Dir.mktmpdir("zr-pool-") do |work|
-      kept = File.join(work, "pid")
-      child(GROUPER, work, "ZR_TEST_TIMEOUT" => "3", "ZR_POOL_PID" => kept)
-      pid = Integer(File.read(kept))
-
-      assert gone?(pid), "the worker's grouped child outlived it"
+      assert gone?(Integer(File.read(kept))), "the worker's child outlived it"
+      assert gone?(Integer(File.read("#{kept}.grouped"))), "the worker's grouped child outlived it"
     end
   end
 
@@ -239,12 +214,6 @@ class ForkPoolTest < Minitest::Test
   end
 
   private
-
-  # Runs SUITE in a child, with a limit of `timeout` seconds for each
-  # example.
-  def suite(timeout, env = {})
-    Dir.mktmpdir("zr-pool-") { |work| child(SUITE, work, { "ZR_TEST_TIMEOUT" => timeout, **env }) }
-  end
 
   # Runs `source` as its own suite in `work`, and returns its output and
   # status. Do not name this `run`: `Minitest::Runnable` has a `run`, and

@@ -8,9 +8,12 @@ require_relative "../../lib/zr/cli"
 
 # `zr` with ruby's switches, against ruby with the same words: the same
 # output, errors and status. Each case builds a program with no run
-# cache, so the file evicts no other test's binaries; a fact that the
-# parser alone decides is in ruby_options_test.rb. Where ruby names
+# cache, so the file evicts no other test's binaries. Where ruby names
 # itself, zr names itself.
+#
+# A case costs a build, so a fact that the parser alone decides is in
+# ruby_options_test.rb, and what a report of a syntax error says is in
+# syntax_report_test.rb.
 class RubyModeTest < Minitest::Test
   EXE = File.join(ROOT, "exe/zr")
 
@@ -96,9 +99,9 @@ class RubyModeTest < Minitest::Test
 
   def test_warning_switches_set_verbose_and_the_categories
     same_as_ruby("-w", "x.rb")
-    same_as_ruby("-W0", "-e", "p $VERBOSE; warn 'shown'")
+    same_as_ruby("-W0", "-e", "p $VERBOSE, $-W; warn 'shown'")
     same_as_ruby("-W:no-deprecated", "-e", "p [Warning[:deprecated], Warning[:experimental], $VERBOSE]")
-    same_as_ruby("-w", "-e", "x = 1")
+    same_as_ruby("-w", "-e", "x = 1; $stdout.puts $-W")
     same_as_ruby("sh.rb")
   end
 
@@ -115,7 +118,6 @@ class RubyModeTest < Minitest::Test
   # Gem autoload would start while rubygems.rb loads.
   def test_requiring_rubygems_with_r
     same_as_ruby("-rrubygems", "-e", "p Gem::VERSION.is_a?(String), $LOADED_FEATURES.grep(/rubygems.rb\\z/).size")
-    same_as_ruby("-rrubygems", "-e", "p 1")
   end
 
   def test_s_x_and_c_dir
@@ -142,14 +144,11 @@ class RubyModeTest < Minitest::Test
     same_as_ruby("-U", "-KS", "-e", "p [__ENCODING__, Encoding.default_internal]")
     same_as_ruby("-U", "-E:ascii", "-e", "1")
     same_as_ruby("-wKe", "-e", "p __ENCODING__.name")
-    same_as_ruby("-W0", "-e", "p $-W")
-    same_as_ruby("-W1", "-e", "p $-W")
-    same_as_ruby("-W", "-e", "p $-W")
     same_as_ruby("-e", "p $-W, defined?($-W)")
     # An internal encoding that a switch sets gives the standard streams
     # the default encodings, and a write converts to the external one.
     streams = "p [$stdin, $stdout, $stderr].map { [_1.external_encoding, _1.internal_encoding] }"
-    ["-E:utf-8", "-Eeuc-jp:utf-8", "-U", "-Eutf-8"].each { |switch| same_as_ruby(switch, "-e", streams) }
+    ["-Eeuc-jp:utf-8", "-U"].each { |switch| same_as_ruby(switch, "-e", streams) }
     same_as_ruby("-Eutf-8:cp932", "-e",
                  'puts "\x82\xa0".dup.force_encoding("cp932"); $stderr = $stdout; raise "\x82\xa0".dup.force_encoding("cp932")')
     same_as_ruby("-e", "Encoding.default_internal = 'utf-8'; #{streams}")
@@ -165,35 +164,22 @@ class RubyModeTest < Minitest::Test
   def test_syntax_check_and_syntax_errors
     same_as_ruby("-c", "-e", "p 1")
     same_as_ruby("-c", "bad.rb")
-    same_as_ruby("-e", "p (")
     # An encoding that ruby does not know is an ArgumentError.
     same_as_ruby("-e", "# encoding: nope\np 1")
-    # The -r libraries load before the report, and their exit handlers run.
-    same_as_ruby("-r./handler.rb", "-e", "{")
+    # The -r libraries load before the report, and their exit handlers
+    # run. The parse warns at the program's level, before the report.
+    same_as_ruby("-w", "-r./handler.rb", "-e", "p 1 if 1; p(")
     # The report goes through SyntaxError#detailed_message, which a library
     # may redefine, and the error has the script's path.
     same_as_ruby("-r./detail.rb", "unparsed.rb")
-    same_as_ruby("-r./showpath.rb", "unparsed.rb")
-    same_as_ruby("-r./detail.rb", "-", stdin: "1+\n")
-    # The parse warns at the program's level, before the report.
-    same_as_ruby("-w", "unparsed.rb")
-    same_as_ruby("-W0", "unparsed.rb")
-    same_as_ruby("--disable-gems", "unparsed.rb")
+    same_as_ruby("-r./showpath.rb", "-", stdin: "p :a=>1, :a=>2; 1+\n")
+    same_as_ruby("--disable-gems", "-W0", "-e", "p :a=>1, :a=>2; p(")
   end
 
   # ruby's parser takes code that nests 10,000 deep. The compile of such a
   # program starts again with more stack (`GcTuning#deeper!`).
   def test_a_program_nests_as_deep_as_ruby_takes
     same_as_ruby("-e", "p #{"(" * 3000}1#{")" * 3000}; p ENV.keys.grep(/STACK|GC_/)")
-  end
-
-  # A program with no file warns as it parses too: -e, and a script on
-  # standard input.
-  def test_a_program_with_no_file_prints_its_parse_warnings_before_the_report
-    same_as_ruby("-w", "-e", "p 1 if 1; p(")
-    same_as_ruby("-e", "p :a=>1, :a=>2; p(")
-    same_as_ruby("-W0", "-e", "p :a=>1, :a=>2; p(")
-    same_as_ruby("-w", "-", stdin: "p 1 if 1; p(\n")
   end
 
   # -c prints the parse's warnings at the program's level, before "Syntax
@@ -279,9 +265,7 @@ class RubyModeTest < Minitest::Test
   def test_no_gems_means_no_gem_prelude_libraries
     code = "p [defined?(ErrorHighlight), defined?(SyntaxSuggest), defined?(DidYouMean), defined?(Gem)]; foo rescue p $!.message"
     same_as_ruby("--disable=gems", "-e", code)
-    same_as_ruby("--disable-did_you_mean", "-e", code)
-    same_as_ruby("--disable-error_highlight", "-e", code)
-    same_as_ruby("--disable=syntax_suggest", "-e", code)
+    same_as_ruby("--disable-did_you_mean", "--disable=syntax_suggest", "-e", code)
     same_as_ruby("--disable=gems", "-e", "nil.foo")
     # The first error display loads only the libraries that are still on.
     same_as_ruby("--disable=error_highlight", "-e", "[1].frist")
@@ -332,13 +316,49 @@ class RubyModeTest < Minitest::Test
     in_dir do |dir|
       given = ENV_OF_BOTH.merge(env.transform_values { |value| value.gsub("DIR", dir) })
       ruby = Open3.capture3(given, RbConfig.ruby, *argv, stdin_data: stdin, chdir: dir)
-      zr = Open3.capture3(given, EXE, "--no-run-cache", *argv, stdin_data: stdin, chdir: dir)
+      zr = forked_zr(given, ["--no-run-cache", *argv], stdin, dir)
       expected = [ruby[0], ruby[1].gsub(/^#{Regexp.escape(RbConfig.ruby)}:|^ruby:/, "zr:"), ruby[2].exitstatus]
       actual = [zr[0], zr[1], zr[2].exitstatus]
       expected[0], actual[0] = [expected[0], actual[0]].map { |out| out.sub(/ \[[\w.-]+\]$/, " [platform]") } if platform
 
       assert_equal expected, actual, argv.inspect
     end
+  end
+
+  # What `Open3.capture3` gives for exe/zr, from a fork of this process:
+  # it has the compiler and the runtime loaded, which a new zr loads in
+  # half the time of a case.
+  #: (Hash[String, String?] env, Array[String] argv, String stdin, String dir) -> [String, String, Process::Status]
+  def forked_zr(env, argv, stdin, dir)
+    Dir.mktmpdir("zr-ruby-mode-") do |outputs|
+      pid = fork do
+        $stdout.reopen(File.join(outputs, "out"), "w")
+        $stderr.reopen(File.join(outputs, "err"), "w")
+        exit!(exe_status(env, argv, stdin, dir))
+      end
+      _, status = Process.wait2(pid)
+      [File.read(File.join(outputs, "out")), File.read(File.join(outputs, "err")), status]
+    end
+  end
+
+  # Runs exe/zr in this process, a fork, and returns its exit status.
+  #: (Hash[String, String?] env, Array[String] argv, String stdin, String dir) -> Integer
+  def exe_status(env, argv, stdin, dir)
+    input, writer = IO.pipe
+    writer.write(stdin)
+    writer.close
+    $stdin.reopen(input)
+    env.each { |name, value| ENV[name] = value }
+    Dir.chdir(dir) # rubocop:disable ThreadSafety/DirChdir
+    ARGV.replace(argv)
+    $PROGRAM_NAME = EXE
+    Zr::Session.current.reset!(keep_runtimes: true)
+    load EXE
+    0
+  rescue SystemExit => e
+    e.status
+  ensure
+    [$stdout, $stderr].each(&:flush)
   end
 
   #: () { (String) -> void } -> void

@@ -208,6 +208,41 @@ class ExtTest < Minitest::Test
     assert_equal Dir[File.join(gem_dir, "ext", "msgpack", "*.o")].sort, sources.first.objects.sort
   end
 
+  def test_builds_side_by_side_give_their_values_in_order
+    assert_equal [6, 2, 4], Zr::Ext::Builder.at_once([3, 1, 2]) { |n| sleep(n / 100.0) && (n * 2) }
+  end
+
+  # A command that still runs writes in a directory that the store removes
+  # when the build ends, so a refusal waits for the others.
+  def test_the_first_refusal_of_builds_side_by_side_waits_for_the_others
+    ended = Queue.new
+    error = assert_raises(Zr::Refused) do
+      Zr::Ext::Builder.at_once(%w[a b c]) do |name|
+        raise Zr::Refused, name if name == "a"
+
+        sleep(0.05)
+        ended << name
+        raise Zr::Refused, name if name == "b"
+      end
+    end
+
+    assert_equal ["a", 2], [error.message, ended.size]
+  end
+
+  # A build runs no more commands at once than it has jobs, also when each
+  # extension compiles its files side by side.
+  def test_builds_side_by_side_run_as_many_commands_as_the_build_has_jobs
+    Dir.mktmpdir do |dir|
+      Zr::Config.with(ZR_JOBS: "2") do
+        builder = Zr::Ext::Builder.new(File.join(dir, "extconf.rb"))
+        script = "touch $0; ls run-* | wc -l >> counts; sleep 0.05; rm $0"
+        Zr::Ext::Builder.at_once((1..6).to_a) { |n| builder.send(:run, dir, "sh", "-c", script, "run-#{n}", env: {}) }
+      end
+
+      assert_equal 2, File.readlines(File.join(dir, "counts")).map(&:to_i).max
+    end
+  end
+
   def test_the_c_api_has_its_functions_and_its_data
     names = Zr::Ext::CApi.names
 

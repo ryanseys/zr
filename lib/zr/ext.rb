@@ -33,8 +33,15 @@ module Zr
       (BUNDLES[config] ||= {})[target.triple] ||= begin
         optional = {} #: Hash[String, String]
         given = config.ext_objects.map { |bundle, objects| Source.given(bundle, objects) }
-        installed = wanted(config, target).flat_map do |name, (version, asked)|
-          sources = installed(name, version, config, target: target)
+        gems = wanted(config, target).filter_map do |name, (version, asked)|
+          [name, asked, specification(name, version)]
+        rescue Refused
+          raise if asked
+        end
+        # A gem that has no objects yet takes seconds to build: all of
+        # them build at once.
+        installed = Builder.at_once(gems) do |name, asked, spec|
+          sources = of_gem(spec, config, target)
           sources.each { |source| optional[source.bundle] = name } unless asked
           sources
         rescue Refused
@@ -45,7 +52,7 @@ module Zr
           []
         end
         (OPTIONAL[config] ||= {})[target.triple] = optional.freeze
-        (given + installed).to_h { |source| [source.bundle, source.for_mode(config.ext_mode)] }.freeze
+        (given + installed.flatten).to_h { |source| [source.bundle, source.for_mode(config.ext_mode)] }.freeze
       end
     end
 
@@ -117,7 +124,11 @@ module Zr
     # host. Refuses a gem that is not installed, or a host ruby whose C
     # ABI is not the one that zr's C API has.
     #: (String name, String? version, ?Config config, ?target: Target) -> Array[Source]
-    def installed(name, version, config = Config.current, target: Target.default)
+    def installed(name, version, config = Config.current, target: Target.default) = of_gem(specification(name, version), config, target)
+
+    # The specification of the installed gem `name` (`installed`).
+    #: (String name, String? version) -> untyped
+    def specification(name, version)
       unless RbConfig::CONFIG["ruby_version"].start_with?("#{ABI}.")
         raise Refused, "--native-ext #{name}: zr's C API is ruby #{ABI}'s, and this ruby is #{RUBY_VERSION}; " \
                        "run zr with a ruby #{ABI}"
@@ -128,9 +139,14 @@ module Zr
       # RubyGems' signatures leave out a specification's directories. An
       # installed gem wins over a default gem of its version: its directory
       # has the ext/ that a build reads.
-      spec = specs.max_by { |s| [s.version, s.default_gem? ? 0 : 1] } #: untyped
-      raise Refused, "--native-ext #{name}: the gem #{name}#{" #{version}" if version} is not installed in this ruby" unless spec
+      specs.max_by { |s| [s.version, s.default_gem? ? 0 : 1] } ||
+        raise(Refused, "--native-ext #{name}: the gem #{name}#{" #{version}" if version} is not installed in this ruby")
+    end
 
+    # The extensions of the gem `spec` (`installed`).
+    #: (untyped spec, Config config, Target target) -> Array[Source]
+    def of_gem(spec, config, target)
+      name = spec.name #: String
       dir = spec.gem_dir #: String
       args = config.ext_config[name]
       sources = args || !target.native? ? built(spec, args || [], target) : Source.installed(dir, spec.extension_dir)
@@ -152,7 +168,7 @@ module Zr
       dir = spec.gem_dir #: String
       # A default gem's directory holds no ext/: ruby's own build compiled it.
       extconfs = spec.extensions.grep(/extconf\.rb\z/).select { |extconf| File.file?(File.join(dir, extconf)) } #: Array[String]
-      extconfs.map { |extconf| Builder.new(File.join(dir, extconf), args: args, target: target).source(dir) }
+      Builder.at_once(extconfs) { |extconf| Builder.new(File.join(dir, extconf), args: args, target: target).source(dir) }
     end
   end
 end

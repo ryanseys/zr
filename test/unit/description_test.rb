@@ -10,8 +10,9 @@ require "zr/native/build"
 # (`Runtime#carried_text`), so it cannot be stale. The test checks
 # that the carried file gives back each row of the kernel.
 class DescriptionTest < Minitest::Test
-  # One target per OS layer that is its own.
-  TARGETS = Zr::Target.all.select { |target| target.os_layer == target.os.to_s }.uniq(&:os_layer)
+  # This host, and wasm32-wasi, whose OS layer has the least of a kernel.
+  # The lane of each other OS layer tests its own.
+  TARGETS = [Zr::Target.default, Zr::Target::WASM32_WASI].uniq
 
   # Lowers the kernel for this file only. Do not use `Zr::Runtime.for`: the
   # whole process shares it, and `Native::Build.lower` releases its IR

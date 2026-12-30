@@ -21,7 +21,7 @@ class KernRbsTest < Minitest::Test
       files.each { |path| add_ruby(env, path) }
       kern = RBS::DefinitionBuilder.new(env: env.resolve_type_names).build_instance(RBS::TypeName.parse("::Zr::Kern"))
 
-      unit = Zr::Machine::Lower.new(files.map { |path| [File.read(path), path] }, Zr::Machine::Symbols.new).tap(&:run)
+      unit = Zr::Machine::Lower.new(files.map { |path| [File.read(path), path] }, Zr::Machine::Symbols.new).declare_files
       unit.declared_defs.each_value do |d|
         want = "(#{d.params.map { |_, type| rbs_name(type) }.join(", ")}) -> #{rbs_name(d.ret)}"
         method = kern.methods[d.name.to_sym]
