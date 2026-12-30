@@ -56,7 +56,12 @@ class KernRbsTest < Minitest::Test
 
   private
 
-  def rbs_name(type) = NAMES.fetch(type) { "::Zr::Kern::#{type}" }
+  # Several values have their types in one name: `F64,F64`.
+  def rbs_name(type)
+    return "[ #{type.split(",").map { |part| rbs_name(part) }.join(", ")} ]" if type.include?(",")
+
+    NAMES.fetch(type) { "::Zr::Kern::#{type}" }
+  end
 
   def add_rbs(env, path)
     buffer = RBS::Buffer.new(name: Pathname(path), content: File.read(path))

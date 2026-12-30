@@ -41,4 +41,8 @@ module Zr::Kern
   # Calls the C function `fn(a, b)`, for the collector.
   #: (ptr, ptr, ptr) -> word
   def zr_gc_call(fn, a, b) = Machine.raw
+
+  # Whether the processor and the system have the FMA instructions: 1 or 0.
+  #: () -> word
+  def zr_x86_fma = Machine.raw
 end

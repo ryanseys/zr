@@ -24,7 +24,7 @@ module Zr
     # The names of the types in the `#:` comment of a layout's field.
     FIELD_TYPES = { **RBS_TYPES, "u32" => HALF }.freeze #: Hash[String, String]
 
-    DEF_TYPE = /\A#:\s*\((?<params>[^()]*)\)\s*->\s*(?<ret>\w+)\s*\z/
+    DEF_TYPE = /\A#:\s*\((?<params>[^()]*)\)\s*->\s*(?:(?<ret>\w+)|\[(?<list>[^\[\]]*)\])\s*\z/
 
     # The `#:` comments of a parsed file, by line.
     #: (Prism::ParseResult result) -> Hash[Integer, String]
@@ -40,12 +40,16 @@ module Zr
     # The parameter types and the return type of the `#:` comment `text`,
     # as names of TYPES or of layouts (a capitalized name, which the
     # lowering checks), or nil when `text` is not `#: (types) -> type`.
-    # Only a return is `void`.
+    # Only a return is `void`. A def that returns several values has their
+    # types as one name, `F64,F64` for `[f64, f64]` (`Def#several`).
     #: (String text) -> [Array[String], String]?
     def self.def_type(text)
       m = DEF_TYPE.match(text) or return nil
       params = m[:params].split(",").map { |name| type_named(name.strip) }
-      ret = type_named(m[:ret])
+      several = m[:list]&.split(",")&.map { |name| type_named(name.strip) }
+      return nil if several && (several.size < 2 || several.any? { |type| type.nil? || type == "Void" })
+
+      ret = several ? several.join(",") : type_named(m[:ret])
       return nil if ret.nil? || params.any? { |type| type.nil? || type == "Void" }
 
       [params.compact, ret]
@@ -59,7 +63,19 @@ module Zr
     # The type of a def of `params` and `ret`, as its `#:` comment writes
     # it: `(i32, ptr) -> i32`.
     #: (Array[String] params, String ret) -> String
-    def self.rbs_type(params, ret) = "(#{params.map { |type| RBS_NAMES.fetch(type, type) }.join(", ")}) -> #{RBS_NAMES.fetch(ret, ret)}"
+    def self.rbs_type(params, ret) = "(#{params.map { |type| RBS_NAMES.fetch(type, type) }.join(", ")}) -> #{result_type(ret)}"
+
+    # @rbs skip
+    def self.result_type(ret)
+      return RBS_NAMES.fetch(ret, ret) unless ret.include?(",")
+
+      "[#{ret.split(",").map { |type| RBS_NAMES.fetch(type, type) }.join(", ")}]"
+    end
+
+    # The bytes of `Machine.table(numbers)`: eight for each number, a double
+    # for a Float.
+    #: (Array[Integer | Float] numbers) -> String
+    def self.table(numbers) = numbers.map { |n| n.is_a?(Float) ? [n].pack("E") : [n].pack("Q<") }.join
 
     # Whether a word is an immediate and not a pointer to a cell: a
     # Fixnum, a flonum, a Symbol, nil, true or false. This is the same
@@ -88,7 +104,11 @@ module Zr
     # including the defs it calls. Nil until the fixpoint of the unit
     # sets it.
     # @rbs skip
-    Def = Struct.new(:name, :params, :ret, :node, :file, :effects)
+    Def = Struct.new(:name, :params, :ret, :node, :file, :effects) do
+      # The types of the values that the def returns, when it returns more
+      # than one: each call is its body (`Function#several`).
+      def several = ret.include?(",") ? ret.split(",") : nil
+    end
     # A function delivered as machine code: `Machine.raw "zr_switch"`.
     # @rbs skip
     Raw = Data.define(:name, :params, :ret)
@@ -99,6 +119,7 @@ module Zr
            Raw.new("zr_cframe_call", %w[Ptr Ptr Ptr Word], "Word"),
            Raw.new("zr_cframe_leap", %w[Ptr], "Void"),
            Raw.new("zr_gc_call", %w[Ptr Ptr Ptr], "Word"),
+           Raw.new("zr_x86_fma", [], "Word"),
            # C's functions that return a struct in two registers
            # (Stub::PAIR_RESULTS); only C calls them.
            Raw.new("rb_time_timespec", %w[Value], "Word"),

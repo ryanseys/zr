@@ -118,6 +118,8 @@ module Zr
        %w[threads_mode]],
       [:boot, :immutable, "the thread-local key that marks an OS thread as Ruby's",
        %w[os_thread_key]],
+      [:boot, :immutable, "whether an x86_64 processor has the instruction of Machine.fma",
+       %w[fma]],
       [:boot, :immutable, "ZR_GVL_CHECK and ZR_GVL_STRESS, read at boot",
        %w[gvl_debug]],
       [:gvl, :main, "the root fiber of the main thread, and whether the program has begun",

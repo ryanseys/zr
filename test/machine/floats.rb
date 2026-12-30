@@ -1,5 +1,5 @@
-# F64 in the kernel subset: arithmetic, comparison and the conversions,
-# printed as integers.
+# F64 in the kernel subset: arithmetic, comparison, the conversions,
+# literals, a table and a def that returns two values, printed as integers.
 module Zr::Kern
   module Libc
     #: (i32, ptr, word) -> word
@@ -43,6 +43,13 @@ module Zr::Kern
     b ? 1 : 0
   end
 
+  # The sum and what its rounding lost: two values.
+  #: (f64, f64) -> [f64, f64]
+  def exact_sum(a, b)
+    sum = a + b
+    [sum, b - (sum - a)]
+  end
+
   #: (i32, ptr) -> i32
   def main(argc, argv)
     one_and_half = Machine.f64(4609434218613702656)
@@ -58,6 +65,11 @@ module Zr::Kern
     nan = Machine.f64(9221120237041090560)
     put_word(flag(nan == nan) + (flag(nan != nan) * 10) + (flag(one_and_half < x) * 100) + (flag(x <= one_and_half) * 1000) + (flag(nan < x) * 10000))
     put_word(Machine.to_int(Machine.trunc(Machine.to_f64(0) - Machine.f64(4612248968380809216))))
+    sum, lost = exact_sum(9007199254740992.0, 1.5)
+    put_word(Machine.to_int(sum) - 9007199254740992)
+    put_word(Machine.to_int(lost * 2.0))
+    table = Machine.table(0.25, -1.5e3, 7)
+    put_word(Machine.to_int((Machine.f64(Machine.load64(table, 0)) * 8.0) + Machine.f64(Machine.load64(table, 8))) + Machine.load64(table, 16))
     Libc.exit(0)
     0
   end

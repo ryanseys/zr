@@ -50,6 +50,7 @@ module Zr
 
       def self.id: (Symbol name) -> word
       def self.bytes: (String text) -> ptr
+      def self.table: (*(word | f64) numbers) -> ptr
       def self.bytesize: (String text) -> word
       def self.extern: (Symbol name) -> ptr
       def self.addr: (Symbol name) -> ptr
@@ -96,6 +97,7 @@ module Zr
       def self.bits: (f64 f) -> word
       def self.to_f64: (word n) -> f64
       def self.to_int: (f64 f) -> word
+      def self.fma: (f64 x, f64 y, f64 z) -> f64
       def self.sqrt: (f64 f) -> f64
       def self.floor: (f64 f) -> f64
       def self.ceil: (f64 f) -> f64

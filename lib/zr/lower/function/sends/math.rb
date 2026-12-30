@@ -65,7 +65,7 @@ module Zr
           switch(core)
           x, y = operands.map { |o| double_of(o, 0, slow, strict: false, exact: false) }
           in_domain(MATH_DOMAINS.fetch(node.name), x, slow)
-          yield :double, node.name == :sqrt ? @f.funop(:sqrt, x) : kernel("zr_double_#{node.name}", *[x, y].compact)
+          yield :double, node.name == :sqrt ? @f.funop(:sqrt, x) : kernel("zr_#{node.name}", *[x, y].compact)
           switch(slow)
           yield :value, sent(node, [math, *operands])
         end
@@ -78,17 +78,31 @@ module Zr
           left, right = @l.kinds.operands(node)
           slow = @f.cold(@f.label)
           go = @f.label
-          real = @f.label
           @f.brif(gate_clear("GATE_FLO_POW"), go, slow)
           switch(go)
           x = double_of(a, left, slow, strict: true, exact: false)
-          y = double_of(b, right, slow, strict: false, exact: false)
+          yield :double, short_power(node.args.first, x) || general_power(x, double_of(b, right, slow, strict: false, exact: false), slow)
+          switch(slow)
+          yield :value, sent(node, [a, b])
+        end
+
+        # `x ** 2` and `x ** -1`: one operation, which rounds right, as
+        # zr_pow does.
+        #: (Hir::node? exponent, String x) -> String?
+        def short_power(exponent, x)
+          case exponent.is_a?(Hir::Literal) ? exponent.value : nil
+          when 2 then @f.fbinop(:fmul, x, x)
+          when -1 then @f.fbinop(:fdiv, double_constant(1.0), x)
+          end
+        end
+
+        #: (String x, String y, String slow) -> String
+        def general_power(x, y, slow)
+          real = @f.label
           whole = @f.fcmp("eq", y, @f.funop(:nearest, y))
           @f.brif(@f.bor(@f.fcmp("ge", x, double_constant(0.0)), whole), real, slow)
           switch(real)
-          yield :double, kernel("zr_double_pow", x, y)
-          switch(slow)
-          yield :value, sent(node, [a, b])
+          kernel("zr_pow", x, y)
         end
 
         # Goes to `slow` with a number that is not in `domain`.

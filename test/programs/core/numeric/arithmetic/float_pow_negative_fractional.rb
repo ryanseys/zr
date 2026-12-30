@@ -6,4 +6,4 @@ rescue => e
 end
 p(2.0 ** 0.5)
 p((-2.0) ** 2.0)
-p((-8.0) ** (1.0 / 3)) rescue puts "raised2"
+p(((-8.0) ** (1.0 / 3)).rectangular.map { |part| part.round(10) }) rescue puts "raised2"

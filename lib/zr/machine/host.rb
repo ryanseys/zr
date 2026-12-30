@@ -220,7 +220,7 @@ module Zr
         @collectors = []
         @unit = Lower.new(files.map { |file| [File.read(file), file] }, symbols).declare_files
         @unit.declared_defs.each_value do |d|
-          @sigs[d.name] = [d.params.map { |_, type| Host.type(type) }, Host.type(d.ret)]
+          @sigs[d.name] = [d.params.map { |_, type| Host.type(type) }, Host.type(d.several ? "Void" : d.ret)]
         end
         @kern = kernel_module
         constants.each { |name, value| @kern.const_set(name, value) }

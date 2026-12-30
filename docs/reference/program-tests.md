@@ -140,8 +140,10 @@ $ bin/zr-dev expect --check                      # write nothing; list what diff
 - On Linux, it writes `foo.rb.linux-gnu.expected` and
   `foo.rb.linux-gnu.err.expected` (`linux-musl` under musl) when the
   stdout or the stderr is not macOS's, and leaves the macOS files and
-  the status as they are. glibc and musl differ in strerror text and
-  libm digits, so each libc has its own file.
+  the status as they are. glibc and musl differ in strerror text, so
+  each libc has its own file. A program rounds what `Math` and `Float **`
+  give it: zr's last digit is not ruby's
+  ([Differences from Ruby](differences-from-ruby.md)).
 - Without `--all`, it writes only a test that has no `foo.rb.expected`,
   or whose `foo.rb.expected` is older than the program. After a change
   to `.args`, `.stdin` or `.files/` alone, give `--all` and the

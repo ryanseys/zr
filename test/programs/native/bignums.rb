@@ -29,7 +29,7 @@ p a.pred, a.succ, a.next, a.integer?, a.finite?, a.infinite?, a.real?, a.positiv
 p a.chr rescue p $!
 p a.times.size, a.upto(a + 2).to_a, (a + 2).downto(a).to_a
 p a.divmod(7), a.div(7), a.modulo(7), a.remainder(-7), (-a).remainder(7), a.fdiv(7.0)
-p a.pow(2), a.pow(-1), a ** -1, a ** 0.5, 2 ** 0.5, (-8) ** (1.0/3) rescue p $!
+p a.pow(2), a.pow(-1), a ** -1, a ** 0.5, 2 ** 0.5, ((-8) ** (1.0/3)).rectangular.map { |part| part.round(10) } rescue p $!
 p a.lcm(6), a.gcdlcm(6), a.digits.size, a.digits(16), a.bit_length, a.allbits?(3), a.anybits?(1 << 64), a.nobits?(1)
 p a.between?(1, 2**65), a.clamp(1, 5), a <=> 2**65, (2**65 <=> a), a <=> a, a <=> "x"
 p a.zero?, 0 == a - a, (a - a).class, (a / a).class, (a * 0).class, (a >> 100), (a >> 100).class, 1 << 64, 1 << 64 >> 64

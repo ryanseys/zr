@@ -331,6 +331,9 @@ module Zr
         def fmul(d, n, m) = float3(0x1E60_0800, d, n, m)
         #: (Registers::Register d, Registers::Register n, Registers::Register m) -> self
         def fdiv(d, n, m) = float3(0x1E60_1800, d, n, m)
+        # `d = n * m + a`, rounded once.
+        #: (Registers::Register d, Registers::Register n, Registers::Register m, Registers::Register a) -> self
+        def fmadd(d, n, m, a) = float3(0x1F40_0000 | (a.to_i << 10), d, n, m)
         #: (Registers::Register d, Registers::Register n) -> self
         def fneg(d, n) = float2(0x1E61_4000, d, n)
         #: (Registers::Register d, Registers::Register n) -> self

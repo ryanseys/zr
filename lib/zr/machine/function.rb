@@ -245,6 +245,9 @@ module Zr
             refuse(node, "a literal at or above 2**63 is a word only as Machine.word(literal)")
           end
           literal(node, node.value, want)
+        when Prism::FloatNode
+          refuse(node, "a double where a #{want} is wanted") if want && want != "F64"
+          [@f.bitcast("f64", @f.iconst("i64", [node.value].pack("G").unpack1("Q>"))), "F64"]
         when Prism::ConstantReadNode
           value = @unit.const_for(node.name.to_s) or refuse(node, "#{node.name} is not a constant here")
           literal(node, value, want)
@@ -262,7 +265,7 @@ module Zr
           local = declare_local(node, node.name.to_s, type)
           @f.store(value, local[:addr])
           [value, type]
-        when Prism::MultiWriteNode then halves(node)
+        when Prism::MultiWriteNode then several(node)
         when Prism::LocalVariableOperatorWriteNode
           local = @locals[node.name.to_s] or refuse(node, "#{node.name} is read before it is assigned")
           current = @f.fetch(ir_type(local[:type]), local[:addr])
@@ -299,28 +302,72 @@ module Zr
         end
       end
 
-      # `low, high = Machine.umul_add(x, y, a, b)`: the one multiple
-      # assignment of the subset. Both halves are unsigned, so both locals
-      # are a Ptr.
+      # `a, b = name(args)`, for a def that returns several values, and
+      # `low, high = Machine.umul_add(x, y, a, b)`: the multiple assignments
+      # of the subset.
       #: (Prism::MultiWriteNode node) -> [nil, String]
-      def halves(node)
-        call = node.value
-        args = call.arguments&.arguments if call.is_a?(Prism::CallNode) && call.name == :umul_add && @unit.machine?(call.receiver)
-        args ||= [] #: Array[Prism::node]
+      def several(node)
         names = node.lefts.filter_map { |target| target.name.to_s if target.is_a?(Prism::LocalVariableTargetNode) }
-        unless args.size == 4 && names.size == 2 && node.lefts.size == 2 && node.rest.nil? && node.rights.empty?
-          refuse(node, "a multiple assignment is `low, high = Machine.umul_add(x, y, a, b)` in the kernel subset")
+        values = results(node.value) if names.size == node.lefts.size && node.rest.nil? && node.rights.empty?
+        unless values && values.size == names.size
+          refuse(node, "a multiple assignment takes as many locals as the def returns, or is `low, high = Machine.umul_add(x, y, a, b)`")
         end
-        words = args.map do |a|
-          value, type = expr(a, "Ptr")
-          refuse(a, "Machine.umul_add of a #{type}") unless %w[Ptr Word].include?(type)
+        # The sizes match, so each value has a name.
+        values.each_with_index do |(value, type), i|
+          name = names.fetch(i)
+          @f.store(value, declare_local(node, name, type)[:addr])
+        end
+        [nil, "Void"]
+      end
+
+      # The values and types that the call `node` gives, or nil when it is
+      # not a call that gives several.
+      #: (Prism::node node) -> Array[[String, String]]?
+      def results(node)
+        return unless node.is_a?(Prism::CallNode)
+
+        args = node.arguments&.arguments || []
+        if node.name == :umul_add && @unit.machine?(node.receiver)
+          args.size == 4 ? halves(args) : nil
+        elsif node.receiver.nil? && (d = @unit.def_for(node.name.to_s)) && (types = d.several)
+          refuse(node, "#{d.name} takes #{d.params.size} arguments, not #{args.size}") if args.size != d.params.size
+          refuse(node, "#{d.name} returns several values, so it cannot call itself") if @inlining.include?(d.name)
+          expand(d, types, arguments(d.name, args, d.params.map(&:last)))
+        end
+      end
+
+      # The low and the high half of `x * y + a + b`, both unsigned.
+      #: (Array[Prism::node] args) -> Array[[String, String]]
+      def halves(args)
+        x, y, a, b = args.map do |arg|
+          value, type = expr(arg, "Ptr")
+          refuse(arg, "Machine.umul_add of a #{type}") unless %w[Ptr Word].include?(type)
           value
         end #: [String, String, String, String]
-        x, y, a, b = words
-        low, high = @f.umul_add(x, y, a, b)
-        @f.store(low, declare_local(node, names[0], "Ptr")[:addr])
-        @f.store(high, declare_local(node, names[1], "Ptr")[:addr])
-        [nil, "Void"]
+        @f.umul_add(x, y, a, b).map { |half| [half, "Ptr"] }
+      end
+
+      # Lowers the body of `d`, which returns values of `types`, in place of
+      # the call. A machine function returns one value, so this is the only
+      # form of such a def: its last statement is the Array of its values,
+      # and it has no `return`.
+      #: (Def d, Array[String] types, Array[untyped] values) -> Array[[String, String]]
+      def expand(d, types, values)
+        leave = Exit.new(type: "Void")
+        within(d, values, leave) do |body|
+          *first, last = body ? body.body : []
+          unless last.is_a?(Prism::ArrayNode) && last.elements.size == types.size
+            refuse(d.node, "#{d.name} returns several values, so its last statement is `[a, b]`")
+          end
+          first.each { |s| expr(s) }
+          refuse(d.node, "#{d.name} returns several values, so it has no `return`") if leave.block || @f.terminated?
+          last.elements.zip(types).map do |element, want|
+            type = want #: String
+            value, got = expr(element, type)
+            refuse(element, "#{d.name} returns a #{type} here, not a #{got}") unless fits?(type, got)
+            [value, type]
+          end
+        end
       end
 
       # A size or an offset: an integer, a constant, or an operator over
@@ -824,6 +871,7 @@ module Zr
         callee = nil if !imports && callee.is_a?(Import)
         callee or refuse(node, imports ? "#{name} is not an import or a machine def here" : "#{name} is not a def here; an import is `Libc.#{name}`")
         refuse(node, "#{name} takes #{callee.params.size} arguments, not #{args.size}") if args.size != callee.params.size
+        refuse(node, "#{name} returns several values: write `a, b = #{name}(...)`") if callee.is_a?(Def) && callee.several
         types = callee.is_a?(Def) ? callee.params.map(&:last) : callee.params
         values = arguments(name, args, types)
         return inline(callee, values) if callee.is_a?(Def) && inlines?(callee)

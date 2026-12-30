@@ -286,11 +286,12 @@ class VersionsTest < Minitest::Test
       end
     end
     functions = Zr::Test::RandomIR.functions(seeds)
+    helpers = functions.drop(seeds.size)
     seeds.each_with_index do |seed, n|
-      want = Zr::Test::RandomIR.answers([functions[n], *functions.last(4)], "main_#{seed}")
+      want = Zr::Test::RandomIR.answers([functions[n], *helpers], "main_#{seed}")
       versions(functions[n])
 
-      assert_equal want, Zr::Test::RandomIR.answers([functions[n], *functions.last(4)], "main_#{seed}"), "seed #{seed}"
+      assert_equal want, Zr::Test::RandomIR.answers([functions[n], *helpers], "main_#{seed}"), "seed #{seed}"
     end
   end
 

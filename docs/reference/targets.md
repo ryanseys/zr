@@ -100,8 +100,7 @@ Two groups in the `wasm32-wasi` baseline are not work to do later:
 
 The other lines are work to do: the memory that some builds need, a
 socket table that nobody has written, rubygems' reads of its own files
-by absolute path, libm (the WASI layer defines only `frexp` and
-`ldexp`), `chdir`, one form that the tree-walking interpreter does not
+by absolute path, the C library's libm for an ffi program, `chdir`, one form that the tree-walking interpreter does not
 run, and `dlopen`, which wasm does not have.
 
 A darwin or linux program that evals writes the machine code that it

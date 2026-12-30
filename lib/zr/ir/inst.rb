@@ -39,6 +39,9 @@ module Zr
     #   operand, which is i32 or i64.
     # - `umul_add x, y, a, b` is `x * y + a + b` of four unsigned i64
     #   values, which always fits 128 bits: the low half and the high half.
+    # - `ffma x, y, z` is `x * y + z` of three f64 values, rounded once. Its
+    #   callee is the kernel's function that gives the same result, for a
+    #   machine with no such instruction.
     # - A function takes, and a call passes, at most `REGISTER_ARGS` values.
     #   A call to a wasm import passes all the arguments of the import,
     #   because no native backend makes such a call.
@@ -61,8 +64,11 @@ module Zr
       BITOPS = %i[ctz clz popcnt bswap].freeze #: Array[op]
       # The comparison conditions.
       CONDS = %w[eq ne slt sle sgt sge ult ule ugt uge].freeze
-      # The two-operand and one-operand f64 opcodes.
+      # The f64 opcodes with two operands, three and one.
       FBINOPS = %i[fadd fsub fmul fdiv].freeze #: Array[op]
+      FMAS = %i[ffma].freeze #: Array[op]
+      # The kernel's def that gives the result of an `ffma` in software.
+      SOFT_FMA = "zr_fma"
       FUNOPS = %i[fneg fabs sqrt floor ceil trunc nearest].freeze #: Array[op]
       # Float comparisons: false when either side is NaN, except `ne`.
       FCONDS = %w[eq ne lt le gt ge].freeze

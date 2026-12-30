@@ -24,7 +24,7 @@ module Zr
 
         MOVABLE = Set.new(%i[iconst stack_addr symbol_value func_addr gates icmp fcmp select ireduce uextend sextend bitcast
                              fcvt_from_sint fcvt_to_sint_sat] +
-                          Inst::BINOPS + Inst::BITOPS + Inst::FBINOPS + Inst::FUNOPS).freeze
+                          Inst::BINOPS + Inst::BITOPS + Inst::FBINOPS + Inst::FMAS + Inst::FUNOPS).freeze
         # The instructions after which a load cannot move: each can write
         # what the load reads.
         WRITES = %i[store call call_indirect].freeze

@@ -1003,6 +1003,15 @@ epilogue:
   ldp x29, x30, [sp], #16
   ret
 
+# ffma
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+block0:
+  fmadd d0, d0, d1, d2
+epilogue:
+  ldp x29, x30, [sp], #16
+  ret
+
 # fneg
   stp x29, x30, [sp, #-16]!
   mov x29, sp

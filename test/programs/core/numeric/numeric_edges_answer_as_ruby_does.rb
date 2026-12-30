@@ -13,7 +13,7 @@ t(:big_ops) { a = 12345678901234567890123; b = 98765432109876543210; [a * b, a /
 t(:rat) { [Rational(3, 6), 1/3r, 0.75.to_r, 0.1.rationalize(Rational(1, 100)), Rational("2/4"), 3.to_r ** -2, Rational(7, 2).round, Rational(5, 2).round(half: :even), 1.5r.floor, Rational(1, 3).to_f] }
 t(:cpx) { [Complex(1, 2) * Complex(3, 4), Complex("1+2i"), Complex(3, 4).abs, Complex(1, 0) ** 0.5, Complex::I ** 2, Complex(1, 2).rectangular, Complex.polar(1, Math::PI / 2).real.round(10), 2i] }
 t(:int) { [10.pow(-2), 7.divmod(-2), -7.remainder(2), 7.fdiv(2), 255.to_s(2), "0b1010".to_i(0), "1_000".to_i, Integer("0x1f", exception: false), 10.ceildiv(3), 3.14.to_i, 1.0.to_i, 5.clamp(..3), Integer.try_convert("1")] }
-t(:math) { [Math.log(8, 2), Math.cbrt(27), Math.hypot(3, 4), Math.gamma(5), Math.lgamma(-0.5), Math.erf(1), Math.atan2(-0.0, -1), Math.log2(2**1000), Math.log10(10**400), (Math.sqrt(-1) rescue $!.class)] }
+t(:math) { [Math.log(8, 2), Math.cbrt(27), Math.hypot(3, 4), Math.gamma(5), Math.lgamma(-0.5), Math.erf(1).round(10), Math.atan2(-0.0, -1), Math.log2(2**1000), Math.log10(10**400), (Math.sqrt(-1) rescue $!.class)] }
 t(:str_to_f) { ["1.5e3".to_f, "  12abc".to_f, "0x1p3".to_f, Float("0x1p3"), "1e400".to_f, "-.5".to_f, (Float("1.") rescue $!.message), "1_0.5".to_f] }
 t(:float_to_s) { [1.0e15, 1.0e16, 123e-20, 5e-324, 1.7976931348623157e308, 100.0, 1.0e-4, 0.0001234].map(&:to_s) }
 t(:randomness) { r = Random.new(42); [r.rand, r.rand(100), r.rand(1.5), r.bytes(4).bytes, r.rand(1..6), Random.new(1).rand(2**100)] }

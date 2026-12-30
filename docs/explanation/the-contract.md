@@ -23,6 +23,12 @@ backtrace, `nil.object_id`, the order of a tied `sort`. For this
 reason, the runtime copies CRuby's value tagging, ports CRuby's
 merge sort, and ports Onigmo and prism in place of new engines.
 
+There is one exception by choice. ruby takes `Math.sin` and the other
+functions of `Math` from the C library of the machine, so the last digit
+that ruby itself prints differs from one machine to another. zr gives
+the correctly rounded result on every machine (see
+[Differences from ruby](../reference/differences-from-ruby.md#the-last-digit-of-math)).
+
 ## Why a refusal is better than a guess
 
 A form that zr compiles incorrectly is worse than a form that it does

@@ -355,6 +355,14 @@ module Zr
           imm32(0)
         end
 
+        # `jmp rel32` to a symbol, in the same way.
+        #: () { (Integer) -> void } -> self
+        def jmp_rel
+          byte(0xE9)
+          yield @code.bytesize
+          imm32(0)
+        end
+
         #: (Registers::Register s) -> self
         def call_reg(s) = rr([0xFF], 2, s, w: false)
         #: (untyped mem) -> self
@@ -363,6 +371,10 @@ module Zr
         def jmp_reg(s) = rr([0xFF], 4, s, w: false)
         #: () -> self
         def ret = byte(0xC3)
+        #: () -> self
+        def cpuid = bytes(0x0F, 0xA2)
+        #: () -> self
+        def xgetbv = bytes(0x0F, 0x01, 0xD0)
 
         #: (Registers::Register s) -> self
         def push(s)
@@ -409,6 +421,21 @@ module Zr
             rr([0x0F, opcode], d, s, w: false, prefix: 0xF2)
           end
         end
+
+        # `vfmadd213sd a, b, c` is a = b * a + c, and `vfmadd231sd a, b, c` is
+        # a = b * c + a, both rounded once. An old processor has neither.
+        FMAS = { vfmadd213sd: 0xA9, vfmadd231sd: 0xB9 }.freeze #: Hash[Symbol, Integer]
+
+        FMAS.each do |op, opcode|
+          define_method(op) do |a, b, c|
+            #: self as Assembler
+            bytes(*vex(a, b, c), opcode, 0xC0 | ((a.to_i & 7) << 3) | (c.to_i & 7))
+          end
+        end
+
+        # `xmm0 = xmm1 * xmm0 + c`, where `c` is the double below the stack.
+        #: () -> self
+        def vfmadd213sd_below = bytes(*vex(Registers::XMM0, Registers::XMM1, Registers::XMM0), 0xA9, 0x44, 0x24, 0xF8)
 
         # `xorps d, s`, and `xorps d, d` for zero.
         #: (Registers::Register d, Registers::Register s) -> self
@@ -470,6 +497,13 @@ module Zr
         def bytes(*list)
           list.each { |b| @code << b }
           self
+        end
+
+        # The three-byte VEX prefix of a scalar double instruction from the
+        # map 0F38 with the registers `reg`, `second` and `rm`.
+        #: (Registers::Register reg, Registers::Register second, Registers::Register rm) -> Array[Integer]
+        def vex(reg, second, rm)
+          [0xC4, 0x42 | (reg.to_i > 7 ? 0 : 0x80) | (rm.to_i > 7 ? 0 : 0x20), 0x81 | ((second.to_i ^ 15) << 3)]
         end
 
         #: (Integer n) -> self
