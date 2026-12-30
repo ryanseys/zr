@@ -298,12 +298,29 @@ module Zr::Kern
     zr_alloc_in((flags & (0 - T_MASK - 1)) | type, klass, zr_slot_class(zr_obj_slot(flags)))
   end
 
-  # Gives `obj`, made as a plain object, the type `t` (T_RATIONAL,
-  # T_COMPLEX), which keeps a plain object's layout.
-  #: (value, value) -> value
-  def zr_retype_m(obj, t)
-    RBasic[obj].flags = (RBasic[obj].flags & (0 - T_MASK - 1)) | zr_fix2long(t)
-    obj
+  # The Rational `num / den` of the class `klass`, reduced, `den` above
+  # zero.
+  #: (value, value, value) -> value
+  def zr_rational_made(klass, num, den)
+    zr_number_made(klass, T_RATIONAL, Machine.id(:__num__), num, Machine.id(:__den__), den)
+  end
+
+  #: (value, value, value) -> value
+  def zr_complex_made(klass, real, imag)
+    zr_number_made(klass, T_COMPLEX, Machine.id(:__real__), real, Machine.id(:__imag__), imag)
+  end
+
+  # A frozen number of two parts, which are hidden instance variables. It
+  # has the layout of a plain object, and the type that C reads
+  # (RB_TYPE_P), as date's and bigdecimal's do.
+  #: (value, word, word, value, word, value) -> value
+  def zr_number_made(klass, type, a, x, b, y)
+    r = zr_class_build(klass)
+    RBasic[r].flags = (RBasic[r].flags & (0 - T_MASK - 1)) | type
+    zr_ivar_add(r, a, x)
+    zr_ivar_add(r, b, y)
+    RBasic[r].flags = RBasic[r].flags | FL_FREEZE
+    r
   end
 
   # Gives the header of `ext`'s next objects the slot for the number of

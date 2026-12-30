@@ -639,7 +639,10 @@ class Integer
   # int_round: with no digits the keywords are not read, so the common
   # call takes no Hash.
   def round(digits = (none = true; nil), **opts)
-    none ? self : round_digits(digits, **opts)
+    return self if none
+    return Primitive.zr_int_rounded(self, Primitive.zr_int_operand_m(digits), :up) if Primitive.zr_hash_len_m(opts) == 0
+
+    round_digits(digits, **opts)
   end
 
   # The digits must fit an int, then the keywords are read, as
@@ -668,18 +671,23 @@ class Integer
     value = Integer.try_convert(n)
     raise TypeError, no_implicit_conversion(n, "Integer") if value.nil?
     raise Math::DomainError, +'Numerical argument is out of domain - "isqrt"' if value < 0
-    return value if value < 2
+    return Primitive.zr_fix_isqrt(value) if Primitive.zr_fixnum_p_m(value)
 
-    # Newton's steps from a power of two at or above the root, so they
-    # take the log of the bit length, not half the bits.
-    n = value
-    x = 1 << ((n.bit_length + 1) / 2)
-    y = (x + (n / x)) / 2
-    while y < x
-      x = y
-      y = (x + n / x) / 2
+    # The root of the first digits, then Newton's steps, each on twice as
+    # many digits as the one before. `root` is the root of the first
+    # `known` + 1 pairs of bits, or one more, until the last line. The first
+    # 31 pairs fit in a fixnum.
+    half = (value.bit_length - 1) / 2
+    shift = (half / 31).bit_length
+    known = half >> shift
+    root = Primitive.zr_fix_isqrt(value >> (2 * (half - known)))
+    while shift > 0
+      shift -= 1
+      wanted = half >> shift
+      root = (root << (wanted - known - 1)) + ((value >> ((2 * half) - known - wanted + 1)) / root)
+      known = wanted
     end
-    x
+    root * root > value ? root - 1 : root
   end
 
   # The bytes a bignum's magnitude takes; a fixnum's word.

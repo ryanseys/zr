@@ -17,12 +17,7 @@ class Rational < Numeric
         d = -d
       end
       g = n.gcd(d)
-      g = 1 if g == 0
-      # T_RATIONAL, which C reads (RB_TYPE_P) as date's and bigdecimal's do.
-      r = Primitive.zr_retype_m(Primitive.zr_class_build(self), 15)
-      Primitive.zr_hidden_set(r, :__num__, n / g)
-      Primitive.zr_hidden_set(r, :__den__, d / g)
-      r.freeze
+      g == 1 ? Primitive.zr_rational_made(self, n, d) : Primitive.zr_rational_made(self, n / g, d / g)
     end
     private :build
 
@@ -358,7 +353,7 @@ class Rational < Numeric
   def +(other)
     case other
     when Integer then made(numerator + other * denominator, denominator)
-    when Rational then made(numerator * other.denominator + other.numerator * denominator, denominator * other.denominator)
+    when Rational then sum(other.numerator, other.denominator)
     when Float then double + other
     else coerced(other, :+)
     end
@@ -367,7 +362,7 @@ class Rational < Numeric
   def -(other)
     case other
     when Integer then made(numerator - other * denominator, denominator)
-    when Rational then made(numerator * other.denominator - other.numerator * denominator, denominator * other.denominator)
+    when Rational then sum(-other.numerator, other.denominator)
     when Float then double - other
     else coerced(other, :-)
     end
@@ -554,6 +549,24 @@ class Rational < Numeric
   end
 
   # A result of this Rational's own class, as CLASS_OF(self) gives it.
+  # f_addsub: this and `n / d`. Only what the denominators share can reduce
+  # the sum.
+  def sum(n, d)
+    Primitive.attr! :hidden
+    shared = denominator.gcd(d)
+    if shared == 1
+      n = numerator * d + n * denominator
+      d *= denominator
+    else
+      part = denominator / shared
+      n = numerator * (d / shared) + n * part
+      shared = n.gcd(shared)
+      n /= shared
+      d = d / shared * part
+    end
+    Primitive.zr_rational_made(Primitive.zr_real_class(self), n, d)
+  end
+
   def made(n, d)
     Primitive.attr! :hidden
     Primitive.zr_real_class(self).send(:build, n, d)

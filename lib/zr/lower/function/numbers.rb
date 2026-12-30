@@ -82,7 +82,7 @@ module Zr
           when Hir::Local, Hir::Assign then !double_slot(node).nil?
           when Hir::Seq then double?(node.stmts.last)
           when Hir::If then double?(node.yes) || double?(node.no)
-          when Hir::Send then root?(node) || (operator_site?(node) && float_result?(node))
+          when Hir::Send then math_site?(node) || (operator_site?(node) && float_result?(node))
           else false
           end
         end

@@ -84,9 +84,6 @@ module Zr
           push: ["zr_opt_push", %w[G_ARRAY]], pop: ["zr_opt_pop", %w[G_ARRAY]], shift: ["zr_opt_shift", %w[G_ARRAY]],
           empty?: ["zr_opt_empty_p", %w[G_ARRAY]]
         }.freeze #: Hash[Symbol, [String, Array[String]]]
-        # `Math.f(x)` that a site calls directly while GATE_MATH is clear:
-        # the number of each function in zr_math_call (sqrt has its own).
-        MATH_CALLS = { sqrt: 0, cbrt: 1, sin: 2, cos: 3, tan: 4, atan: 5, exp: 6 }.freeze #: Hash[Symbol, Integer]
         # The unary Integer calls with an inline fixnum fast path, and
         # their gates.
         UNARY = { succ: "GATE_SUCC", :-@ => "GATE_UMINUS" }.freeze #: Hash[Symbol, String]
@@ -177,7 +174,7 @@ module Zr
           return ruby_bool(@f.icmp("ne", @blk, @qnil)) if given?(node)
           return forward_call(node) if @forward_at && Hir::Escape.forward_call?(node)
 
-          return operated(node) if operator_site?(node) || root?(node)
+          return operated(node) if math_site?(node) || operator_site?(node)
           return keyed(node) if keyed?(node)
 
           recv_node = node.recv || Hir::SelfRef.new(node.line)
@@ -591,8 +588,6 @@ module Zr
             opt_send(node, recv, argc, argv)
           elsif Hir::Escape::BLOCK_CALLS.include?(node.name) && node.block.nil? && !owner_using?(node) && raw_block_recv?(node.recv)
             checked(kernel("zr_opt_block_call", recv, sym_word(node.name), argc, argv, imm(send_mode(node))))
-          elsif math_call?(node)
-            math_send(node, recv, argc, argv)
           elsif node.name == :new && !@l.plain_new?
             checked(new_send(node, recv, argc, argv, @qnil))
           else
@@ -613,42 +608,6 @@ module Zr
         def calls_itself?(node)
           d = @def
           @kind == :def && d.is_a?(Hir::Def) && node.name == d.name
-        end
-
-        # Whether `node` is `Math.f(x)` (MATH_CALLS) with one plain argument.
-        #: (Hir::Send node) -> bool
-        def math_call?(node)
-          return false if one_time?
-
-          recv = node.recv
-          MATH_CALLS.key?(node.name) && recv.is_a?(Hir::ConstRead) && recv.name == :Math && [nil, :top].include?(recv.scope) &&
-            node.args.size == 1 && !Scope.spread?(node.args) && node.block.nil? && node.kwargs.nil? && !owner_using?(node) && !traced?
-        end
-
-        # `Math.f(x)`: when the constant is Math (its class is Math's
-        # singleton class) and its functions are the core's, the kernel's
-        # fast path for a Float or an Integer, which Math's own method calls
-        # first. Any other value, a value out of the domain, and any other
-        # receiver make the send, which converts or raises.
-        #: (Hir::Send node, String recv, String argc, String argv) -> String
-        def math_send(node, recv, argc, argv)
-          fast = @f.label
-          heap = @f.label
-          slow = @f.cold(@f.label)
-          done, (result,) = @f.block(["i64"]) #: [String, [String]]
-          @f.brif(cellp(recv), heap, slow)
-          switch(heap)
-          klass = class_word(recv)
-          @f.brif(@f.band(@f.icmp("eq", klass, global("G_MATH_META")), gates_clear("GATE_MATH")), fast, slow)
-          switch(fast)
-          x = @f.fetch("i64", argv)
-          which = MATH_CALLS.fetch(node.name)
-          r = which.zero? ? kernel("zr_math_sqrt_fast", x) : kernel("zr_math_call_fast", imm((which * 2) + 1), x)
-          answered(r, done, slow)
-          switch(slow)
-          @f.jump(done, [cached_send(node, recv, argc, argv, @qnil)])
-          switch(done)
-          result
         end
 
         # Whether `recv` reads a `&b` parameter bound to the block as given

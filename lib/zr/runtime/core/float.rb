@@ -165,6 +165,8 @@ module Math
     r = Primitive.zr_math_sqrt_fast(x)
     return r if r
 
+    return complex_sqrt(x) if x.is_a?(Complex)
+
     x = check(x)
     raise DomainError, +"Numerical argument is out of domain - sqrt" if x < 0.0
     return 0.0 if x == 0.0
@@ -178,7 +180,13 @@ module Math
   def tan(x) = Primitive.zr_math_call_fast(4, x) || Primitive.zr_math_call(4, check(x), 0.0)
   def atan(x) = Primitive.zr_math_call_fast(5, x) || Primitive.zr_math_call(5, check(x), 0.0)
   def exp(x) = Primitive.zr_math_call_fast(6, x) || Primitive.zr_math_call(6, check(x), 0.0)
-  def atan2(y, x) = Primitive.zr_math_call(7, check(y), check(x))
+
+  # The C reads `x` first.
+  def atan2(y, x)
+    x = check(x)
+    Primitive.zr_math_call(7, check(y), x)
+  end
+
   def hypot(x, y) = Primitive.zr_math_call(8, check(x), check(y))
   def sinh(x) = Primitive.zr_math_call(9, check(x), 0.0)
   def cosh(x) = Primitive.zr_math_call(10, check(x), 0.0)
@@ -186,6 +194,8 @@ module Math
   def expm1(x) = Primitive.zr_math_call(24, check(x), 0.0)
 
   def log1p(x)
+    return log(x + 1) if split(x).last > 0
+
     x = check(x)
     raise DomainError, +"Numerical argument is out of domain - log1p" if x < -1.0
 
@@ -320,6 +330,15 @@ module Math
     return implicit_float(x) if x.is_a?(Rational) && Primitive.zr_basic_method_m(x, :to_f)
 
     Primitive.zr_convert_type(x, Float, :to_f)
+  end
+
+  # rb_math_sqrt: the root on the right of the imaginary axis.
+  def complex_sqrt(z)
+    Primitive.attr! :hidden
+    size = check(z.abs)
+    real = check(z.real)
+    imaginary = sqrt((size - real) / 2.0)
+    Complex(sqrt((size + real) / 2.0), z.sign_bit?(z.imaginary) ? -imaginary : imaginary)
   end
 
   # A bignum too wide for a double logs through its top bits: the

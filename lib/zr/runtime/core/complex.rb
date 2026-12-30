@@ -14,11 +14,7 @@ class Complex < Numeric
 
     def build(real, imag)
       Primitive.attr! :hidden
-      # T_COMPLEX, which C reads (RB_TYPE_P).
-      c = Primitive.zr_retype_m(Primitive.zr_class_build(self), 14)
-      Primitive.zr_hidden_set(c, :__real__, real)
-      Primitive.zr_hidden_set(c, :__imag__, imag)
-      c.freeze
+      Primitive.zr_complex_made(self, real, imag)
     end
     private :build
 
@@ -411,6 +407,15 @@ class Complex < Numeric
     case other
     when Integer
       return with_parts(1, 0) if other == 0
+      return with_parts(real, imaginary) if other == 1
+
+      angle = eighths
+      return along(angle, other) if angle
+
+      unless Primitive.zr_fixnum_p_m(other)
+        Primitive.zr_warn_here_m("in a**b, b may be too big")
+        return turned(other)
+      end
 
       base = other > 0 ? self : with_parts(1, 0) / self
       n = other.abs
@@ -424,8 +429,7 @@ class Complex < Numeric
     when Float, Rational
       return with_parts(1, 0) if other == 0 && !other.is_a?(Float)
 
-      radius, theta = polar
-      Primitive.zr_class_of(self).polar(radius**other, theta * other)
+      turned(other)
     when Complex
       radius, theta = polar
       ore, oim = other.real, other.imaginary
@@ -541,6 +545,41 @@ class Complex < Numeric
   end
 
   private
+
+  # complex_pow_for_special_angle: the angle in eighths of a turn, for a
+  # number on an axis or a diagonal. Its powers are on them too.
+  def eighths
+    Primitive.attr! :hidden
+    if imaginary == 0 then real.negative? ? 4 : 0
+    elsif real == 0 then imaginary.negative? ? 6 : 2
+    elsif real == imaginary then real.negative? ? 5 : 1
+    elsif real == -imaginary then imaginary.negative? ? 7 : 3
+    end
+  end
+
+  # The power `n` of a number at the angle `angle` (`eighths`), from the
+  # power of the size of a part.
+  def along(angle, n)
+    Primitive.attr! :hidden
+    part = imaginary == 0 ? real : imaginary
+    part = -part if part.negative?
+    size = angle.even? ? part**n : (2 * part * part)**(n / 2)
+    size *= part if angle.odd? && n.odd?
+    zero = case size
+           when Float then 0.0
+           when Rational then 0r
+           else 0
+           end
+    turn = angle * n % 8
+    with_parts(turn % 4 == 2 ? zero : (turn.between?(3, 5) ? -size : size), turn % 4 == 0 ? zero : (turn > 4 ? -size : size))
+  end
+
+  # nucomp_expt: to the real power `n`, through the angle.
+  def turned(n)
+    Primitive.attr! :hidden
+    radius, theta = polar
+    Primitive.zr_class_of(self).polar(radius**n, theta * n)
+  end
 
   def part_text(x, form)
     Primitive.attr! :hidden

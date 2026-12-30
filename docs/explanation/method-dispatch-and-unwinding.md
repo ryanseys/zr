@@ -120,7 +120,7 @@ only operators read it: `x * x + y * y > 4.0` makes no Value at all.
 The code does not know the classes, but it has a good guess.
 `Hir::Kinds` (`lib/zr/hir/kinds.rb`) reads all the code that is compiled
 together and says for each operand if it can be an Integer or a Float: a
-literal, the result of `Math.sqrt`, an instance variable or a struct
+literal, the result of a Math function, an instance variable or a struct
 member that gets such a value, an element of an Array of them. An operator
 with a Float among its operands tests for that way first. A wrong guess
 costs time only, because each operator still tests what it gets, and all
